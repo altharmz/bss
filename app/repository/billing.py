@@ -21,6 +21,7 @@ from app.billing import settlement
 from app.billing.model import (
     Account,
     AppliedTax,
+    Commitment,
     DateRange,
     Exemption,
     NewAbr,
@@ -931,6 +932,7 @@ def load_products(
         {"account": account_id, "before": visible_before},
     )
     changes = offering_changes(conn, [row["id"] for row in rows], visible_before=visible_before)
+    commitments = load_commitments(conn, [row["id"] for row in rows])
     return tuple(
         Product(
             id=row["id"],
@@ -941,9 +943,42 @@ def load_products(
             start_date=row["start_date"],
             termination_date=row["termination_date"] if row["termination_known"] else None,
             changes=changes.get(row["id"], ()),
+            commitment=commitments.get(row["id"]),
         )
         for row in rows
     )
+
+
+def load_commitments(conn: psycopg.Connection, product_ids: list[UUID]) -> dict[UUID, Commitment]:
+    """The products' commitment terms with their penalty prices (product_term), by product."""
+    rows = fetch_all(
+        conn,
+        """
+        SELECT t.product_id, t.commitment, p.id AS price_id, p.product_offering_id, p.amount,
+               p.currency, p.valid_for, p.details
+        FROM product_term t
+        LEFT JOIN product_offering_price p ON p.id = t.penalty_price_id
+        WHERE t.product_id = ANY(%s)
+        """,
+        (list(product_ids),),
+    )
+    return {
+        row["product_id"]: Commitment(
+            period=_date_range(row["commitment"]),
+            penalty=None
+            if row["price_id"] is None
+            else Price(
+                id=row["price_id"],
+                offering_id=row["product_offering_id"],
+                amount=row["amount"],
+                currency=row["currency"],
+                valid_from=row["valid_for"].lower,
+                valid_to=row["valid_for"].upper,
+                taxes=price_taxes(row["details"]),
+            ),
+        )
+        for row in rows
+    }
 
 
 def offering_changes(
@@ -971,7 +1006,9 @@ def offering_changes(
     return out
 
 
-def core_product(row: Row, changes: tuple[OfferingChange, ...] = ()) -> Product:
+def core_product(
+    row: Row, changes: tuple[OfferingChange, ...] = (), commitment: Commitment | None = None
+) -> Product:
     """A product row as the core sees it, termination included (not for billing runs:
     they see only what was known before their date, load_products)."""
     return Product(
@@ -981,6 +1018,7 @@ def core_product(row: Row, changes: tuple[OfferingChange, ...] = ()) -> Product:
         start_date=row["start_date"],
         termination_date=row["termination_date"],
         changes=changes,
+        commitment=commitment,
     )
 
 

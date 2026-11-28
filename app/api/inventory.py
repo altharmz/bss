@@ -221,6 +221,7 @@ def product_bodies(conn: psycopg.Connection, rows: list[Row], today: date) -> li
     price_rows = rows_grouped_by(
         conn, "product_offering_price", "product_offering_id", offering_ids, "id"
     )
+    terms = products.terms_of(conn, ids)
     return [
         _product_body(
             row,
@@ -239,9 +240,26 @@ def product_bodies(conn: psycopg.Connection, rows: list[Row], today: date) -> li
             current_devices.get(row["id"]),
             numbers[row["id"]],
             grants.get(row["id"]),
+            terms.get(row["id"]),
         )
         for row in rows
     ]
+
+
+def term_body(term: Row) -> dict[str, Any]:
+    """TMF637 ProductTerm from product_term: the commitment the add item took
+    (docs/decisions/catalog.md#commitment-terms-2026-11-28-issue-430)."""
+    body = {
+        "name": term["name"],
+        "description": term["description"],
+        "duration": {"amount": term["duration_amount"], "units": f"{term['duration_units']}s"},
+        "validFor": {
+            "startDateTime": from_billing_date(term["commitment"].lower),
+            "endDateTime": from_billing_date(term["commitment"].upper),
+        },
+        "@type": "ProductTerm",
+    }
+    return {k: v for k, v in body.items() if v is not None}
 
 
 def product_body(conn: psycopg.Connection, row: Row, today: date) -> dict[str, Any]:
@@ -265,6 +283,7 @@ def _product_body(
     current_device,
     numbers,
     grant,
+    term=None,
 ):
     if account["rating_type"] == "prepaid":
         from app.billing.entitlement import effective_state
@@ -334,6 +353,9 @@ def _product_body(
                 )
             ]
     details = _with_device(dict(row["details"]), current_device)
+    if term is not None:
+        # the commitment is the term the order took, never what was sent
+        details["productTerm"] = [term_body(term)]
     if row.get("e911_address") is not None or (
         specification is not None and profile.is_line(specification["details"])
     ):
@@ -542,6 +564,11 @@ def create_product(body: JsonBody, request: Request, tx: Tx, clock: ClockDep) ->
     uid = take_id(body)
     server_set = take_server_set(body, (*SERVER_SET, "status"))
     data, documents = parse_documented(ProductCreate, body, DOCUMENTS, API, "Product_FVO")
+    # productTerm chooses the commitment, as an add item's itemTerm does; served from the
+    # product's term (product_term), never stored as sent
+    chosen_terms = documents.pop("productTerm", None)
+    if chosen_terms is not None and len(chosen_terms) > 1:
+        raise unprocessable("productTerm: a product takes at most one commitment term")
     now, today = clock.now(), clock.today()
     start = to_billing_date(data.start_date) if data.start_date else None
     ends = to_billing_date(data.termination_date) if data.termination_date else None
@@ -564,12 +591,21 @@ def create_product(body: JsonBody, request: Request, tx: Tx, clock: ClockDep) ->
             found = e911.address_problems(line_place[0].get("place"), "place.0.place")
             if found:
                 raise problems_error([(where, message, False) for where, message in found])
+        item_details: dict[str, Any] = {}
+        if line_place is not None:
+            item_details["product"] = {"place": line_place}
+        if chosen_terms:
+            item_details["itemTerm"] = [
+                {k: v for k, v in t.items() if k in ("name", "description", "duration")}
+                | {"@type": "OrderTerm"}
+                for t in chosen_terms
+            ]
         item = ItemRequest(
             "1",
             "add",
             product_offering_id=data.product_offering.id,
             new_product=chosen,
-            details=None if line_place is None else {"product": {"place": line_place}},
+            details=item_details or None,
         )
         _check_offering_version(conn, data.product_offering)
         check_rated(conn, data.billing_account)
@@ -667,6 +703,10 @@ def patch_product(
             raise conflict(f"realizingResource: {number_orders.NOT_SOLD_WITH_NUMBERS}")
         if "place" in documents and _is_line(conn, current["product_offering_id"]):
             raise conflict("place: change the E911 address of a line through a product order")
+        if "productTerm" in documents:
+            raise conflict(
+                "productTerm: a product's commitment is fixed by the order that created it"
+            )
         check_server_set(server_set, before)
         _check_fixed(data, current)
         check_rated(conn, data.billing_account if "billing_account" in sent else None)

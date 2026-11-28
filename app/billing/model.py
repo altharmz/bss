@@ -7,7 +7,7 @@ from decimal import Decimal
 from typing import Literal
 from uuid import UUID
 
-AbrKind = Literal["recurring", "refund", "oneTime"]
+AbrKind = Literal["recurring", "refund", "oneTime", "penalty"]
 
 
 class BillingError(Exception):
@@ -123,6 +123,15 @@ class OfferingChange:
 
 
 @dataclass(frozen=True)
+class Commitment:
+    """A product's commitment term (product_term): the committed days and the penalty
+    price an earlier end costs, prorated by the committed days left (None: nothing)."""
+
+    period: DateRange
+    penalty: Price | None = None
+
+
+@dataclass(frozen=True)
 class Product:
     id: UUID
     offering_id: UUID  # the offering it was created with
@@ -130,6 +139,7 @@ class Product:
     start_date: date
     termination_date: date | None  # exclusive: the first day not billed
     changes: tuple[OfferingChange, ...] = ()  # sorted by day, each day once
+    commitment: Commitment | None = None
 
     def __post_init__(self) -> None:
         days = [c.day for c in self.changes]

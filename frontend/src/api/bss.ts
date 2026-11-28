@@ -965,6 +965,34 @@ export interface Offering {
   /** the offering's narrowed wifiCalling profile value (0 or 1); undefined = the
    * specification's default (issue 384) */
   wifiCalling?: number | undefined;
+  /** its commitment terms (TMF620 productOfferingTerm with a duration, issue 430) */
+  terms?: CommitmentTerm[];
+}
+
+/** A commitment term of an offering: an add item names it in itemTerm when there are
+ * several; the server checks it (termRequired, termUnknown). */
+export interface CommitmentTerm {
+  name: string | null;
+  label: string;
+}
+
+const TERM_UNITS = new Set(['day', 'days', 'week', 'weeks', 'month', 'months', 'year', 'years']);
+
+/** The offering's commitment terms: productOfferingTerm entries with a duration in days,
+ * weeks, months or years (the others are records only). */
+export function termsOf(body: { productOfferingTerm?: unknown }): CommitmentTerm[] {
+  const entries = (body.productOfferingTerm ?? []) as {
+    name?: string;
+    duration?: { amount?: number; units?: string };
+  }[];
+  return entries.flatMap((term) => {
+    const amount = term.duration?.amount;
+    const units = term.duration?.units?.trim().toLowerCase();
+    if (amount === undefined || amount < 1 || units === undefined || !TERM_UNITS.has(units))
+      return [];
+    const length = `${amount} ${units.replace(/s$/, '')}${amount === 1 ? '' : 's'}`;
+    return [{ name: term.name ?? null, label: term.name ? `${term.name} (${length})` : length }];
+  });
 }
 
 /** The value an offering body narrows a network profile name to, or undefined. */
@@ -1050,6 +1078,7 @@ export async function loadSellableOfferings(
     specificationId: offering.productSpecification?.id,
     kind: kindOf(offering),
     wifiCalling: (narrowedValue(offering, 'wifiCalling') as number | undefined) ?? undefined,
+    terms: termsOf(offering),
     prices: (offering.productOfferingPrice ?? []).flatMap((ref) => {
       const price = ref.id === undefined ? undefined : byId.get(ref.id);
       return price === undefined || price.price?.unit !== currency ? [] : [toCatalogPrice(price)];
@@ -1982,6 +2011,8 @@ export interface AddCharacteristics {
   simType?: SimType;
   imei?: string;
   place?: unknown[];
+  /** the commitment term's name (itemTerm), for an offering with several (issue 430) */
+  term?: string;
 }
 
 /** The product part of an add item: the chosen resources, the `simType` and `imei`
@@ -2022,6 +2053,9 @@ function addItem(
     action: 'add',
     productOffering: { id: offeringId, '@type': 'ProductOfferingRef' },
     ...addProduct(numberId, chosen),
+    ...(chosen.term !== undefined
+      ? { itemTerm: [{ '@type': 'OrderTerm', name: chosen.term }] }
+      : {}),
   };
 }
 

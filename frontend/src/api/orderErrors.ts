@@ -69,6 +69,9 @@ export const ORDER_ERRORS: Record<string, string> = {
   simUnavailable: 'No SIM of the chosen type is in stock. Import SIMs or choose another type.',
   startNotToday: 'Add-ons and pay-as-you-go lines start today.',
   statusUnchanged: 'The product already has the requested status.',
+  termNotOnPrepaid: 'Commitment terms are for postpaid accounts. Choose an offering without one.',
+  termRequired: 'This offering has several commitment terms. Choose one.',
+  termUnknown: "The chosen commitment term is not one of the offering's terms.",
   terminationInPeriod:
     'The product ends in this billing period. Undo its end or choose an earlier period.',
 };

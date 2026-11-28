@@ -37,7 +37,8 @@ ORDER_ONLY: dict[str, str] = {
 }
 
 # Reasons that only say an input is missing (a number, a SIM, an address, the plan of an
-# add-on pack): a query has no such inputs, so they do not disqualify an offering there.
+# add-on pack, the commitment term of an offering with several): a query has no such inputs,
+# so they do not disqualify an offering there.
 # A check with the inputs is still needed before the order (docs/decisions/qualification.md).
 NEEDS_INPUT = frozenset(
     {
@@ -46,6 +47,7 @@ NEEDS_INPUT = frozenset(
         "serviceAddressRequired",
         "e911AddressRequired",
         "addOnParentRequired",
+        "termRequired",
     }
 )
 

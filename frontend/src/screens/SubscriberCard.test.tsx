@@ -838,6 +838,61 @@ describe('add product', () => {
     });
   });
 
+  it('asks for one of several commitment terms and sends it as itemTerm', async () => {
+    const terms = [
+      {
+        '@type': 'ProductOfferingTerm',
+        name: '12 months',
+        duration: { amount: 12, units: 'months' },
+      },
+      {
+        '@type': 'ProductOfferingTerm',
+        name: '24 months',
+        duration: { amount: 24, units: 'months' },
+      },
+      { '@type': 'ProductOfferingTerm', name: 'Loyalty' }, // no duration: a record, not offered
+    ];
+    const { fetchMock } = backend({
+      ...catalog,
+      'GET /tmf-api/productCatalogManagement/v5/productOffering?lifecycleStatus=Active&isSellable=true&offset=0&limit=100':
+        () =>
+          json(
+            OFFERINGS.map((o) => (o.id === O2 ? { ...o, productOfferingTerm: terms } : o)),
+            { total: 2 },
+          ),
+      [preview('2026-10-01')]: () => json(FIRST_CHARGE),
+      [`POST ${ORDERS}`]: () =>
+        json({ id: 'o', state: 'completed', '@type': 'ProductOrder' }, { status: 201 }),
+    });
+    const dialog = await openModal();
+    fireEvent.click((await within(dialog).findAllByRole('radio'))[1] as HTMLElement);
+    const term = within(dialog).getByLabelText('Commitment') as HTMLSelectElement;
+    expect(expectUi('ui.addProduct.term')).toBe(term);
+    expect([...term.options].map((o) => o.text)).toEqual([
+      'Choose a commitment term',
+      '12 months (12 months)',
+      '24 months (24 months)',
+    ]);
+    const activate = await within(dialog).findByRole('button', { name: 'Add Fiber 100' });
+    await waitFor(() => expect(within(dialog).getByTestId('first-charge')).toBeTruthy());
+    expect((activate as HTMLButtonElement).disabled).toBe(true); // no term chosen yet
+    fireEvent.change(term, { target: { value: '24 months' } });
+    await waitFor(() => expect((activate as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(activate);
+
+    await screen.findByRole('status');
+    const post = fetchMock.mock.calls.find(([, init]) => init?.method === 'POST');
+    expect(JSON.parse(String(post?.[1]?.body)).productOrderItem).toEqual([
+      {
+        '@type': 'ProductOrderItem',
+        id: '1',
+        action: 'add',
+        productOffering: { id: O2, '@type': 'ProductOfferingRef' },
+        itemTerm: [{ '@type': 'OrderTerm', name: '24 months' }],
+      },
+    ]);
+  });
+
   it('keeps the dialog open with the reasons when the order is rejected', async () => {
     backend({
       ...catalog,

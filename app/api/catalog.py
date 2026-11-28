@@ -88,6 +88,7 @@ from app.billing.core import tax_of
 from app.events import emit
 from app.network import kind, profile, usage_price
 from app.ordering import network as network_orders
+from app.ordering import terms
 from app.repository import catalog, classification
 from app.repository._sql import (
     Row,
@@ -1130,6 +1131,9 @@ def _network_offering(conn: psycopg.Connection, spec_id: UUID | None, details: d
     found = kind.problems(details)
     if found:
         raise bad_request("productOfferingCharacteristic: " + "; ".join(found))
+    found_terms = terms.offering_problems(details)
+    if found_terms:
+        raise problems_error([(where, message, False) for where, message in found_terms])
 
 
 def _check_kind(conn: psycopg.Connection, offering_id: UUID, price_type: str) -> None:

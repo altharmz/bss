@@ -20,7 +20,7 @@ from app.api.inventory import order_href, product_href
 from app.api.listing import page_response, parse_page, split_page
 from app.api.tmfjson import TmfJSONResponse
 from app.billing import entitlement, lifecycle
-from app.billing.core import compute, cycle_period, price_at, product_charge_period
+from app.billing.core import compute, cycle_period, penalty, price_at, product_charge_period
 from app.billing.engine_tax import TaxUnavailable, quote_taxes
 from app.billing.model import Account, BillingState, DateRange, MissingPrice, Price, Product
 from app.billing.prepaid import IntervalQuote, fee_quotes, net_of
@@ -522,6 +522,24 @@ def _pending_change(c: Row) -> dict[str, Any]:
     return out
 
 
+def _commitment(term: Row | None, core: Product, today: date) -> dict[str, Any] | None:
+    """The product's commitment term (docs/decisions/catalog.md#commitment-terms-2026-11-28-
+    issue-430): its committed days (endDate exclusive), the penalty price and what ending the
+    product today would cost (tax excluded; null: nothing)."""
+    if term is None:
+        return None
+    price = core.commitment.penalty if core.commitment else None
+    found = penalty(core, today)  # a product that has not started is cancelled: None
+    return {
+        "name": term["name"],
+        "duration": {"amount": term["duration_amount"], "units": f"{term['duration_units']}s"},
+        "startDate": term["commitment"].lower,
+        "endDate": term["commitment"].upper,
+        "penalty": None if price is None else money(price.amount, price.currency),
+        "earlyTerminationCharge": None if found is None else money(found[1], found[0].currency),
+    }
+
+
 @router.get("/{account_id}/products")
 def open_products(account_id: str, request: Request, tx: Tx, clock: ClockDep) -> TmfJSONResponse:
     """The account's products that are not ended (created, pendingActive, active,
@@ -564,7 +582,12 @@ def open_products(account_id: str, request: Request, tx: Tx, clock: ClockDep) ->
             and row["auto_topup_enabled"]
             and payment_methods.default_of(conn, row["id"]) is not None
         )
-        cores = {p["id"]: billing.core_product(p, changes.get(p["id"], ())) for p in rows}
+        commitments = billing.load_commitments(conn, [p["id"] for p in rows])
+        terms = products.terms_of(conn, [p["id"] for p in rows])
+        cores = {
+            p["id"]: billing.core_product(p, changes.get(p["id"], ()), commitments.get(p["id"]))
+            for p in rows
+        }
         prices = billing.load_recurring_prices(
             conn, [o for p in cores.values() for o in p.offering_ids]
         )
@@ -613,6 +636,7 @@ def open_products(account_id: str, request: Request, tx: Tx, clock: ClockDep) ->
                 if p["id"] in prepaid_views
                 else nxt,
                 "undoableStatusChange": undoable[p["id"]],
+                "commitment": _commitment(terms.get(p["id"]), core, today),
                 # the line's identities live today (#456): its number and its SIM
                 **identities[p["id"]],
                 # the line's E911 address and whether its offering enables Wi-Fi calling (#201)

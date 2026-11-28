@@ -2557,6 +2557,29 @@ components:
           description: First future run that will write a recurring charge; prepaid renewal is its paid-through date.
           allOf:
             - {$ref: '#/components/schemas/NullableBusinessDate'}
+        commitment:
+          description: >-
+            The product's commitment term (TMF637 productTerm, issue 430); null without one.
+            Ending the product before endDate (exclusive) costs the penalty price prorated by
+            the committed days left; earlyTerminationCharge is that charge, tax excluded, for
+            an end today (null: nothing to pay).
+          type: object
+          nullable: true
+          additionalProperties: false
+          required: [name, duration, startDate, endDate, penalty, earlyTerminationCharge]
+          properties:
+            name: {type: string, nullable: true}
+            duration:
+              type: object
+              additionalProperties: false
+              required: [amount, units]
+              properties:
+                amount: {type: integer, minimum: 1}
+                units: {type: string, enum: [days, weeks, months, years]}
+            startDate: {$ref: '#/components/schemas/BusinessDate'}
+            endDate: {$ref: '#/components/schemas/BusinessDate'}
+            penalty: {$ref: '#/components/schemas/NullableMoney'}
+            earlyTerminationCharge: {$ref: '#/components/schemas/NullableMoney'}
         undoableStatusChange:
           description: Applied status change today whose order can still be cancelled.
           type: object

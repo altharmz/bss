@@ -75,4 +75,4 @@ SID ProductOfferingPrice (TMF620 productOfferingPrice): a price created on its o
 
 ## Referenced by
 
-[`applied_customer_billing_rate`](applied_customer_billing_rate.md), [`product_order_item`](product_order_item.md), [`usage_charge`](usage_charge.md)
+[`applied_customer_billing_rate`](applied_customer_billing_rate.md), [`product_order_item`](product_order_item.md), [`product_term`](product_term.md), [`usage_charge`](usage_charge.md)

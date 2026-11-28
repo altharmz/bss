@@ -284,6 +284,23 @@ property tests; a change visible a day early failed
 `test_a_change_placed_on_a_day_is_first_seen_by_the_next_days_run`; the TMF678 ABR
 naming the product's initial offering failed the prorated-billing API test.
 
+## Early termination penalty (2026-11-28, issue #430)
+
+The terms themselves are in [catalog.md](catalog.md#commitment-terms-2026-11-28-issue-430).
+
+- `charge_type` gains `penalty` (migration `0093`): positive, no `refunds_rate_id`, a one-day
+  period (the termination day), product and offering set (the penalty price's offering), at
+  most one per product (`abr_penalty_amount`, `abr_penalty_once`).
+- The core loads each product's `Commitment` (its committed days and penalty price) with the
+  product. `_penalty_abr` is expected-vs-stored like the rest: expected once the termination
+  date is `<= as_of`; a stored penalty must equal the expected one (amount and day), else
+  `InconsistentState`. The recurring and refund matching ignore `penalty` ABRs.
+- Amount: `prorate(price, committed days left, committed days)`, rounded once; taxes with
+  `charge_taxes` on the termination day. A billing run sees a termination only once its order
+  completed before the run (`load_products`), as for refunds.
+- The internal products view loads commitments too (it runs the core with the stored ABRs),
+  and its `commitment.earlyTerminationCharge` is `penalty(product, today)`.
+
 ## Open questions
 
 - **Changing `billCycleDay`** is issue #68. PATCH is a 409 today; the billing core assumes

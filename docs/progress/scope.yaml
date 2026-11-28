@@ -366,6 +366,7 @@ items:
   - {id: api.tmf678.hub.delete, area: api, stage: 5, method: DELETE, path: "/tmf-api/customerBillManagement/v5/hub/{hub_id}", title: "Unsubscribe from TMF678 events"}
   - {id: db.product, area: db, stage: 1, table: product, title: "Products (TMF637)"}
   - {id: db.product_offering_change, area: db, stage: 5, table: product_offering_change, title: "Offering changes (TMF622 modify items)"}
+  - {id: db.product_term, area: db, stage: 5, table: product_term, title: "Commitment terms (TMF637 productTerm): the term an add item took, its committed days and penalty price"}
   - {id: db.product_status_change, area: db, stage: 5, table: product_status_change, title: "Suspensions and resumptions (TMF622 modify items with product.status)"}
   - {id: db.applied_customer_billing_rate, area: db, stage: 1, table: applied_customer_billing_rate, title: "Charges and refunds - ABRs (TMF678)"}
   - {id: db.customer_bill, area: db, stage: 1, table: customer_bill, title: "Customer bills (TMF678)"}
@@ -527,6 +528,7 @@ items:
   - {id: ui.product, area: ui, stage: 5, title: "Product page: one product's overview, charges, usage and history (replaces the detail dialog)"}
   - {id: ui.product.header, area: ui, stage: 5, title: "Product page header: number, status, dates, billing account link"}
   - {id: ui.product.overview, area: ui, stage: 5, title: "Product page overview: price today, specification, number and SIM, device"}
+  - {id: ui.product.commitment, area: ui, stage: 5, title: "Product page: commitment term, its last day and the early-termination charge today"}
   - {id: ui.product.related, area: ui, stage: 5, title: "Product page: the plan of an add-on or the add-on packs of a plan"}
   - {id: ui.product.pendingChange, area: ui, stage: 5, title: "Product page: pending status, offering and E911 changes"}
   - {id: ui.product.charges, area: ui, stage: 5, title: "Product page charges: the product's applied rates, newest first"}
@@ -655,6 +657,7 @@ items:
   - {id: ui.addProduct.serviceAddress, area: ui, stage: 5, title: "Set service address from Add product after a serviceAddressRequired refusal: opens the card's service address dialog"}
   - {id: ui.addProduct.e911, area: ui, stage: 5, title: "E911 address group of a Wi-Fi calling offering in Add product: Same as service address by default, or a typed address sent as product.place (issue 384)"}
   - {id: ui.addProduct.topUpShortfall, area: ui, stage: 5, title: "Top up the shortfall from Add product: opens the Top-up form with the amount typed in"}
+  - {id: ui.addProduct.term, area: ui, stage: 5, title: "Add product: choose one of several commitment terms (itemTerm)"}
   - {id: ui.bills, area: ui, stage: 5, title: "Bills screen: bills and bill cycles tabs with state, account and billing date filters"}
   - {id: ui.wholesale, area: ui, stage: 5, title: "Wholesale invoice list with totals, discrepancies and margin"}
   - {id: ui.wholesale.import, area: ui, stage: 5, title: "Import a partner invoice from CSV"}

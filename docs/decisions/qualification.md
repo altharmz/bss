@@ -77,7 +77,8 @@ offering as an add item, together with the rest of `searchCriteria.product` (a d
 add-on pack's plan), or only `searchCriteria.productOffering` when one is named. An offering
 is listed when nothing stands against it except a missing input that a query cannot supply:
 `numberRequired`, `imsiRequired`, `serviceAddressRequired`, `e911AddressRequired`,
-`addOnParentRequired` (`NEEDS_INPUT`).
+`addOnParentRequired` and, since #430, `termRequired` (an offering with several commitment
+terms; [catalog.md](catalog.md#commitment-terms-2026-11-28-issue-430)) (`NEEDS_INPUT`).
 
 - **Known limit, recorded:** the engine checks prepaid funds only when nothing else stands
   against the order. A plan that needs a number is therefore listed whatever the balance; the

@@ -1019,6 +1019,38 @@ def test_add_and_delete_orders_as_the_ui_sends_them(api):
     assert TZ.key == "Europe/Moscow"  # the offsets above assume it
 
 
+def test_an_add_order_with_a_commitment_term_as_the_ui_sends_it(api):
+    """orderAdd() with a term chosen (AddProduct, SubscriberCard.test.tsx 'asks for one of
+    several commitment terms'): the add item's itemTerm names it (#430)."""
+    offering = apidata.sellable_offering(api)
+    terms = [
+        {"@type": "ProductOfferingTerm", "name": n, "duration": {"amount": a, "units": "months"}}
+        for n, a in (("12 months", 12), ("24 months", 24))
+    ]
+    assert api.patch(offering["href"], {"productOfferingTerm": terms}).status_code == 200
+    account = apidata.account(api)
+    api.clock.set(api.clock.now().replace(day=2))
+    added = api.post(
+        ORDER,
+        {
+            "@type": "ProductOrder",
+            "billingAccount": {"id": account["id"], "@type": "BillingAccountRef"},
+            "requestedStartDate": f"2026-10-06T12:00:00{OFFSET}",
+            "productOrderItem": [
+                {
+                    "@type": "ProductOrderItem",
+                    "id": "1",
+                    "action": "add",
+                    "productOffering": {"id": offering["id"], "@type": "ProductOfferingRef"},
+                    "itemTerm": [{"@type": "OrderTerm", "name": "24 months"}],
+                }
+            ],
+        },
+    )
+    assert added.status_code == 201 and added.json()["state"] == "completed", added.text
+    assert apidata.product_of(api, added.json())["productTerm"][0]["name"] == "24 months"
+
+
 def test_undo_deactivation_as_the_ui_sends_it(api):
     """undoDeactivation(): the product's termination order from TMF637, then a
     cancelProductOrder with only productOrder."""

@@ -50,5 +50,8 @@
   "simUnavailable",
   "startNotToday",
   "statusUnchanged",
+  "termNotOnPrepaid",
+  "termRequired",
+  "termUnknown",
   "terminationInPeriod"
 ]
