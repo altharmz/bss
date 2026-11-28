@@ -21,7 +21,7 @@ import {
 import { useResource } from '../api/useResource';
 import { useSetCrumbs, useSystemContext } from '../app/context';
 import { hrefOf, Link } from '../app/router';
-import { businessDate } from '../format/dates';
+import { businessDate, lastDay } from '../format/dates';
 import { accountLabel, shortId } from '../format/ids';
 import { formatAmount, toCents } from '../format/money';
 import { Amount } from '../ui/Amount';
@@ -392,6 +392,7 @@ function Overview({
     <div data-ui="ui.product.overview">
       <Panel title="Product">
         <KeyValue items={facts} />
+        {line?.commitment != null && <Commitment commitment={line.commitment} />}
         {line !== null && <PlanFacts product={line} />}
         {line !== null && account?.ratingType === 'prepaid' && <RenewalHistory product={line} />}
         {line?.pendingChanges.map((c) => (
@@ -680,5 +681,28 @@ function ProductHistory({ product, productId }: { product: InventoryProduct; pro
         </div>
       </Panel>
     </section>
+  );
+}
+
+/** The product's commitment term (issue 430): committed until its last day, the penalty
+ * price, and what ending the product today would cost - all from the server. */
+function Commitment({ commitment }: { commitment: NonNullable<AccountProduct['commitment']> }) {
+  const { amount, units } = commitment.duration;
+  const length = `${amount} ${amount === 1 ? units.replace(/s$/, '') : units}`;
+  const charge = commitment.earlyTerminationCharge;
+  return (
+    <p className="bss-secondary" data-ui="ui.product.commitment">
+      Commitment {commitment.name ?? length} ({length}) until {lastDay(commitment.endDate)}.{' '}
+      {charge !== null ? (
+        <>
+          Ending it today costs <Amount cents={toCents(charge.value)} currency={charge.unit} /> plus
+          tax.
+        </>
+      ) : commitment.penalty === null ? (
+        'An early end costs nothing.'
+      ) : (
+        'Ending it today costs nothing.'
+      )}
+    </p>
   );
 }

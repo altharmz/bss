@@ -24,8 +24,9 @@ DOCUMENTS = {
     "isCustomerVisible": True,
     "productSerialNumber": "SN-1",
     "productCharacteristic": [CHARACTERISTIC],
-    "productTerm": [{"@type": "ProductTerm", "name": "12 months commitment"}],
 }
+# productTerm is no stored document since #430: it chooses the offering's commitment term
+# (tests/orders/test_commitment_terms.py)
 
 
 def test_post_stores_the_name_and_the_documents(api, shop):

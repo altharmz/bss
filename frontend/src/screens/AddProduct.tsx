@@ -122,6 +122,8 @@ export function AddProductModal({
   const [simChoice, setSimChoice] = useState<'' | SimType>(draft?.simType ?? '');
   // optional: the device of a prepaid line, checked by the network when the order is placed
   const [imei, setImei] = useState(draft?.imei ?? '');
+  // the commitment term an offering with several needs named (issue 430); '' = none chosen
+  const [termName, setTermName] = useState('');
   const [uncertain, setUncertain] = useState(false);
   // the E911 address of a Wi-Fi calling line (#384): the service address by default (the
   // server copies it when none is sent), or one typed here
@@ -209,10 +211,15 @@ export function AddProductModal({
     (chosen.wifiCalling ?? requirement.data.wifiCalling) === 1;
   const sameAsService = e911Same && serviceAddress !== null;
   const typedE911 = asksE911 && !sameAsService;
+  const terms = chosen?.terms ?? [];
+  // one term applies by itself; of several, the operator names one (the server checks it)
+  const asksTerm = terms.length > 1;
+  const term = asksTerm && terms.some((t) => t.name === termName) ? termName : undefined;
   const chosenCharacteristics = {
     ...(simType ? { simType } : {}),
     ...(typedImei ? { imei: typedImei } : {}),
     ...(typedE911 ? { place: placeOf(e911) } : {}),
+    ...(term !== undefined ? { term } : {}),
   };
   const portingNumber = needsNumber && porting;
   const resources = [needsNumber && !porting && numberId, needsImsi && !simType && imsiId].filter(
@@ -223,7 +230,8 @@ export function AddProductModal({
     (!needsNumber || (porting ? portComplete : numberId !== '')) &&
     (!needsImsi || simType !== undefined || imsiId !== '') &&
     imeiError === null &&
-    (!typedE911 || e911Ready(e911));
+    (!typedE911 || e911Ready(e911)) &&
+    (!asksTerm || term !== undefined);
   const shortNow =
     account.ratingType === 'prepaid' &&
     start === today &&
@@ -522,6 +530,30 @@ export function AddProductModal({
               />
             )}
             <div className="bss-add-product-schedule">
+              {asksTerm && (
+                <Field label="Commitment" help="Ending the product earlier costs a penalty.">
+                  <SelectField
+                    aria-label="Commitment"
+                    data-ui="ui.addProduct.term"
+                    value={term ?? ''}
+                    onChange={(e) => setTermName(e.target.value)}
+                  >
+                    <option value="">Choose a commitment term</option>
+                    {terms
+                      .filter((t) => t.name !== null)
+                      .map((t) => (
+                        <option key={t.name} value={t.name ?? ''}>
+                          {t.label}
+                        </option>
+                      ))}
+                  </SelectField>
+                </Field>
+              )}
+              {terms.length === 1 && (
+                <p className="bss-secondary" data-ui="ui.addProduct.term">
+                  Commitment: {terms[0]?.label}. Ending the product earlier costs a penalty.
+                </p>
+              )}
               {needsNumber && (
                 <Field label="Number">
                   <SelectField

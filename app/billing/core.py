@@ -19,6 +19,12 @@ where the account is exempt from that tax type at midnight of the charge's first
 refund's line is the expected tax minus the charge's line, at the charge's rate - the
 same diff as the net, so the account's state at refund time never changes a past charge.
 
+Early termination (docs/decisions/catalog.md#commitment-terms-2026-11-28-issue-430): a
+product that ends before its commitment does is charged its penalty price x committed days
+left / committed days, rounded once, with the price's taxes - one `penalty` ABR covering
+the termination day, written by the first run on or after it. A cancelled or aborted
+product, or one without a penalty price, is charged nothing.
+
 Bills: a bill on cycle day D, for [D, next D), collects the unbilled ABRs whose run date is
 <= D. A run issues the bills for every cycle day after the last bill up to as_of, skipping
 those that would be empty. A bill's amount due includes the taxes of its ABRs.
@@ -210,9 +216,58 @@ def compute(state: BillingState, as_of: date, tz: ZoneInfo) -> BillingResult:
         return BillingResult(abrs=(), bills=())
     _check_stored(state, as_of)
     abrs = tuple(
-        abr for product in state.products for abr in _product_abrs(state, product, as_of, tz)
+        abr
+        for product in state.products
+        for abr in (
+            *_product_abrs(state, product, as_of, tz),
+            *_penalty_abr(state, product, as_of, tz),
+        )
     )
     return BillingResult(abrs=abrs, bills=_bills(state, as_of, abrs))
+
+
+def penalty(product: Product, ends: date) -> tuple[Price, Decimal] | None:
+    """The penalty price and net an end on `ends` (exclusive) costs, or None: no
+    commitment or penalty price, the commitment is over, or the product never started."""
+    commitment = product.commitment
+    if (
+        commitment is None
+        or commitment.penalty is None
+        or product.status in NOT_BILLABLE
+        or ends <= product.start_date
+        or ends >= commitment.period.end
+    ):
+        return None
+    left = (commitment.period.end - max(ends, commitment.period.start)).days
+    net = prorate(commitment.penalty.amount, left, commitment.period)
+    return (commitment.penalty, net) if net > 0 else None
+
+
+def _penalty_abr(state: BillingState, product: Product, as_of: date, tz: ZoneInfo) -> list[NewAbr]:
+    """The early-termination charge: expected once the termination day is <= as_of. A
+    stored one must be exactly it (a termination that took effect is never undone)."""
+    stored = [a for a in state.abrs if a.product_id == product.id and a.kind == "penalty"]
+    ends = product.termination_date
+    found = penalty(product, ends) if ends is not None and ends <= as_of else None
+    if len(stored) > 1:
+        raise InconsistentState(  # pragma: no cover - abr_penalty_once
+            f"product {product.id}: {len(stored)} penalty charges"
+        )
+    if found is None:
+        if stored:
+            raise InconsistentState(f"penalty {stored[0].id}: product {product.id} owes none")
+        return []
+    assert ends is not None
+    price, net = found
+    day = DateRange(ends, ends + timedelta(days=1))
+    if stored:
+        if stored[0].amount != net or stored[0].period != day:
+            raise InconsistentState(
+                f"penalty {stored[0].id} of {stored[0].amount} does not match {net} on {ends}"
+            )
+        return []
+    taxes = charge_taxes(net, price, state.account, ends, tz)
+    return [_new_abr(product, "penalty", net, state.account, day, price.offering_id, taxes=taxes)]
 
 
 def _check_stored(state: BillingState, as_of: date) -> None:
@@ -250,7 +305,7 @@ def _product_abrs(state: BillingState, product: Product, as_of: date, tz: ZoneIn
     account = state.account
     by_period: dict[date, list[StoredAbr]] = defaultdict(list)
     for abr in state.abrs:
-        if abr.product_id == product.id:
+        if abr.product_id == product.id and abr.kind in ("recurring", "refund"):
             if not abr.period.within(cycle_period(abr.period.start, account.bill_cycle_day)):
                 raise InconsistentState(f"ABR {abr.id} outside its monthly charge period")
             by_period[cycle_period(abr.period.start, account.bill_cycle_day).start].append(abr)

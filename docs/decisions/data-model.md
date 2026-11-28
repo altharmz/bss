@@ -40,7 +40,9 @@ Index: [README.md](README.md).
   identity (one fee per transfer), is positive and covers one day (`abr_fee_scope`,
   `abr_fee_amount`). `abr_one_per_start` and `abr_grant_identity` ignore null products
   (NULLs are distinct), which is right: a fee is unique by its action. Code that joins an
-  ABR to its product or offering must use a left join.
+  ABR to its product or offering must use a left join. A `penalty` rate (#430) is the early
+  end of a commitment: product and offering set, positive, one day, one per product
+  ([billing-core.md](billing-core.md#early-termination-penalty-2026-11-28-issue-430)).
 - **Half-open ranges everywhere.** `valid_for` is `tstzrange [start, end)`, NULL upper =
   open-ended (TMF TimePeriod without endDateTime). Billing periods are `daterange [start,
   end)`. `product.termination_date` is exclusive. Billability is driven by dates, not

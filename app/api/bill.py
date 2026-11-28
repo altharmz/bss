@@ -1,9 +1,10 @@
 """TMF678 Customer Bill Management v5: customerBill and appliedCustomerBillingRate.
 
 Only the billing run creates bills and ABRs (stage 3/4), so both lists are empty until
-then. `charge_type` maps to the spec's appliedBillingRateType: recurring and oneTime (a
-transfer fee, which has no product, so `product` is omitted) -> appliedBillingCharge,
-refund -> appliedBillingCredit.
+then. `charge_type` maps to the spec's appliedBillingRateType: recurring, oneTime (a
+transfer fee, which has no product, so `product` is omitted) and penalty (an early end of a
+commitment, docs/decisions/catalog.md#commitment-terms-2026-11-28-issue-430) ->
+appliedBillingCharge, refund -> appliedBillingCredit.
 
 A bill's state moves with its settlement (docs/archive/bill-lifecycle-design.md, section 6):
 the run issues it (new -> validated -> sent), allocations make it partiallyPaid or
@@ -66,6 +67,7 @@ PAYMENT_BASE = "/tmf-api/payment/v4"
 RATE_TYPE = {
     "recurring": "appliedBillingCharge",
     "oneTime": "appliedBillingCharge",
+    "penalty": "appliedBillingCharge",
     "refund": "appliedBillingCredit",
 }
 
@@ -293,6 +295,8 @@ def _rate_body(row: Row, account: Row, offering: Row) -> dict[str, Any]:
     period = row["period"]
     covered = f"{name}, {period.lower} - {period.upper - timedelta(days=1)}"
     description = f"refund of {covered}" if row["charge_type"] == "refund" else covered
+    if row["charge_type"] == "penalty":
+        description = f"early termination of {name}, ended on {period.lower}"
     if row.get("discount_price_id") is not None:
         # TMF678 has no price alteration on a rate: the tier is named in the description
         description += (

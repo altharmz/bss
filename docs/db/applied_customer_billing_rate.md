@@ -15,7 +15,7 @@ SID AppliedCustomerBillingRate, ABR (TMF678 appliedCustomerBillingRate): a recur
 | `updated_at` | `timestamp with time zone` | no | `now()` | Last change: the database's now(), maintained by the set_updated_at trigger. |
 | `product_id` | `uuid` | yes |  | The product billed; null exactly for a transfer fee (a oneTime rate of a balance action). |
 | `billing_account_id` | `uuid` | no |  |  |
-| `charge_type` | `charge_type` (enum, see [README](README.md#enums)) | no |  | recurring (TMF678 appliedBillingCharge, amount >= 0), refund (appliedBillingCredit, amount < 0) or oneTime (appliedBillingCharge: a transfer fee, or a product fee from a oneTime price; amount > 0, one day). |
+| `charge_type` | `charge_type` (enum, see [README](README.md#enums)) | no |  | recurring (TMF678 appliedBillingCharge, amount >= 0), refund (appliedBillingCredit, amount < 0), oneTime (appliedBillingCharge: a transfer fee, or a product fee from a oneTime price; amount > 0, one day) or penalty (appliedBillingCharge: an early end of a commitment; amount > 0, the termination day, one per product). |
 | `amount` | `numeric(12,2)` | no |  | numeric(12,2), exact (never float); TMF678 taxExcludedAmount: price x billable days / period days, rounded once half-even. Refunds are negative. |
 | `currency` | `character(3)` | no |  | ISO 4217 code, three upper-case letters. Always the account's currency (composite foreign key). |
 | `period` | `daterange` | no |  | TMF678 periodCoverage: daterange [start, end) of the days charged (or refunded), always inside one cycle period. |
@@ -56,6 +56,7 @@ SID AppliedCustomerBillingRate, ABR (TMF678 appliedCustomerBillingRate): a recur
 | `abr_fee_amount` | check | `CHECK (((NOT ((charge_type)::text = 'oneTime'::text)) OR ((amount > (0)::numeric) AND (refunds_rate_id IS NULL) AND (upper(period) = (lower(period) + 1)))))` |
 | `abr_fee_name` | check | `CHECK (((one_time_price_id IS NULL) = (charge_name IS NULL)))` |
 | `abr_fee_scope` | check | `CHECK ((((NOT ((charge_type)::text = 'oneTime'::text)) AND (product_id IS NOT NULL) AND (product_offering_id IS NOT NULL) AND (balance_action_id IS NULL) AND (one_time_price_id IS NULL)) OR (((charge_type)::text = 'oneTime'::text) AND (balance_action_id IS NOT NULL) AND (product_id IS NULL) AND (product_offering_id IS NULL) AND (one_time_price_id IS NULL)) OR (((charge_type)::text = 'oneTime'::text) AND (balance_action_id IS NULL) AND (product_id IS NOT NULL) AND (product_offering_id IS NOT NULL) AND (one_time_price_id IS NOT NULL))))` |
+| `abr_penalty_amount` | check | `CHECK (((NOT (charge_type = 'penalty'::charge_type)) OR ((amount > (0)::numeric) AND (refunds_rate_id IS NULL) AND (upper(period) = (lower(period) + 1)))))` |
 | `abr_recurring_amount` | check | `CHECK (((charge_type <> 'recurring'::charge_type) OR ((amount >= (0)::numeric) AND (refunds_rate_id IS NULL))))` |
 | `abr_refund_amount` | check | `CHECK (((charge_type <> 'refund'::charge_type) OR ((amount < (0)::numeric) AND (refunds_rate_id IS NOT NULL))))` |
 | `applied_customer_billing_rate_applied_tax_check` | check | `CHECK ((jsonb_typeof(applied_tax) = 'array'::text))` |
@@ -77,6 +78,7 @@ SID AppliedCustomerBillingRate, ABR (TMF678 appliedCustomerBillingRate): a recur
 | `abr_fee_once` | `CREATE UNIQUE INDEX abr_fee_once ON applied_customer_billing_rate USING btree (product_id, one_time_price_id, period, COALESCE(usage_command_id, '00000000-0000-0000-0000-000000000000'::uuid)) WHERE (one_time_price_id IS NOT NULL)` | no |
 | `abr_grant_identity` | `CREATE UNIQUE INDEX abr_grant_identity ON applied_customer_billing_rate USING btree (id, product_id, billing_account_id, billing_run_id, period, currency, amount, tax_amount, charge_type)` | yes |
 | `abr_one_per_start` | `CREATE UNIQUE INDEX abr_one_per_start ON applied_customer_billing_rate USING btree (product_id, charge_type, period, product_offering_id) WHERE (one_time_price_id IS NULL)` | no |
+| `abr_penalty_once` | `CREATE UNIQUE INDEX abr_penalty_once ON applied_customer_billing_rate USING btree (product_id) WHERE (charge_type = 'penalty'::charge_type)` | no |
 | `applied_customer_billing_rate_balance_action_id_key` | `CREATE UNIQUE INDEX applied_customer_billing_rate_balance_action_id_key ON applied_customer_billing_rate USING btree (balance_action_id)` | yes |
 | `applied_customer_billing_rate_billing_account_id_idx` | `CREATE INDEX applied_customer_billing_rate_billing_account_id_idx ON applied_customer_billing_rate USING btree (billing_account_id)` | no |
 | `applied_customer_billing_rate_billing_run_id_idx` | `CREATE INDEX applied_customer_billing_rate_billing_run_id_idx ON applied_customer_billing_rate USING btree (billing_run_id)` | no |

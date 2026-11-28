@@ -269,6 +269,7 @@ AREAS = {
         "product",
         "product_offering_change",
         "product_status_change",
+        "product_term",
         "subscriber_number",
         "number_assignment",
         "sim_batch",

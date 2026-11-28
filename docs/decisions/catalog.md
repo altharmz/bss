@@ -15,7 +15,9 @@ Part of [the last gaps](tmf-api.md#the-last-gaps-2026-10-18) (the human: "decide
 on TMF"). TMF620's `priceType` is free text whose description names `recurring`,
 `discount`, `allowance`, `penalty` as examples, with no arithmetic. So a price may be
 `discount`, `allowance` or `penalty` besides `recurring` and `oneTime`: stored, served,
-exported and imported like any price - **a record, never billed**. One exception since
+exported and imported like any price - **a record, never billed**. Since #430 a `penalty`
+price is billed when a product ends before its commitment term
+([Commitment terms](#commitment-terms-2026-11-28-issue-430)). One exception since
 issue #196: a `discount` with `unitOfMeasure {amount: N, units: "lines"}` on a plan offering is
 a multi-line tier and is billed ([prepaid.md](prepaid.md#multi-line-discounts-2026-11-16-issue-196));
 it takes the plan's `recurringChargePeriodType`. Billing charges
@@ -29,6 +31,58 @@ exists). Test: `tests/tmf/test_api_document_attributes.py`.
 `priceType: usage` is a price per block of its `unitOfMeasure` on a pay-as-you-go offering,
 rated by the usage worker: see [usage.md](usage.md#pay-as-you-go-rating-issue-191-epic-182).
 Unlike the alteration types it is **billed**.
+
+### Commitment terms (2026-11-28, issue #430)
+
+Slice 1 of #430 (TMF620 bundles, terms and discounts; bundles are #531, percentage
+discounts #532). Plan approved by the human on the issue (2026-11-28, "go"). Migration
+`0093`. Code: `app/ordering/terms.py`, `app/billing/core.py` (`penalty`, `_penalty_abr`).
+Tests: `tests/orders/test_commitment_terms.py`.
+
+- **A commitment term** is an offering `productOfferingTerm` whose `duration` is 1 or more
+  `days`, `weeks`, `months` or `years` (case-insensitive, singular allowed). On offering POST
+  and PATCH a term with a duration in other units, an amount below 1, or two commitment terms
+  with the same name are a 422. A term without a duration stays a record.
+- **Which term an add item takes:** the offering's only commitment term; of several, the one
+  the item's TMF622 `itemTerm` names by `name` (with the same `duration`, if sent) or, without
+  a name, by an equal `duration`. Refusals: `termRequired` (several, none named; a TMF679
+  query treats it as a missing input), `termUnknown` (more than one `itemTerm`, or one that
+  matches no commitment term, also on an offering without terms). `itemTerm` on other actions
+  stays a record. TMF637 POST `/product` chooses with `productTerm` (at most one entry; its
+  `name`/`duration` become the add item's `itemTerm`); PATCH `productTerm` is a 409.
+- **Postpaid only:** an add item that takes a term on a prepaid account is refused
+  (`termNotOnPrepaid`). **Deviation from the approved plan**, which let the penalty take a
+  prepaid balance negative: the billing run writes nothing for prepaid accounts
+  (`compute` returns early), prepaid charges are settled from funding sources in advance,
+  and nothing would collect the debt. A prepaid commitment can follow if wanted.
+- **`product_term`** (one per product, immutable, kept forever with the product): the term's
+  name, description and normalised duration, `commitment = [start date, start date +
+  duration)` (months and years keep the start's day, clamped to the month's end), and
+  `penalty_price_id`: the offering's `penalty` price in the account's currency valid at
+  midnight of the start date that applies to the term - one that names no term in its own
+  `productOfferingTerm`, or names this one. The snapshot is the contract: a later catalog
+  change does not reach it (a price that priced an ordered offering is frozen anyway).
+- **One penalty price per offering and currency at a time** (the existing price EXCLUDE
+  constraint): "12 months: 100, 24 months: 150" on one offering would need that constraint
+  widened by a term key - not in this slice. A penalty price scoped to some terms covers only
+  those; the proration already scales the fee with the term's length.
+- **The penalty:** a product that ends (`termination_date`, exclusive) after its start and
+  before `upper(commitment)` owes `penalty price x committed days left / committed days`,
+  rounded once half-even, with the price's taxes (exemptions on the termination day). Never
+  for a cancelled or aborted product, after the commitment, or without a penalty price.
+  Billing writes it as one `penalty` ABR (TMF678 `appliedBillingCharge`, description "early
+  termination of ...") covering the termination day, in the first run on or after that day;
+  it goes on the next bill ([billing-core.md](billing-core.md#early-termination-penalty-2026-11-28-issue-430)).
+  A delete order is cancellable only while its date is in the future, so a written penalty
+  is never undone. An offering change keeps the term; terms do not renew.
+- **TMF637 `productTerm`** is served from `product_term` (`name`, `description`, `duration
+  {amount, units}` with plural units, `validFor` = the commitment, `@type: ProductTerm`);
+  products from before #430 keep the document they were sent.
+- **UI and MCP:** Add product asks for a term when the offering has several
+  (`ui.addProduct.term`; one term is shown as a note) and sends `itemTerm [{name}]`; the
+  product page shows the commitment and what ending it today would cost
+  (`ui.product.commitment`, from the internal products view's `commitment`). MCP
+  `create_order` already takes `itemTerm`; its description says so.
 
 ### Catalog attributes (2026-10-18)
 
@@ -51,7 +105,9 @@ POST and PATCH and returned (`fields=` included). TMF620 has no gap lines left.
   version, externalIdentifier, unitOfMeasure, isBundle, percentage, popRelationship,
   bundledPopRelationship, prodSpecCharValueUse, productOfferingTerm, place, policy,
   pricingLogicAlgorithm and tax; a catalog's relatedParty. **Records only:** ordering
-  and billing ignore bundles, terms and `percentage`/`popRelationship` (discounts).
+  and billing ignore bundles (#531) and `percentage`/`popRelationship` (discounts, #532).
+  An offering's `productOfferingTerm` with a duration is a commitment since #430
+  ([Commitment terms](#commitment-terms-2026-11-28-issue-430)).
   **`tax` is applied by billing since slice 7** and is part of a price's charge below
   ([billing-core.md](billing-core.md#taxes-2026-10-18)). The lists are
   locked to the spec schemas (`test_every_spec_attribute_has_a_place`).

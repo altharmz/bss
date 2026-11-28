@@ -347,3 +347,22 @@ def update_product_offering_price(
     conn: psycopg.Connection, price_id: UUID, changes: dict[str, Any]
 ) -> Row:
     return update_by_id(conn, "product_offering_price", price_id, with_details(changes))
+
+
+def penalty_prices(
+    conn: psycopg.Connection, *, product_offering_id: UUID, currency: str, at: datetime
+) -> list[Row]:
+    """The offering's penalty prices in `currency` valid at `at` (at most one: the EXCLUDE
+    constraint forbids overlapping validity per type and currency)."""
+    if at.tzinfo is None:
+        raise ValueError("`at` must be timezone-aware")
+    return fetch_all(
+        conn,
+        """
+        SELECT * FROM product_offering_price
+        WHERE product_offering_id = %s AND price_type = 'penalty' AND currency = %s
+          AND valid_for @> %s::timestamptz
+        ORDER BY id
+        """,
+        (product_offering_id, currency, at),
+    )

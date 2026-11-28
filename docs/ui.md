@@ -376,6 +376,12 @@ Ledger v2 R10: an L Dialog identifies the subscriber, BA id and account mode. It
 
 The postpaid preview shows amount, period, billable days of period days, price, proration, the following full period, **Balance after unbilled charges and this one** (the account's `settlement` read as `unallocatedCredit − outstanding`, minus this charge; "—" while it loads or fails; also in the Resume and Change offering previews), when it is charged and billed, and a credit-limit warning that never blocks. Confirm places a TMF622 add order; a rejection shows its reasons. The copy follows the end-of-day rule: an order completed today is charged by the run of max(start, tomorrow).
 
+**Commitment** (`ui.addProduct.term`, #430): an offering with several commitment terms
+(TMF620 `productOfferingTerm` with a duration) asks for one; Add stays disabled until it is
+chosen and the add item carries `itemTerm [{name}]`. An offering with one term shows it as a
+note (the server applies it); refusals (`termRequired`, `termUnknown`, `termNotOnPrepaid`)
+show their mapped copy.
+
 On a **prepaid** account (`ui.addProduct.prepaidPreview`) the preview shows period, price, “paid in full in advance”, **Required now** (or **Required on {date}**), Available, Shortfall (only when > 0) and Ledger after (start today only). A shortfall with a start today adds the warning, disables the secondary Add action and makes **Top up {amount} {currency}…** (`ui.addProduct.topUpShortfall`) the primary; it closes this dialog and opens the card's Top-up form with the amount typed in. A future start only shows an information hint and leaves Add enabled because funds are checked on its start date. Save as draft stays available. Prepaid copy says Paid from the balance on <date> and omits the cycle day.
 API: `GET /tmf-api/productCatalogManagement/v5/productOffering?lifecycleStatus=Active&isSellable=true`,
 `GET .../productOfferingPrice?priceType=recurring`,
@@ -633,7 +639,9 @@ plan and add-ons; an ended product is not among them and shows no actions).
   (also the SIM swap), Number Transfer PIN, device, E911 address. Add-on purchase and top-up stay
   on the card: they need the account's balance.
 - **Overview** (`ui.product.overview`): price today, next charge, paid through (prepaid), specification,
-  ordered and created dates, the plan facts and renewal history (prepaid), pending changes
+  ordered and created dates, the commitment term (`ui.product.commitment`, #430: name and length,
+  the last committed day, what ending the product today costs before tax, from the products view's
+  `commitment`), the plan facts and renewal history (prepaid), pending changes
   (`ui.product.pendingChange`), the plan of an add-on or the add-on packs of a plan
   (`ui.product.related`), the numbers and SIM (`ui.products.resource`, digits linking to Numbers,
   #477), the device (`ui.products.device`) and the network commands.

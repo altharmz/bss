@@ -690,3 +690,43 @@ def live_add_ons(conn: psycopg.Connection, plan_id: UUID, day: date) -> list[Row
         " AND status NOT IN ('cancelled', 'aborted') ORDER BY start_date, created_at, id",
         (plan_id, day, day),
     )
+
+
+def create_term(
+    conn: psycopg.Connection,
+    product_id: UUID,
+    *,
+    name: str | None,
+    description: str | None,
+    duration_amount: int,
+    duration_units: str,
+    commitment: tuple[date, date],
+    penalty_price_id: UUID | None,
+) -> Row:
+    """The product's commitment (docs/decisions/catalog.md#commitment-terms-2026-11-28-issue-430):
+    `commitment` is [start, end), half-open. Written once, with the product."""
+    return returning(
+        conn,
+        """
+        INSERT INTO product_term (product_id, name, description, duration_amount,
+                                  duration_units, commitment, penalty_price_id)
+        VALUES (%s, %s, %s, %s, %s, daterange(%s, %s, '[)'), %s) RETURNING *
+        """,
+        (
+            product_id,
+            name,
+            description,
+            duration_amount,
+            duration_units,
+            *commitment,
+            penalty_price_id,
+        ),
+    )
+
+
+def terms_of(conn: psycopg.Connection, product_ids: list[UUID]) -> dict[UUID, Row]:
+    """The products' commitment terms by product id (a product without one is absent)."""
+    rows = fetch_all(
+        conn, "SELECT * FROM product_term WHERE product_id = ANY(%s)", (list(product_ids),)
+    )
+    return {row["product_id"]: row for row in rows}

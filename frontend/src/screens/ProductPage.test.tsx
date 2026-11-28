@@ -120,6 +120,26 @@ describe('product page', () => {
     expect(within(expectUi('ui.product')).queryByText(/Balance/)).toBeNull();
   });
 
+  it('shows the commitment term and what ending it today costs, from the server', async () => {
+    const commitment = {
+      name: '12 months',
+      duration: { amount: 12, units: 'months' },
+      startDate: '2026-09-01',
+      endDate: '2027-09-01',
+      penalty: usd(365),
+      earlyTerminationCharge: usd(300),
+    };
+    backend({
+      [`GET /internal/v1/billingAccount/${A1}/products`]: () => json([line(P1, { commitment })]),
+    });
+    open(`/products/${P1}`);
+    const shown = await screen.findByText(/Commitment 12 months/);
+    expect(expectUi('ui.product.commitment')).toBe(shown);
+    expect(shown.textContent?.replace(/\s+/g, ' ')).toBe(
+      'Commitment 12 months (12 months) until 2027-08-31. Ending it today costs 300.00USD plus tax.',
+    );
+  });
+
   it('shows "—" for a product without a number and no actions for an ended one', async () => {
     const ended = {
       ...inventory,

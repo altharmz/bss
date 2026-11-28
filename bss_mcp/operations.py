@@ -657,7 +657,9 @@ OPERATIONS: dict[str, Op] = {
         "Place an order - the only way to add (action add + productOffering) or end (action"
         " delete + product) a product. Processed at once: a business problem is stored as"
         " state rejected with productOrderErrorMessage (still 201); a malformed order is a"
-        " 4xx and stores nothing.",
+        " 4xx and stores nothing. An offering with several commitment terms"
+        " (productOfferingTerm) needs one named in the add item's itemTerm [{name}]; ending"
+        " a product before its commitment ends charges the penalty on the next bill.",
         body=OrderIn,
         idempotent=True,
         account_pin=True,

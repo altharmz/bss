@@ -50,6 +50,7 @@ from app.ordering import network as network_orders
 from app.ordering import numbers as number_orders
 from app.ordering import prepaid as prepaid_orders
 from app.ordering import security as security_orders
+from app.ordering import terms
 from app.ordering.states import item_transition, order_transition
 from app.repository import billing, catalog, orders, parties, prepaid_commands, products
 from app.repository._sql import Row
@@ -507,7 +508,9 @@ def _item_problems(
             return []
         return _modify_problems(conn, item, account, start, today, locked, quotes)
     if item.action == "add":
-        return _add_problems(conn, item, account, start, quotes)
+        return _add_problems(conn, item, account, start, quotes) or _term_problems(
+            conn, item, account
+        )
     if item.action == "noChange":
         return _unchanged_problems(item, account, locked)
     return _delete_problems(conn, item, account, start, today, locked)
@@ -715,6 +718,56 @@ def _add_problems(
     return problems
 
 
+def _term_problems(
+    conn: psycopg.Connection, item: ItemRequest, account: Row
+) -> list[tuple[str, str]]:
+    """The commitment term an add item takes (app/ordering/terms.py): named by its
+    itemTerm, or the offering's only one. Prepaid lines have none: their charges are paid
+    in advance and nothing would collect a penalty."""
+    offering = catalog.get_product_offering(conn, item.product_offering_id)
+    assert offering is not None  # checked before the order was stored
+    term, problem = terms.choose(offering["details"], item.details)
+    if problem is not None:
+        return [problem]
+    if term is not None and account["rating_type"] == "prepaid":
+        return [("termNotOnPrepaid", "a commitment term is for postpaid accounts")]
+    return []
+
+
+def _create_term(conn: psycopg.Connection, item: ItemRequest, product: Row, currency: str) -> None:
+    """Snapshot the term the item took (validated by _term_problems) and the offering's
+    penalty price valid at the product's start that applies to it."""
+    offering = catalog.get_product_offering(conn, item.product_offering_id)
+    assert offering is not None
+    term, _ = terms.choose(offering["details"], item.details)
+    if term is None:
+        return
+    start = product["start_date"]
+    penalty = next(
+        (
+            p
+            for p in catalog.penalty_prices(
+                conn,
+                product_offering_id=offering["id"],
+                currency=currency,
+                at=_midnight(start),
+            )
+            if p["amount"] and terms.applies(p["details"], term)
+        ),
+        None,
+    )
+    products.create_term(
+        conn,
+        product["id"],
+        name=term.name,
+        description=term.description,
+        duration_amount=term.amount,
+        duration_units=term.unit,
+        commitment=(start, term.end(start)),
+        penalty_price_id=None if penalty is None else penalty["id"],
+    )
+
+
 def _price_gap(conn: psycopg.Connection, price: Row) -> datetime | None:
     """Where the chain of recurring prices that starts with `price` (the one valid at the
     product's start) runs out, or None if it is gapless and ends open-ended.
@@ -814,6 +867,7 @@ def _execute(
 ) -> None:
     state = order_transition(order["state"], "inProgress")
     orders.set_order_state(conn, order["id"], state)
+    currency = parties.get_billing_account(conn, order["billing_account_id"])["currency"]
     for item in request.items:
         row = rows[item.item_id]
         progress = item_transition(row["state"], "inProgress")
@@ -834,6 +888,7 @@ def _execute(
                 new=new_product,
             )
             orders.set_order_item_product(conn, row["id"], product["id"])
+            _create_term(conn, item, product, currency)
             number_orders.execute(conn, item, product["id"], row["id"], start, now)
             device_orders.execute(conn, item, product["id"], row["id"], now)
             e911_orders.execute(conn, item, product["id"])
