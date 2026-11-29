@@ -497,6 +497,19 @@
   flex-direction: column;
   gap: 14px;
 }
+.bss-add-product-qualification {
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+  margin-top: 16px;
+}
+.bss-add-product-qualification [aria-live] {
+  width: 100%;
+}
+.bss-add-product-qualification ul {
+  margin: 4px 0 0;
+  padding-inline-start: 16px;
+}
 .bss-add-product-charge {
   display: flex;
   flex-direction: column;

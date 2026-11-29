@@ -1,6 +1,8 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
+import { QUALIFICATION_CHECK } from '../api/bss';
 import { json, pending, tmfError, type Handler } from '../test/fetch';
+import { pickOption } from '../test/combobox';
 import { expectUi } from '../test/expectUi';
 import { accountBody } from '../test/fixtures';
 import {
@@ -155,7 +157,7 @@ const type = (dialog: HTMLElement, label: string, value: string) =>
 
 function posts(fetchMock: ReturnType<typeof backend>['fetchMock']) {
   return fetchMock.mock.calls
-    .filter(([, init]) => init?.method === 'POST')
+    .filter(([url, init]) => url === ORDERS && init?.method === 'POST')
     .map(([, init]) => ({
       body: JSON.parse(String(init?.body)) as { productOrderItem: Record<string, unknown>[] },
       pin: (init?.headers as Record<string, string> | undefined)?.['X-Account-Pin'],
@@ -198,8 +200,32 @@ describe('E911 address in Add product', () => {
     expect(body?.productOrderItem[0]).not.toHaveProperty('product');
   });
 
-  it('sends a typed address as product.place of the add item', async () => {
-    const { fetchMock } = addBackend([SERVICE], { [`POST ${ORDERS}`]: COMPLETED });
+  it('qualifies the same number, SIM, IMEI and typed E911 address that it orders', async () => {
+    const numberId = '10000000-0000-4000-8000-000000000001';
+    const imei = '356938035643809';
+    const { fetchMock } = addBackend([SERVICE], {
+      [SPEC]: () =>
+        json({
+          ...spec([1, 0]),
+          resourceSpecification: [{ id: 'msisdn' }, { id: 'imsi' }],
+        }),
+      'GET /tmf-api/resourceInventory/v5/resource?resourceSpecification.id=msisdn&administrativeState=unlocked&allocationStatus=available&offset=0&limit=50':
+        () => json([{ id: numberId, value: '12025550123' }], { total: 1 }),
+      'GET /tmf-api/resourceInventory/v5/resource?resourceSpecification.id=imsi&administrativeState=unlocked&allocationStatus=available&offset=0&limit=50':
+        () => json([], { total: 0 }),
+      [`GET ${INTERNAL}/firstCharge?productOffering.id=${O2}&startDate=2026-10-02`]: () =>
+        json(FUNDED),
+      [`POST ${QUALIFICATION_CHECK}`]: () =>
+        json(
+          {
+            checkProductOfferingQualificationItem: [
+              { id: '1', qualificationItemResult: 'qualified' },
+            ],
+          },
+          { status: 201 },
+        ),
+      [`POST ${ORDERS}`]: COMPLETED,
+    });
     const dialog = await chooseOffering();
     const group = await waitFor(() => expectUi('ui.addProduct.e911'));
     fireEvent.click(within(group).getByLabelText('Same as service address'));
@@ -213,6 +239,58 @@ describe('E911 address in Add product', () => {
     type(group, 'City', 'Springfield');
     fireEvent.change(within(group).getByLabelText('State'), { target: { value: 'OR' } });
     type(group, 'ZIP code', '97403');
+    const picker = within(dialog).getByRole('combobox', { name: 'Subscriber number' });
+    await waitFor(() => expect(picker).toHaveProperty('disabled', false));
+    pickOption(picker, '12025550123');
+    type(dialog, 'Start date', '2026-10-02');
+    fireEvent.change(within(dialog).getByLabelText('SIM'), { target: { value: 'esim' } });
+    type(dialog, 'Device IMEI', imei);
+    const qualification = await within(dialog).findByRole('region', {
+      name: 'Product qualification',
+    });
+    expect(await within(qualification).findByText('Qualified')).toBeTruthy();
+    expect(expectUi('ui.addProduct.qualification')).toBe(qualification);
+    expect(posts(fetchMock)).toHaveLength(0);
+
+    const product = {
+      '@type': 'ProductRefOrValue',
+      realizingResource: [
+        { id: numberId, '@type': 'ResourceRef', '@referredType': 'LogicalResource' },
+      ],
+      productCharacteristic: [
+        { '@type': 'StringCharacteristic', name: 'simType', valueType: 'string', value: 'esim' },
+        { '@type': 'StringCharacteristic', name: 'imei', valueType: 'string', value: imei },
+      ],
+      place: [
+        {
+          '@type': 'RelatedPlaceRefOrValue',
+          role: 'e911Address',
+          place: { '@type': 'GeographicAddress', ...OFFICE },
+        },
+      ],
+    };
+    const offering = { id: O2, '@type': 'ProductOfferingRef' };
+    const [, check] = fetchMock.mock.calls.find(([url]) => url === QUALIFICATION_CHECK) ?? [];
+    expect(check?.method).toBe('POST');
+    expect(check?.headers).toMatchObject({ 'Content-Type': 'application/json' });
+    expect(JSON.parse(String(check?.body))).toEqual({
+      '@type': 'CheckProductOfferingQualification',
+      provideResultReason: true,
+      checkProductOfferingQualificationItem: [
+        {
+          '@type': 'CheckProductOfferingQualificationItem',
+          id: '1',
+          action: 'add',
+          productOffering: offering,
+          expectedActivationDate: '2026-10-02T12:00:00+03:00',
+          product: {
+            ...product,
+            '@type': 'Product',
+            billingAccount: { id: A, '@type': 'BillingAccountRef' },
+          },
+        },
+      ],
+    });
     const add = within(dialog).getByRole('button', { name: 'Add Wi-Fi Talk' }) as HTMLButtonElement;
     await waitFor(() => expect(add.disabled).toBe(false));
     fireEvent.click(add);
@@ -224,17 +302,8 @@ describe('E911 address in Add product', () => {
       '@type': 'ProductOrderItem',
       id: '1',
       action: 'add',
-      productOffering: { id: O2, '@type': 'ProductOfferingRef' },
-      product: {
-        '@type': 'ProductRefOrValue',
-        place: [
-          {
-            '@type': 'RelatedPlaceRefOrValue',
-            role: 'e911Address',
-            place: { '@type': 'GeographicAddress', ...OFFICE },
-          },
-        ],
-      },
+      productOffering: offering,
+      product,
     });
   });
 
