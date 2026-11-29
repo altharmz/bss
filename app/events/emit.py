@@ -20,6 +20,7 @@ import psycopg
 
 from app.events.types import EVENT_TYPES, V4_APIS
 from app.repository import events as repo
+from app.selfcare_principal import request_principal
 
 # Nothing from app.api at import time: the API modules import this one, and importing
 # the app.api package loads all of them (app/api/__init__.py).
@@ -60,6 +61,12 @@ def _store(conn: psycopg.Connection, api: str, event_type: str, resource: str, b
     if event_type not in EVENT_TYPES[api]:
         raise ValueError(f"{api} has no {event_type}")  # a typo, not a runtime condition
     event_id = uuid.uuid4()
+    payload = envelope(api, event_type, resource, body, event_id, at)
+    if principal := request_principal.get():
+        if api in V4_APIS:
+            payload["description"] = f"Requested by {principal}"
+        else:
+            payload["source"] = {"id": principal, "@type": "EntityRef"}
     repo.store(
         conn,
         event_id=event_id,
@@ -68,7 +75,7 @@ def _store(conn: psycopg.Connection, api: str, event_type: str, resource: str, b
         resource=resource,
         resource_id=str(body["id"]),
         occurred_at=at,
-        payload=envelope(api, event_type, resource, body, event_id, at),
+        payload=payload,
     )
 
 

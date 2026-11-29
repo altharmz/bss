@@ -2,11 +2,14 @@
 they sent, and the PIN check of a contact or address change."""
 
 from dataclasses import dataclass, field
+from datetime import datetime
 from typing import Any
 from uuid import UUID
 
 from fastapi import Request
+from psycopg import Connection
 
+from app import selfcare_principal as selfcare
 from app.api.common import operator_of
 from app.api.deps import Tx
 from app.notify import recipients
@@ -48,6 +51,39 @@ def actor_of(request: Request) -> guard.Actor:
         operator_of(request) or "unknown",
         getattr(request.state, "role", None),
         pin.strip() if pin else None,
+    )
+
+
+def audit_selfcare_write(
+    conn: Connection,
+    request: Request,
+    resource_id: str,
+    now: datetime,
+    *,
+    customer_id: UUID | None = None,
+    billing_account_id: UUID | None = None,
+) -> None:
+    if selfcare.request_principal.get() != selfcare.PRINCIPAL:
+        return
+    detail = {
+        "method": request.method,
+        "route": request.scope["route"].path,
+        "resourceId": resource_id,
+        "requestId": request.state.request_id,
+    }
+    if login_id := getattr(request.state, "customer_login_id", None):
+        detail["customerLoginId"] = login_id
+    repo.record(
+        conn,
+        now=now,
+        operator=selfcare.PRINCIPAL,
+        role=selfcare.ROLE,
+        action="selfcare_tmf_write",
+        outcome="done",
+        verification="none",
+        customer_id=customer_id,
+        billing_account_id=billing_account_id,
+        detail=detail,
     )
 
 

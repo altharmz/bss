@@ -31,6 +31,7 @@ from app.api.common import (
 )
 from app.api.deps import ClockDep, JsonBody, MergePatchBody, Tx
 from app.api.errors import bad_request, conflict, not_found, unprocessable
+from app.api.guards import audit_selfcare_write
 from app.api.tmfjson import TmfJSONResponse
 from app.events import emit
 from app.repository import parties
@@ -196,6 +197,14 @@ def create_payment_method(
             now=now,
         )
         new = method_body(conn, row)
+        audit_selfcare_write(
+            conn,
+            request,
+            new["id"],
+            now,
+            customer_id=account["customer_id"],
+            billing_account_id=account["id"],
+        )
     return created(listing.select_fields(new, fields))
 
 
@@ -263,6 +272,9 @@ def delete_payment_method(method_id: str, request: Request, tx: Tx, clock: Clock
         if repo.active(conn, uid, lock=True) is None:
             raise not_found(RESOURCE, method_id)
         remove_card(conn, found, clock.now())
+        audit_selfcare_write(
+            conn, request, str(uid), clock.now(), billing_account_id=found["billing_account_id"]
+        )
     return Response(status_code=204)
 
 

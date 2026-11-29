@@ -32,7 +32,7 @@ from app.api.common import (
 from app.api.deletes import delete_row, refuse_if_referenced
 from app.api.deps import ClockDep, JsonBody, MergePatchBody, Tx
 from app.api.errors import conflict, not_found, unprocessable
-from app.api.guards import authorize_contact
+from app.api.guards import audit_selfcare_write, authorize_contact
 from app.api.party import party_href, party_name
 from app.api.tmfjson import TmfJSONResponse
 from app.events import emit
@@ -181,6 +181,7 @@ def create_customer(body: JsonBody, request: Request, tx: Tx, clock: ClockDep) -
         new = customer_body(conn, with_meta(conn, "customer", row, data))
         check_server_set(server_set, new)
         emit.created(conn, API, "customer", new, at=clock.now())
+        audit_selfcare_write(conn, request, new["id"], clock.now(), customer_id=row["id"])
     return created(listing.select_fields(new, fields))
 
 

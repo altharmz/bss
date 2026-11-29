@@ -8,7 +8,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 class Settings(BaseSettings):
     """All configuration comes from the environment - no config files."""
 
-    model_config = SettingsConfigDict(env_file=None, extra="ignore")
+    model_config = SettingsConfigDict(env_file=None, extra="ignore", hide_input_in_errors=True)
 
     # Unset means prod: the safe reading (make seed refuses it, the worker's clock override
     # needs an explicit "test"). compose sets it everywhere: dev locally, staging on the VPS.
@@ -178,6 +178,7 @@ class Settings(BaseSettings):
     # Separate credentials: smoke can only read; MCP cannot access user/session APIs.
     bss_service_secret: str = ""
     bss_smoke_secret: str = ""
+    bss_selfcare_secret: str = ""
 
     @field_validator("bss_max_in_flight", mode="before")
     @classmethod
@@ -187,6 +188,11 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def _derived_defaults(self) -> "Settings":
+        if self.bss_selfcare_secret and self.bss_selfcare_secret in (
+            self.bss_service_secret,
+            self.bss_smoke_secret,
+        ):
+            raise ValueError("the self-care credential must differ from MCP and smoke")
         if self.bss_max_in_flight is None:
             self.bss_max_in_flight = self.db_pool_size
         return self
