@@ -73,6 +73,18 @@ Both: `GET` list and by id, `POST`, `PATCH` (the four PATCH formats), `/hub` (TM
 A client may choose the `id` on POST (a UUID), and `@baseType`/`@schemaLocation` are kept,
 as on every resource (tmf-api.md, "Nothing dropped or rewritten").
 
+### External self-care (#536)
+
+The `selfcare` principal can create tickets for the signed-in customer. The external
+self-care app checks customer ownership, and BSS checks that the related entities belong
+to the ticket's customer. Ticket updates and hub operations require a different credential.
+
+Operators can identify self-care tickets in the customer's audit history by the
+`ticket_opened` entry's operator `selfcare` and its ticket ID. This records the
+authenticated creator independently of the ticket's channel. The same transaction records
+`selfcare_tmf_write` with the ticket ID and the customer login ID when supplied. The TMF621
+Create event identifies `selfcare` as its source.
+
 ## Link to the audit log
 
 Both directions. A case or an interaction can reference an `account_audit` entry (the action

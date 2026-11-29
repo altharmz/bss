@@ -33,6 +33,7 @@ _CREATE = (
     ("TMF666", "billingAccount"),
     ("TMF670", "paymentMethod"),
     ("TMF622", "productOrder"),
+    ("TMF621", "troubleTicket"),
 )
 OPERATIONS = frozenset(
     {
