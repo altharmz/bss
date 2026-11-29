@@ -1693,8 +1693,9 @@ describe('prepaid first-charge preview in Add product', () => {
     fireEvent.click(within(form).getByRole('button', { name: 'Cash' }));
     fireEvent.click(within(form).getByRole('button', { name: /^Top up [\d,]+\.\d{2} USD$/ }));
     await screen.findByRole('status');
-    const sent = fetchMock.mock.calls.find(([, init]) => init?.method === 'POST');
-    expect(String(sent?.[0])).toBe(`${PREPAY}/topupBalance`);
+    const sent = fetchMock.mock.calls.find(
+      ([url, init]) => url === `${PREPAY}/topupBalance` && init?.method === 'POST',
+    );
     expect(String(sent?.[1]?.body)).toBe(
       '{"@type":"TopupBalance","amount":{"amount":1250.50,"units":"USD"},"usageType":"monetary",' +
         `"bucket":{"id":"${BUCKET}"},"partyAccount":{"id":"${A}","@referredType":"BillingAccount"},` +
@@ -1840,7 +1841,9 @@ describe('prepaid first-charge preview in Add product', () => {
     expect(
       await screen.findByText(/could not confirm the device works: device not in the database/),
     ).toBeTruthy();
-    const post = fetchMock.mock.calls.find(([, init]) => init?.method === 'POST');
+    const post = fetchMock.mock.calls.find(
+      ([url, init]) => url === ORDERS && init?.method === 'POST',
+    );
     const body = JSON.parse(String(post?.[1]?.body));
     expect(body.productOrderItem[0].product).toEqual({
       '@type': 'ProductRefOrValue',

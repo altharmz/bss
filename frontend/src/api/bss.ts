@@ -34,6 +34,7 @@ import type { components as T629 } from './generated/tmf629';
 import type { components as T637 } from './generated/tmf637';
 import type { components as T666 } from './generated/tmf666';
 import type { components as T678 } from './generated/tmf678';
+import type { components as T679 } from './generated/tmf679';
 
 export const PATHS = {
   accounts: '/tmf-api/accountManagement/v5/billingAccount',
@@ -2082,6 +2083,59 @@ export async function orderAdd(
     draftKey !== undefined ? { 'Idempotency-Key': draftKey } : {},
   );
   return outcome(order);
+}
+
+export const QUALIFICATION_CHECK =
+  '/tmf-api/productOfferingQualification/v5/checkProductOfferingQualification';
+
+type Qualification = T679['schemas']['CheckProductOfferingQualification'];
+export type QualificationItem = T679['schemas']['CheckProductOfferingQualificationItem'];
+
+/** The TMF679 check uses the same product data and start date as the add order. */
+export function addQualificationBody(
+  accountId: string,
+  offeringId: string,
+  startDate: string,
+  timeZone: string,
+  resources: string[] | undefined,
+  chosen: AddCharacteristics,
+): string {
+  const { id, action, productOffering, product } = addItem(offeringId, resources, '1', chosen);
+  return JSON.stringify({
+    '@type': 'CheckProductOfferingQualification',
+    provideResultReason: true,
+    checkProductOfferingQualificationItem: [
+      {
+        '@type': 'CheckProductOfferingQualificationItem',
+        id,
+        action,
+        productOffering,
+        expectedActivationDate: requestedDate(startDate, timeZone),
+        product: {
+          ...product,
+          '@type': 'Product',
+          billingAccount: { id: accountId, '@type': 'BillingAccountRef' },
+        },
+      },
+    ],
+  });
+}
+
+export async function checkAddQualification(
+  body: string,
+  signal: AbortSignal,
+): Promise<QualificationItem[]> {
+  const response = await request('POST', QUALIFICATION_CHECK, {
+    body,
+    headers: { 'Content-Type': 'application/json' },
+    signal,
+  });
+  const answer = (await response.json()) as Qualification;
+  const items = answer.checkProductOfferingQualificationItem;
+  if (!items?.length || items.some((item) => !item.qualificationItemResult)) {
+    throw new Error('The API sent no qualification result');
+  }
+  return items;
 }
 
 /** Buy an add-on for a plan product (TMF622 add item with a `productRelationship` of type
