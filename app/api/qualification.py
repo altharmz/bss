@@ -442,6 +442,7 @@ def create_qualification_check(
             for index, (item_id, item) in enumerate(zip(ids, items, strict=True))
         ),
         requested_start=_start(items),
+        assign_pool_numbers=True,
     )
     now, today = clock.now(), clock.today()
     with tx() as conn:

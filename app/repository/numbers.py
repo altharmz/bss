@@ -16,6 +16,24 @@ def get(conn, uid, *, lock=False):
     return select_by_id(conn, "subscriber_number", uid, lock="update" if lock else None)
 
 
+def pick_pool_number(conn, start, quarantine_days, *, exclude=()):
+    """Lock the oldest eligible MSISDN from the pool, skipping locked rows."""
+    return fetch_one(
+        conn,
+        """SELECT n.* FROM subscriber_number n
+        WHERE n.resource_specification_id = 'msisdn' AND n.origin = 'pool'
+          AND n.administrative_state = 'unlocked' AND NOT (n.id = ANY(%(exclude)s))
+          AND NOT EXISTS (
+            SELECT 1 FROM number_assignment a
+            WHERE a.subscriber_number_id = n.id AND a.cancelled_at IS NULL
+              AND NOT isempty(a.valid_for)
+              AND (upper_inf(a.valid_for) OR upper(a.valid_for) > %(start)s
+                OR a.released_on + GREATEST(%(days)s, a.aging_days) > %(start)s))
+        ORDER BY n.created_at, n.value, n.id LIMIT 1 FOR UPDATE SKIP LOCKED""",
+        {"start": start, "days": quarantine_days, "exclude": list(exclude)},
+    )
+
+
 def states(conn, uid, today, quarantine_days):
     row = fetch_one(
         conn,

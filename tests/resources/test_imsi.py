@@ -283,7 +283,7 @@ def test_msisdn_and_imsi_change_in_one_item(api, shop):
     "case,code",
     [
         ("no-imsi", "imsiRequired"),
-        ("no-msisdn", "numberRequired"),
+        ("no-msisdn", "numberUnavailable"),
         ("unknown", "imsiUnavailable"),
         ("locked", "imsiUnavailable"),
         ("busy", "imsiUnavailable"),

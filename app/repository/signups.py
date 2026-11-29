@@ -203,22 +203,3 @@ def check_temporary(
         " attempted_at = %s, next_attempt_at = %s WHERE id = %s RETURNING *",
         (attempts, error, now, now + wait, uid),
     )
-
-
-def pool_number(conn: psycopg.Connection, today, quarantine_days: int) -> Row | None:
-    """The oldest unlocked pool number with no claim today or later and out of quarantine,
-    locked (SKIP LOCKED: two signups never take the same one)."""
-    return fetch_one(
-        conn,
-        """SELECT n.* FROM subscriber_number n
-        WHERE n.resource_specification_id = 'msisdn' AND n.origin = 'pool'
-          AND n.administrative_state = 'unlocked'
-          AND NOT EXISTS (
-            SELECT 1 FROM number_assignment a
-            WHERE a.subscriber_number_id = n.id AND a.cancelled_at IS NULL
-              AND NOT isempty(a.valid_for)
-              AND (upper_inf(a.valid_for) OR upper(a.valid_for) > %(today)s
-                OR a.released_on + GREATEST(%(days)s, a.aging_days) > %(today)s))
-        ORDER BY n.created_at, n.value LIMIT 1 FOR UPDATE SKIP LOCKED""",
-        {"today": today, "days": quarantine_days},
-    )

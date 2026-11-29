@@ -485,6 +485,7 @@ def _stored_request(conn: psycopg.Connection, order: Row) -> OrderRequest:
             for item in items
         ),
         requested_start=order["requested_start_date"],
+        assign_pool_numbers=True,
     )
 
 
@@ -814,6 +815,7 @@ def create_order(body: JsonBody, request: Request, tx: Tx, clock: ClockDep) -> T
         draft=data.requested_initial_state == "draft",
         details=merge_documents({}, documents) or None,
         actor=actor_of(request),
+        assign_pool_numbers=True,
     )
     key = request.headers.get("idempotency-key")
     if key is not None:

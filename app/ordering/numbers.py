@@ -1,11 +1,13 @@
 """Order-owned effective-dated MSISDN claims. Caller locks products before numbers."""
 
+from dataclasses import replace
 from uuid import UUID
 
 from app.config import settings
 from app.events import emit
 from app.repository import catalog, ports
 from app.repository import lifecycle as lifecycle_repo
+from app.repository import numbers as number_stock
 from app.repository import sims as sim_stock
 from app.repository._sql import fetch_all, fetch_one
 
@@ -468,6 +470,40 @@ def pick_sims(conn, request):
         product = item.details.setdefault("product", {})
         product["realizingResource"] = [*refs, reference]
     return problems
+
+
+def pick_pool_numbers(conn, request, locked, start):
+    """Fill omitted MSISDNs and keep the selected rows locked through order execution."""
+    excluded = {
+        uid for item in request.items for ref in references(item) or [] if (uid := _uuid(ref))
+    }
+    items, problems = [], []
+    for item in request.items:
+        refs = references(item) or []
+        items.append(item)
+        if item.action != "add" or any(
+            locked.get(_uuid(ref), {}).get("resource_specification_id") != "imsi" for ref in refs
+        ):
+            continue
+        if not requirements(conn, item.product_offering_id)["msisdn"]:
+            continue
+        while row := number_stock.pick_pool_number(
+            conn, start, settings.msisdn_quarantine_days, exclude=excluded
+        ):
+            uid = row["id"]
+            excluded.add(uid)
+            # A claim may commit between the stock query's snapshot and its row lock.
+            if not unavailable(conn, uid, start, None):
+                break
+        if row is None:
+            problems.append((item.item_id, "numberUnavailable", "no number is free in the pool"))
+            continue
+        locked[uid] = row
+        reference = {"id": str(uid), "@type": "ResourceRef", "@referredType": "LogicalResource"}
+        details = item.details or {}
+        product = {**details.get("product", {}), "realizingResource": [*refs, reference]}
+        items[-1] = replace(item, details={**details, "product": product})
+    return replace(request, items=tuple(items)), problems
 
 
 def changes(conn, item, product, start):

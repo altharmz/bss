@@ -38,6 +38,24 @@ real adapter may make it asynchronous. A carrier failure is 503. A crash between
 answer and the commit leaks the numbers on the carrier side; a real integration should reserve
 with an idempotency key (a later issue, #203).
 
+### Automatic pool assignment on add orders (issue #524)
+
+A TMF622 `add` item for an offering whose specification requires `msisdn` asks for a
+pool number by omitting the MSISDN from `product.realizingResource`. It may omit the
+whole list or supply an IMSI separately. An explicit MSISDN or an unrecognized reference
+follows the existing reference validation. A draft picks its number when submitted.
+
+The order takes the oldest unlocked pool MSISDN across all area codes. It must be free of
+overlapping claims and out of quarantine at the order's effective start. The order excludes
+numbers explicitly requested by its other items and numbers already picked for its items.
+It skips rows locked by other transactions and holds the selected row through order
+acceptance and assignment. The accepted item's `product.realizingResource` includes the
+selected number. If stock is unavailable, the order is stored as `rejected` with
+`numberUnavailable` on the affected item, and no number is assigned.
+
+A TMF679 qualification check uses the same rule in its dry run. The qualification query
+continues to list offerings that require the caller to supply a resource input.
+
 ## Port-in (the design gate)
 
 1. `POST /port/in {number, carrierAccountNumber, transferPin, billingZip, firstName, lastName}`

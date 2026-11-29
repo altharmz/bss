@@ -37,6 +37,7 @@ from app.integrations.notify import adapter as sender
 from app.ordering import numbers as number_orders
 from app.ordering.process import ItemRequest, OrderRefused, OrderRequest, place_order
 from app.repository import notifications as messages
+from app.repository import numbers as number_stock
 from app.repository import orders
 from app.repository import payment_commands as commands
 from app.repository import signups as repo
@@ -178,7 +179,7 @@ def _order(conn: psycopg.Connection, uid: UUID, now: datetime, tz) -> UUID | Non
     needs = number_orders.requirements(conn, offering_id)
     product: dict = {"@type": "ProductRefOrValue"}
     if needs["msisdn"]:
-        number = repo.pool_number(conn, today, settings.msisdn_quarantine_days)
+        number = number_stock.pick_pool_number(conn, today, settings.msisdn_quarantine_days)
         if number is None:
             return _fail(conn, uid, now, "numberUnavailable", "no number is free in the pool")
         product["realizingResource"] = [
