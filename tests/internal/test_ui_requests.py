@@ -3153,15 +3153,13 @@ def test_ui_card_requests(api, db_conn):
             "@type": "tokenizedCard",
             "name": "Work",
             "account": [{"id": account["id"], "@referredType": "BillingAccount"}],
-            "brand": "visa",
-            "lastFourDigits": "4242",
-            "expirationDate": "2031-01-01T00:00:00Z",
-            "token": "tok_stub_0d3c5a52-1111-4222-8333-444455556666",
+            "token": "tok_visa_0d3c5a52-1111-4222-8333-444455556666",
         },
     )
     assert created.status_code == 201, created.text
     card = created.json()
     assert card["isPreferred"] is True
+    assert (card["brand"], card["lastFourDigits"]) == ("visa", "4242")  # from the gateway
     assert "token" not in card
     assert api.patch(f"{methods}/{card['id']}", {"isPreferred": True}).status_code == 200
     topup = api.post_raw(

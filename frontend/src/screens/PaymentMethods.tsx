@@ -1,6 +1,5 @@
 import { useRef, useState } from 'react';
 import {
-  CARD_BRANDS,
   createCard,
   loadAutoTopup,
   loadCards,
@@ -11,9 +10,11 @@ import {
   saveAutoTopup,
   stubToken,
   submitCardTopup,
+  TEST_CARDS,
   type AutoTopup,
   type PaymentCommand,
   type SavedCard,
+  type TestCard,
 } from '../api/cards';
 import type { Account } from '../api/bss';
 import { explain } from '../api/client';
@@ -40,8 +41,8 @@ import { uncertain, useSubmissionKey } from './submissionKey';
 
 // Saved cards, "Top up by card" and the auto top-up rule of a billing account
 // (docs/decisions/payments.md). A card number is never entered or sent: a card is saved with
-// a stub token, brand, last four digits and expiry. A card top-up only queues a charge; the
-// balance changes when the gateway confirms.
+// a stub token of a test card; the gateway tells its brand, last four digits and expiry. A
+// card top-up only queues a charge; the balance changes when the gateway confirms.
 
 const STATE_LABEL: Record<PaymentCommand['state'], string> = {
   pending: 'Pending',
@@ -244,46 +245,22 @@ function AddCardDialog({
   onSaved: (card: SavedCard) => void;
 }) {
   const [name, setName] = useState('');
-  const [brand, setBrand] = useState<string>(CARD_BRANDS[0]);
-  const [digits, setDigits] = useState('');
-  const [month, setMonth] = useState('');
-  const [year, setYear] = useState('');
+  const [testCard, setTestCard] = useState<TestCard>(TEST_CARDS[0].token);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const saving = useRef(false);
   const token = useRef<string | null>(null);
 
-  const m = Number(month);
-  const y = Number(year);
-  const valid =
-    name.trim() !== '' &&
-    /^\d{4}$/.test(digits) &&
-    /^\d{1,2}$/.test(month) &&
-    m >= 1 &&
-    m <= 12 &&
-    /^\d{4}$/.test(year) &&
-    y >= 2000;
+  const valid = name.trim() !== '';
 
   async function submit() {
     if (!valid || saving.current) return;
     saving.current = true;
     setBusy(true);
     setProblem(null);
-    token.current ??= stubToken();
+    token.current ??= stubToken(testCard);
     try {
-      onSaved(
-        await createCard(
-          {
-            accountId: account.id,
-            name: name.trim(),
-            brand,
-            lastFourDigits: digits,
-            month: m,
-            year: y,
-          },
-          token.current,
-        ),
-      );
+      onSaved(await createCard({ accountId: account.id, name: name.trim() }, token.current));
     } catch (error) {
       setProblem(explain(error));
       // a refusal makes the next try a new card; an unknown outcome reuses the token (409
@@ -329,49 +306,27 @@ function AddCardDialog({
     >
       <fieldset className="bss-form" disabled={busy}>
         <Note tone="info">
-          Admin entry saves a stub token. A card number or security code is never entered or sent.
+          Admin entry saves the stub token of a test card; the gateway tells its brand, last four
+          digits and expiry. A card number or security code is never entered or sent.
         </Note>
         <Field label="Name">
           <TextInput aria-label="Name" value={name} onChange={(e) => setName(e.target.value)} />
         </Field>
-        <Field label="Brand">
-          <SelectField aria-label="Brand" value={brand} onChange={(e) => setBrand(e.target.value)}>
-            {CARD_BRANDS.map((b) => (
-              <option key={b} value={b}>
-                {b}
+        <Field label="Test card">
+          <SelectField
+            aria-label="Test card"
+            value={testCard}
+            onChange={(e) => {
+              setTestCard(e.target.value as TestCard);
+              token.current = null; // another card is another token
+            }}
+          >
+            {TEST_CARDS.map((c) => (
+              <option key={c.token} value={c.token}>
+                {c.label}
               </option>
             ))}
           </SelectField>
-        </Field>
-        <Field label="Last four digits">
-          <TextInput
-            aria-label="Last four digits"
-            mono
-            inputMode="numeric"
-            maxLength={4}
-            value={digits}
-            onChange={(e) => setDigits(e.target.value)}
-          />
-        </Field>
-        <Field label="Expiry month (1-12)">
-          <TextInput
-            aria-label="Expiry month"
-            mono
-            inputMode="numeric"
-            maxLength={2}
-            value={month}
-            onChange={(e) => setMonth(e.target.value)}
-          />
-        </Field>
-        <Field label="Expiry year">
-          <TextInput
-            aria-label="Expiry year"
-            mono
-            inputMode="numeric"
-            maxLength={4}
-            value={year}
-            onChange={(e) => setYear(e.target.value)}
-          />
         </Field>
       </fieldset>
     </Dialog>

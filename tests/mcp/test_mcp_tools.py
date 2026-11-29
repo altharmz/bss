@@ -1119,7 +1119,7 @@ def test_every_write_tool_reaches_the_app(api, mcp, world, monkeypatch, db_conn)
                 "@type": "tokenizedCard",
                 "name": "Spare card",
                 "account": [{"id": paying}],
-                "token": "tok_spare",
+                "token": "tok_mastercard",
             }
         },
     )

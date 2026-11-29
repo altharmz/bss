@@ -14,9 +14,7 @@ def card_body(acc, token="tok_visa", **over):
         "@type": "tokenizedCard",
         "name": "Personal Visa",
         "account": [{"id": acc["id"], "@referredType": "BillingAccount"}],
-        "brand": "visa",
-        "lastFourDigits": "4242",
-        "token": token,
+        "token": token,  # the gateway tells the brand, last four and expiry (#523)
         **over,
     }
 

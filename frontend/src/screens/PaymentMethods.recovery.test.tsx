@@ -80,17 +80,14 @@ const escape = () => fireEvent.keyDown(window, { key: 'Escape' });
 
 async function fillCard(dialog: HTMLElement) {
   fireEvent.change(within(dialog).getByLabelText('Name'), { target: { value: 'Work' } });
-  fireEvent.change(within(dialog).getByLabelText('Brand'), { target: { value: 'mastercard' } });
-  fireEvent.change(within(dialog).getByLabelText('Last four digits'), {
-    target: { value: '5555' },
+  fireEvent.change(within(dialog).getByLabelText('Test card'), {
+    target: { value: 'tok_mastercard' },
   });
-  fireEvent.change(within(dialog).getByLabelText('Expiry month'), { target: { value: '3' } });
-  fireEvent.change(within(dialog).getByLabelText('Expiry year'), { target: { value: '2031' } });
 }
 
 describe('Add card: refused, uncertain and cancelled', () => {
   it('keeps the input after a refusal and sends a new token on the next try', async () => {
-    let answer = () => refused(422, 'the card has expired');
+    let answer = () => refused(422, 'the gateway did not accept the card');
     const { fetchMock } = stubFetch({
       [LIST]: () => json([]),
       [`GET ${AUTO}`]: () => json(RULE),
@@ -101,20 +98,18 @@ describe('Add card: refused, uncertain and cancelled', () => {
     const dialog = screen.getByRole('dialog', { name: 'Add card' });
     await fillCard(dialog);
     fireEvent.click(within(dialog).getByRole('button', { name: 'Save card' }));
-    expect(await problem(dialog)).toBe('Refused. the card has expired');
+    expect(await problem(dialog)).toBe('Refused. the gateway did not accept the card');
     // what the operator typed is still there
     expect(within(dialog).getByLabelText('Name')).toHaveProperty('value', 'Work');
-    expect(within(dialog).getByLabelText('Brand')).toHaveProperty('value', 'mastercard');
+    expect(within(dialog).getByLabelText('Test card')).toHaveProperty('value', 'tok_mastercard');
     answer = () => json(card(CARD1, 'Work', true), { status: 201 });
     fireEvent.click(within(dialog).getByRole('button', { name: 'Save card' }));
     await screen.findByText('Work saved');
     const [first, second] = sent(fetchMock, 'POST', METHODS);
-    expect(first).toMatchObject({
-      brand: 'mastercard',
-      lastFourDigits: '5555',
-      expirationDate: '2031-04-01T00:00:00Z',
-    });
-    // a refusal makes the next try a new card
+    expect(first?.token).toMatch(/^tok_mastercard_/);
+    expect(first).not.toHaveProperty('lastFourDigits');
+    // a refusal makes the next try a new token for the card
+    expect(second?.token).toMatch(/^tok_mastercard_/);
     expect(second?.token).not.toBe(first?.token);
     expect(screen.queryByRole('dialog')).toBeNull();
   });
@@ -137,6 +132,28 @@ describe('Add card: refused, uncertain and cancelled', () => {
     await within(dialog).findByText('this card is already saved');
     const [first, second] = sent(fetchMock, 'POST', METHODS);
     expect(second?.token).toBe(first?.token);
+  });
+
+  it('sends a new token when another test card is picked after an unknown outcome', async () => {
+    const { fetchMock } = stubFetch({
+      [LIST]: () => json([]),
+      [`GET ${AUTO}`]: () => json(RULE),
+      [`POST ${METHODS}`]: () => refused(500, 'gateway timeout'),
+    });
+    show();
+    fireEvent.click(await screen.findByRole('button', { name: 'Add card' }));
+    const dialog = screen.getByRole('dialog', { name: 'Add card' });
+    await fillCard(dialog);
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save card' }));
+    expect(await problem(dialog)).toContain('gateway timeout');
+    fireEvent.change(within(dialog).getByLabelText('Test card'), {
+      target: { value: 'tok_visa' },
+    });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save card' }));
+    await waitFor(() => expect(sent(fetchMock, 'POST', METHODS)).toHaveLength(2));
+    const [first, second] = sent(fetchMock, 'POST', METHODS);
+    expect(first?.token).toMatch(/^tok_mastercard_/);
+    expect(second?.token).toMatch(/^tok_visa_/);
   });
 
   it('closes on Cancel and on Escape without sending, but not while saving', async () => {

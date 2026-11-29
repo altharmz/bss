@@ -2,8 +2,10 @@
 
 Test values (the card token): `tok_decline` is declined, `tok_fail` fails temporarily
 until `recover()` is called for it; any other token succeeds. Saving a card from a token alone
-(`card`, self-care) knows only the documented test tokens of `CARDS`: `tok_visa`,
-`tok_mastercard`, `tok_decline` and `tok_fail`; any other token is rejected. The answer to a key is
+(`card`: TMF670 and self-care) knows only the documented test tokens of `CARDS`: `tok_visa`,
+`tok_mastercard`, `tok_decline` and `tok_fail`; any other token is rejected. A test token
+followed by `_` and any suffix (`tok_visa_7f3a`) is another token for the same test card, as a
+real gateway issues a new token each time a card is entered (#523). The answer to a key is
 remembered, so a repeated key gets the first answer and counts as one charge in `charges`.
 The result of a charge is available from `result`; the BSS reads it on the worker's next
 wake-up after the charge was submitted.
@@ -24,6 +26,11 @@ CARDS = {
 }
 
 
+def base_token(token: str) -> str:
+    """The documented test token a token stands for (itself when it has no known prefix)."""
+    return next((known for known in CARDS if token.startswith(f"{known}_")), token)
+
+
 class StubPayment:
     def __init__(self) -> None:
         self.charges: dict[str, tuple[str, Decimal, str]] = {}
@@ -41,22 +48,22 @@ class StubPayment:
         self.recovered.add(token)
 
     def card(self, token: str) -> Card:
-        if token not in CARDS:
+        if base_token(token) not in CARDS:
             raise CardRejected("stub: unknown test token")
-        return CARDS[token]
+        return CARDS[base_token(token)]
 
     def charge(self, key: str, token: str, amount: Decimal, currency: str) -> None:
         self.attempts.append(key)
         if key in self.charges:
             return
-        if token == FAIL_TOKEN and token not in self.recovered:
+        if base_token(token) == FAIL_TOKEN and token not in self.recovered:
             raise PaymentTemporary(f"stub: the gateway is unavailable for {token}")
         self.charges[key] = (token, amount, currency)
 
     def result(self, key: str) -> ChargeResult | None:
         if key not in self.charges:
             return None
-        if self.charges[key][0] == DECLINE_TOKEN:
+        if base_token(self.charges[key][0]) == DECLINE_TOKEN:
             return ChargeResult("declined", reason="card_declined: the card was declined")
         return ChargeResult("succeeded", gateway_ref=f"stub_ch_{key}")
 

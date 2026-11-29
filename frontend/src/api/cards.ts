@@ -54,28 +54,26 @@ export async function loadCards(accountId: string, signal: AbortSignal): Promise
   return rows.map(card);
 }
 
-export const CARD_BRANDS = ['visa', 'mastercard', 'mir', 'amex', 'other'] as const;
+/** The stub gateway's test cards (app/integrations/payment/stub.py): the gateway, not the
+ * operator, tells a card's brand, last four digits and expiry (#523). */
+export const TEST_CARDS = [
+  { token: 'tok_visa', label: 'Visa test card (4242)' },
+  { token: 'tok_mastercard', label: 'Mastercard test card (4444)' },
+  { token: 'tok_decline', label: 'Declined test card (0002)' },
+  { token: 'tok_fail', label: 'Temporarily failing test card (0341)' },
+] as const;
+
+export type TestCard = (typeof TEST_CARDS)[number]['token'];
 
 export interface NewCard {
   accountId: string;
   name: string;
-  brand: string;
-  lastFourDigits: string;
-  /** Expiry month, 1-12, and four-digit year. */
-  month: number;
-  year: number;
 }
 
-/** A card is valid through the end of its month: the stored instant is the start of the next. */
-export function expiryInstant(month: number, year: number): string {
-  const next = month === 12 ? [year + 1, 1] : [year, month + 1];
-  return `${String(next[0]).padStart(4, '0')}-${String(next[1]).padStart(2, '0')}-01T00:00:00Z`;
-}
-
-/** The stub token stands in for the gateway's client-side form: letters and a UUID, never a
- * card number (the API refuses digits-only tokens by shape). */
-export function stubToken(): string {
-  return `tok_stub_${newIdempotencyKey()}`;
+/** The stub token stands in for the gateway's client-side form: a test card's token and a
+ * UUID (a new token for the same test card), never a card number. */
+export function stubToken(testCard: TestCard): string {
+  return `${testCard}_${newIdempotencyKey()}`;
 }
 
 export async function createCard(input: NewCard, token: string): Promise<SavedCard> {
@@ -84,9 +82,6 @@ export async function createCard(input: NewCard, token: string): Promise<SavedCa
       '@type': 'tokenizedCard',
       name: input.name,
       account: [{ id: input.accountId, '@referredType': 'BillingAccount' }],
-      brand: input.brand,
-      lastFourDigits: input.lastFourDigits,
-      expirationDate: expiryInstant(input.month, input.year),
       token,
     }),
   );
