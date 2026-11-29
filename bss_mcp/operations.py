@@ -1076,10 +1076,12 @@ OPERATIONS: dict[str, Op] = {
     ),
     "get_payment_method": Op("One saved card.", query=FIELDS),
     "create_payment_method": Op(
-        "Save a card as a gateway token (@type tokenizedCard, account, token, brand,"
-        " lastFourDigits, expirationDate). A card number or security code is a 400; use a"
-        " stub token such as tok_test (tok_decline is declined, tok_fail errors). The first"
-        " card of an account becomes its default.",
+        "Save a card as a gateway token (@type tokenizedCard, name, account, token): the"
+        " gateway fills the brand, last four digits and expiry; sent ones that differ are a"
+        " 422 (cardMismatch), a token it rejects is a 422 (cardRejected). A card number or"
+        " security code is a 400. Stub tokens: tok_visa, tok_mastercard, tok_decline"
+        " (declined), tok_fail (errors), each optionally with a _suffix for a new token of"
+        " the same card. The first card of an account becomes its default.",
         body=PaymentMethodCreate,
     ),
     "patch_payment_method": Op(

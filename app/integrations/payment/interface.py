@@ -52,8 +52,8 @@ class ChargeResult:
 
 class PaymentAdapter(Protocol):
     def card(self, token: str) -> Card:
-        """The card behind a token (self-care saves a card from the token alone); raises
-        CardRejected for a token the gateway does not accept."""
+        """The card behind a token (TMF670 and self-care save a card from the token alone);
+        raises CardRejected for a token the gateway does not accept."""
         ...
 
     def charge(self, key: str, token: str, amount: Decimal, currency: str) -> None: ...

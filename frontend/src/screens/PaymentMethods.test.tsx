@@ -92,7 +92,7 @@ describe('Payment methods', () => {
     await screen.findByText(/in progress/);
   });
 
-  it('adds a card with a stub token and never a card number', async () => {
+  it('adds a test card by its stub token alone and never a card number', async () => {
     const { fetchMock } = stubFetch({
       [LIST]: () => json([], { total: 0 }),
       [`GET ${AUTO}`]: () => json(RULE_OFF),
@@ -103,20 +103,16 @@ describe('Payment methods', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Add card' }));
     expectUi('ui.subscriber.paymentMethods.add');
     fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Work' } });
-    fireEvent.change(screen.getByLabelText('Last four digits'), { target: { value: '4242' } });
-    fireEvent.change(screen.getByLabelText('Expiry month'), { target: { value: '12' } });
-    fireEvent.change(screen.getByLabelText('Expiry year'), { target: { value: '2030' } });
+    fireEvent.change(screen.getByLabelText('Test card'), { target: { value: 'tok_visa' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save card' }));
     await waitFor(() => expect(bodyOf(fetchMock, 'POST')).toBeTruthy());
     const sent = JSON.parse(String(bodyOf(fetchMock, 'POST'))) as Record<string, unknown>;
+    // the gateway tells the brand, last four digits and expiry (#523)
     expect(sent).toEqual({
       '@type': 'tokenizedCard',
       name: 'Work',
       account: [{ id: A, '@referredType': 'BillingAccount' }],
-      brand: 'visa',
-      lastFourDigits: '4242',
-      expirationDate: '2031-01-01T00:00:00Z',
-      token: expect.stringMatching(/^tok_stub_/),
+      token: expect.stringMatching(/^tok_visa_[0-9a-f-]{36}$/),
     });
   });
 

@@ -2,7 +2,7 @@
 
 Every TMF670 response is checked against the vendored schema by the `api` client."""
 
-from datetime import timedelta
+from datetime import datetime, timedelta
 from decimal import Decimal as D
 from uuid import UUID, uuid4
 
@@ -10,7 +10,7 @@ import pytest
 from pydantic import ValidationError
 
 from app.config import Settings
-from app.integrations.payment import adapter
+from app.integrations.payment import Card, CardRejected, PaymentTemporary, adapter
 from app.repository import funding, parties, payment_methods
 from tests import apidata
 from tests.builders.prepaid.api_topup import prepaid
@@ -53,7 +53,7 @@ def test_add_list_default_and_delete_a_card(api, db_conn):
     first = save(api, acc)
     assert first["isPreferred"] is True and first["lastFourDigits"] == "4242"
     assert "token" not in first and first["account"][0]["id"] == acc["id"]
-    second = save(api, acc, "tok_mc", name="Work card", brand="mastercard")
+    second = save(api, acc, "tok_mastercard", name="Work card")
     assert second["isPreferred"] is False
     listed = api.get(f"{METHODS}?account.id={acc['id']}").json()
     assert {m["id"] for m in listed} == {first["id"], second["id"]}
@@ -117,6 +117,68 @@ def test_card_write_rules(api, db_conn):
     assert api.post(METHODS, card_body(acc)).status_code == 409  # the same token twice
     assert api.patch(f"{METHODS}/{card['id']}", {"token": "tok_x"}).status_code == 400
     assert api.patch(f"{METHODS}/{card['id']}", {"brand": "amex"}).status_code == 400
+
+
+def test_the_gateway_fills_the_card_from_the_token_alone(api, db_conn):
+    """#523: brand, last four and expiry come from the gateway's card(token), never the
+    caller; a token the gateway does not know saves nothing."""
+    _, acc = prepaid(api, db_conn)
+    visa = save(api, acc)
+    assert (visa["brand"], visa["lastFourDigits"]) == ("visa", "4242")
+    assert "expirationDate" not in visa  # the stub's test cards never expire
+    declined = save(api, acc, "tok_decline", name="Declined")
+    assert (declined["brand"], declined["lastFourDigits"]) == ("visa", "0002")
+    again = save(api, acc, "tok_visa_second", name="Same card, new token")
+    assert (again["brand"], again["lastFourDigits"]) == ("visa", "4242")
+    for token in ("tok_unknown", "tok_visa2", "pm_123"):
+        refused = api.post(METHODS, card_body(acc, token))
+        assert refused.status_code == 422, refused.text
+        assert refused.json()["code"] == "cardRejected"
+        assert "did not accept the card" in refused.json()["message"]
+    stored = db_conn.execute(
+        "SELECT gateway_token, brand, last_four, expiration_date FROM payment_method"
+    ).fetchall()
+    assert set(stored) == {
+        ("tok_visa", "visa", "4242", None),
+        ("tok_decline", "visa", "0002", None),
+        ("tok_visa_second", "visa", "4242", None),
+    }
+
+
+@pytest.mark.parametrize(
+    ("over", "field"),
+    [
+        ({"brand": "mastercard"}, "brand"),
+        ({"lastFourDigits": "1111"}, "lastFourDigits"),
+        ({"expirationDate": "2031-01-01T00:00:00Z"}, "expirationDate"),
+    ],
+)
+def test_card_fields_that_differ_from_the_gateway_are_refused(api, db_conn, over, field):
+    _, acc = prepaid(api, db_conn)
+    refused = api.post(METHODS, card_body(acc, "tok_decline", **over))
+    assert refused.status_code == 422, refused.text
+    assert refused.json()["code"] == "cardMismatch"
+    assert refused.json()["message"].startswith(f"{field} differs from the gateway's card")
+    assert db_conn.execute("SELECT count(*) FROM payment_method").fetchone() == (0,)
+
+
+def test_card_fields_that_match_the_gateway_are_accepted(api, db_conn):
+    _, acc = prepaid(api, db_conn)
+    card = save(api, acc, "tok_mastercard", brand="MasterCard", lastFourDigits="4444")
+    assert (card["brand"], card["lastFourDigits"]) == ("mastercard", "4444")
+
+
+def test_the_gateway_expiry_is_saved_and_an_expired_card_refused(api, db_conn, monkeypatch):
+    _, acc = prepaid(api, db_conn)
+    now = api.clock.now()
+    later = now + timedelta(days=400)
+    cards = {"tok_new": Card("visa", "1881", later), "tok_old": Card("visa", "1117", now)}
+    monkeypatch.setattr(adapter(), "card", lambda token: cards[token])
+    card = save(api, acc, "tok_new", expirationDate=later.isoformat())
+    assert datetime.fromisoformat(card["expirationDate"]) == later
+    expired = api.post(METHODS, card_body(acc, "tok_old"))
+    assert expired.status_code == 422, expired.text
+    assert expired.json()["message"] == "the card has expired (expiry from the gateway)"
 
 
 def test_card_refusals_name_the_missing_account_card_or_null(api, db_conn):
@@ -396,6 +458,19 @@ def test_the_stub_remembers_the_first_answer_and_refunds():
     assert stub.result("nope") is None
     assert stub.refund("r1", "stub_ch_k1", D("5.00")) == stub.refund("r1", "stub_ch_k1", D("5.00"))
     assert len(stub.refunds) == 1
+
+
+def test_a_suffixed_test_token_is_the_same_test_card():
+    """#523: `tok_visa_<x>` is another token for the Visa test card (cards, declines and
+    temporary failures alike); `tok_visa2` is not."""
+    stub = adapter()
+    assert stub.card("tok_decline_7f3a") == stub.card("tok_decline")
+    with pytest.raises(CardRejected):
+        stub.card("tok_visa2")
+    stub.charge("k2", "tok_decline_7f3a", D("5.00"), "USD")
+    assert stub.result("k2").status == "declined"
+    with pytest.raises(PaymentTemporary):
+        stub.charge("k3", "tok_fail_1", D("5.00"), "USD")
 
 
 def test_payment_commands_can_be_listed_and_read(api, db_conn):

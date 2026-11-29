@@ -10,8 +10,8 @@ are created by the human. The design was approved on the issue; the UI is issue 
 ## No card number, ever (PCI)
 
 The BSS holds only a **gateway token**, brand, last four digits and expiry. Tokens come from
-the gateway's client-side form (a future self-care app); the admin UI and tests use stub
-tokens. A card number or security code is a 400: `cardNumber`, `number`, `pan`, `cvv`,
+the gateway's client-side form (the self-care app); the admin UI and tests use stub tokens.
+The brand, digits and expiry are the gateway's answer for the token (#523). A card number or security code is a 400: `cardNumber`, `number`, `pan`, `cvv`,
 `cvc`, `cvv2`, `securityCode` and `nameOnCard` are refused by name, and so is a token that
 looks like a card number (13 to 23 digits, spaces or dashes). The token is stored in
 `payment_method.gateway_token` and never returned by any API.
@@ -22,8 +22,26 @@ looks like a card number (13 to 23 digits, spaces or dashes). The token is store
 v5 release; v4.0.0 is vendored from `tmforum-apis/TMF670_PaymentMethods`. Only
 `tokenizedCard` exists (another `@type` is 422). Attributes: `name`, `description`,
 `isPreferred`, `account[]` (exactly one billing account), `brand`, `cardType`,
-`lastFourDigits`, `expirationDate` (past: 422), `token` (create only); `status` and
-`statusDate` are read-only (400). `tokenType`, `issuer`, `validFor`, `relatedParty`,
+`lastFourDigits`, `expirationDate`, `token` (create only); `status` and `statusDate` are
+read-only (400).
+
+- **The gateway tells the card (#523).** A create needs only `@type`, `name`, `account` and
+  `token`: the brand, last four digits and expiry are the gateway's answer to `card(token)`,
+  never the caller's, so neither an operator nor the external self-care app (which has no
+  gateway adapter, #428) can claim them. A token the gateway rejects is 422 `cardRejected`
+  and saves nothing; an expiry in the past (from the gateway) is 422. `brand`,
+  `lastFourDigits` and `expirationDate` may still be sent, but each must equal the gateway's
+  answer (brand ignoring case, expiry as the same instant): a different value, or a value the
+  gateway does not tell, is 422 `cardMismatch`. Refused rather than ignored: a caller that
+  believes it saved another card is told at once instead of finding a different card listed.
+  `cardType` still comes from the caller (the gateway's `Card` does not carry it).
+- **Stub test tokens.** The stub knows `tok_visa` (visa 4242), `tok_mastercard` (4444),
+  `tok_decline` (visa 0002, declined on charge) and `tok_fail` (visa 0341, fails temporarily)
+  and rejects any other token. A test token plus `_` and any suffix (`tok_visa_7f3a…`) is a
+  new token for the same test card, as a real gateway issues one per entry; the admin UI's
+  "Add card" picks a test card and sends such a token, so the same test card can be saved
+  more than once and an unknown outcome is retried with the same token (409 then says it
+  was saved). `tokenType`, `issuer`, `validFor`, `relatedParty`,
 `relatedPlace` and `authorizationCode` are not implemented (400, like any unknown
 attribute: the spec's other payment method types are out of scope). The same token twice on
 an account is 409.
@@ -50,8 +68,8 @@ Kind `refund` exists in the table and the adapter has `refund(key, gateway_ref, 
 but nothing creates or sends a refund command in this slice (adapter only).
 
 The adapter contract: `card(token)` tells the card behind a token (brand, last four, expiry;
-`CardRejected` for a token the gateway does not accept), so self-care saves a card from the
-token alone (#376, [self-care.md](self-care.md#the-self-care-api-376)); `charge(key, token, amount, currency)` only submits (raises
+`CardRejected` for a token the gateway does not accept), so TMF670 and self-care save a card from the
+token alone (#523, #376, [self-care.md](self-care.md#the-self-care-api-376)); `charge(key, token, amount, currency)` only submits (raises
 `PaymentDeclined` for an immediate refusal, `PaymentTemporary` when the answer is unknown);
 `result(key)` returns `succeeded`, `declined` (with a reason) or `None` while undecided. A
 real gateway also pushes the result to a webhook that records the same result.

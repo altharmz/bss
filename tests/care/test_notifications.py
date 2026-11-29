@@ -210,7 +210,7 @@ def test_a_declined_card_tells_the_customer_with_the_reason(api, db_conn):
     run(db_conn, api, 2)
     declined = of_event(api, "card_declined")
     assert len(declined) == 1 and declined[0]["messageType"] == "SMS"
-    assert "4242" in declined[0]["content"] and "card_declined" in declined[0]["content"]
+    assert "0002" in declined[0]["content"] and "card_declined" in declined[0]["content"]
     run(db_conn, api, 2)
     assert len(of_event(api, "card_declined")) == 1
     assert fetched(db_conn, api.clock.now(), "card_declines") == []

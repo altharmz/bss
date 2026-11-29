@@ -153,7 +153,7 @@ def test_payment_method_list(api, monkeypatch):
     accounts = [apidata.account(api, name=f"Cards {i}") for i in range(2)]
     expected = {}
     for index in range(100):
-        method = save(api, accounts[index % 2], token=f"tok_{index}", name=f"Card {index}")
+        method = save(api, accounts[index % 2], token=f"tok_visa_{index}", name=f"Card {index}")
         expected[method["id"]] = method
     one = statements(api, monkeypatch, f"{METHODS}?limit=1")
     hundred = statements(api, monkeypatch, f"{METHODS}?limit=100")

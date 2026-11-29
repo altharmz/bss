@@ -1,10 +1,12 @@
 """TMF670 Payment Method Management v4: a saved card as a gateway token (tokenizedCard).
 
 The BSS never receives a card number: the card is tokenized by the gateway's client-side
-form and only the token, brand, last four digits and expiry arrive here (a card number or
-security code is a 400). Only `tokenizedCard` methods exist; `account` is the one billing
-account that owns the card. `isPreferred` is the account's default card (the one a card
-top-up without a method and auto top-up use). DELETE removes the card for good from the
+form and only its token arrives here (a card number or security code is a 400). The brand,
+last four digits and expiry come from the gateway's `card(token)`: a token it rejects is a
+422, and a sent brand, last four or expiry that differs from its answer is a 422 (#523).
+Only `tokenizedCard` methods exist; `account` is the one billing account that owns the card.
+`isPreferred` is the account's default card (the one a card top-up without a method and auto
+top-up use). DELETE removes the card for good from the
 API (the row is kept, so charges already made keep their reference). The token is never
 returned. Create, AttributeValueChange and Delete events go to the TMF670 hub.
 docs/decisions/payments.md.
@@ -30,10 +32,12 @@ from app.api.common import (
     utc,
 )
 from app.api.deps import ClockDep, JsonBody, MergePatchBody, Tx
-from app.api.errors import bad_request, conflict, not_found, unprocessable
+from app.api.errors import TmfError, bad_request, conflict, not_found, unprocessable
 from app.api.guards import audit_selfcare_write
 from app.api.tmfjson import TmfJSONResponse
 from app.events import emit
+from app.integrations.payment import Card, CardRejected
+from app.integrations.payment import adapter as gateway
 from app.repository import parties
 from app.repository import payment_methods as repo
 from app.repository._sql import Row, fetch_one, rows_by_id
@@ -176,8 +180,9 @@ def create_payment_method(
         raise unprocessable(f"@type must be {TYPE} (the only payment method supported)")
     data = parse(PaymentMethodCreate, body, read_only=("status", "statusDate"))
     now = clock.now()
-    if data.expiration_date is not None and data.expiration_date <= now:
-        raise unprocessable("expirationDate is in the past: the card has expired")
+    card = gateway_card(data)
+    if card.expires is not None and card.expires <= now:
+        raise unprocessable("the card has expired (expiry from the gateway)")
     with tx() as conn:
         # the account's row lock: the default card is decided one request at a time
         account = parties.get_billing_account(conn, data.account[0].id, "update")
@@ -188,10 +193,10 @@ def create_payment_method(
             account,
             name=data.name,
             description=data.description,
-            brand=data.brand,
+            brand=card.brand,
             card_type=data.card_type,
-            last_four=data.last_four_digits,
-            expiration_date=data.expiration_date,
+            last_four=card.last_four,
+            expiration_date=card.expires,
             token=data.token,
             preferred=data.is_preferred,
             now=now,
@@ -206,6 +211,33 @@ def create_payment_method(
             billing_account_id=account["id"],
         )
     return created(listing.select_fields(new, fields))
+
+
+def gateway_card(data: PaymentMethodCreate) -> Card:
+    """The card behind the token, as the gateway tells it: the only source of its brand, last
+    four digits and expiry. A token the gateway rejects is a 422 `cardRejected`; a sent field
+    that differs from the gateway's answer (brand ignoring case) is a 422 `cardMismatch`."""
+    try:
+        card = gateway().card(data.token)
+    except CardRejected as exc:
+        raise TmfError(
+            422, f"the gateway did not accept the card: {exc.reason}", code="cardRejected"
+        ) from None
+    expires = None if card.expires is None else utc(card.expires).isoformat()
+    sent = (
+        ("brand", data.brand and data.brand.casefold(), card.brand and card.brand.casefold()),
+        ("lastFourDigits", data.last_four_digits, card.last_four),
+        ("expirationDate", data.expiration_date and utc(data.expiration_date).isoformat(), expires),
+    )
+    for name, given, known in sent:
+        if given is not None and given != known:
+            raise TmfError(
+                422,
+                f"{name} differs from the gateway's card ({known or 'not told'}): send the"
+                " token alone and the gateway fills in the card's details",
+                code="cardMismatch",
+            )
+    return card
 
 
 def save_card(conn: psycopg.Connection, account: Row, *, token: str, now, **card: Any) -> Row:
