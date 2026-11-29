@@ -23,6 +23,7 @@ SELF_CARE_ACTIONS = (
     "care_card_removed",
     "care_auto_top_up",
     "care_add_on",
+    "selfcare_tmf_write",
 )
 # an operator's account settings (docs/decisions/dunning.md): logged, never a customer alert
 SETTING_ACTIONS = ("dunning_exemption",)

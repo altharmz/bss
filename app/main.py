@@ -6,7 +6,7 @@ from fastapi import Depends, FastAPI
 from fastapi.responses import JSONResponse
 
 from app import api, db, internal, logsetup, metrics, overload, status
-from app.auth import authenticate
+from app.auth import SelfcareCredentialMiddleware, authenticate
 from app.care import api as care_api
 from app.care import routes as care_routes
 from app.care import signup as care_signup
@@ -49,6 +49,7 @@ app.include_router(care_signup.router)
 app.include_router(status.router)
 app.include_router(metrics.router)
 app.add_middleware(overload.InFlightLimitMiddleware)  # inside: rejections logged, counted
+app.add_middleware(SelfcareCredentialMiddleware)
 app.add_middleware(metrics.HttpMetricsMiddleware)
 app.add_middleware(logsetup.RequestLogMiddleware)  # added last = outermost
 metrics.set_build_info()

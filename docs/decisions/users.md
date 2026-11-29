@@ -372,3 +372,23 @@ every request made with a UI session:
 
 The MCP path (`check_principal`) is one indexed `SELECT` on `app_user` without a lock;
 checked, unchanged.
+
+## External self-care principal (#521)
+
+The human provisions `BSS_SELFCARE_SECRET` independently of `BSS_SERVICE_SECRET` and
+`BSS_SMOKE_SECRET`. Generate an independent 32-byte random value and give it only to BSS
+and the external self-care server. The credential is disabled when the BSS value is empty.
+Self-care sends it as `X-Bss-Service`. BSS derives the identity `selfcare` from the secret,
+so the public HTTPS route works with Caddy's existing stripping of `X-Remote-User`.
+
+BSS checks the method and path against the allowlist before any database transaction. The
+allowed operations are listed in `app/selfcare_principal.py`. The external app enforces
+customer ownership and can send an opaque `X-Bss-Customer-Login-Id` on a write. The header
+accepts 1–128 ASCII letters, digits, dots, underscores or hyphens. It provides audit
+metadata only.
+
+Committed writes produce a `selfcare_tmf_write` account audit record in the same
+transaction, with the request ID, method, route, resource ID and login ID when supplied.
+An idempotent replay creates no second record. Request logs identify the principal on
+refusals. TMF events produced by the write identify `selfcare` in the v5 `source` or
+the TMF670 v4 `description`. Customer login IDs stay in the account audit.

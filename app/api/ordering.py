@@ -61,7 +61,7 @@ from app.api.errors import (
     problems_error,
     unprocessable,
 )
-from app.api.guards import actor_of
+from app.api.guards import actor_of, audit_selfcare_write
 from app.api.inventory import ORDERING_BASE as BASE
 from app.api.inventory import order_href, product_href
 from app.api.prices import monthly_price, tax_on, total_rate
@@ -846,6 +846,9 @@ def create_order(body: JsonBody, request: Request, tx: Tx, clock: ClockDep) -> T
         _check_items_server_set(sent, new)
         # processed at once: one Create carrying the final state (completed or rejected)
         emit.created(conn, API, "productOrder", new, at=clock.now())
+        audit_selfcare_write(
+            conn, request, new["id"], clock.now(), billing_account_id=row["billing_account_id"]
+        )
         selected = listing.select_fields(new, fields)
         if key is not None:
             idempotency.store(

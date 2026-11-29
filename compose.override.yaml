@@ -41,6 +41,7 @@ services:
       # the mcp service's credential (empty: it never authenticates; make mcp-smoke then
       # skips its prepaid part). Same value for app and mcp, set in .env.
       BSS_SERVICE_SECRET: ${BSS_SERVICE_SECRET:-}
+      BSS_SELFCARE_SECRET: ${BSS_SELFCARE_SECRET:-}
     depends_on:
       db:
         condition: service_healthy

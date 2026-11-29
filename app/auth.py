@@ -7,9 +7,13 @@ from datetime import timedelta
 
 from fastapi import Request
 from psycopg.rows import dict_row
+from starlette._utils import get_route_path
+from starlette.datastructures import Headers
+from starlette.types import ASGIApp, Receive, Scope, Send
 
+from app import selfcare_principal as selfcare
 from app.api.deps import ClockDep, Tx
-from app.api.errors import TmfError
+from app.api.errors import TmfError, error_response
 from app.config import settings
 
 COOKIE = "bss_session"
@@ -20,6 +24,46 @@ OPEN |= {("POST", SESSION_PATH)}
 SESSION_ACTIONS = {SESSION_PATH, SESSION_PATH + "/password"}
 # Customer self-care: a separate session check (app/care/auth.py), 404 while it is off.
 CARE_PREFIX = "/self-care/"
+SELFCARE_DENIED = "operation is outside the self-care credential scope"
+LOGIN_ID = re.compile(r"[A-Za-z0-9._-]{1,128}")
+
+
+class SelfcareCredentialMiddleware:
+    """Scope the credential even on unknown routes, wrong methods and redirect paths."""
+
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        secret = settings.bss_selfcare_secret
+        if scope["type"] != "http" or not secret:
+            await self.app(scope, receive, send)
+            return
+        headers = Headers(scope=scope)
+        supplied = headers.get("x-bss-service", "")
+        if not hmac.compare_digest(supplied.encode(), secret.encode()):
+            await self.app(scope, receive, send)
+            return
+
+        state = scope.setdefault("state", {})
+        state["operator"] = selfcare.PRINCIPAL
+        state["role"] = selfcare.ROLE
+        method = scope["method"]
+        if not selfcare.allows_path(method, get_route_path(scope)):
+            await error_response(403, SELFCARE_DENIED)(scope, receive, send)
+            return
+        if method in {"POST", "DELETE"}:
+            login_ids = headers.getlist(selfcare.LOGIN_HEADER)
+            if login_ids:
+                if len(login_ids) != 1 or not LOGIN_ID.fullmatch(login_ids[0]):
+                    await error_response(400, "invalid customer login id")(scope, receive, send)
+                    return
+                state["customer_login_id"] = login_ids[0]
+        token = selfcare.request_principal.set(selfcare.PRINCIPAL)
+        try:
+            await self.app(scope, receive, send)
+        finally:
+            selfcare.request_principal.reset(token)
 
 
 def digest(token: str) -> str:
@@ -69,6 +113,10 @@ def check_metrics_token(request: Request) -> None:
 
 
 def authenticate(request: Request, tx: Tx, clock: ClockDep) -> None:
+    if selfcare.request_principal.get() == selfcare.PRINCIPAL:
+        if (request.method, request.scope["route"].path) not in selfcare.OPERATIONS:
+            raise TmfError(403, SELFCARE_DENIED)
+        return
     if (request.method, request.url.path) in OPEN:
         return
     if (request.method, request.url.path) == ("GET", METRICS_PATH):

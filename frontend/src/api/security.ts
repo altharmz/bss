@@ -41,6 +41,7 @@ export const AUDIT_ACTIONS: Record<AuditAction, string> = {
   care_auto_top_up: 'Self-care auto top-up set',
   care_add_on: 'Self-care add-on bought',
   dunning_exemption: 'Dunning exemption changed',
+  selfcare_tmf_write: 'Self-care TMF write',
 };
 
 export const VERIFICATION: Record<AuditEntry['verification'], string> = {

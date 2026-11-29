@@ -28,7 +28,7 @@ from app.api.common import (
 from app.api.deletes import delete_row, refuse_if_referenced
 from app.api.deps import ClockDep, JsonBody, MergePatchBody, Tx
 from app.api.errors import not_found
-from app.api.guards import authorize_contact
+from app.api.guards import audit_selfcare_write, authorize_contact
 from app.api.tmfjson import TmfJSONResponse
 from app.clock import Clock
 from app.events import emit
@@ -219,6 +219,7 @@ def create_individual(body: JsonBody, request: Request, tx: Tx, clock: ClockDep)
         )
         new = party_body(with_meta(conn, "party", row, data))
         emit.created(conn, API, "individual", new, at=clock.now())
+        audit_selfcare_write(conn, request, new["id"], clock.now())
     return created(listing.select_fields(new, fields))
 
 

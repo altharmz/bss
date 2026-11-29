@@ -86,7 +86,7 @@ from app.api.customer import customer_href
 from app.api.deletes import delete_row, refuse_if_referenced
 from app.api.deps import ClockDep, JsonBody, MergePatchBody, Tx
 from app.api.errors import bad_request, conflict, not_found, problems_error, unprocessable
-from app.api.guards import authorize_contact
+from app.api.guards import audit_selfcare_write, authorize_contact
 from app.api.presentation import BillStructure, structure_from
 from app.api.roles import require_admin_or_service
 from app.api.tmfjson import TmfJSONResponse
@@ -708,6 +708,14 @@ def create_account(body: JsonBody, request: Request, tx: Tx, clock: ClockDep) ->
         new = account_body(conn, row)
         check_server_set(server_set, new)
         emit.created(conn, API, "billingAccount", new, at=clock.now())
+        audit_selfcare_write(
+            conn,
+            request,
+            new["id"],
+            clock.now(),
+            customer_id=customer_id,
+            billing_account_id=row["id"],
+        )
     return created(listing.select_fields(new, fields))
 
 
