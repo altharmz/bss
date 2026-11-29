@@ -37,7 +37,7 @@ from app.api.common import (
 )
 from app.api.deps import ClockDep, JsonBody, MergePatchBody, Tx
 from app.api.errors import conflict, not_found, unprocessable
-from app.api.guards import actor_of
+from app.api.guards import actor_of, audit_selfcare_write
 from app.api.tmfjson import TmfJSONResponse
 from app.events import emit
 from app.events.types import BASES
@@ -323,6 +323,7 @@ def create_trouble_ticket(
         )
         new = ticket_body(conn, row)
         check_server_set(server_set, new)
+        audit_selfcare_write(conn, request, new["id"], now, customer_id=customer["id"])
         emit.created(conn, API, RESOURCE, new, at=now)
     return created(listing.select_fields(new, fields))
 

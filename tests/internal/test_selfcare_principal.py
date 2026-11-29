@@ -24,6 +24,7 @@ HEADERS = {"X-Bss-Service": SECRET}
 LOGIN_HEADER = "X-Bss-Customer-Login-Id"
 INDIVIDUAL = f"{BASES['TMF632']}/individual"
 METHOD = f"{BASES['TMF670']}/paymentMethod"
+TICKET = f"{BASES['TMF621']}/troubleTicket"
 MONEY_API = "/tmf-api/bss/v1/billingAccount"
 
 
@@ -41,7 +42,8 @@ def credential(monkeypatch):
         ("GET", "/healthz"),
         ("GET", "/self-care/v1/account"),
         ("PATCH", f"{apidata.CUSTOMER}/some-id"),
-        ("POST", f"{BASES['TMF621']}/troubleTicket"),
+        ("PATCH", f"{TICKET}/some-id"),
+        ("POST", f"{BASES['TMF621']}/hub"),
         ("POST", f"{BASES['TMF629']}/hub"),
         ("GET", f"{apidata.CUSTOMER}/"),
         ("GET", f"{BASES['TMF678']}/customerBill/some-id/document.pdf"),
@@ -114,6 +116,58 @@ def test_write_audit_and_v5_event_name_authenticated_principal(api, db_conn, cre
     assert attributed["source"] == {"id": "selfcare", "@type": "EntityRef"}
     assert "login-1138" not in str(attributed)
     assert "source" not in operator_event
+
+
+def test_selfcare_opens_ticket_with_audit_and_event_attribution(api, db_conn, credential):
+    customer = apidata.customer(api)
+    subscribe(api, "TMF621", "TroubleTicketCreateEvent")
+    response = api.post(
+        TICKET,
+        {
+            "@type": "TroubleTicket",
+            "description": "No data since yesterday",
+            "severity": "major",
+            "ticketType": "incident",
+            "relatedParty": [
+                {
+                    "role": "customer",
+                    "partyOrPartyRole": {
+                        "id": customer["id"],
+                        "@type": "PartyRoleRef",
+                        "@referredType": "Customer",
+                    },
+                }
+            ],
+        },
+        headers={**HEADERS, LOGIN_HEADER: "login-ticket"},
+    )
+    assert response.status_code == 201, response.text
+    ticket = response.json()
+    assert ticket["status"] == "acknowledged"
+    refused = api.patch(ticket["href"], {"status": "inProgress"}, headers=HEADERS)
+    assert refused.status_code == 403, refused.text
+
+    audit = api.get("/internal/v1/security/audit", params={"customer.id": customer["id"]})
+    assert audit.status_code == 200, audit.text
+    entries = {entry["action"]: entry for entry in audit.json()}
+    opened = entries["ticket_opened"]
+    assert opened["operator"] == opened["role"] == "selfcare"
+    assert opened["detail"]["ticket"] == ticket["id"]
+    write = entries["selfcare_tmf_write"]
+    assert write["operator"] == write["role"] == "selfcare"
+    assert write["detail"] == {
+        "method": "POST",
+        "route": TICKET,
+        "resourceId": ticket["id"],
+        "requestId": response.headers["X-Request-Id"],
+        "customerLoginId": "login-ticket",
+    }
+
+    ((event_type, event),) = stored(db_conn, "TMF621")
+    assert event_type == "TroubleTicketCreateEvent"
+    assert event["source"] == {"id": "selfcare", "@type": "EntityRef"}
+    assert event["event"]["troubleTicket"]["id"] == ticket["id"]
+    assert "login-ticket" not in str(event)
 
 
 def test_card_create_and_remove_audit_and_v4_events(api, db_conn, credential):
