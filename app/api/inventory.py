@@ -143,6 +143,22 @@ def _with_device(details: dict[str, Any], current: Row | None) -> dict[str, Any]
     return {k: v for k, v in details.items() if k != "productCharacteristic"}
 
 
+PAID_THROUGH = "paidThrough"
+
+
+def _with_paid_through(details: dict[str, Any], paid: date | None) -> dict[str, Any]:
+    """A prepaid product's paid period end (exclusive, as terminationDate) as a characteristic
+    derived from its funded intervals, never from what was sent; none when nothing is paid
+    (docs/decisions/prepaid.md#paid-through-on-tmf637-2026-11-30-issue-530)."""
+    kept = [c for c in details.get("productCharacteristic") or [] if c.get("name") != PAID_THROUGH]
+    if paid is not None:
+        value = from_billing_date(paid)  # serialized as terminationDate is
+        kept.append({"name": PAID_THROUGH, "value": value, "@type": "StringCharacteristic"})
+    if kept:
+        return {**details, "productCharacteristic": kept}
+    return {k: v for k, v in details.items() if k != "productCharacteristic"}
+
+
 def product_bodies(conn: psycopg.Connection, rows: list[Row], today: date) -> list[dict[str, Any]]:
     """Load each relation once for the page; rendering never queries per product."""
     if not rows:
@@ -285,11 +301,13 @@ def _product_body(
     grant,
     term=None,
 ):
+    paid = None
     if account["rating_type"] == "prepaid":
-        from app.billing.entitlement import effective_state
+        from app.billing.entitlement import effective_state, paid_through
 
         row = row | {"status": effective_state(row, account, grant, today)[0]}
         core = billing.core_product(row, changes)
+        paid = paid_through(row, grant)
     # the offering valid today (on the start date for a product that starts later)
     offering = offerings[core.offering_on(max(today, row["start_date"]))]
     terminated = row["termination_date"]
@@ -352,7 +370,7 @@ def _product_body(
                     unit_of_measure=price["details"].get("unitOfMeasure"),
                 )
             ]
-    details = _with_device(dict(row["details"]), current_device)
+    details = _with_paid_through(_with_device(dict(row["details"]), current_device), paid)
     if term is not None:
         # the commitment is the term the order took, never what was sent
         details["productTerm"] = [term_body(term)]
