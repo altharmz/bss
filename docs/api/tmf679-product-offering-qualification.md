@@ -46,6 +46,7 @@ Schema names refer to `components/schemas` (or `definitions`) of [`spec/TMF679-P
   order's code, `label` its reason. An item is `unqualified` when a reason names it or the
   order as a whole, and `qualificationResult` is `unqualified` when any item is. The agent's
   PIN is not checked (no PIN codes); a SIM swap lock is.
+  An add item with an omitted required MSISDN checks pool availability without reserving a number.
 - A check item takes what a TMF622 order item takes: `action` (default `add`),
   `productOffering`, `product` (`id`, `status`, `productCharacteristic` imei/simType,
   `place`, `realizingResource`, `productRelationship`) and `qualificationItemRelationship`.

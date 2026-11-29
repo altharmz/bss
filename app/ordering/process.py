@@ -111,6 +111,8 @@ class OrderRequest:
     # The agent who placed it and the PIN they sent (app/ordering/security.py); None: not an
     # agent action (the worker, a carrier's port-out).
     actor: Actor | None = None
+    # TMF622 add items can ask for a pool MSISDN by omitting it.
+    assign_pool_numbers: bool = False
 
 
 # Actions whose item names an existing product.
@@ -335,12 +337,21 @@ def _process(
     number_rows = number_orders.lock(
         conn, named, [number_orders.references(i) for i in request.items]
     )
-    unfilled = {p.item_id for p in sim_problems}
-    problems += [
-        Problem(*p)
-        for p in number_orders.validate(conn, request, locked, number_rows, start)
-        if not (p[0] in unfilled and p[1] == "imsiRequired")
-    ] + sim_problems
+    original_items = request.items
+    pool_problems = []
+    if request.assign_pool_numbers:
+        request, pool_problems = number_orders.pick_pool_numbers(conn, request, number_rows, start)
+    missing = {(p.item_id, "imsiRequired") for p in sim_problems}
+    missing.update((item_id, "numberRequired") for item_id, _, _ in pool_problems)
+    problems += (
+        [
+            Problem(*p)
+            for p in number_orders.validate(conn, request, locked, number_rows, start)
+            if (p[0], p[1]) not in missing
+        ]
+        + sim_problems
+        + [Problem(*p) for p in pool_problems]
+    )
     prepaid = account["rating_type"] == "prepaid"
     if prepaid and not problems:
         problems += [Problem(*p) for p in prepaid_orders.sim_swap_problems(conn, request, start)]
@@ -374,7 +385,7 @@ def _process(
 
     items = [
         _new_item(item, initial(item), None if problems else quotes.get(item.item_id))
-        for item in request.items
+        for item in (original_items if problems else request.items)
     ]
     if draft_id is None:
         order = orders.create_order(

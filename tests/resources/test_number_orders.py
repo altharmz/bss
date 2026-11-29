@@ -1,6 +1,7 @@
 """Number claims are order-owned, interval checked and atomically reversible."""
 
 import threading
+from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 from uuid import UUID, uuid4
 
@@ -12,6 +13,7 @@ from app.ordering.process import ItemRequest, OrderRequest, place_order
 from tests import apidata, timeline
 from tests.apidata import ORDER, PRODUCT
 from tests.builders.resources.api_resource_inventory import number
+from tests.builders.resources.network_provisioning import stub  # noqa: F401 - fixture
 from tests.builders.resources.number_orders import cancel, refs
 from tests.builders.tmf.events import stored, subscribe
 
@@ -103,6 +105,79 @@ def modify(api, account, product, uid, day):
     return response.json()
 
 
+def pool(api, area_code, count=1):
+    response = api.post("/internal/v1/number/pool", {"areaCode": area_code, "count": count})
+    assert response.status_code == 201, response.text
+    return response.json()["numbers"]
+
+
+def test_pool_selection_skips_locked_busy_future_and_quarantined_numbers(api, shop, monkeypatch):
+    monkeypatch.setattr(settings, "msisdn_quarantine_days", 3)
+    locked, busy, reserved, released, oldest = pool(api, "415", 5)
+    api.clock.set(api.clock.now() + timedelta(minutes=1))
+    (newer,) = pool(api, "212")
+    number(api)
+    assert api.patch(locked["href"], {"administrativeState": "locked"}).status_code == 200
+    assert add(api, shop, busy["id"])["state"] == "completed"
+    future = api.clock.today() + timedelta(days=2)
+    assert add(api, shop, reserved["id"], future)["state"] == "completed"
+    ended = apidata.product_of(api, add(api, shop, released["id"]))
+    api.clock.set(api.clock.now() + timedelta(days=1))
+    assert apidata.order(api, shop[1], apidata.delete_item(ended["id"]))["state"] == "completed"
+
+    for expected in (oldest, newer):
+        order = add(api, shop)
+        (item,) = order["productOrderItem"]
+        assert item["product"]["realizingResource"][0]["id"] == expected["id"]
+        assert apidata.product_of(api, order)["realizingResource"][0]["id"] == expected["id"]
+    refused = add(api, shop)
+    assert refused["state"] == "rejected" and errors(refused) == ["numberUnavailable"]
+
+
+def test_pool_selection_respects_explicit_numbers_on_other_items(api, shop):
+    explicit, first, second = pool(api, "415", 3)
+    offering, account = shop
+    order = apidata.order(
+        api,
+        account,
+        apidata.add_item(offering, "1"),
+        apidata.add_item(offering, "2"),
+        apidata.add_item(
+            offering,
+            "3",
+            product={"@type": "ProductRefOrValue", "realizingResource": refs(explicit["id"])},
+        ),
+    )
+    assert order["state"] == "completed"
+    for item_id, expected in zip(("1", "2", "3"), (first, second, explicit), strict=True):
+        assert (
+            apidata.product_of(api, order, item_id)["realizingResource"][0]["id"] == expected["id"]
+        )
+
+
+@pytest.mark.parametrize("available", [1, 2])
+def test_concurrent_pool_orders_skip_the_first_orders_number(api, shop, migrated_db_url, available):
+    stock = pool(api, "415", available)
+    offering, account = shop
+    second_account = apidata.account(api)
+    request = OrderRequest(
+        UUID(account["id"]),
+        (ItemRequest("1", "add", product_offering_id=UUID(offering["id"])),),
+        assign_pool_numbers=True,
+    )
+    with ThreadPoolExecutor(max_workers=1) as executor:
+        with psycopg.connect(migrated_db_url) as first:
+            uid = place_order(first, request, now=api.clock.now(), today=api.clock.today())
+            # The second order must finish while the first still holds its uncommitted claim.
+            other = executor.submit(add, api, (offering, second_account)).result(timeout=10)
+    order = api.get(f"{ORDER}/{uid}").json()
+    assert apidata.product_of(api, order)["realizingResource"][0]["id"] == stock[0]["id"]
+    if available == 1:
+        assert other["state"] == "rejected" and errors(other) == ["numberUnavailable"]
+    else:
+        assert apidata.product_of(api, other)["realizingResource"][0]["id"] == stock[1]["id"]
+
+
 def test_assignment_lookup_release_and_requirement_guard(api, shop):
     n = number(api)
     order = add(api, shop, n["id"])
@@ -143,7 +218,8 @@ def test_unavailable_numbers_reject_without_products(api, shop, db_conn, case):
         day = timeline.TOMORROW + timedelta(days=10) if case == "future" else None
         assert add(api, shop, uid, day)["state"] == "completed"
     count = db_conn.execute("SELECT count(*) FROM product").fetchone()[0]
-    assert add(api, shop, uid)["state"] == "rejected"
+    refused = add(api, shop, uid)
+    assert refused["state"] == "rejected" and errors(refused) == ["numberUnavailable"]
     assert db_conn.execute("SELECT count(*) FROM product").fetchone()[0] == count
 
 
@@ -192,15 +268,13 @@ def test_quarantine_starts_at_effective_release(api, shop, monkeypatch, days):
     assert add(api, shop, n["id"], day + timedelta(days=days))["state"] == "completed"
 
 
-def test_draft_claims_at_submission(api, shop):
-    n = number(api)
-    body = apidata.order_body(
-        shop[1],
-        {
-            **apidata.add_item(shop[0]),
-            "product": {"@type": "ProductRefOrValue", "realizingResource": refs(n["id"])},
-        },
-    )
+@pytest.mark.parametrize("explicit", [True, False])
+def test_draft_claims_at_submission(api, shop, explicit):
+    (n,) = pool(api, "415")
+    item = apidata.add_item(shop[0])
+    if explicit:
+        item["product"] = {"@type": "ProductRefOrValue", "realizingResource": refs(n["id"])}
+    body = apidata.order_body(shop[1], item)
     body["requestedInitialState"] = "draft"
     draft = api.post(ORDER, body)
     assert draft.status_code == 201, draft.text
@@ -208,6 +282,7 @@ def test_draft_claims_at_submission(api, shop):
     submitted = api.patch(draft.json()["href"], {"state": "acknowledged"})
     assert submitted.status_code == 200, submitted.text
     assert submitted.json()["state"] == "completed"
+    assert apidata.product_of(api, submitted.json())["realizingResource"][0]["id"] == n["id"]
 
 
 def test_unknown_nested_resource_attribute_is_refused(api, shop):

@@ -69,6 +69,10 @@ the order's `productOrderErrorMessage` rows and rolls the savepoint back. Each e
   answers only the qualified items. `provideAlternative` is kept as sent: we propose no
   alternates, because the catalog has no rule for what replaces what.
 
+A check for an add item that omits a required MSISDN checks the pool without reserving a
+number. The query continues to treat the number as an input. See
+[automatic pool assignment](numbers.md#automatic-pool-assignment-on-add-orders-issue-524).
+
 ## Add product (issue #527)
 
 The dialog checks the selected offering once the order fields are complete. It waits

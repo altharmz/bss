@@ -378,6 +378,7 @@ def test_a_query_lists_an_offering_whose_only_reason_is_a_missing_number(api, db
     off, acc = shop(api, db_conn, funds="0")
     assert offered(query(api, acc)) == [off["name"]]
     line = apidata.add_item(off)
+    assert check_codes(check(api, check_item(line, acc))) == ["numberUnavailable"]
     line["product"] = {
         "@type": "ProductRefOrValue",
         "realizingResource": refs(number(api, value="79991234000")["id"]),

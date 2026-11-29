@@ -32,8 +32,12 @@ Schema names refer to `components/schemas` (or `definitions`) of [`spec/TMF622-P
 
 ## Behaviour and deviations
 
-**Subscriber numbers (N4).** Specifications referencing built-in `msisdn` require one
-`product.realizingResource` ResourceRef on add items. The requirement is snapshotted
+**Subscriber numbers (N4).** For an offering whose specification references built-in
+`msisdn`, an add item can send a `product.realizingResource` ResourceRef or omit the
+MSISDN to request the oldest eligible pool number across all area codes. The accepted
+item includes the selected number. A draft picks its number at submission. If none
+is available, the order is rejected with `numberUnavailable`.
+The requirement is snapshotted
 on the product. A modify item can carry that list instead of an offering or status
 to change its number from `requestedStartDate`. Unknown, locked, overlapping or
 quarantined numbers reject the order; future starts reserve the entire interval.
