@@ -18,6 +18,38 @@ the original mappings below. TMF operation coverage becomes 67/129 (51.9%).
 Index: [README.md](README.md). The TMF620 catalog
 mapping is in [catalog.md](catalog.md).
 
+## Versioned BSS operations for self-care (#522)
+
+The external self-care server uses `/tmf-api/bss/v1` for the BSS operations below.
+The prefix is under the existing HTTPS API route and has its own
+[OpenAPI contract](../../spec/extensions/bss-extensions.oas.yaml). The server authenticates
+with its dedicated `X-Bss-Service` credential and checks that each billing account belongs
+to the signed-in customer before calling the BSS.
+
+| Need | Operation under `/tmf-api/bss/v1/billingAccount/{account_id}` | Decision |
+|---|---|---|
+| Charge a saved card and poll its result | `POST /cardTopup`, then `GET /cardTopup/{command_id}` | TMF654 `topupBalance` can carry a payment-method reference and has a status, but BSS POST records money received and controls the status. TMF676 `payment` also records an incoming payment and settles it. Neither submits a gateway charge. The extension uses the existing durable payment command. |
+| Read and set auto top-up | `GET /autoTopup`, `PATCH /autoTopup` | TMF654's automatic top-up attributes describe an action. The rule is prepaid account configuration with a threshold, amount and enabled flag. |
+| Quote the first charge | `GET /firstCharge?productOffering.id={id}&startDate={date}` | TMF620 lists prices. TMF679 qualifies offerings. The prepaid quote applies account-specific discounts, taxes, fees and existing funding holds. |
+| Read the transaction ledger | `GET /transactions?offset=0&limit=20` | TMF654 v4 already serves `balanceActionHistory` for balance actions. The requested ledger includes payments, billing charges, refunds, reversals and running balances in one order, so it uses the consolidated ledger. |
+
+For a card top-up, send `amount`, `idempotencyKey` and optionally a saved
+`paymentMethod: {id}`. Omit the method to use the default. The key is scoped to the
+account and shared with the operator flow. A new charge returns 202 with a poll URL in
+`Location` and `href`. The same amount and card under that key return 200 with the current
+state. Reusing the key for a different amount or card returns 409. The worker credits the
+account and records the TMF676 payment and TMF654 top-up on confirmation.
+
+Auto top-up accepts `application/merge-patch+json`. Disabling the rule retains its settings
+for later reactivation. Both writes use the existing payment services and record
+`selfcare_tmf_write` in the same transaction. The caller may send
+`X-Bss-Customer-Login-Id` for audit attribution. A card top-up replay adds no audit entry.
+
+The quote reports `amount` (including taxes and fees), `available` after holds, and
+`shortfall`. The transaction ledger is newest first and pages via `X-Result-Count` and
+`Link: rel="next"`. Positive amounts are credits. The newest row's `balanceAfter` is the
+ledger balance.
+
 ## TMF API conventions (stage 2)
 
 ### Following TMF (2026-10-17)

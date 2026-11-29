@@ -15,6 +15,12 @@
 # Status (implemented / tested / deployed) is never written here - it is derived.
 
 items:
+  - {id: api.bss.cardTopup.create, area: api, stage: 5, method: POST, path: "/tmf-api/bss/v1/billingAccount/{account_id}/cardTopup", title: "Queue a card top-up for self-care"}
+  - {id: api.bss.cardTopup.get, area: api, stage: 5, method: GET, path: "/tmf-api/bss/v1/billingAccount/{account_id}/cardTopup/{command_id}", title: "Poll a self-care card top-up"}
+  - {id: api.bss.autoTopup.get, area: api, stage: 5, method: GET, path: "/tmf-api/bss/v1/billingAccount/{account_id}/autoTopup", title: "Read a self-care auto top-up rule"}
+  - {id: api.bss.autoTopup.patch, area: api, stage: 5, method: PATCH, path: "/tmf-api/bss/v1/billingAccount/{account_id}/autoTopup", title: "Set a self-care auto top-up rule"}
+  - {id: api.bss.firstCharge.get, area: api, stage: 5, method: GET, path: "/tmf-api/bss/v1/billingAccount/{account_id}/firstCharge", title: "Quote the first prepaid charge for self-care"}
+  - {id: api.bss.transactions.list, area: api, stage: 5, method: GET, path: "/tmf-api/bss/v1/billingAccount/{account_id}/transactions", title: "Read self-care transactions with running balances"}
   - {id: db.usage_consumption_report, area: db, stage: 5, table: usage_consumption_report, title: "Usage consumption report snapshots"}
   - {id: api.tmf677.report.create, area: api, stage: 5, method: POST, path: "/tmf-api/usageConsumption/v5/usageConsumptionReport", title: "Create usage consumption report"}
   - {id: api.tmf677.report.get, area: api, stage: 5, method: GET, path: "/tmf-api/usageConsumption/v5/usageConsumptionReport/{report_id}", title: "Retrieve usage consumption report"}

@@ -100,7 +100,7 @@ EXCLUDED = {
     ("POST", "/internal/v1/notification/message/{message_id}/resend"),
     ("POST", "/internal/v1/wholesale/invoice"),
 }
-# Interactive account credentials are deliberately never exposed as model tools.
+# Operations for interactive accounts or the dedicated self-care credential are outside MCP.
 AUTH_OPERATIONS = {
     ("GET", "/internal/v1/session"),
     ("POST", "/internal/v1/session"),
@@ -111,6 +111,12 @@ AUTH_OPERATIONS = {
     ("GET", "/internal/v1/users"),
     ("POST", "/internal/v1/users"),
     ("PATCH", "/internal/v1/users/{username}"),
+    ("POST", "/tmf-api/bss/v1/billingAccount/{account_id}/cardTopup"),
+    ("GET", "/tmf-api/bss/v1/billingAccount/{account_id}/cardTopup/{command_id}"),
+    ("GET", "/tmf-api/bss/v1/billingAccount/{account_id}/autoTopup"),
+    ("PATCH", "/tmf-api/bss/v1/billingAccount/{account_id}/autoTopup"),
+    ("GET", "/tmf-api/bss/v1/billingAccount/{account_id}/firstCharge"),
+    ("GET", "/tmf-api/bss/v1/billingAccount/{account_id}/transactions"),
     # customers' own sign-in and session (docs/decisions/self-care.md)
     ("POST", "/self-care/v1/session"),
     ("GET", "/self-care/v1/session"),

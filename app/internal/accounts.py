@@ -124,17 +124,15 @@ def first_charge(account_id: str, request: Request, tx: Tx, clock: ClockDep) -> 
     orders completed before 00:00 of D - and lands on the first bill on or after that run
     date. balanceAfter is today's balance minus this one charge, nothing else.
     """
-    params = _params(
-        request, "productOffering.id", "startDate", optional=("product.id", "parentProduct.id")
+    params, offering_id, start = first_charge_inputs(
+        request, optional=("product.id", "parentProduct.id")
     )
-    offering_id = _uuid_param("productOffering.id", params["productOffering.id"])
     changed = _uuid_param("product.id", params["product.id"]) if "product.id" in params else None
     parent = (
         _uuid_param("parentProduct.id", params["parentProduct.id"])
         if "parentProduct.id" in params
         else None
     )
-    start = _date_param("startDate", params["startDate"])
     with tx() as conn:
         row = _account(conn, account_id)
         offering = catalog.get_product_offering(conn, offering_id)
@@ -144,6 +142,17 @@ def first_charge(account_id: str, request: Request, tx: Tx, clock: ClockDep) -> 
         if parent is not None:
             body["addOn"] = _add_on_quote(conn, row, offering, parent, start)
         return TmfJSONResponse(body)
+
+
+def first_charge_inputs(
+    request: Request, *, optional: tuple[str, ...] = ()
+) -> tuple[dict[str, str], UUID, date]:
+    params = _params(request, "productOffering.id", "startDate", optional=optional)
+    return (
+        params,
+        _uuid_param("productOffering.id", params["productOffering.id"]),
+        _date_param("startDate", params["startDate"]),
+    )
 
 
 def _add_on_quote(

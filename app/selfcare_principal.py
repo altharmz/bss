@@ -9,6 +9,8 @@ from app.events.types import BASES
 PRINCIPAL = "selfcare"
 ROLE = "selfcare"
 LOGIN_HEADER = "x-bss-customer-login-id"
+BSS_API_BASE = "/tmf-api/bss/v1"
+BSS_ACCOUNT = f"{BSS_API_BASE}/billingAccount/{{account_id}}"
 request_principal: ContextVar[str | None] = ContextVar("request_principal", default=None)
 
 # Each entry names the resource and its installed item route. Payment method reads are
@@ -45,6 +47,12 @@ OPERATIONS = frozenset(
         ("DELETE", f"{BASES['TMF670']}/paymentMethod/{{method_id}}"),
         ("GET", "/tmf-api/productUsageManagement/v5/productUsage"),
         ("GET", "/tmf-api/productUsageManagement/v5/productUsage/{usage_id}"),
+        ("POST", f"{BSS_ACCOUNT}/cardTopup"),
+        ("GET", f"{BSS_ACCOUNT}/cardTopup/{{command_id}}"),
+        ("GET", f"{BSS_ACCOUNT}/autoTopup"),
+        ("PATCH", f"{BSS_ACCOUNT}/autoTopup"),
+        ("GET", f"{BSS_ACCOUNT}/firstCharge"),
+        ("GET", f"{BSS_ACCOUNT}/transactions"),
     }
 )
 _PATHS = tuple((method, compile_path(path)[0]) for method, path in OPERATIONS)

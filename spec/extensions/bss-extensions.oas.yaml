@@ -1,0 +1,229 @@
+openapi: 3.0.3
+info:
+  title: BSS API extensions
+  version: 1.0.0
+servers:
+  - url: /tmf-api/bss/v1
+security:
+  - ServiceCredential: []
+paths:
+  /billingAccount/{account_id}/cardTopup:
+    parameters:
+      - $ref: '#/components/parameters/AccountId'
+    post:
+      operationId: create_bss_card_topup
+      summary: Queue a prepaid charge on a saved card
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/CardTopupRequest'}
+      responses:
+        '202':
+          description: A new charge is queued. Balance changes after gateway confirmation.
+          headers:
+            Location: {schema: {type: string}}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/CardTopup'}
+        '200':
+          description: Current state of the charge already queued for this account and key.
+          headers:
+            Location: {schema: {type: string}}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/CardTopup'}
+        '409':
+          description: Charge conflict, including a key reused for a different amount or card.
+          content: &error
+            application/json:
+              schema: {$ref: '#/components/schemas/Error'}
+        default: {$ref: '#/components/responses/Error'}
+  /billingAccount/{account_id}/cardTopup/{command_id}:
+    parameters:
+      - $ref: '#/components/parameters/AccountId'
+      - {name: command_id, in: path, required: true, schema: {type: string, format: uuid}}
+    get:
+      operationId: get_bss_card_topup
+      summary: Read a card top-up by account and charge ID
+      responses:
+        '200':
+          description: Current charge state.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/CardTopup'}
+        '404':
+          description: No card top-up under this account has that ID.
+          content: *error
+        default: {$ref: '#/components/responses/Error'}
+  /billingAccount/{account_id}/autoTopup:
+    parameters:
+      - $ref: '#/components/parameters/AccountId'
+    get:
+      operationId: get_bss_auto_topup
+      summary: Read a prepaid account's automatic top-up rule
+      responses:
+        '200':
+          description: Current rule.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AutoTopup'}
+        default: {$ref: '#/components/responses/Error'}
+    patch:
+      operationId: patch_bss_auto_topup
+      summary: Set or disable the automatic top-up rule
+      requestBody:
+        required: true
+        content:
+          application/merge-patch+json:
+            schema: {$ref: '#/components/schemas/AutoTopupPatch'}
+      responses:
+        '200':
+          description: Updated rule.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AutoTopup'}
+        default: {$ref: '#/components/responses/Error'}
+  /billingAccount/{account_id}/firstCharge:
+    parameters:
+      - $ref: '#/components/parameters/AccountId'
+    get:
+      operationId: get_bss_first_charge
+      summary: Preview the initial charge and funding shortfall for a prepaid offering
+      parameters:
+        - {name: productOffering.id, in: query, required: true, schema: {type: string, format: uuid}}
+        - {name: startDate, in: query, required: true, schema: {type: string, format: date}}
+      responses:
+        '200':
+          description: Estimated charge including taxes and fees, with available funds after holds.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/FirstCharge'}
+        default: {$ref: '#/components/responses/Error'}
+  /billingAccount/{account_id}/transactions:
+    parameters:
+      - $ref: '#/components/parameters/AccountId'
+    get:
+      operationId: list_bss_transactions
+      summary: Read the account ledger with running balances, newest first
+      parameters:
+        - {name: offset, in: query, schema: {type: integer, minimum: 0, default: 0}}
+        - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 100, default: 20}}
+      responses:
+        '200':
+          description: Page of transactions. Positive amounts are credits.
+          headers:
+            X-Result-Count: {schema: {type: integer}}
+            Link: {description: Next page when present, schema: {type: string}}
+          content:
+            application/json:
+              schema:
+                type: array
+                items: {$ref: '#/components/schemas/Transaction'}
+        default: {$ref: '#/components/responses/Error'}
+components:
+  securitySchemes:
+    ServiceCredential: {type: apiKey, in: header, name: X-Bss-Service}
+  parameters:
+    AccountId:
+      {name: account_id, in: path, required: true, schema: {type: string, format: uuid}}
+  responses:
+    Error:
+      description: The BSS error response.
+      content: *error
+  schemas:
+    Error:
+      type: object
+      additionalProperties: false
+      required: ['@type', code, reason]  # TMF630. The app sends all five fields.
+      properties:
+        '@type': {type: string, enum: [Error]}
+        code: {type: string}
+        reason: {type: string}
+        message: {type: string}
+        status: {type: string}
+    Ref: &ref
+      type: object
+      additionalProperties: false
+      required: [id]
+      properties:
+        id: {type: string, format: uuid}
+        href: {type: string}
+        name: {type: string}
+    Money: &money
+      type: object
+      additionalProperties: false
+      required: [value, unit]
+      properties:
+        value: {type: number}
+        unit: {type: string, pattern: '^[A-Z]{3}$'}
+    Period:
+      type: object
+      nullable: true
+      additionalProperties: false
+      description: Half-open interval with an exclusive end.
+      required: [start, end]
+      properties:
+        start: {type: string, format: date}
+        end: {type: string, format: date}
+    CardTopupRequest:
+      type: object
+      additionalProperties: false
+      required: [amount, idempotencyKey]
+      properties:
+        amount: {$ref: '#/components/schemas/Money'}
+        paymentMethod: {$ref: '#/components/schemas/Ref'}
+        idempotencyKey: {type: string, minLength: 1, maxLength: 64}
+    CardTopup:
+      type: object
+      additionalProperties: false
+      required: [id, href, state, amount, paymentMethod, declineReason]
+      properties:
+        id: {type: string, format: uuid}
+        href: {type: string}
+        state: {type: string, enum: [pending, sent, confirmed, declined, exhausted, cancelled]}
+        amount: {$ref: '#/components/schemas/Money'}
+        paymentMethod: {$ref: '#/components/schemas/Ref'}
+        declineReason: {type: string, nullable: true}
+    AutoTopupPatch:
+      type: object
+      additionalProperties: false
+      required: [enabled]
+      properties:
+        enabled: {type: boolean}
+        threshold: {$ref: '#/components/schemas/Money'}
+        amount: {$ref: '#/components/schemas/Money'}
+    AutoTopup:
+      type: object
+      additionalProperties: false
+      required: [enabled, threshold, amount, defaultPaymentMethod, changedAt]
+      properties:
+        enabled: {type: boolean}
+        threshold: {<<: *money, nullable: true}
+        amount: {<<: *money, nullable: true}
+        defaultPaymentMethod: {<<: *ref, nullable: true}
+        changedAt: {type: string, format: date-time, nullable: true}
+    FirstCharge:
+      type: object
+      additionalProperties: false
+      required: [billingAccount, productOffering, startDate, period, amount, available, shortfall]
+      properties:
+        billingAccount: {$ref: '#/components/schemas/Ref'}
+        productOffering: {$ref: '#/components/schemas/Ref'}
+        startDate: {type: string, format: date}
+        period: {$ref: '#/components/schemas/Period'}
+        amount: {$ref: '#/components/schemas/Money'}
+        available: {$ref: '#/components/schemas/Money'}
+        shortfall: {$ref: '#/components/schemas/Money'}
+    Transaction:
+      type: object
+      additionalProperties: false
+      required: [id, type, date, note, period, amount, balanceAfter]
+      properties:
+        id: {type: string, format: uuid}
+        type: {type: string, enum: [charge, refund, payment, payout, adjustment, reversal, transferIn, transferOut]}
+        date: {type: string, format: date}
+        note: {type: string, nullable: true}
+        period: {$ref: '#/components/schemas/Period'}
+        amount: {$ref: '#/components/schemas/Money'}
+        balanceAfter: {$ref: '#/components/schemas/Money'}

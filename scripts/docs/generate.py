@@ -161,6 +161,7 @@ APIS = (
         "v5",
     ),
     Api("self-care", "Self-care API (customers)", "/self-care/v1", "SELF_CARE", "v1"),
+    Api("bss-extensions", "BSS API extensions", "/tmf-api/bss/v1", "BSS_EXTENSIONS", "v1"),
     Api("service", "Service endpoints", "", None, "-"),
 )
 
@@ -182,6 +183,7 @@ NO_SPEC = {
 
 # Where each operation's handler lives (for the "Code" column).
 HANDLERS = {
+    "/tmf-api/bss/v1": "app/extensions.py",
     "/tmf-api/resourceInventory/v5/hub": "app/api/hub.py",
     "/tmf-api/prepayBalanceManagement/v4/hub": "app/api/hub.py",
     "/tmf-api/prepayBalanceManagement/v4": "app/api/balance.py",
@@ -478,7 +480,11 @@ def params_text(op: dict, filters: dict[str, list[str]]) -> str:
     if path_params:
         parts.append("path: " + ", ".join(code(p) for p in path_params))
     spec_op = op["spec_op"]
-    if op["path"].startswith("/tmf-api/") and spec_op is not None:
+    if (
+        op["path"].startswith("/tmf-api/")
+        and not op["path"].startswith("/tmf-api/bss/")
+        and spec_op is not None
+    ):
         if op["method"] == "GET" and "{" not in op["path"]:
             parts.append("query: `offset`, `limit` (max 100), `fields`")
             listed = filters.get(op["path"], [])
