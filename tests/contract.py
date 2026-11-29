@@ -51,6 +51,7 @@ SPEC_FILES = {
     "INTERNAL": "internal/bss-internal.oas.yaml",
     # ours: the customers' self-care API (docs/decisions/self-care.md)
     "SELF_CARE": "self-care/bss-self-care.oas.yaml",
+    "BSS_EXTENSIONS": "extensions/bss-extensions.oas.yaml",
 }
 
 

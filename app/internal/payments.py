@@ -95,7 +95,7 @@ def command_body(row: Row) -> dict[str, Any]:
     }
 
 
-def _account(conn, raw_id: str, lock: bool = False) -> Row:
+def get_account(conn, raw_id: str, *, lock: bool = False) -> Row:
     uid = parse_id("billingAccount", raw_id)
     row = parties.get_billing_account(conn, uid, "update" if lock else None)
     if row is None:
@@ -115,7 +115,7 @@ def card_topup(
     no_query(request)
     data = parse(CardTopup, body)
     with tx() as conn:
-        account = _account(conn, account_id, lock=True)
+        account = get_account(conn, account_id, lock=True)
         method_id = None if data.payment_method is None else data.payment_method.id
         row, created = queue_card_topup(
             conn, account, data.amount, method_id, data.idempotency_key, clock.now()
@@ -171,7 +171,7 @@ def queue_card_topup(
 def list_card_topups(account_id: str, request: Request, tx: Tx) -> TmfJSONResponse:
     offset, limit = parse_page(request)
     with tx() as conn:
-        account = _account(conn, account_id)
+        account = get_account(conn, account_id)
         rows, more = repo.page(
             conn, account_id=account["id"], state=None, offset=offset, limit=limit
         )
@@ -203,7 +203,7 @@ def auto_body(conn, account: Row) -> dict[str, Any]:
 def get_auto_topup(account_id: str, request: Request, tx: Tx) -> TmfJSONResponse:
     no_query(request)
     with tx() as conn:
-        return TmfJSONResponse(auto_body(conn, _account(conn, account_id)))
+        return TmfJSONResponse(auto_body(conn, get_account(conn, account_id)))
 
 
 @accounts.patch("/{account_id}/autoTopup")
@@ -215,9 +215,9 @@ def patch_auto_topup(
     no_query(request)
     data = parse(AutoTopup, body)
     with tx() as conn:
-        account = _account(conn, account_id, lock=True)
+        account = get_account(conn, account_id, lock=True)
         set_auto_topup(conn, account, data, clock.now())
-        return TmfJSONResponse(auto_body(conn, _account(conn, account_id)))
+        return TmfJSONResponse(auto_body(conn, get_account(conn, account_id)))
 
 
 def set_auto_topup(conn, account: Row, data: AutoTopup, now) -> None:

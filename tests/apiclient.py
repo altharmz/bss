@@ -175,6 +175,7 @@ INTERNAL: dict[str, str] = {
 # The customers' self-care API (spec/self-care/bss-self-care.oas.yaml): the response schema is
 # the one the spec names for the method and status.
 SELF_CARE_BASE = "/self-care/v1"
+BSS_EXTENSIONS_BASE = "/tmf-api/bss/v1"
 SELF_CARE_LITERALS = {"/session/verify", "/password/reset", "/signup/plans"}  # no id
 # Our own JSON Schemas for TMF extensions, served outside the TMF resource paths.
 SCHEMA_PREFIX = "/tmf-api/schema/"
@@ -264,7 +265,7 @@ class TmfClient:
             assert "detail" not in body, "FastAPI's default error body leaked"
             return
 
-        if api == "SELF_CARE":
+        if api in {"SELF_CARE", "BSS_EXTENSIONS"}:
             schema = contract.response_schema(api, spec_path, method.lower(), response.status_code)
         assert schema is not None, f"2xx from a path with no schema: {path}"
         declared = contract.declared_statuses(api, spec_path, method.lower())
@@ -304,6 +305,13 @@ class TmfClient:
 
     @staticmethod
     def _locate(path: str) -> tuple[str, str | None, str | None, str]:
+        if path.startswith(BSS_EXTENSIONS_BASE + "/"):
+            parts = path[len(BSS_EXTENSIONS_BASE) + 1 :].split("/")
+            if len(parts) >= 2:
+                parts[1] = "{account_id}"
+            if len(parts) == 4 and parts[2] == "cardTopup":
+                parts[3] = "{command_id}"
+            return "BSS_EXTENSIONS", parts[0], None, "/" + "/".join(parts)
         if path.startswith(SELF_CARE_BASE + "/"):
             spec_path = path[len(SELF_CARE_BASE) :]
             parts = spec_path.split("/")  # "", collection, id, sub-resource...

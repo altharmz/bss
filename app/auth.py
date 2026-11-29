@@ -52,7 +52,7 @@ class SelfcareCredentialMiddleware:
         if not selfcare.allows_path(method, get_route_path(scope)):
             await error_response(403, SELFCARE_DENIED)(scope, receive, send)
             return
-        if method in {"POST", "DELETE"}:
+        if method in {"POST", "PATCH", "DELETE"}:
             login_ids = headers.getlist(selfcare.LOGIN_HEADER)
             if login_ids:
                 if len(login_ids) != 1 or not LOGIN_ID.fullmatch(login_ids[0]):
@@ -217,3 +217,8 @@ def authenticate(request: Request, tx: Tx, clock: ClockDep) -> None:
 def require_admin(request: Request) -> None:
     if getattr(request.state, "role", None) != "admin":
         raise TmfError(403, "administrator role required")
+
+
+def require_selfcare() -> None:
+    if selfcare.request_principal.get() != selfcare.PRINCIPAL:
+        raise TmfError(403, "self-care service credential required")
