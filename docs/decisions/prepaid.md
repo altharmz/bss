@@ -45,6 +45,28 @@ messaging connections (#203); family plans (#196), wholesale reconciliation (#19
 reporting (#198), care cases (#199), international and roaming add-ons (#200), E911
 address (#201).
 
+## Paid through on TMF637 (2026-11-30, issue #530)
+
+The self-care app (its own service since #428) shows a line's "paid through" date from
+TMF637 alone, without `/internal/v1`. TMF637 `Product` has no paid-period attribute, so
+it is a **derived, read-only `productCharacteristic` named `paidThrough`**, as `imei` and
+`deviceCompatibility` are (network.md), not an extension attribute: the spec already
+allows any characteristic, and clients read characteristics by name.
+
+- **Value:** a `StringCharacteristic` holding a date-time, the first day the product is
+  no longer paid for (exclusive, BILLING_TZ midnight in UTC, the same form as
+  `terminationDate`). It is `entitlement.paid_through`, the internal API's `paidThrough`:
+  the end of the product's latest funded interval, or the end date of a grantless
+  product (`product.grantless`: pay-as-you-go, no funded interval). A product with
+  nothing paid (no grant yet, or an open-ended grantless product) carries **no**
+  `paidThrough`; null is never sent.
+- **Only prepaid products** carry it; postpaid products bill in arrears and never do.
+- **Writes:** a sent `paidThrough` is ignored, as the other derived characteristics are on
+  TMF637 (the read always replaces it with the derived value or drops it); a TMF622 item
+  stays limited to `simType` and `imei` (422 otherwise).
+- It does not change the product's status or `terminationDate`; an expired grant still
+  answers its (past) end, with status `suspended`.
+
 ## Line lifecycle: grace, suspension, deactivation and number aging (2026-11-06, issue #188)
 
 Epic #182. Design approved on the issue (the human's standing delegation, decided following

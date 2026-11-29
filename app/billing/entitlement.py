@@ -96,6 +96,14 @@ def latest_grants(conn, product_ids):
     return {row["product_id"]: row for row in rows}
 
 
+def paid_through(product, grant):
+    """The first day the product is no longer paid for (exclusive): its latest grant's end,
+    or the end date of a grantless product; None when nothing is paid (#530)."""
+    if grant is not None:
+        return grant["period"].upper
+    return product.get("termination_date") if product.get("grantless") else None
+
+
 def view(conn, product, account, today):
     grant = latest_grant(conn, product["id"])
     status, cause = effective_state(product, account, grant, today)
@@ -118,11 +126,7 @@ def view(conn, product, account, today):
     return {
         "status": status,
         "authorizedAt": grant["authorized_at"] if grant else None,
-        "paidThrough": grant["period"].upper
-        if grant
-        else product.get("termination_date")
-        if product.get("grantless")
-        else None,
+        "paidThrough": paid_through(product, grant),
         "suspensionCause": cause,
         "needs_topup": None
         if shortfall is None
