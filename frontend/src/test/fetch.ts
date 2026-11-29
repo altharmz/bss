@@ -125,7 +125,20 @@ function dunningDefault(key: string): Handler | undefined {
 
 export function stubFetch(routes: Record<string, Handler>) {
   const calls: string[] = [];
-  routes = { [NAV_COMMANDS]: noCommands, ...routes };
+  routes = {
+    [NAV_COMMANDS]: noCommands,
+    // Add product checks eligibility automatically. Qualification tests override this reply.
+    'POST /tmf-api/productOfferingQualification/v5/checkProductOfferingQualification': () =>
+      json(
+        {
+          checkProductOfferingQualificationItem: [
+            { id: '1', qualificationItemResult: 'qualified' },
+          ],
+        },
+        { status: 201 },
+      ),
+    ...routes,
+  };
   const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = typeof input === 'string' ? input : input.toString();
     const key = `${init?.method ?? 'GET'} ${url}`;

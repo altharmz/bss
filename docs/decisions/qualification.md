@@ -69,6 +69,16 @@ the order's `productOrderErrorMessage` rows and rolls the savepoint back. Each e
   answers only the qualified items. `provideAlternative` is kept as sent: we propose no
   alternates, because the catalog has no rule for what replaces what.
 
+## Add product (issue #527)
+
+The dialog checks the selected offering once the order fields are complete. It waits
+briefly for edits to settle, discards answers for earlier inputs, and displays each item’s
+result with operator wording from `orderErrors.ts` or the server label for an unfamiliar code.
+The order remains available under its existing submission rules, including while a check
+is pending or has failed. The dialog uses the catalog for the offering picker. A port-in
+can be checked once the port request has created the inventory number. A choice of
+commitment terms needs the order itself because the check does not take `itemTerm`.
+
 ## The query
 
 `queryProductOfferingQualification` lists the offerings a billing account

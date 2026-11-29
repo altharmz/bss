@@ -23,7 +23,9 @@ from tests.builders.prepaid.api_transfer import pair
 from tests.builders.prepaid.prepaid_command_api import failed
 from tests.builders.prepaid.prepaid_orders import purchase, shop
 from tests.builders.prepaid.prepaid_renewal_producer import tick
+from tests.builders.resources.api_resource_inventory import number
 from tests.builders.resources.network_provisioning import make_line
+from tests.builders.resources.sim_inventory import stock
 from tests.builders.worker.worker_process import DEC1, DEC3, at, scenario, set_currency
 from tests.timeline import TZ
 
@@ -2369,6 +2371,85 @@ def test_orders_screen_reads_as_the_ui_makes_them(api):
         f"?productOrder.id={added['id']}&offset=0&limit=100"
     )
     assert cancels.status_code == 200 and cancels.json() == []
+
+
+def test_ui_add_product_qualification(api, db_conn):
+    """The TMF679 POST pinned in SubscriberCard.e911.test.tsx."""
+    offering, account = shop(api, db_conn, funds="100")
+    spec = api.patch(
+        offering["productSpecification"]["href"],
+        {
+            "resourceSpecification": [
+                {"id": "msisdn", "@type": "ResourceSpecificationRef"},
+                {"id": "imsi", "@type": "ResourceSpecificationRef"},
+            ]
+        },
+    )
+    assert spec.status_code == 200, spec.text
+    make_line(api, offering, wifiCalling=1)
+    stock(api, kind="esim", count=1)
+    number_id = number(api)["id"]
+    product = {
+        "@type": "Product",
+        "realizingResource": [
+            {"id": number_id, "@type": "ResourceRef", "@referredType": "LogicalResource"}
+        ],
+        "productCharacteristic": [
+            {
+                "@type": "StringCharacteristic",
+                "name": "simType",
+                "valueType": "string",
+                "value": "esim",
+            },
+            {
+                "@type": "StringCharacteristic",
+                "name": "imei",
+                "valueType": "string",
+                "value": "356938035643809",
+            },
+        ],
+        "place": [
+            {
+                "@type": "RelatedPlaceRefOrValue",
+                "role": "e911Address",
+                "place": {
+                    "@type": "GeographicAddress",
+                    "streetNr": "742",
+                    "streetName": "Evergreen",
+                    "streetSuffix": "Terrace",
+                    "city": "Springfield",
+                    "stateOrProvince": "OR",
+                    "postcode": "97403",
+                    "country": "US",
+                },
+            }
+        ],
+        "billingAccount": {"id": account["id"], "@type": "BillingAccountRef"},
+    }
+    response = api.post(
+        "/tmf-api/productOfferingQualification/v5/checkProductOfferingQualification",
+        {
+            "@type": "CheckProductOfferingQualification",
+            "provideResultReason": True,
+            "checkProductOfferingQualificationItem": [
+                {
+                    "@type": "CheckProductOfferingQualificationItem",
+                    "id": "1",
+                    "action": "add",
+                    "productOffering": {"id": offering["id"], "@type": "ProductOfferingRef"},
+                    "expectedActivationDate": "2026-10-02T12:00:00+03:00",
+                    "product": product,
+                }
+            ],
+        },
+    )
+    assert response.status_code == 201, response.text
+    (item,) = response.json()["checkProductOfferingQualificationItem"]
+    assert item["qualificationItemResult"] == "qualified", item
+    assert item["expectedActivationDate"] == "2026-10-02T09:00:00Z"
+    assert item["product"]["billingAccount"]["id"] == account["id"]
+    for field in ("realizingResource", "productCharacteristic", "place"):
+        assert item["product"][field] == product[field]
 
 
 def test_order_writes_replay_as_the_ui_sends_them(api):

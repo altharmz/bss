@@ -18,6 +18,8 @@ import { E911Fields } from './E911Address';
 import { createPortIn, type PortInData } from '../api/ports';
 import { NumberPicker } from './Numbers';
 import {
+  addQualificationBody,
+  checkAddQualification,
   loadFirstCharge,
   loadSellableOfferings,
   loadSettlement,
@@ -27,10 +29,12 @@ import {
   shownPrice,
   type Account,
   type FirstCharge,
+  type QualificationItem,
   type SimType,
 } from '../api/bss';
 import { ApiError, explain, newIdempotencyKey } from '../api/client';
-import { useResource } from '../api/useResource';
+import { ORDER_ERRORS } from '../api/orderErrors';
+import { useResource, type Resource } from '../api/useResource';
 import { useSystemContext } from '../app/context';
 import { Link } from '../app/router';
 import { addDays, clockTime, isIsoDate, lastDay } from '../format/dates';
@@ -48,6 +52,7 @@ import {
   useToast,
 } from '../ui/kit';
 import { ErrorBlock, SkeletonRows } from '../ui/states';
+import { useSettled } from '../ui/paging';
 import { KeyValue } from '../ui/summaries';
 import type { PendingOrder } from '../api/commands';
 
@@ -232,6 +237,37 @@ export function AddProductModal({
     imeiError === null &&
     (!typedE911 || e911Ready(e911)) &&
     (!asksTerm || term !== undefined);
+  const portedNumberId = portedId?.number === port.number.trim() ? portedId.id : undefined;
+  const qualificationUnavailable = asksTerm
+    ? 'Qualification is unavailable for offerings with a choice of commitment terms.'
+    : portingNumber && portedNumberId === undefined
+      ? 'Qualification needs the inventory number created by the port request.'
+      : null;
+  const qualificationBody =
+    draft === undefined &&
+    chosen !== undefined &&
+    startValid &&
+    requirement.status === 'ok' &&
+    complete &&
+    (!portingNumber || !busy) &&
+    qualificationUnavailable === null
+      ? addQualificationBody(
+          account.id,
+          chosen.id,
+          start,
+          context.timeZone,
+          portingNumber && portedNumberId !== undefined
+            ? [portedNumberId, ...resources]
+            : chosenResources,
+          chosenCharacteristics,
+        )
+      : '';
+  // The POST stores a check. Wait for edits to settle and discard an in-flight check on edit.
+  const settledQualificationBody = useSettled(qualificationBody);
+  const checkBody = qualificationBody === settledQualificationBody ? qualificationBody : '';
+  const qualification = useResource(checkBody, (signal) =>
+    checkBody ? checkAddQualification(checkBody, signal) : Promise.resolve(null),
+  );
   const shortNow =
     account.ratingType === 'prepaid' &&
     start === today &&
@@ -314,7 +350,7 @@ export function AddProductModal({
       let ordered = chosenResources;
       if (portingNumber) {
         const value = port.number.trim();
-        let id = portedId?.number === value ? portedId.id : undefined;
+        let id = portedNumberId;
         if (id === undefined) {
           const created = await createPortIn({
             number: value,
@@ -678,10 +714,63 @@ export function AddProductModal({
           ) : (
             <AddProductPreview preview={preview} account={account} start={start} today={today} />
           )}
+          {draft === undefined && (qualificationBody || qualificationUnavailable !== null) && (
+            <section
+              className="bss-add-product-qualification"
+              aria-label="Product qualification"
+              data-ui="ui.addProduct.qualification"
+            >
+              <div aria-live="polite">
+                {qualificationUnavailable !== null ? (
+                  <Note tone="info">{qualificationUnavailable}</Note>
+                ) : (
+                  <AddQualificationResult
+                    qualification={checkBody ? qualification : { status: 'loading' }}
+                  />
+                )}
+              </div>
+              {checkBody && qualification.status === 'error' && (
+                <Button onClick={qualification.retry}>Retry qualification</Button>
+              )}
+            </section>
+          )}
         </aside>
       </fieldset>
     </Dialog>
   );
+}
+
+function AddQualificationResult({
+  qualification,
+}: {
+  qualification: Resource<QualificationItem[] | null>;
+}) {
+  if (qualification.status === 'loading') return <Note tone="info">Checking qualification…</Note>;
+  if (qualification.status === 'error')
+    return (
+      <Note tone="warning" lead="Qualification check failed.">
+        {explain(qualification.error)}
+      </Note>
+    );
+  return qualification.data?.map((item) => {
+    const result = item.qualificationItemResult ?? '';
+    const label = result.charAt(0).toUpperCase() + result.slice(1);
+    const reasons = item.eligibilityResultReason ?? [];
+    return (
+      <Note key={item.id} tone={result === 'qualified' ? 'info' : 'warning'} lead={label}>
+        {reasons.length > 0 ? (
+          <ul>
+            {reasons.map(({ code, label: reason }, index) => {
+              const operatorCopy = code && Object.hasOwn(ORDER_ERRORS, code) && ORDER_ERRORS[code];
+              return <li key={index}>{operatorCopy || reason || code}</li>;
+            })}
+          </ul>
+        ) : (
+          item.productOffering?.name
+        )}
+      </Note>
+    );
+  });
 }
 
 const BALANCE_AFTER = 'Balance after unbilled charges and this one';

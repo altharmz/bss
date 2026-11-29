@@ -1,6 +1,7 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { json, tmfError } from '../test/fetch';
+import { QUALIFICATION_CHECK } from '../api/bss';
 import { expectUi } from '../test/expectUi';
 import { pickOption } from '../test/combobox';
 import {
@@ -524,6 +525,62 @@ describe('add product', () => {
     return screen.getByRole('dialog', { name: 'Add product' });
   }
 
+  it.each(['unqualified', 'failed'] as const)(
+    'shows the %s qualification state and still lets the order decide',
+    async (result) => {
+      const { calls } = backend({
+        ...catalog,
+        [preview('2026-10-01')]: () => json(FIRST_CHARGE),
+        [`POST ${QUALIFICATION_CHECK}`]: () =>
+          result === 'failed'
+            ? tmfError(503, 'Service Unavailable')
+            : json(
+                {
+                  checkProductOfferingQualificationItem: [
+                    {
+                      id: '1',
+                      qualificationItemResult: 'unqualified',
+                      eligibilityResultReason: [
+                        { code: 'offeringNotValid', label: 'Raw reason' },
+                        { code: 'newRule', label: 'A new server reason' },
+                      ],
+                    },
+                  ],
+                },
+                { status: 201 },
+              ),
+        [`POST ${ORDERS}`]: () =>
+          json({
+            state: 'rejected',
+            productOrderErrorMessage: [{ reason: 'The order was refused by the server' }],
+          }),
+      });
+      const dialog = await openModal();
+      fireEvent.click(await within(dialog).findByRole('radio', { name: /Fiber 100/ }));
+      const qualification = await within(dialog).findByRole('region', {
+        name: 'Product qualification',
+      });
+      if (result === 'unqualified') {
+        expect(await within(qualification).findByText('Unqualified')).toBeTruthy();
+        expect(
+          within(qualification).getByText('This offering is not valid on the selected date.'),
+        ).toBeTruthy();
+        expect(within(qualification).getByText('A new server reason')).toBeTruthy();
+        expect(within(qualification).queryByText('Raw reason')).toBeNull();
+      } else {
+        expect(await within(qualification).findByText('Qualification check failed.')).toBeTruthy();
+        expect(
+          within(qualification).getByRole('button', { name: 'Retry qualification' }),
+        ).toBeTruthy();
+      }
+      expect(calls).not.toContain(`POST ${ORDERS}`);
+      const add = within(dialog).getByRole('button', { name: 'Add Fiber 100' });
+      await waitFor(() => expect(add).toHaveProperty('disabled', false));
+      fireEvent.click(add);
+      expect(await within(dialog).findByText('The order was refused by the server')).toBeTruthy();
+    },
+  );
+
   it('requires explicit number selection for an msisdn offering', async () => {
     const numberId = '10000000-0000-4000-8000-000000000001';
     const { fetchMock } = backend({
@@ -570,7 +627,9 @@ describe('add product', () => {
     pickOption(picker, '12025550123');
     fireEvent.click(within(dialog).getByRole('button', { name: 'Add Fiber 100' }));
     expect(await within(dialog).findByText('Number no longer available')).toBeTruthy();
-    const post = fetchMock.mock.calls.find(([, init]) => init?.method === 'POST');
+    const post = fetchMock.mock.calls.find(
+      ([url, init]) => url === ORDERS && init?.method === 'POST',
+    );
     expect(JSON.parse(String(post?.[1]?.body)).productOrderItem[0].product).toEqual({
       '@type': 'ProductRefOrValue',
       realizingResource: [
@@ -687,7 +746,9 @@ describe('add product', () => {
         name: 'Open',
       }),
     ).toBeTruthy();
-    const post = fetchMock.mock.calls.find(([, init]) => init?.method === 'POST');
+    const post = fetchMock.mock.calls.find(
+      ([url, init]) => url === ORDERS && init?.method === 'POST',
+    );
     expect(JSON.parse(String(post?.[1]?.body))).toEqual({
       '@type': 'ProductOrder',
       billingAccount: { id: A, '@type': 'BillingAccountRef' },
@@ -822,7 +883,9 @@ describe('add product', () => {
       'Fiber 100 ordered · first charge 585.00 USD in the run of 2026-10-06',
     );
     expect(screen.queryByRole('dialog')).toBeNull();
-    const post = fetchMock.mock.calls.find(([, init]) => init?.method === 'POST');
+    const post = fetchMock.mock.calls.find(
+      ([url, init]) => url === ORDERS && init?.method === 'POST',
+    );
     expect(JSON.parse(String(post?.[1]?.body))).toEqual({
       '@type': 'ProductOrder',
       billingAccount: { id: A, '@type': 'BillingAccountRef' },
@@ -1024,7 +1087,11 @@ describe('add product', () => {
     expect(within(dialog).queryByRole('button', { name: 'Save as draft' })).toBeNull();
     fireEvent.click(within(dialog).getByRole('button', { name: 'Refresh' }));
     expect(screen.queryByRole('dialog')).toBeNull();
-    expect(fetchMock.mock.calls.filter(([, init]) => init?.method === 'POST')).toHaveLength(1);
+    expect(
+      fetchMock.mock.calls.filter(
+        ([url, init]) => url !== QUALIFICATION_CHECK && init?.method === 'POST',
+      ),
+    ).toHaveLength(1);
   });
 
   it('says when no offering matches the filter and picks one from the keyboard', async () => {
