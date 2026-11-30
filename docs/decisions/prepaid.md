@@ -1430,8 +1430,9 @@ Locking preserves current use and accepted future claims. Only N4 will write cla
 
 Creation date, computed state and specification accept equal values only. Unknown
 nested attributes are refused; documents use FVO schemas on creation and Resource
-schemas on PATCH, as the pinned contract declares. Unsupported resource subclasses,
-network/alarm/lifecycle states and required name/value are explicit gap restrictions.
+schemas on PATCH, as the pinned contract declares. Unsupported resource subclasses
+and required name/value are explicit gap restrictions. For reported states see
+[TMF639 reported resource states](numbers.md#tmf639-reported-resource-states).
 All four PATCH formats, fields selection, paging and equality filters use existing
 conventions. Outbox events cover creation/deletion, administrative state changes and
 descriptive changes; no-op patches emit nothing. Hubs retain existing callback checks.

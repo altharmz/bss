@@ -36,7 +36,15 @@ Schema names refer to `components/schemas` (or `definitions`) of [`spec/TMF639-R
   has no catalog URL. Other resource subclasses are outside this release.
 - `name`, `description`, descriptive documents and `administrativeState` (`locked` or
   `unlocked`) are editable. Locking preserves current and future accepted assignments.
-  Network, alarm and lifecycle states are unsupported; no provisioning is implied.
+  POST and PATCH also accept optional reported state metadata using the TMF639 v5
+  schemas. Inventory clients supply `alarmStatus` (an array of alarm enums),
+  `availabilityStatus`, `controlStatus`, `lifecycleState`, `operationalState`,
+  `proceduralStatus` (single enums) and `unknownStatus` (a boolean). GET returns
+  stored values and omits unset fields, including on existing records. PATCH
+  replaces each supplied field, including the entire alarm array. Merge PATCH
+  null and JSON Patch remove clear the field. Omission on PATCH preserves it.
+  These fields report external state. Provisioning, assignments and reuse eligibility
+  follow the existing lifecycle.
 - `usageState` is `busy` during a current assignment, otherwise `idle`.
   `allocationStatus` is `allocated`, `reserved` for a future claim, `quarantined` after
   release, otherwise `available`, in that priority order. States use the injected
@@ -52,8 +60,9 @@ Schema names refer to `components/schemas` (or `definitions`) of [`spec/TMF639-R
   are supported. DELETE permits only never-assigned numbers; any retained assignment
   history, including cancelled versions, gives 409.
 - POST/GET/DELETE hubs subscribe to the four resource events. Create/delete, lock state
-  changes and descriptive changes use the transactional outbox; no-op PATCH emits no
-  event. All eight operations are also MCP tools. Orders assign, change and release
+  changes and descriptive changes (including reported state metadata) use the
+  transactional outbox. No-op PATCH emits no event. All eight operations are also
+  MCP tools. Orders assign, change and release
   numbers under stable number locks; assignment transitions emit resource change
   events in the same transaction. Scheduled state reads follow their effective dates.
 

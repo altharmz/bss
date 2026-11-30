@@ -167,6 +167,53 @@ def test_descriptive_documents_validate_at_depth_and_round_trip(api):
 
 
 @pytest.mark.parametrize(
+    "field,initial,replacement,invalid",
+    [
+        ("alarmStatus", ["critical", "minor"], [], ["critical", "unsupported"]),
+        ("availabilityStatus", "online", "offline", "unsupported"),
+        ("controlStatus", "subjectToTest", "suspended", "unsupported"),
+        ("lifecycleState", "installed", "pendingRemoval", "unsupported"),
+        ("operationalState", "enabled", "disabled", "unsupported"),
+        ("proceduralStatus", "reporting", "initializing", "unsupported"),
+        ("unknownStatus", False, True, "false"),
+    ],
+)
+def test_reported_resource_states(api, field, initial, replacement, invalid):
+    existing = number(api, "12025550122")
+    assert field not in api.get(existing["href"]).json()
+    assert field not in number(api, "12025550124", **{field: None})
+    assert (
+        api.post(URL, {"name": "Invalid", "value": "12025550123", field: invalid}).status_code
+        == 422
+    )
+
+    created = number(api, **{field: initial})
+    assert created[field] == initial
+    href = created["href"]
+    assert api.get(f"{href}?fields={field}").json()[field] == initial
+    listed = api.get(f"{URL}?id={created['id']}&fields={field}").json()
+    assert listed[0][field] == initial
+    assert api.patch(href, {field: invalid}).status_code == 422
+    assert api.patch(href, {"description": "Reported state"}).json()[field] == initial
+
+    changed = api.patch(href, {field: replacement})
+    assert changed.status_code == 200, changed.text
+    assert changed.json()[field] == replacement
+    assert api.get(href).json()[field] == replacement
+    cleared = api.patch(
+        href, [{"op": "remove", "path": f"/{field}"}], content_type="application/json-patch+json"
+    )
+    assert cleared.status_code == 200, cleared.text
+    assert field not in cleared.json()
+    assert field not in api.get(href).json()
+
+    assert api.patch(existing["href"], {field: initial}).json()[field] == initial
+    cleared = api.patch(existing["href"], {field: None})
+    assert cleared.status_code == 200, cleared.text
+    assert field not in api.get(existing["href"]).json()
+
+
+@pytest.mark.parametrize(
     "content_type,body",
     [
         ("application/json", {"description": "Edited"}),
