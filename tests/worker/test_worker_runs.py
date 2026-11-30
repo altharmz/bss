@@ -12,10 +12,10 @@ import pytest
 from app.repository import billing
 from app.worker import db as worker_db
 from app.worker.runs import AlreadyCompleted, RunInProgress, Started, start_run
-from tests.factories import MSK
+from tests.factories import ISTANBUL_TZ
 
 D = date(2026, 2, 1)
-NOW = datetime(2026, 2, 1, 0, 30, tzinfo=MSK)
+NOW = datetime(2026, 2, 1, 0, 30, tzinfo=ISTANBUL_TZ)
 LATER = NOW + timedelta(hours=2)
 
 

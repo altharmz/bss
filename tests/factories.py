@@ -13,9 +13,9 @@ from psycopg.types.range import Range
 from app.repository import billing, catalog, orders, parties, products
 from app.repository._sql import Row
 
-MSK = ZoneInfo("Europe/Moscow")
-T0 = datetime(2026, 1, 1, tzinfo=MSK)
-NOW = datetime(2026, 1, 15, 12, 0, tzinfo=MSK)
+ISTANBUL_TZ = ZoneInfo("Europe/Istanbul")
+T0 = datetime(2026, 1, 1, tzinfo=ISTANBUL_TZ)
+NOW = datetime(2026, 1, 15, 12, 0, tzinfo=ISTANBUL_TZ)
 
 
 @contextmanager

@@ -65,7 +65,7 @@ Index: [README.md](README.md).
   items, applied per ABR since 2026-10-18 ([billing-core.md](billing-core.md#taxes-2026-10-18)).
 - **Injected clock.** Nothing in `app/` may call `datetime.now()`, `date.today()`,
   `datetime.utcnow()` or `time.time()` except `app/clock.py` (a test greps for it).
-  "Today" for billing is the date in `BILLING_TZ` (default `Europe/Moscow`). Repository
+  "Today" for billing is the date in `BILLING_TZ` (default `Europe/Istanbul`). Repository
   functions take `now`/`today` as arguments.
 - **`bill_cycle_day` 1..28** with calendar-aligned billing periods (no month has fewer
   than 28 days, so every cycle day exists every month).

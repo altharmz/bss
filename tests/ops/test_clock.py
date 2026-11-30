@@ -5,6 +5,7 @@ from pathlib import Path
 import pytest
 
 from app.clock import FixedClock, SystemClock
+from app.config import Settings
 
 pytestmark = pytest.mark.smoke
 
@@ -27,9 +28,15 @@ def test_only_clock_module_reads_the_wall_clock():
     assert FORBIDDEN.search((APP_DIR / "clock.py").read_text())
 
 
+def test_billing_timezone_defaults_to_istanbul(monkeypatch):
+    monkeypatch.delenv("BILLING_TZ", raising=False)
+    monkeypatch.delenv("billing_tz", raising=False)
+    assert Settings().billing_tz == "Europe/Istanbul"
+
+
 def test_today_is_the_date_in_billing_timezone():
-    # 22:30 UTC on Jan 31 is already Feb 1 in Moscow (UTC+3)
-    clock = FixedClock(datetime(2026, 1, 31, 22, 30, tzinfo=UTC), tz="Europe/Moscow")
+    # 22:30 UTC on Jan 31 is already Feb 1 in Istanbul (UTC+3)
+    clock = FixedClock(datetime(2026, 1, 31, 22, 30, tzinfo=UTC), tz="Europe/Istanbul")
     assert clock.today() == date(2026, 2, 1)
     assert FixedClock(clock.now(), tz="UTC").today() == date(2026, 1, 31)
 

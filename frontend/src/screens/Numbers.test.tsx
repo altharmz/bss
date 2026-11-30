@@ -259,7 +259,7 @@ describe('number inventory', () => {
     const { fetchMock } = stubFetch({
       [`POST ${PATHS.orders}`]: () => json({ state: 'completed' }),
     });
-    await orderAdd('account', 'offering', '2026-10-02', 'Europe/Moscow', N1);
+    await orderAdd('account', 'offering', '2026-10-02', 'Europe/Istanbul', N1);
     expect(JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body))).toEqual({
       '@type': 'ProductOrder',
       billingAccount: { id: 'account', '@type': 'BillingAccountRef' },

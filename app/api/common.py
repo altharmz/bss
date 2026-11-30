@@ -316,7 +316,7 @@ def billing_tz() -> ZoneInfo:
 
 def to_billing_date(value: datetime) -> date:
     """TMF sends date-times where we store dates: the calendar date in BILLING_TZ.
-    2026-10-01T23:30:00Z is 2026-10-02 in Europe/Moscow."""
+    2026-10-01T23:30:00Z is 2026-10-02 in Europe/Istanbul."""
     return value.astimezone(billing_tz()).date()
 
 

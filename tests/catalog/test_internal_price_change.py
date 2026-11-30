@@ -73,7 +73,7 @@ def test_a_live_price_changes_in_one_step(api, live):
     assert body["newPrice"]["validFrom"] == "2026-11-01"
     assert response.headers["Location"] == body["newPrice"]["href"]
 
-    # the old price ends exactly where the new one starts: midnight of Nov 1 in Moscow
+    # the old price ends exactly where the new one starts: midnight of Nov 1 in Istanbul
     old = api.get(body["endedPrice"]["href"]).json()
     new = api.get(body["newPrice"]["href"]).json()
     assert old["validFor"]["endDateTime"] == new["validFor"]["startDateTime"]

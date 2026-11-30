@@ -914,7 +914,7 @@ implemented; order processing lives in `app/ordering/`.
   carry an offset. Output is UTC (`...Z`).
 - **Dates stored as `date`** (product start/termination, order requested start, bill and
   ABR periods): an incoming date-time is converted to the calendar date in `BILLING_TZ`
-  and the normalized value is returned (`2026-10-01T23:30:00Z` is `2026-10-02` in Moscow);
+  and the normalized value is returned (`2026-10-01T23:30:00Z` is `2026-10-02` in Istanbul);
   outgoing dates are midnight in `BILLING_TZ`.
 - **Lists:** `offset` (default 0), `limit` (default 20, max 100; above the max is a 400),
   ordered by creation. Always 200 - none of the vendored specs declares 206 for a list.

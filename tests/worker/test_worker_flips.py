@@ -23,13 +23,13 @@ from app.worker.process import bill_date
 from tests import apidata, timeline
 from tests.apiclient import decimals
 from tests.builders.worker.worker_process import DEC1, DEC2, DEC3, NOV20, add, at, scenario
-from tests.factories import MSK, NOW, account, add_order, offering
+from tests.factories import ISTANBUL_TZ, NOW, account, add_order, offering
 from tests.timeline import TZ, iso, midnight
 
 D = date(2026, 2, 1)
-BEFORE = visible_before(D, MSK)  # 2026-02-01 00:00 MSK
-LAST_SECOND = datetime(2026, 1, 31, 23, 59, 59, tzinfo=MSK)
-JAN20 = datetime(2026, 1, 20, 10, 0, tzinfo=MSK)
+BEFORE = visible_before(D, ISTANBUL_TZ)  # 2026-02-01 00:00 Istanbul
+LAST_SECOND = datetime(2026, 1, 31, 23, 59, 59, tzinfo=ISTANBUL_TZ)
+JAN20 = datetime(2026, 1, 20, 10, 0, tzinfo=ISTANBUL_TZ)
 
 
 def ordered(conn, acc, off, *, start: date, status: str = "created", completed=JAN20):

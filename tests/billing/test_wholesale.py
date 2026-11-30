@@ -57,7 +57,7 @@ def usage(conn, prod, kind, quantity, day):
             f"net-{uuid4()}",
             kind,
             quantity,
-            datetime.combine(day, datetime.min.time(), factories.MSK),
+            datetime.combine(day, datetime.min.time(), factories.ISTANBUL_TZ),
             day,
             prod["id"],
             prod["billing_account_id"],

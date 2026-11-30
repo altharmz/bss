@@ -3,7 +3,7 @@ against the real API and its contract checks. The UI's component tests pin these
 on the frontend side; this pins that the backend accepts them and stores what the UI
 means. If the UI changes a body, change it here too.
 
-Context: business date 2026-10-01 in Europe/Moscow (+03:00), the api fixture's clock.
+Context: business date 2026-10-01 in Europe/Istanbul (+03:00), the api fixture's clock.
 """
 
 import base64
@@ -997,7 +997,7 @@ def test_add_and_delete_orders_as_the_ui_sends_them(api):
     assert added.status_code == 201 and added.json()["state"] == "completed", added.text
     product = apidata.product_of(api, added.json())
     started = product["startDate"]
-    # midnight of 2026-10-06 in Moscow: the day the operator chose, not a day off
+    # midnight of 2026-10-06 in Istanbul: the day the operator chose, not a day off
     assert started == "2026-10-05T21:00:00Z"
 
     # orderDelete(): no requestedStartDate = today; a product not started yet is cancelled
@@ -1018,7 +1018,7 @@ def test_add_and_delete_orders_as_the_ui_sends_them(api):
     )
     assert deleted.status_code == 201 and deleted.json()["state"] == "completed", deleted.text
     assert api.get(product["href"]).json()["status"] == "cancelled"
-    assert TZ.key == "Europe/Moscow"  # the offsets above assume it
+    assert TZ.key == "Europe/Istanbul"  # the offsets above assume it
 
 
 def test_an_add_order_with_a_commitment_term_as_the_ui_sends_it(api):
@@ -2634,13 +2634,13 @@ def test_g10_party_customer_and_subscriber_writes_as_the_ui_sends_them(api):
         '{"@type":"Individual","givenName":"Anna","familyName":"Lee","status":"validated",'
         '"contactMedium":[{"@type":"EmailContactMedium","contactType":"email",'
         '"emailAddress":"anna@example.org"},{"@type":"PhoneContactMedium","contactType":"phone",'
-        '"phoneNumber":"+7 900 000-00-00"},{"@type":"GeographicAddressContactMedium",'
-        '"contactType":"postalAddress","street1":"Tverskaya 1","city":"Moscow",'
-        '"postCode":"101000","country":"Russia"}],"birthDate":"1990-01-02T00:00:00+03:00"}',
+        '"phoneNumber":"+90 555 010 00 00"},{"@type":"GeographicAddressContactMedium",'
+        '"contactType":"postalAddress","street1":"Istiklal 1","city":"Istanbul",'
+        '"postCode":"34433","country":"Turkey"}],"birthDate":"1990-01-02T00:00:00+02:00"}',
     )
     assert individual.status_code == 201, individual.text
     assert individual.json()["contactMedium"][2]["contactType"] == "postalAddress"
-    assert individual.json()["birthDate"] == "1990-01-01T21:00:00Z"
+    assert individual.json()["birthDate"] == "1990-01-01T22:00:00Z"
 
     organization = api.post_raw(
         f"{party}/organization",
@@ -2653,7 +2653,7 @@ def test_g10_party_customer_and_subscriber_writes_as_the_ui_sends_them(api):
 
     edited = api.patch_raw(
         individual.json()["href"],
-        '{"birthDate":"1985-04-03T00:00:00+03:00","status":"validated",'
+        '{"birthDate":"1985-04-03T00:00:00+02:00","status":"validated",'
         '"contactMedium":[{"@type":"EmailContactMedium","contactType":"email",'
         '"emailAddress":"olga@example.org"},{"@type":"PhoneContactMedium","contactType":"phone",'
         '"phoneNumber":"+1 555 0100"},{"@type":"GeographicAddressContactMedium",'

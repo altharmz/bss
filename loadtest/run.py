@@ -423,7 +423,7 @@ def main() -> int:
     parser.add_argument("--scenario", choices=SCENARIOS, required=True)
     parser.add_argument("--mult", default="1")
     parser.add_argument("--duration", default="")
-    parser.add_argument("--tz", default="Europe/Moscow")
+    parser.add_argument("--tz", default="Europe/Istanbul")
     parser.add_argument("--settle-timeout", type=float, default=3 * 3600)
     # debugging only (not for recorded results): keep the running SUT, skip the settle wait,
     # and print each failed check's response

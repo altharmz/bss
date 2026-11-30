@@ -58,7 +58,7 @@ def test_a_bill_shows_its_due_date_and_number(api, db_conn, offering):
     account = account_with_bills(api, db_conn, offering, date(2026, 12, 1))
     [b] = bills(api, account)
     assert b["state"] == "sent"
-    assert b["paymentDueDate"] == "2026-12-30T21:00:00Z"  # Dec 31, midnight in Moscow
+    assert b["paymentDueDate"] == "2026-12-30T21:00:00Z"  # Dec 31, midnight in Istanbul
     assert b["remainingAmount"] == {"unit": "USD", "value": D("300.00")}
     assert b["appliedPayment"] == []
     assert (b["category"], b["runType"]) == ("normal", "onCycle")

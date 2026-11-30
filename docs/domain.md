@@ -111,10 +111,10 @@ is not**; a product activated and terminated on the same day is charged 0 days
   (`tests/ops/test_clock.py::test_only_clock_module_reads_the_wall_clock`). The API gets a
   `Clock` through the `get_clock` dependency (`app/api/deps.py`), the worker through
   `app/worker/runtime.py`; tests pin it with `FixedClock`.
-- **"Today" is the calendar date in `BILLING_TZ`** (default `Europe/Moscow`;
+- **"Today" is the calendar date in `BILLING_TZ`** (default `Europe/Istanbul`;
   `tests/ops/test_clock.py::test_today_is_the_date_in_billing_timezone`). Incoming date-times
   for date fields become the date in BILLING_TZ (`2026-10-01T23:30:00Z` is `2026-10-02`
-  in Moscow), outgoing dates are midnight BILLING_TZ (`app/api/common.py`).
+  in Istanbul), outgoing dates are midnight BILLING_TZ (`app/api/common.py`).
 - Rows' `created_at`/`updated_at` are the database's `now()`, outside the injected clock,
   and are **never used for billing**, nor shown by the API. Where a business instant is
   needed it is stored from the clock: `billing_account.opened_at`,

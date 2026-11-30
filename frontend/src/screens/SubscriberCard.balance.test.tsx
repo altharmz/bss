@@ -151,7 +151,7 @@ describe('prepaid balance actions', () => {
       'Debit adj',
     ]);
     expectUi('ui.subscriber.prepaid.history');
-    // requested is the business date and time (Europe/Moscow, +03:00)
+    // requested is the business date and time (Europe/Istanbul, +03:00)
     expect(rows[0]).toContain('2026-10-01 11:00');
   });
 

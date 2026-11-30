@@ -39,7 +39,7 @@ from tests.builders.worker.worker_process import (
     set_currency,
 )
 from tests.conftest import _create_database, _drop_database, install_test_user
-from tests.factories import MSK, account, rejected
+from tests.factories import ISTANBUL_TZ, account, rejected
 from tests.timeline import TZ
 
 # --- fixtures: a worker connection, a control database ---
@@ -282,7 +282,7 @@ def test_charges_and_outcome_commit_together(api, worker, control, migrated_db_u
 
 # --- "completed" means every member is ok ---
 
-NOW = datetime(2026, 2, 1, 0, 45, tzinfo=MSK)
+NOW = datetime(2026, 2, 1, 0, 45, tzinfo=ISTANBUL_TZ)
 
 
 @pytest.fixture
@@ -324,7 +324,7 @@ def test_an_account_opened_at_the_run_dates_midnight_is_not_a_member(db_conn, me
     late = account(db_conn, name="Late")
     db_conn.execute(
         "UPDATE billing_account SET opened_at = %s WHERE id = %s",
-        (datetime(2026, 2, 1, 0, 0, tzinfo=MSK), late["id"]),  # 00:00 of the run date
+        (datetime(2026, 2, 1, 0, 0, tzinfo=ISTANBUL_TZ), late["id"]),  # 00:00 of the run date
     )
     for acc in (first, second):
         billing.record_outcome(db_conn, run["id"], acc, "ok", now=NOW)
