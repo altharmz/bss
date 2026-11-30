@@ -569,7 +569,7 @@ class Catalog:
             if re.search(rf"\bLIMIT\s+\${i}\b", query, re.I):
                 value, origin = 21, "page size plus lookahead"
             if re.search(rf"\bAT\s+TIME\s+ZONE\s+\${i}\b", query, re.I):
-                value, origin = "Europe/Moscow", "dataset billing timezone"
+                value, origin = "Europe/Istanbul", "dataset billing timezone"
             if typ.endswith("[]"):
                 if not isinstance(value, list):
                     value = [value] if value is not None else []

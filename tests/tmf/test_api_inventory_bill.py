@@ -47,7 +47,7 @@ def test_product_view(api, world):
     assert product["href"] == f"{PRODUCT}/{pid}"
     assert product["name"] == "Fiber 100"
     assert product["status"] == "active"
-    assert product["startDate"] == "2025-12-31T21:00:00Z"  # 2026-01-01 in Moscow
+    assert product["startDate"] == "2025-12-31T21:00:00Z"  # 2026-01-01 in Istanbul
     assert "terminationDate" not in product
     assert product["billingAccount"]["id"] == str(acc["id"])
     assert product["billingAccount"]["@referredType"] == "BillingAccount"

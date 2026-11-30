@@ -13,7 +13,7 @@ const id = (n: number) =>
 
 type Run = typeof RUN | Record<string, unknown>;
 
-// CONTEXT: business date 2026-10-01, now 12:00 MSK - past BILLING_RUN_AT (00:30), so the
+// CONTEXT: business date 2026-10-01, now 12:00 Istanbul - past BILLING_RUN_AT (00:30), so the
 // run of 2026-10-01 is due and a catch-up may reach it.
 const LATEST = RUN;
 const SEP30 = {
@@ -523,7 +523,7 @@ describe('billing runs: catch up to a date', () => {
             '@type': 'Error',
             code: '422',
             reason: 'Unprocessable Entity',
-            message: 'the run of 2026-10-01 is due at 00:30 (Europe/Moscow), not before',
+            message: 'the run of 2026-10-01 is due at 00:30 (Europe/Istanbul), not before',
             status: '422',
           },
           { status: 422 },
@@ -533,12 +533,14 @@ describe('billing runs: catch up to a date', () => {
     await screen.findByRole('region', { name: 'Latest run' });
     fireEvent.click(screen.getByRole('button', { name: 'Catch up' }));
     expect(
-      await screen.findByText('the run of 2026-10-01 is due at 00:30 (Europe/Moscow), not before'),
+      await screen.findByText(
+        'the run of 2026-10-01 is due at 00:30 (Europe/Istanbul), not before',
+      ),
     ).toBeTruthy();
   });
 
   it('offers only yesterday before BILLING_RUN_AT (Q5)', async () => {
-    // 00:10 MSK on 2026-10-01: the run of 2026-10-01 is not due yet
+    // 00:10 Istanbul on 2026-10-01: the run of 2026-10-01 is not due yet
     backend(
       () => page([{ ...SEP30, isLatest: true }]),
       {},

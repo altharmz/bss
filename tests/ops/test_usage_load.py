@@ -27,16 +27,21 @@ from tests.builders.prepaid.prepaid_renewal_producer import tick
 from tests.builders.prepaid.usage import MSISDN, line_on
 from tests.builders.resources.network_provisioning import stub, world  # noqa: F401 - fixtures
 
-MSK = ZoneInfo("Europe/Moscow")
+ISTANBUL_TZ = ZoneInfo("Europe/Istanbul")
 
 
 def local(hour, minute=0):
-    return datetime(2026, 11, 10, hour, minute, tzinfo=MSK)
+    return datetime(2026, 11, 10, hour, minute, tzinfo=ISTANBUL_TZ)
 
 
 def load(clock, numbers=("13025550100",), rate=23.0, app_env="test"):
     return UsageLoad(
-        rate, app_env=app_env, clock=clock, tz=MSK, numbers=lambda _day: list(numbers), seed=1
+        rate,
+        app_env=app_env,
+        clock=clock,
+        tz=ISTANBUL_TZ,
+        numbers=lambda _day: list(numbers),
+        seed=1,
     )
 
 
@@ -46,12 +51,12 @@ def test_the_daily_shape_peaks_at_20_and_bottoms_at_04_with_the_average_kept():
     assert max(range(24), key=lambda h: factor(local(h))) == 20
     assert min(range(24), key=lambda h: factor(local(h))) == 4
     # 2M records a day at 23/s
-    day = expected(23, local(0), local(0) + timedelta(days=1), MSK)
+    day = expected(23, local(0), local(0) + timedelta(days=1), ISTANBUL_TZ)
     assert day == pytest.approx(23 * 86400, rel=1e-9)
     assert 1_980_000 < day < 2_000_000
     # the integral is additive: split at odd instants it gives the same total
-    split = expected(23, local(0), local(7, 13), MSK) + expected(
-        23, local(7, 13), local(0) + timedelta(days=1), MSK
+    split = expected(23, local(0), local(7, 13), ISTANBUL_TZ) + expected(
+        23, local(7, 13), local(0) + timedelta(days=1), ISTANBUL_TZ
     )
     assert split == pytest.approx(day, rel=1e-9)
 
@@ -63,7 +68,7 @@ def test_records_follow_the_rate_and_name_assigned_numbers():
     clock.set(local(20, 30))
     records = gen.due(queued=0)
     # the hour around the peak (60/s at 19:30, 70/s at 20:00, 57/s at 20:30)
-    assert len(records) == int(expected(23, local(19, 30), local(20, 30), MSK))
+    assert len(records) == int(expected(23, local(19, 30), local(20, 30), ISTANBUL_TZ))
     assert 62 * 3600 < len(records) < 66 * 3600
     assert {r.msisdn for r in records} == {"13025550100", "13025550101"}
     assert len({r.id for r in records}) == len(records)
@@ -83,17 +88,29 @@ def test_records_follow_the_rate_and_name_assigned_numbers():
 @pytest.mark.slow
 def test_a_pinned_hour_keeps_that_hours_rate_at_any_time_of_day():
     # the peak hour's 70/s at 04:00, the night's 8/s at 20:00
-    assert expected(23, local(4), local(4, 1), MSK, hour=20) == pytest.approx(70 * 60, abs=30)
-    assert expected(23, local(20), local(20, 1), MSK, hour=4) == pytest.approx(8 * 60, abs=30)
+    assert expected(23, local(4), local(4, 1), ISTANBUL_TZ, hour=20) == pytest.approx(
+        70 * 60, abs=30
+    )
+    assert expected(23, local(20), local(20, 1), ISTANBUL_TZ, hour=4) == pytest.approx(
+        8 * 60, abs=30
+    )
     clock = FixedClock(local(3))
     gen = UsageLoad(
-        23.0, app_env="test", clock=clock, tz=MSK, numbers=lambda _day: ["1"], seed=1, hour=20
+        23.0,
+        app_env="test",
+        clock=clock,
+        tz=ISTANBUL_TZ,
+        numbers=lambda _day: ["1"],
+        seed=1,
+        hour=20,
     )
     clock.set(local(6))
-    assert len(gen.due(queued=0)) == int(expected(23, local(3), local(6), MSK, hour=20))
+    assert len(gen.due(queued=0)) == int(expected(23, local(3), local(6), ISTANBUL_TZ, hour=20))
     assert len(gen.due(queued=0)) == 0
     with pytest.raises(ValueError, match="0-23"):
-        UsageLoad(23.0, app_env="test", clock=clock, tz=MSK, numbers=lambda _day: [], hour=24)
+        UsageLoad(
+            23.0, app_env="test", clock=clock, tz=ISTANBUL_TZ, numbers=lambda _day: [], hour=24
+        )
 
 
 def test_a_rate_must_be_positive():
@@ -117,7 +134,7 @@ def test_a_full_queue_drops_what_does_not_fit_and_counts_it(caplog):
     clock = FixedClock(local(12))
     gen = load(clock, rate=1.0)
     clock.set(local(12, 10))
-    count = int(expected(1.0, local(12), local(12, 10), MSK))
+    count = int(expected(1.0, local(12), local(12, 10), ISTANBUL_TZ))
     caplog.set_level("WARNING", "app.network.usage_load")
     records = gen.due(queued=MAX_QUEUED - 5)
     assert len(records) == 5 and gen.dropped == count - 5

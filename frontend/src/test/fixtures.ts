@@ -4,7 +4,7 @@
 const ACCOUNTS = '/tmf-api/accountManagement/v5/billingAccount';
 
 /** A BillingRun (spec/internal) as GET /internal/v1/billingRun sends it: the scheduled
- * run of the fixtures' business date (CONTEXT, 2026-10-01), completed at 00:31:05 MSK. */
+ * run of the fixtures' business date (CONTEXT, 2026-10-01), completed at 00:31:05 Istanbul. */
 export const RUN = {
   id: 'b0000001-0000-4000-8000-000000000001',
   runDate: '2026-10-01',
@@ -37,7 +37,7 @@ export function billsUrl(accountId: string): string {
   return `GET /tmf-api/customerBillManagement/v5/customerBill?billingAccount.id=${accountId}&offset=0&limit=100`;
 }
 
-/** A TMF678 CustomerBill as the API sends it; dates are midnights in Europe/Moscow. */
+/** A TMF678 CustomerBill as the API sends it; dates are midnights in Europe/Istanbul. */
 export function billBody(
   id: string,
   billDate: string, // business date
@@ -48,7 +48,7 @@ export function billBody(
 ) {
   const midnight = (day: string) => {
     const d = new Date(`${day}T00:00:00Z`);
-    d.setUTCHours(-3); // the previous day, 21:00Z = midnight MSK
+    d.setUTCHours(-3); // the previous day, 21:00Z = midnight Istanbul
     return d.toISOString().replace('.000Z', 'Z');
   };
   const next = new Date(`${billDate}T00:00:00Z`);

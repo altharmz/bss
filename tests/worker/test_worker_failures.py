@@ -19,7 +19,7 @@ from app.worker.process import DateRun, HeldBack, NotYet, RunAborted, bill_date
 from app.worker.runs import RunInProgress, start_run
 from tests.builders.worker.worker_failures import accounts_with_products, advisory_locks, fail_for
 from tests.builders.worker.worker_process import DEC1, DEC2, at
-from tests.factories import MSK
+from tests.factories import ISTANBUL_TZ
 from tests.timeline import TZ
 
 
@@ -56,7 +56,7 @@ def terminate(admin, pid: int) -> bool:
 @pytest.mark.capability("worker.wholeRunFailure")
 @pytest.mark.parametrize(("attempt", "wait"), [(1, 5), (2, 15), (3, 60), (7, 60)])
 def test_the_backoff_is_5_15_then_hourly(attempt, wait):
-    finished = datetime(2026, 12, 1, 0, 31, tzinfo=MSK)
+    finished = datetime(2026, 12, 1, 0, 31, tzinfo=ISTANBUL_TZ)
     run = {
         "run_date": DEC1,
         "status": "failed",
@@ -74,7 +74,7 @@ def test_only_a_run_that_failed_as_a_whole_has_a_retry_time():
         "status": "failed",
         "failure_kind": "accounts",
         "attempt": 1,
-        "finished_at": datetime(2026, 12, 1, 0, 31, tzinfo=MSK),
+        "finished_at": datetime(2026, 12, 1, 0, 31, tzinfo=ISTANBUL_TZ),
     }
     with pytest.raises(ValueError, match="did not fail as a whole"):
         retry_time(run)

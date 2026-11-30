@@ -27,7 +27,7 @@ function parts(instant: string, timeZone: string, options: Intl.DateTimeFormatOp
 
 /** The calendar date of an instant in `timeZone`: TMF dates (midnight BILLING_TZ, sent as
  * UTC) become the business date they mean. "2026-11-30T21:00:00Z" -> "2026-12-01" in
- * Europe/Moscow. */
+ * Europe/Istanbul. */
 export function businessDate(instant: string, timeZone: string): string {
   const p = parts(instant, timeZone, { year: 'numeric', month: '2-digit', day: '2-digit' });
   return `${p.year}-${p.month}-${p.day}`;

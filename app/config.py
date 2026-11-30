@@ -37,7 +37,7 @@ class Settings(BaseSettings):
     # (measured: docs/decisions/infra.md, "Request bound").
     bss_max_in_flight: int | None = Field(default=None, ge=1)
     # "Today" for billing is the calendar date in this zone (see app/clock.py).
-    billing_tz: str = "Europe/Moscow"
+    billing_tz: str = "Europe/Istanbul"
     msisdn_quarantine_days: int = Field(default=0, ge=0)
     # Local time (BILLING_TZ, HH:MM) of the daily billing run. It must come after 00:00
     # (the run of D sees orders completed before 00:00 of D), before the 02:15 backup,

@@ -223,7 +223,7 @@ describe('bills on the subscriber card', () => {
     expect(within(dialog).getByText('Mobile L')).toBeTruthy();
     expect(within(dialog).getByText('Transfer fee')).toBeTruthy();
     expect(within(dialog).getByText('Payment · bankTransfer')).toBeTruthy();
-    expect(within(dialog).getByText('automatic · 2026-09-05 12:00')).toBeTruthy(); // MSK
+    expect(within(dialog).getByText('automatic · 2026-09-05 12:00')).toBeTruthy(); // Istanbul
     expect(within(dialog).getByText('issued as new')).toBeTruthy();
     expect(within(dialog).getByText('sent → partiallyPaid')).toBeTruthy();
 

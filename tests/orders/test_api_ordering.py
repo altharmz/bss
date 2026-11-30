@@ -65,7 +65,7 @@ def test_add_creates_an_active_product(api, shop):
 
 
 def test_requested_start_date_is_the_date_in_billing_tz(api):
-    """2026-10-01T23:30:00Z is already 2026-10-02 in Moscow; the order and the product
+    """2026-10-01T23:30:00Z is already 2026-10-02 in Istanbul; the order and the product
     carry the normalized date."""
     offering = apidata.sellable_offering(api)  # price from START = midnight of TOMORROW
     acc = apidata.account(api)
@@ -74,7 +74,7 @@ def test_requested_start_date_is_the_date_in_billing_tz(api):
         api, acc, apidata.add_item(offering), requestedStartDate="2026-10-01T23:30:00Z"
     )
     assert order["state"] == "completed"
-    assert order["requestedStartDate"] == "2026-10-01T21:00:00Z"  # 2026-10-02 00:00 MSK
+    assert order["requestedStartDate"] == "2026-10-01T21:00:00Z"  # 2026-10-02 00:00 Istanbul
     product = apidata.product_of(api, order)
     assert product["startDate"] == "2026-10-01T21:00:00Z"
     assert product["status"] == "created"  # starts tomorrow: activated by the stage 4 worker

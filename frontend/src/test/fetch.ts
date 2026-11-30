@@ -185,7 +185,7 @@ export const noCommands: Handler = () => json([], { total: 0 });
 export const CONTEXT = {
   businessDate: '2026-10-01',
   now: '2026-10-01T09:00:00Z',
-  timeZone: 'Europe/Moscow',
+  timeZone: 'Europe/Istanbul',
   utcOffset: '+03:00',
   environment: 'prod',
   operator: 'i.petrova',

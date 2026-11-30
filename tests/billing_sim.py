@@ -22,7 +22,7 @@ from app.billing.model import (
     Tax,
 )
 
-TZ = ZoneInfo("Europe/Moscow")
+TZ = ZoneInfo("Europe/Istanbul")
 NS = uuid.UUID("6c1d1c55-0000-4000-8000-000000000000")
 OFFERING = uuid.uuid5(NS, "offering")
 OFFERING_B = uuid.uuid5(NS, "offering-b")  # what a modify item changes to

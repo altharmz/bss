@@ -104,7 +104,7 @@ describe('catalog', () => {
       '1,290.00',
       '—',
     ]);
-    // the end is exclusive (midnight of Jan 1 in Moscow): the last valid day is shown
+    // the end is exclusive (midnight of Jan 1 in Istanbul): the last valid day is shown
     expect(within(row('Fiber 100')).getByText('2026-06-02 – 2026-12-31')).toBeTruthy();
     expect(cellsOf('Fiber 100')[3]).toBe('650.00'); // valid now, not tomorrow's 700.00
     expect(cellsOf('TV Basic')[3]).toBe('399.00from 2026-10-05'); // only a future price
@@ -1055,7 +1055,7 @@ describe('offering attributes TMF620 makes optional', () => {
       validTo: null,
       prices: [],
     };
-    expect(validity(offering, 'Europe/Moscow')).toBe('any time – open-ended');
+    expect(validity(offering, 'Europe/Istanbul')).toBe('any time – open-ended');
   });
 
   it('takes the code from the offeringCode entry, not the first identifier', () => {
