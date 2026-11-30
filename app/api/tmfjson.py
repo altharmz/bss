@@ -79,6 +79,17 @@ def dumps(value: Any) -> str:
     return "".join(out)
 
 
+def equal(a: Any, b: Any) -> bool:
+    """JSON equality (RFC 6902): numbers compare by value and booleans only to booleans."""
+    if isinstance(a, bool) or isinstance(b, bool):
+        return type(a) is type(b) and a == b
+    if isinstance(a, dict) and isinstance(b, dict):
+        return a.keys() == b.keys() and all(equal(a[key], b[key]) for key in a)
+    if isinstance(a, list) and isinstance(b, list):
+        return len(a) == len(b) and all(map(equal, a, b))
+    return a == b
+
+
 class TmfJSONResponse(Response):
     media_type = "application/json"
 

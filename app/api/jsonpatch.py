@@ -22,6 +22,7 @@ from decimal import Decimal
 from typing import Any
 
 from app.api.errors import bad_request, conflict, unprocessable
+from app.api.tmfjson import equal
 
 OPS = frozenset({"add", "remove", "replace", "move", "copy", "test"})
 _ABSENT = object()
@@ -59,7 +60,7 @@ def merge_patch(current: dict[str, Any], ops: list[dict[str, Any]], *, query: bo
     if not isinstance(result, dict):
         raise unprocessable("the patched resource must stay a JSON object")
     changes = {key: None for key in current if key not in result}
-    changes |= {k: v for k, v in result.items() if k not in current or current[k] != v}
+    changes |= {k: v for k, v in result.items() if k not in current or not equal(current[k], v)}
     return changes
 
 
@@ -100,7 +101,7 @@ def _one(holder: dict[str, Any], name: str, target: list[str], op: dict[str, Any
         _remove(holder, target)
         _add(holder, target, copy.deepcopy(op["value"]))
     elif name == "test":
-        if not _equal(_get(holder, target), op["value"]):
+        if not equal(_get(holder, target), op["value"]):
             raise _Failed("the value differs", conflict)
     else:
         source = [""] + _tokens(op["from"])
@@ -204,14 +205,3 @@ def _text(value: Any) -> str | None:
     if isinstance(value, (str, int, Decimal)):
         return str(value)
     return None
-
-
-def _equal(a: Any, b: Any) -> bool:
-    """JSON equality (RFC 6902 test): numbers by value, never a bool for a number."""
-    if isinstance(a, bool) or isinstance(b, bool):
-        return type(a) is type(b) and a == b
-    if isinstance(a, dict) and isinstance(b, dict):
-        return a.keys() == b.keys() and all(_equal(a[k], b[k]) for k in a)
-    if isinstance(a, list) and isinstance(b, list):
-        return len(a) == len(b) and all(map(_equal, a, b))
-    return a == b

@@ -30,6 +30,7 @@ A customer case (TMF621 TroubleTicket): a simple ticket with a status. A record:
 | `base_type` | `text` | yes |  |  |
 | `schema_location` | `text` | yes |  |  |
 | `specification_id` | `uuid` | yes |  | Optional specification reference. A referenced specification cannot be deleted. |
+| `details` | `jsonb` | no | `'{}'::jsonb` | TMF621 attachment, externalIdentifier, troubleTicketCharacteristic and troubleTicketRelationship. |
 
 ## Foreign keys
 

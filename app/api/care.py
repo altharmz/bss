@@ -128,7 +128,7 @@ def customer_of(conn: psycopg.Connection, related: list[RelatedPartyIn] | None) 
     uid = related[0].party_or_party_role.id
     row = fetch_one(conn, "SELECT * FROM customer WHERE id = %s FOR KEY SHARE", (uid,))
     if row is None:
-        raise unprocessable(f"customer {uid} does not exist")
+        raise unprocessable(f"relatedParty: customer {uid} does not exist")
     return row
 
 

@@ -373,6 +373,16 @@ def _care(api: Any, cust: dict[str, Any], acc: dict[str, Any]) -> None:
     specification = _created(
         api, f"{BASES['TMF621']}/troubleTicketSpecification", {"name": "Probe specification"}
     )
+    related = _created(
+        api,
+        f"{BASES['TMF621']}/troubleTicket",
+        {
+            "description": "Related probe case",
+            "severity": "minor",
+            "ticketType": "request",
+            "relatedParty": customer,
+        },
+    )
     ticket = _created(
         api,
         "/tmf-api/troubleTicket/v5/troubleTicket",
@@ -383,11 +393,27 @@ def _care(api: Any, cust: dict[str, Any], acc: dict[str, Any]) -> None:
             "relatedParty": customer,
             "channel": {"id": "phone"},
             "relatedEntity": [account],
+            "attachment": [{"@type": "AttachmentRef", "id": "evidence"}],
+            "externalIdentifier": [{"@type": "ExternalIdentifier", "id": "case-1", "owner": "CRM"}],
+            "troubleTicketCharacteristic": [
+                {"@type": "StringCharacteristic", "name": "source", "value": "phone"}
+            ],
+            "troubleTicketRelationship": [
+                {
+                    "@type": "TroubleTicketRelationship",
+                    "id": related["id"],
+                    "relationshipType": "duplicateOf",
+                }
+            ],
             "troubleTicketSpecification": {"id": specification["id"]},
             "note": [{"text": "probe"}],
         },
     )
-    (entry, *_) = api.get("/internal/v1/security/audit?action=ticket_opened").json()
+    entry = next(
+        entry
+        for entry in api.get("/internal/v1/security/audit?action=ticket_opened").json()
+        if entry["detail"]["ticket"] == ticket["id"]
+    )
     interaction = _created(
         api,
         "/tmf-api/partyInteractionManagement/v5/partyInteraction",

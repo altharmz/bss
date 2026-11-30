@@ -22,22 +22,6 @@
 
 # accepted deviations: gaps kept on purpose, each with its reason (docs/decisions/tmf-api.md,
 # "The last gaps"). The probe still finds them; the lock is exact.
-# TMF621 cases (docs/decisions/care.md): attachments, external identifiers, ticket
-# relationships and characteristics are not built (422 when sent, never returned, so the
-# probe cannot look below them). The customer of a case does not change.
-TMF621 GET /troubleTicket/{id} missing attachment
-TMF621 GET /troubleTicket/{id} missing externalIdentifier
-TMF621 GET /troubleTicket/{id} missing troubleTicketCharacteristic
-TMF621 GET /troubleTicket/{id} missing troubleTicketRelationship
-TMF621 PATCH /troubleTicket/{id} read-only relatedParty
-TMF621 PATCH /troubleTicket/{id} unprobed attachment
-TMF621 PATCH /troubleTicket/{id} unprobed externalIdentifier
-TMF621 PATCH /troubleTicket/{id} unprobed troubleTicketCharacteristic
-TMF621 PATCH /troubleTicket/{id} unprobed troubleTicketRelationship
-TMF621 POST /troubleTicket unprobed attachment
-TMF621 POST /troubleTicket unprobed externalIdentifier
-TMF621 POST /troubleTicket unprobed troubleTicketCharacteristic
-TMF621 POST /troubleTicket unprobed troubleTicketRelationship
 # POST /product: billing cannot charge a product without an account and an offering.
 TMF637 POST /product requires billingAccount
 TMF637 POST /product requires productOffering
