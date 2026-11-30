@@ -78,7 +78,13 @@ APIS: dict[str, tuple[str, dict[str, str]]] = {
         },
     ),
     "/tmf-api/partyInteractionManagement/v5": ("TMF683", {"partyInteraction": "PartyInteraction"}),
-    "/tmf-api/troubleTicket/v5": ("TMF621", {"troubleTicket": "TroubleTicket"}),
+    "/tmf-api/troubleTicket/v5": (
+        "TMF621",
+        {
+            "troubleTicket": "TroubleTicket",
+            "troubleTicketSpecification": "TroubleTicketSpecification",
+        },
+    ),
     "/tmf-api/productOfferingQualification/v5": (
         "TMF679",
         {

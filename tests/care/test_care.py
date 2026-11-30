@@ -9,7 +9,9 @@ from uuid import UUID
 
 import psycopg
 import pytest
+from fastapi.testclient import TestClient
 
+from app.main import app
 from app.notify import events as notify_events
 from app.repository import care as care_repo
 from tests import apidata, timeline
@@ -20,6 +22,13 @@ pytestmark = pytest.mark.capability("api.tmf683.partyInteraction.create")
 
 INTERACTION = "/tmf-api/partyInteractionManagement/v5/partyInteraction"
 TICKET = "/tmf-api/troubleTicket/v5/troubleTicket"
+SPECIFICATION = f"{TICKET}Specification"
+ACCESS_CHARACTERISTIC = {
+    "id": "access",
+    "@type": "CharacteristicSpecification",
+    "name": "Access type",
+    "valueType": "string",
+}
 AUDIT = "/internal/v1/security/audit"
 JSON_PATCH = "application/json-patch+json"
 OPERATOR = "i.petrova"
@@ -629,7 +638,6 @@ def test_a_patch_changes_the_case_its_links_and_adds_notes(api, line):
         ({"attachment": [{"name": "x"}]}, 422),
         ({"externalIdentifier": [{"id": "1"}]}, 422),
         ({"troubleTicketRelationship": [{"id": "1"}]}, 422),
-        ({"troubleTicketSpecification": {"id": "1"}}, 422),
         ({"troubleTicketCharacteristic": [{"name": "a", "value": 1}]}, 422),
         ({"id": "nope"}, 422),
         ({"href": "/elsewhere"}, 422),
@@ -675,7 +683,6 @@ def test_a_bad_ticket_patch_is_refused(api, line):
         {"statusChangeHistory": []},
         {"id": apidata.NIL},
         {"relatedEntity": [entity("Product", apidata.NIL)]},
-        {"troubleTicketSpecification": {"id": "1"}},
     ):
         assert api.patch(case["href"], change).status_code == 422, change
     kept = api.patch(
@@ -916,10 +923,168 @@ def test_a_hub_takes_only_the_events_it_asked_for(api, db_conn, line):
     assert refused.status_code == 400
 
 
-def test_the_ticket_specification_is_not_implemented(api):
-    base = "/tmf-api/troubleTicket/v5/troubleTicketSpecification"
-    assert api.client.get(base).status_code == 404
-    assert api.client.post(base, json={}).status_code == 404
+def specification(api, **attributes):
+    response = api.post(SPECIFICATION, {"name": "Service outage", **attributes})
+    assert response.status_code == 201, response.text
+    assert response.headers["Location"] == response.json()["href"]
+    return response.json()
+
+
+def test_specifications_round_trip_documents_and_emit_events(api, db_conn):
+    subscribe(api, "TMF621")
+    characteristic = {**ACCESS_CHARACTERISTIC, "configurable": True}
+    party = {
+        "@type": "RelatedPartyRefOrPartyRoleRef",
+        "role": "owner",
+        "partyOrPartyRole": {"id": "external", "@type": "PartyRef"},
+    }
+    spec = specification(
+        api,
+        id=apidata.NIL,
+        description="Reported service outage",
+        lifecycleStatus="inDesign",
+        version="1",
+        relatedParty=[party],
+        specCharacteristic=[characteristic],
+        validFor={"startDateTime": "2026-01-10T10:00:00+03:00"},
+    )
+    assert spec["id"] == apidata.NIL
+    assert spec["relatedParty"] == [party]
+    assert spec["specCharacteristic"] == [characteristic]
+    assert spec["validFor"] == {"startDateTime": "2026-01-10T07:00:00Z"}
+    assert spec["creationDate"] == spec["lastUpdate"] == now_z(api)
+    assert api.get(spec["href"]).json() == spec
+    assert api.post(SPECIFICATION, {"id": spec["id"], "name": "Duplicate"}).status_code == 409
+    assert "description" not in api.get(f"{spec['href']}?fields=name").json()
+
+    advance(api, 1)
+    another = specification(api, lifecycleStatus="inDesign")
+    page = api.get(f"{SPECIFICATION}?lifecycleStatus=inDesign&offset=1&limit=1")
+    assert page.status_code == 200
+    assert page.json() == [spec]
+    assert api.get(f"{SPECIFICATION}?id={another['id']}").json() == [another]
+
+    updated = api.patch(spec["href"], {"lifecycleStatus": "active", "validFor": None})
+    assert updated.status_code == 200, updated.text
+    assert updated.json()["lifecycleStatus"] == "active"
+    assert updated.json()["lastUpdate"] == now_z(api)
+    assert "validFor" not in updated.json()
+    deleted = api.delete(spec["href"])
+    assert deleted.status_code == 204 and not deleted.content
+    assert api.get(spec["href"]).status_code == 404
+    events = stored(db_conn, "TMF621")
+    assert [kind for kind, _ in events] == [
+        "TroubleTicketSpecificationCreateEvent",
+        "TroubleTicketSpecificationCreateEvent",
+        "TroubleTicketSpecificationStatusChangeEvent",
+        "TroubleTicketSpecificationAttributeValueChangeEvent",
+        "TroubleTicketSpecificationDeleteEvent",
+    ]
+    assert events[-1][1]["event"]["troubleTicketSpecification"]["id"] == spec["id"]
+
+
+@pytest.mark.parametrize(
+    ("media_type", "body"),
+    [
+        ("application/json", {"description": "Updated"}),
+        ("application/merge-patch+json", {"description": "Updated"}),
+        (JSON_PATCH, [{"op": "add", "path": "/description", "value": "Updated"}]),
+        (
+            "application/json-patch-query+json",
+            [
+                {
+                    "op": "add",
+                    "path": "/specCharacteristic/description?id=access",
+                    "value": "Updated",
+                }
+            ],
+        ),
+    ],
+)
+def test_specification_supported_patch_formats(api, media_type, body):
+    spec = specification(
+        api,
+        specCharacteristic=[ACCESS_CHARACTERISTIC],
+    )
+    patched = api.request("PATCH", spec["href"], json=body, headers={"Content-Type": media_type})
+    assert patched.status_code == 200, patched.text
+    value = patched.json()
+    if media_type.endswith("patch-query+json"):
+        value = value["specCharacteristic"][0]
+    assert value["description"] == "Updated"
+
+
+def test_specification_validation_and_authorization(api, db_conn):
+    spec = specification(api)
+    assert api.post(SPECIFICATION, {}).status_code == 422
+    assert api.post(SPECIFICATION, {"id": "bad", "name": "A"}).status_code == 422
+    assert api.patch(spec["href"], {"name": None}).status_code == 422
+    invalid = api.patch(
+        spec["href"], {"specCharacteristic": [{**ACCESS_CHARACTERISTIC, "unknown": True}]}
+    )
+    assert invalid.status_code == 400
+    assert "specCharacteristic.0.unknown: unknown attribute" in invalid.json()["message"]
+
+    for identifier in ("bad", apidata.NIL):
+        url = f"{SPECIFICATION}/{identifier}"
+        assert api.get(url).status_code == 404
+        assert api.patch(url, {}).status_code == 404
+        assert api.delete(url).status_code == 404
+
+    with TestClient(app) as anonymous:
+        assert anonymous.get(SPECIFICATION).status_code == 401
+        assert anonymous.post(SPECIFICATION, json={"name": "A"}).status_code == 401
+
+    db_conn.execute("UPDATE app_user SET role = 'user' WHERE username = %s", (OPERATOR,))
+    db_conn.commit()
+    assert api.get(spec["href"]).status_code == 200
+    assert api.post(SPECIFICATION, {"name": "Denied"}).status_code == 403
+    assert api.patch(spec["href"], {}).status_code == 403
+    assert api.delete(spec["href"]).status_code == 403
+
+
+def test_ticket_specification_reference_can_be_changed_and_cleared(api):
+    customer = apidata.customer(api)
+    old_case = ticket(api, customer)
+    first = specification(api, version="1")
+    second = specification(api, name="Billing dispute", version="2")
+    field = "troubleTicketSpecification"
+    case = ticket(api, customer, **{field: {"id": first["id"]}})
+    assert case[field] == {
+        "id": first["id"],
+        "href": first["href"],
+        "name": first["name"],
+        "version": "1",
+        "@type": "TroubleTicketSpecificationRef",
+        "@referredType": "TroubleTicketSpecification",
+    }
+    assert api.get(f"{case['href']}?fields={field}").json()[field] == case[field]
+    assert field not in api.get(old_case["href"]).json()
+    assert api.get(f"{TICKET}?id={case['id']}").json()[0][field] == case[field]
+    assert api.delete(first["href"]).status_code == 409
+    assert api.get(first["href"]).status_code == 200
+
+    patched = api.patch(case["href"], {field: {"id": second["id"]}})
+    assert patched.status_code == 200
+    assert api.get(case["href"]).json()[field]["id"] == second["id"]
+    assert api.delete(first["href"]).status_code == 204
+    assert api.patch(case["href"], {field: None}).status_code == 200
+    assert field not in api.get(case["href"]).json()
+    assert api.delete(second["href"]).status_code == 204
+
+
+@pytest.mark.parametrize("identifier", ["bad", apidata.NIL])
+def test_ticket_rejects_invalid_specification_reference_on_post_and_patch(api, identifier):
+    customer = apidata.customer(api)
+    case = ticket(api, customer)
+    change = {"troubleTicketSpecification": {"id": identifier}}
+    response = api.post(TICKET, ticket_body(customer, **change))
+    assert response.status_code == 422
+    assert "troubleTicketSpecification.id" in response.json()["message"]
+    response = api.patch(case["href"], change)
+    assert response.status_code == 422
+    assert "troubleTicketSpecification.id" in response.json()["message"]
+    assert api.get(case["href"]).json() == case
 
 
 def test_repository_ticket_page_with_no_known_status_returns_no_results(api, db_conn):

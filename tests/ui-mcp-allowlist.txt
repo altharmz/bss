@@ -52,6 +52,11 @@ list_trouble_tickets: the Cases tab and screen are the UI half of issue 199
 get_trouble_ticket: the Cases tab and screen are the UI half of issue 199
 create_trouble_ticket: opening a case; the UI action is the UI half of issue 199
 patch_trouble_ticket: working a case; the UI action is the UI half of issue 199
+list_trouble_ticket_specifications: choosing a template belongs in a case editor
+get_trouble_ticket_specification: the Cases UI has no template detail view
+create_trouble_ticket_specification: the admin UI has no template editor
+patch_trouble_ticket_specification: the admin UI has no template editor
+delete_trouble_ticket_specification: template management has no admin screen
 get_hub_ticket: the internal eventSubscription list covers every hub
 create_usage_consumption_report: the usage tab displays the live allowance summary and does not create snapshots
 get_usage_consumption_report: the usage tab displays current usage rather than saved reports

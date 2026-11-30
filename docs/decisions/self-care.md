@@ -40,7 +40,7 @@ customer API, #377 online signup, #378 the web app), off by default
 - The operator side: `/internal/v1/customer/{id}/careLogin` and `/internal/v1/careSignup*`,
   their six MCP tools, the subscriber card's Self-care login panel, the Online signups screen
   (`/signups`), and the customer web app `frontend/care/` with its Vite entry and browser test.
-- **Migration `0096`** drops `customer_login`, `customer_session`, `customer_login_code`,
+- **Migration `0097`** drops `customer_login`, `customer_session`, `customer_login_code`,
   `care_signup` and `identity_check` with their rows, and the audit values only the built-in
   self-care wrote: the actions `care_sign_in`, `care_locked`, `care_password_changed`,
   `care_top_up`, `care_card_saved`, `care_card_removed`, `care_auto_top_up`, `care_add_on` and the

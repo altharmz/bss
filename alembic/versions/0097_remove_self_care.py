@@ -1,7 +1,7 @@
 """Remove the customer self-care built into the BSS (#525).
 
-Revision ID: 0096
-Revises: 0095
+Revision ID: 0097
+Revises: 0096
 
 docs/decisions/self-care.md. Customer self-care is the separate application
 `altharmz/selfcare`, which reaches the BSS through its TMF APIs under the `selfcare`
@@ -20,8 +20,8 @@ The downgrade brings the tables and the values back empty: the data is gone.
 
 from alembic import op
 
-revision = "0096"
-down_revision = "0095"
+revision = "0097"
+down_revision = "0096"
 branch_labels = None
 depends_on = None
 

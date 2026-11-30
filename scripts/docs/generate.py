@@ -180,6 +180,8 @@ NO_SPEC = {
     ),
 }
 
+TICKET_BASE = "/tmf-api/troubleTicket/v5"
+
 # Where each operation's handler lives (for the "Code" column).
 HANDLERS = {
     "/tmf-api/bss/v1": "app/extensions.py",
@@ -217,7 +219,8 @@ HANDLERS = {
     "/internal/v1/usage": "app/internal/usage.py",
     "/tmf-api/communicationManagement/v4": "app/api/communication.py",
     "/tmf-api/partyInteractionManagement/v5": "app/api/interaction.py",
-    "/tmf-api/troubleTicket/v5": "app/api/trouble_ticket.py",
+    f"{TICKET_BASE}/troubleTicketSpecification": "app/api/trouble_ticket_specification.py",
+    TICKET_BASE: "app/api/trouble_ticket.py",
     "/tmf-api/productOfferingQualification/v5": "app/api/qualification.py",
     "/internal/v1/notification": "app/internal/notifications.py",
     "/internal/v1/security": "app/internal/security.py",
@@ -327,6 +330,7 @@ AREAS = {
         "party_interaction_item",
         "party_interaction_note",
         "trouble_ticket",
+        "trouble_ticket_specification",
         "trouble_ticket_related_entity",
         "trouble_ticket_note",
         "trouble_ticket_status_change",

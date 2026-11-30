@@ -5,8 +5,8 @@ is, what it is about (`relatedEntity`: a product, a billing account, a party int
 an audit log entry) and the agents' notes. GET list and retrieve, POST, PATCH and `/hub`. A
 ticket is created `acknowledged` and moves only along the transitions below (409 otherwise);
 `closed`, `rejected` and `cancelled` are final. DELETE is 405 (a case is a record), notes
-are append-only, the status history is the server's. `troubleTicketSpecification` is not
-implemented; `attachment`, `externalIdentifier`, `troubleTicketRelationship` and
+are append-only, and the status history is the server's. A ticket can refer to a
+specification. `attachment`, `externalIdentifier`, `troubleTicketRelationship` and
 `troubleTicketCharacteristic` are not supported (422). Opening a case, every status change
 and every note added leave an entry in the account audit log.
 """
@@ -39,6 +39,14 @@ from app.api.deps import ClockDep, JsonBody, MergePatchBody, Tx
 from app.api.errors import conflict, not_found, unprocessable
 from app.api.guards import actor_of, audit_selfcare_write
 from app.api.tmfjson import TmfJSONResponse
+from app.api.trouble_ticket_specification import (
+    TABLE as SPECIFICATION_TABLE,
+)
+from app.api.trouble_ticket_specification import (
+    SpecificationRef,
+    reference_body,
+    specification_id,
+)
 from app.events import emit
 from app.events.types import BASES
 from app.repository import care as repo
@@ -68,13 +76,13 @@ ATTRIBUTES = (
     "statusChangeHistory",
     "relatedParty",
     "relatedEntity",
+    "troubleTicketSpecification",
     "note",
 )
 UNSUPPORTED = (
     "attachment",
     "external_identifier",
     "trouble_ticket_relationship",
-    "trouble_ticket_specification",
     "trouble_ticket_characteristic",
 )
 # status -> the statuses it can move to; a status without an entry is final
@@ -118,7 +126,7 @@ class TicketCreate(TmfModel):
     attachment: Any = None
     external_identifier: Any = None
     trouble_ticket_relationship: Any = None
-    trouble_ticket_specification: Any = None
+    trouble_ticket_specification: SpecificationRef | None = None
     trouble_ticket_characteristic: Any = None
 
 
@@ -138,7 +146,7 @@ class TicketPatch(TmfModel):
     attachment: Any = None
     external_identifier: Any = None
     trouble_ticket_relationship: Any = None
-    trouble_ticket_specification: Any = None
+    trouble_ticket_specification: SpecificationRef | None = None
     trouble_ticket_characteristic: Any = None
 
 
@@ -147,7 +155,12 @@ def _date(value: Any) -> Any:
 
 
 def _body(
-    row: Row, customer: Row, entities: list[Row], notes: list[Row], history: list[Row]
+    row: Row,
+    customer: Row,
+    entities: list[Row],
+    notes: list[Row],
+    history: list[Row],
+    specification: Row | None,
 ) -> dict[str, Any]:
     return without_nulls(
         {
@@ -189,18 +202,25 @@ def _body(
                 for entity in entities
             ],
             "note": [care.note_body(note) for note in notes],
+            "troubleTicketSpecification": (
+                None if specification is None else reference_body(specification)
+            ),
         }
     ) | meta_body(row)
 
 
 def ticket_bodies(conn: psycopg.Connection, rows: list[Row]) -> list[dict[str, Any]]:
-    """The bodies of a page: customers, entities, notes and the status history are read for
-    the whole page at once."""
+    """Read related rows in batches for the whole page."""
     ids = [row["id"] for row in rows]
     customers = rows_by_id(conn, "customer", [row["customer_id"] for row in rows])
     entities = repo.links_of(conn, KIND, ids)
     notes = repo.notes_of(conn, KIND, ids)
     history = repo.history_of(conn, ids)
+    specifications = rows_by_id(
+        conn,
+        SPECIFICATION_TABLE,
+        [row["specification_id"] for row in rows if row["specification_id"] is not None],
+    )
     return [
         _body(
             row,
@@ -208,6 +228,7 @@ def ticket_bodies(conn: psycopg.Connection, rows: list[Row]) -> list[dict[str, A
             entities[row["id"]],
             notes[row["id"]],
             history[row["id"]],
+            specifications.get(row["specification_id"]),
         )
         for row in rows
     ]
@@ -299,6 +320,7 @@ def create_trouble_ticket(
             channel=channel,
             requested=data.requested_resolution_date,
             expected=data.expected_resolution_date,
+            specification_id=specification_id(conn, data.trouble_ticket_specification),
             reason=data.status_change_reason,
             operator=actor.operator,
             now=now,
@@ -400,6 +422,10 @@ def patch_trouble_ticket(
         }
         if "channel" in data.model_fields_set and channel != row["channel"]:
             changes["channel"] = channel
+        if "trouble_ticket_specification" in data.model_fields_set:
+            linked_id = specification_id(conn, data.trouble_ticket_specification)
+            if linked_id != row["specification_id"]:
+                changes["specification_id"] = linked_id
         changes |= meta_columns(data)
         moved = _status_change(row, data, now)
         changes |= moved

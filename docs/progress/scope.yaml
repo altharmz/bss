@@ -56,6 +56,7 @@ items:
   - {id: db.party_interaction_item, area: db, stage: 5, table: party_interaction_item, title: "What a contact was about: product, billing account, trouble ticket or audit entry"}
   - {id: db.party_interaction_note, area: db, stage: 5, table: party_interaction_note, title: "Append-only notes of an interaction"}
   - {id: db.trouble_ticket, area: db, stage: 5, table: trouble_ticket, title: "Customer cases (TMF621 TroubleTicket) with the spec's status enum"}
+  - {id: db.trouble_ticket_specification, area: db, stage: 5, table: trouble_ticket_specification, title: "TMF621 templates for trouble tickets"}
   - {id: db.trouble_ticket_related_entity, area: db, stage: 5, table: trouble_ticket_related_entity, title: "What a case is about: product, billing account, party interaction or audit entry"}
   - {id: db.trouble_ticket_note, area: db, stage: 5, table: trouble_ticket_note, title: "Append-only notes of a case"}
   - {id: db.trouble_ticket_status_change, area: db, stage: 5, table: trouble_ticket_status_change, title: "Append-only status history of a case"}
@@ -69,6 +70,11 @@ items:
   - {id: api.tmf621.troubleTicket.create, area: api, stage: 5, method: POST, path: "/tmf-api/troubleTicket/v5/troubleTicket", title: "TMF621 POST /troubleTicket (open a case, audited)"}
   - {id: api.tmf621.troubleTicket.get, area: api, stage: 5, method: GET, path: "/tmf-api/troubleTicket/v5/troubleTicket/{ticket_id}", title: "TMF621 GET /troubleTicket/{id}"}
   - {id: api.tmf621.troubleTicket.patch, area: api, stage: 5, method: PATCH, path: "/tmf-api/troubleTicket/v5/troubleTicket/{ticket_id}", title: "TMF621 PATCH /troubleTicket/{id} (status transitions, notes)"}
+  - {id: api.tmf621.troubleTicketSpecification.list, area: api, stage: 5, method: GET, path: "/tmf-api/troubleTicket/v5/troubleTicketSpecification", title: "List trouble ticket specifications"}
+  - {id: api.tmf621.troubleTicketSpecification.create, area: api, stage: 5, method: POST, path: "/tmf-api/troubleTicket/v5/troubleTicketSpecification", title: "Create a trouble ticket specification"}
+  - {id: api.tmf621.troubleTicketSpecification.get, area: api, stage: 5, method: GET, path: "/tmf-api/troubleTicket/v5/troubleTicketSpecification/{specification_id}", title: "Retrieve a trouble ticket specification"}
+  - {id: api.tmf621.troubleTicketSpecification.patch, area: api, stage: 5, method: PATCH, path: "/tmf-api/troubleTicket/v5/troubleTicketSpecification/{specification_id}", title: "Update a trouble ticket specification"}
+  - {id: api.tmf621.troubleTicketSpecification.delete, area: api, stage: 5, method: DELETE, path: "/tmf-api/troubleTicket/v5/troubleTicketSpecification/{specification_id}", title: "Delete an unused trouble ticket specification"}
   - {id: api.tmf621.hub.create, area: api, stage: 5, method: POST, path: "/tmf-api/troubleTicket/v5/hub", title: "Subscribe to TMF621 events"}
   - {id: api.tmf621.hub.get, area: api, stage: 5, method: GET, path: "/tmf-api/troubleTicket/v5/hub/{hub_id}", title: "Get a TMF621 subscription"}
   - {id: api.tmf621.hub.delete, area: api, stage: 5, method: DELETE, path: "/tmf-api/troubleTicket/v5/hub/{hub_id}", title: "Unsubscribe from TMF621 events"}

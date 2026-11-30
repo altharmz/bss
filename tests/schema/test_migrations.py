@@ -384,7 +384,7 @@ def test_cloned_test_databases_are_at_the_current_head(db_conn):
         " t.schemaname, t.tablename)::regclass WHERE t.schemaname = 'public'"
         " AND NOT c.relispartition"
     ).fetchone()[0]
-    assert tables == 100  # 99 domain tables + alembic_version
+    assert tables == 101  # 100 domain tables + alembic_version
 
 
 @pytest.mark.migration_history
@@ -1330,11 +1330,11 @@ def _audit(conn, action: str, verification: str) -> None:
     )
 
 
-def test_0096_removes_the_built_in_self_care(temp_db_url):
+def test_0097_removes_the_built_in_self_care(temp_db_url):
     """#525: the self-care tables go with their rows, and so do the audit values only the
     built-in self-care wrote; the external app's selfcare_tmf_write and the rest stay."""
     cfg = Config("alembic.ini")
-    command.upgrade(cfg, "0095")
+    command.upgrade(cfg, "0096")
     with psycopg.connect(temp_db_url) as conn:
         party = conn.execute(
             "INSERT INTO party (party_type, family_name) VALUES ('Individual', 'Doe') RETURNING id"
@@ -1356,7 +1356,7 @@ def test_0096_removes_the_built_in_self_care(temp_db_url):
         _audit(conn, "sim_swap", "pin")
     assert _self_care_state(temp_db_url)[0] == list(SELF_CARE_TABLES)
 
-    command.upgrade(cfg, "0096")
+    command.upgrade(cfg, "0097")
     tables, audit = _self_care_state(temp_db_url)
     assert tables == []
     assert audit == [("pin_set", "none"), ("selfcare_tmf_write", "none"), ("sim_swap", "pin")]
@@ -1366,7 +1366,7 @@ def test_0096_removes_the_built_in_self_care(temp_db_url):
     with psycopg.connect(temp_db_url) as conn, pytest.raises(psycopg.errors.RaiseException):
         conn.execute("DELETE FROM account_audit")  # the immutability trigger is back on
 
-    command.downgrade(cfg, "0095")
+    command.downgrade(cfg, "0096")
     tables, audit = _self_care_state(temp_db_url)
     assert tables == list(SELF_CARE_TABLES)
     with psycopg.connect(temp_db_url) as conn:

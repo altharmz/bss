@@ -16,7 +16,7 @@ screen) is a separate issue blocked by this one.
   the case. The repo publishes no v5.0.0.
 
 Both: `GET` list and by id, `POST`, `PATCH` (the four PATCH formats), `/hub` (TMF621 also
-`GET /hub/{id}`, as its spec defines). `DELETE` is 405: interactions and cases are records.
+`GET /hub/{id}`, as its spec defines). Interactions and cases are permanent records.
 
 ## Interactions (TMF683)
 
@@ -64,14 +64,33 @@ Both: `GET` list and by id, `POST`, `PATCH` (the four PATCH formats), `/hub` (TM
   reopening (422), and refused without a status change. `statusChangeHistory` (every status,
   the first `acknowledged`) and `statusChangeDate` are the server's; `resolutionDate` is set
   at `resolved`, kept at `closed` and cleared by a reopening (a CHECK holds it).
-- Not built: `troubleTicketSpecification` (its endpoints are absent: simple cases have no
-  templates), `attachment`, `externalIdentifier`, `troubleTicketRelationship`,
+- Not built: `attachment`, `externalIdentifier`, `troubleTicketRelationship`,
   `troubleTicketCharacteristic` (422), assignment to an operator, SLA timers.
 - Filters: `id`, `relatedParty.id`, `product.id`, `billingAccount.id`, `status`, `severity`,
   `ticketType`, `priority`; newest first.
 
 A client may choose the `id` on POST (a UUID), and `@baseType`/`@schemaLocation` are kept,
 as on every resource (tmf-api.md, "Nothing dropped or rewritten").
+
+### Ticket specifications (#545)
+
+TMF621 exposes `troubleTicketSpecification` for create, list, retrieve, patch and delete.
+Authenticated operators can read specifications. Administrators and authorized service
+principals can write them. Lists support field selection, paging and equality filters
+for `id`, `name`, `lifecycleStatus` and `version`, newest first. The MCP connector exposes
+the same five operations. `name` is required on
+create. The service sets `creationDate` and `lastUpdate`. It validates
+`specCharacteristic`, `relatedParty` and `validFor` against the vendored schema, and
+stores them as documents. These fields describe the template and have no effect on
+ticket validation or lifecycle.
+
+Ticket POST and PATCH take an optional `troubleTicketSpecification` reference by UUID.
+Reads include the current target name, version and href. A malformed or missing target
+returns 422. An explicit null on PATCH clears the link on a mutable ticket. A ticket
+without a link omits the field. Deletion returns 204 for an unused specification and 409
+while any ticket refers to it, including final tickets. Migration 0096 adds the
+specification table and a nullable, indexed foreign key on tickets. Reference writes
+lock the target FOR KEY SHARE and deletion locks it FOR UPDATE.
 
 ### External self-care (#536)
 
@@ -112,8 +131,9 @@ not hold them).
 
 Hub events as the specs name them: Create, AttributeValueChange, StatusChange (their state
 event; `emit` takes the name), and TMF621's `TroubleTicketResolvedEvent` at `resolved`.
-Delete, InformationRequired and the specification events are valid hub names that are never
-sent. A status change alone (with its date, reason, history, resolution date) is only a
+Specifications also emit those three standard change events and Delete. A change to a
+ticket's specification reference emits AttributeValueChange. A status change alone
+(with its date, reason, history, resolution date) is only a
 StatusChange; a note or another attribute is an AttributeValueChange. TMF683's spec names
 the status change payload schema `PartyInteractionStatusChange` (no `Event`): the tests map
 it. MCP tools: list, get, create, patch for both resources and the hubs; the resource tools

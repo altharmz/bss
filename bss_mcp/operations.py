@@ -55,6 +55,10 @@ from app.api.resource_inventory import ResourceCreate, ResourcePatch
 from app.api.topup import TopupCreate, TopupPatch
 from app.api.transfer import TransferCreate, TransferPatch
 from app.api.trouble_ticket import TicketCreate, TicketPatch
+from app.api.trouble_ticket_specification import (
+    TroubleTicketSpecificationCreate,
+    TroubleTicketSpecificationPatch,
+)
 from app.api.usage import UsageCreate
 from app.events.types import BASES
 from app.internal.billing_runs import OUTCOMES, CatchUp
@@ -781,7 +785,8 @@ OPERATIONS: dict[str, Op] = {
         " partyOrPartyRole {id, @referredType Customer}}]; optional name, priority (low, medium,"
         " high, critical), channel {id}, requestedResolutionDate, expectedResolutionDate, note"
         " [{text}] and relatedEntity [{role, entity {id, @referredType Product|BillingAccount|"
-        "PartyInteraction|AuditEntry}}] of the same customer. Written to the account audit log.",
+        "PartyInteraction|AuditEntry}}] of the same customer. Optional"
+        " troubleTicketSpecification {id}. Written to the account audit log.",
         body=TicketCreate,
     ),
     "patch_trouble_ticket": Op(
@@ -790,9 +795,19 @@ OPERATIONS: dict[str, Op] = {
         "cancelled; pending, held -> inProgress|cancelled; resolved -> closed|inProgress"
         " (reopened). Another move is a 409; closed, rejected and cancelled take no change."
         " statusChangeReason is required for rejected, cancelled, pending, held and a"
-        " reopening.",
+        " reopening. Set troubleTicketSpecification by id or clear it with null.",
         body=TicketPatch,
     ),
+    "list_trouble_ticket_specifications": Op("Ticket templates, newest first.", query=LIST),
+    "get_trouble_ticket_specification": Op("One ticket template.", query=FIELDS),
+    "create_trouble_ticket_specification": Op(
+        "Create a template with a name and optional version, lifecycle status and characteristics.",
+        body=TroubleTicketSpecificationCreate,
+    ),
+    "patch_trouble_ticket_specification": Op(
+        "Update a ticket template.", body=TroubleTicketSpecificationPatch
+    ),
+    "delete_trouble_ticket_specification": Op("Delete an unused ticket template (409 if linked)."),
     # --- internal ---
     "get_context": Op(
         "Business date, time zone, currency, billing run time, payment term, and the"

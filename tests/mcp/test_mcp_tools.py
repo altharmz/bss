@@ -39,6 +39,7 @@ from tests.timeline import iso, midnight
 
 BALANCE = "/tmf-api/prepayBalanceManagement/v4"
 QUALIFICATION = "/tmf-api/productOfferingQualification/v5"
+TICKET_SPECIFICATION = "/tmf-api/troubleTicket/v5/troubleTicketSpecification"
 SCOPE = Path("docs/progress/scope.yaml")
 
 
@@ -483,6 +484,9 @@ def world(api, db_conn) -> dict[str, Any]:
             "relatedParty": care_party,
         },
     ).json()
+    spec = api.post(TICKET_SPECIFICATION, {"name": "MCP world"})
+    assert spec.status_code == 201, spec.text
+    world["ticket_specification"] = spec.json()
     world["ticket_hub"] = api.post(
         "/tmf-api/troubleTicket/v5/hub", {"callback": "http://listener.test/tickets"}
     ).json()
@@ -594,6 +598,9 @@ def get_arguments(world: dict[str, Any]) -> dict[str, dict[str, Any]]:
         "get_qualification_query": {"qualification_id": world["query"]["id"]},
         "get_party_interaction": {"interaction_id": world["interaction"]["id"]},
         "get_trouble_ticket": {"ticket_id": world["ticket"]["id"]},
+        "get_trouble_ticket_specification": {
+            "specification_id": world["ticket_specification"]["id"]
+        },
         "get_bill_format": {"format_id": world["format"]["id"]},
         "get_bill_media": {"media_id": world["media"]["id"]},
         "get_bill_demand": {"demand_id": world["demand"]["id"]},
@@ -1040,6 +1047,12 @@ def test_every_write_tool_reaches_the_app(api, mcp, world, monkeypatch, db_conn)
         },
     )
     assert [n["text"] for n in noted["note"]] == ["via MCP", "more"]
+    ticket_specification = call(
+        "create_trouble_ticket_specification", {"body": {"name": "No signal", "version": "1"}}
+    )
+    template_id = {"specification_id": ticket_specification["id"]}
+    revised = call("patch_trouble_ticket_specification", template_id | {"body": {"version": "2"}})
+    assert revised["version"] == "2"
     case = call(
         "create_trouble_ticket",
         {
@@ -1048,6 +1061,7 @@ def test_every_write_tool_reaches_the_app(api, mcp, world, monkeypatch, db_conn)
                 "severity": "major",
                 "ticketType": "incident",
                 "relatedParty": care_party,
+                "troubleTicketSpecification": {"id": ticket_specification["id"]},
                 "relatedEntity": [
                     {
                         "role": "call",
@@ -1058,10 +1072,17 @@ def test_every_write_tool_reaches_the_app(api, mcp, world, monkeypatch, db_conn)
         },
     )
     assert case["status"] == "acknowledged"
+    assert case["troubleTicketSpecification"]["version"] == "2"
+    call("delete_trouble_ticket_specification", template_id, (409,))
     moved = call(
-        "patch_trouble_ticket", {"ticket_id": case["id"], "body": {"status": "inProgress"}}
+        "patch_trouble_ticket",
+        {
+            "ticket_id": case["id"],
+            "body": {"status": "inProgress", "troubleTicketSpecification": None},
+        },
     )
     assert moved["status"] == "inProgress"
+    call("delete_trouble_ticket_specification", template_id, (204,))
     # TMF679: ask, describe, forget - a check and a query
     qualified = {"@type": "Product", "billingAccount": {"id": world["account"]["id"]}}
     asked = call(
