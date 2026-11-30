@@ -24,7 +24,6 @@ const SPECS = {
   tmf678: 'TMF678-CustomerBill-v5.0.0.oas.yaml',
   tmf679: 'TMF679-Product_Offering_Qualification-v5.0.0.oas.yaml',
   internal: 'internal/bss-internal.oas.yaml',
-  care: 'self-care/bss-self-care.oas.yaml',
 };
 
 mkdirSync(OUT_DIR, { recursive: true });

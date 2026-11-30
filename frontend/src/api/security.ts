@@ -32,14 +32,6 @@ export const AUDIT_ACTIONS: Record<AuditAction, string> = {
   ticket_opened: 'Case opened',
   ticket_status_changed: 'Case status change',
   care_note_added: 'Care note added',
-  care_sign_in: 'Self-care sign-in',
-  care_locked: 'Self-care login locked',
-  care_password_changed: 'Self-care password set',
-  care_top_up: 'Self-care card top-up',
-  care_card_saved: 'Self-care card saved',
-  care_card_removed: 'Self-care card removed',
-  care_auto_top_up: 'Self-care auto top-up set',
-  care_add_on: 'Self-care add-on bought',
   dunning_exemption: 'Dunning exemption changed',
   selfcare_tmf_write: 'Self-care TMF write',
 };
@@ -48,9 +40,6 @@ export const VERIFICATION: Record<AuditEntry['verification'], string> = {
   pin: 'PIN',
   notRequired: 'Not required',
   none: 'None',
-  'password+code': 'Password and code',
-  code: 'Emailed code',
-  session: 'Self-care session',
 };
 
 export function loadPin(customerId: string, signal: AbortSignal): Promise<PinStatus> {

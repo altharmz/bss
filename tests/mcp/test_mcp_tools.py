@@ -580,19 +580,6 @@ def world(api, db_conn) -> dict[str, Any]:
     return world
 
 
-def signup_in_review(db_conn, world: dict[str, Any]) -> UUID:
-    """An online signup waiting for an operator's decision (#377)."""
-    uid = uuid4()
-    db_conn.execute(
-        "INSERT INTO care_signup (id, email, state, product_offering_id, client_address,"
-        " email_code_hash, email_code_expires_at, email_verified_at, created_at, updated_at)"
-        " VALUES (%s, %s, 'identityReview', %s, 'test', 'x', now(), now(), now(), now())",
-        (uid, f"{uid}@example.org", world["offering"]["id"]),
-    )
-    db_conn.commit()
-    return uid
-
-
 def get_arguments(world: dict[str, Any]) -> dict[str, dict[str, Any]]:
     acc, offering = world["account"]["id"], world["offering"]["id"]
     by_id = {
@@ -628,7 +615,6 @@ def get_arguments(world: dict[str, Any]) -> dict[str, dict[str, Any]]:
         "get_individual": {"party_id": world["individual"]["id"]},
         "get_organization": {"party_id": world["organization"]["id"]},
         "get_customer": {"customer_id": world["customer"]["id"]},
-        "get_care_login": {"customer_id": world["customer"]["id"]},
         "get_account": {"account_id": acc},
         "get_financial_account": {"account_id": world["financial"]["id"]},
         "get_party_account": {"account_id": world["party_account"]["id"]},
@@ -692,12 +678,6 @@ def test_every_get_tool_answers_against_the_app(api, mcp, world, db_conn):
     )
     assert invoice.status_code == 201, invoice.text
     invoice_id = invoice.json()["id"]
-    db_conn.execute(  # an invited self-care login (inviting needs BSS_SELF_CARE_ENABLED)
-        "INSERT INTO customer_login (id, customer_id, email, created_by, created_at, updated_at)"
-        " VALUES (%s, %s, 'mcp-reader@example.org', 'test', now(), now())",
-        (uuid4(), world["customer"]["id"]),
-    )
-    db_conn.commit()
     arguments = get_arguments(world)
     report = api.post(
         "/tmf-api/usageConsumption/v5/usageConsumptionReport",
@@ -709,7 +689,6 @@ def test_every_get_tool_answers_against_the_app(api, mcp, world, db_conn):
     arguments["get_usage_consumption_report"] = {"report_id": report["id"]}
     for name in ("get_wholesale_invoice", "list_wholesale_discrepancies", "list_wholesale_lines"):
         arguments[name] = {"invoice_id": invoice_id}
-    arguments["get_care_signup"] = {"signup_id": str(signup_in_review(db_conn, world))}
     called = set()
     for name, tool in generated().items():
         if not tool.read_only:
@@ -1193,22 +1172,6 @@ def test_every_write_tool_reaches_the_app(api, mcp, world, monkeypatch, db_conn)
         {"specification_id": cycle["id"], "body": {"description": "B2B"}},
     )
     call("delete_cycle_specification", {"specification_id": cycle["id"]}, expected=(204,))
-    from app.config import settings
-
-    monkeypatch.setattr(settings, "self_care_enabled", True)
-    invited = call(
-        "invite_care_login",
-        {"customer_id": world["customer"]["id"], "body": {"email": "mcp-writer@example.org"}},
-        expected=(201,),
-    )
-    assert invited["status"] == "invited"
-    call("disable_care_login", {"customer_id": world["customer"]["id"]})
-    decided = call(
-        "decide_care_signup",
-        {"signup_id": str(signup_in_review(db_conn, world)), "body": {"decision": "approve"}},
-    )
-    assert decided["state"] == "identityPassed" and decided["decidedBy"] == "mcp-token:writer"
-
     # postpaid dunning (#385): a setting and an exemption (audited as the token)
     settings_now = call("patch_dunning_settings", {"body": {"minimumOverdue": "7.50"}})
     assert settings_now["minimumOverdue"] == Decimal("7.50")

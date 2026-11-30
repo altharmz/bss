@@ -19,7 +19,6 @@ export default defineConfig({
     proxy: {
       '/tmf-api': { target: api },
       '/internal': { target: api },
-      '/self-care/v1': { target: api },
       '/billing-status': { target: api },
       '/healthz': { target: api },
     },
@@ -31,7 +30,6 @@ export default defineConfig({
   build: {
     outDir: 'dist',
     assetsDir: 'assets',
-    rollupOptions: { input: ['index.html', 'care/index.html'] },
   },
   test: {
     environment: 'jsdom',
