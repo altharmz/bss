@@ -1191,7 +1191,7 @@ def test_0075_backfills_the_stored_run_counts(temp_db_url):
         conn.execute(
             "INSERT INTO customer (party_id, name, status) SELECT id, 'I', 'Active' FROM party"
         )
-        # opened 2026-01-31 23:59 and 2026-02-01 00:00 Moscow: members of Feb 1 = 1, Feb 2 = 2
+        # opened 2026-01-31 23:59 and 2026-02-01 00:00 Istanbul: members of Feb 1 = 1, Feb 2 = 2
         conn.execute(
             """
             INSERT INTO billing_account

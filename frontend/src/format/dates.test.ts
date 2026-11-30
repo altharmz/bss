@@ -12,8 +12,8 @@ import {
 
 describe('zonedDateTime', () => {
   it.each([
-    ['2026-10-06', '12:00', 'Europe/Moscow', '2026-10-06T12:00:00+03:00'],
-    ['2026-10-02', '00:00', 'Europe/Moscow', '2026-10-02T00:00:00+03:00'],
+    ['2026-10-06', '12:00', 'Europe/Istanbul', '2026-10-06T12:00:00+03:00'],
+    ['2026-10-02', '00:00', 'Europe/Istanbul', '2026-10-02T00:00:00+03:00'],
     // a DST zone: the offset of that date, not of today
     ['2026-07-01', '00:00', 'America/New_York', '2026-07-01T00:00:00-04:00'],
     ['2026-12-01', '00:00', 'America/New_York', '2026-12-01T00:00:00-05:00'],
@@ -74,29 +74,29 @@ describe('utcLabel', () => {
   });
 });
 
-const MSK = 'Europe/Moscow';
+const ISTANBUL_TZ = 'Europe/Istanbul';
 
 describe('businessDate', () => {
   it('is the date in the billing time zone, not UTC', () => {
-    // a TMF date: midnight Moscow, sent as UTC
-    expect(businessDate('2026-11-30T21:00:00Z', MSK)).toBe('2026-12-01');
+    // a TMF date: midnight Istanbul, sent as UTC
+    expect(businessDate('2026-11-30T21:00:00Z', ISTANBUL_TZ)).toBe('2026-12-01');
     expect(businessDate('2026-11-30T21:00:00Z', 'UTC')).toBe('2026-11-30');
-    expect(businessDate('2026-10-01T23:30:00Z', MSK)).toBe('2026-10-02');
+    expect(businessDate('2026-10-01T23:30:00Z', ISTANBUL_TZ)).toBe('2026-10-02');
   });
 
   it('accepts offsets', () => {
-    expect(businessDate('2026-10-01T23:30:00+03:00', MSK)).toBe('2026-10-01');
+    expect(businessDate('2026-10-01T23:30:00+03:00', ISTANBUL_TZ)).toBe('2026-10-01');
   });
 
   it('rejects garbage', () => {
-    expect(() => businessDate('yesterday', MSK)).toThrow(RangeError);
+    expect(() => businessDate('yesterday', ISTANBUL_TZ)).toThrow(RangeError);
   });
 });
 
 describe('clockTime', () => {
   it('is 24-hour HH:MM:SS in the zone', () => {
-    expect(clockTime('2026-10-01T21:30:05Z', MSK)).toBe('00:30:05');
-    expect(clockTime('2026-10-01T09:00:00Z', MSK)).toBe('12:00:00');
+    expect(clockTime('2026-10-01T21:30:05Z', ISTANBUL_TZ)).toBe('00:30:05');
+    expect(clockTime('2026-10-01T09:00:00Z', ISTANBUL_TZ)).toBe('12:00:00');
   });
 });
 

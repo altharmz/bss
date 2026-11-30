@@ -30,7 +30,7 @@ BODY = {
 }
 
 
-def msk(day: date, hour: int, minute: int = 0, second: int = 0) -> datetime:
+def billing_datetime(day: date, hour: int, minute: int = 0, second: int = 0) -> datetime:
     return datetime.combine(day, time(hour, minute, second), tzinfo=TZ)
 
 
@@ -56,10 +56,10 @@ def worker(migrated_db_url):
 @pytest.mark.parametrize(
     ("now", "expected"),
     [
-        (msk(DEC2, 2, 29, 59), DEC1),  # the run of Dec 2 has until 02:30 (00:30 + 2 h)
-        (msk(DEC2, 2, 30), DEC2),
-        (msk(DEC2, 0, 0), DEC1),
-        (msk(DEC2, 23, 59), DEC2),
+        (billing_datetime(DEC2, 2, 29, 59), DEC1),  # the run of Dec 2 has until 02:30 (00:30 + 2 h)
+        (billing_datetime(DEC2, 2, 30), DEC2),
+        (billing_datetime(DEC2, 0, 0), DEC1),
+        (billing_datetime(DEC2, 23, 59), DEC2),
     ],
 )
 def test_the_expected_date_includes_a_two_hour_grace(now, expected):
@@ -73,16 +73,36 @@ def run(status: str, run_date: date, started: datetime, finished: datetime | Non
 @pytest.mark.parametrize(
     ("latest", "now", "code", "status"),
     [
-        (run("completed", DEC1, msk(DEC1, 0, 30), msk(DEC1, 0, 31)), msk(DEC2, 2, 29), 200, "ok"),
         (
-            run("completed", DEC1, msk(DEC1, 0, 30), msk(DEC1, 0, 31)),
-            msk(DEC2, 2, 30),
+            run("completed", DEC1, billing_datetime(DEC1, 0, 30), billing_datetime(DEC1, 0, 31)),
+            billing_datetime(DEC2, 2, 29),
+            200,
+            "ok",
+        ),
+        (
+            run("completed", DEC1, billing_datetime(DEC1, 0, 30), billing_datetime(DEC1, 0, 31)),
+            billing_datetime(DEC2, 2, 30),
             503,
             "stale",
         ),
-        (run("failed", DEC2, msk(DEC2, 0, 30), msk(DEC2, 0, 31)), msk(DEC2, 0, 32), 503, "failed"),
-        (run("running", DEC2, msk(DEC2, 0, 30)), msk(DEC2, 2, 29), 200, "running"),
-        (run("running", DEC2, msk(DEC2, 0, 30)), msk(DEC2, 2, 30), 503, "running"),
+        (
+            run("failed", DEC2, billing_datetime(DEC2, 0, 30), billing_datetime(DEC2, 0, 31)),
+            billing_datetime(DEC2, 0, 32),
+            503,
+            "failed",
+        ),
+        (
+            run("running", DEC2, billing_datetime(DEC2, 0, 30)),
+            billing_datetime(DEC2, 2, 29),
+            200,
+            "running",
+        ),
+        (
+            run("running", DEC2, billing_datetime(DEC2, 0, 30)),
+            billing_datetime(DEC2, 2, 30),
+            503,
+            "running",
+        ),
     ],
     ids=["fresh", "stale", "failed", "running-in-grace", "running-overdue"],
 )
@@ -96,10 +116,10 @@ def test_the_latest_run_decides(latest, now, code, status):
 
 
 def test_the_age_counts_from_the_end_or_the_start():
-    done = run("completed", DEC1, msk(DEC1, 0, 30), msk(DEC1, 0, 40))
-    assert freshness(done, msk(DEC1, 1, 40), TZ, RUN_AT)[1]["ageSeconds"] == 3600
-    going = run("running", DEC2, msk(DEC2, 0, 30))
-    assert freshness(going, msk(DEC2, 0, 40), TZ, RUN_AT)[1]["ageSeconds"] == 600
+    done = run("completed", DEC1, billing_datetime(DEC1, 0, 30), billing_datetime(DEC1, 0, 40))
+    assert freshness(done, billing_datetime(DEC1, 1, 40), TZ, RUN_AT)[1]["ageSeconds"] == 3600
+    going = run("running", DEC2, billing_datetime(DEC2, 0, 30))
+    assert freshness(going, billing_datetime(DEC2, 0, 40), TZ, RUN_AT)[1]["ageSeconds"] == 600
 
 
 # --- through the app ---
@@ -111,12 +131,12 @@ def test_no_run_at_all_is_503_none(api):
 
 def test_a_completed_run_is_fresh_until_the_next_one_is_overdue(api, worker):
     accounts_with_products(api)
-    api.clock.set(msk(DEC1, 0, 30))
+    api.clock.set(billing_datetime(DEC1, 0, 30))
     bill_date(worker, DEC1, clock=api.clock, tz=TZ, trigger="scheduled")
-    api.clock.set(msk(DEC2, 2, 29, 59))
+    api.clock.set(billing_datetime(DEC2, 2, 29, 59))
     code, body = status_of(api)
     assert (code, body["date"], body["status"]) == (200, "2026-12-01", "ok")
-    api.clock.set(msk(DEC2, 2, 30))  # the run of Dec 2 is now overdue
+    api.clock.set(billing_datetime(DEC2, 2, 30))  # the run of Dec 2 is now overdue
     code, body = status_of(api)
     assert (code, body["date"], body["status"]) == (503, "2026-12-01", "stale")
     # a late run must not mark the app unhealthy: /healthz stays 200
@@ -132,11 +152,11 @@ def test_a_failed_run_is_503_failed_without_names_or_amounts(api, worker):
 
 def test_a_running_run_is_503_once_overdue(api, worker):
     accounts_with_products(api)
-    api.clock.set(msk(DEC1, 0, 30))
+    api.clock.set(billing_datetime(DEC1, 0, 30))
     start_run(worker, DEC1, now=api.clock.now(), trigger="scheduled")
-    api.clock.set(msk(DEC1, 2, 29))
+    api.clock.set(billing_datetime(DEC1, 2, 29))
     assert status_of(api)[0] == 200
-    api.clock.set(msk(DEC1, 2, 30))
+    api.clock.set(billing_datetime(DEC1, 2, 30))
     code, body = status_of(api)
     assert (code, body["status"], body["ageSeconds"]) == (503, "running", 7200)
     assert billing.get_run(worker, DEC1)["status"] == "running"
@@ -147,14 +167,14 @@ def test_the_grace_of_a_taken_over_run_counts_from_the_takeover(api, worker, mig
     over gets the full 2 h from the takeover, not from the dead worker's start."""
     accounts_with_products(api)
     first = worker_db.connect(migrated_db_url)
-    start_run(first, DEC1, now=msk(DEC1, 0, 30), trigger="scheduled")
+    start_run(first, DEC1, now=billing_datetime(DEC1, 0, 30), trigger="scheduled")
     first.close()  # the owner dies; its lock goes with the connection
-    taken = start_run(worker, DEC1, now=msk(DEC1, 2, 0), trigger="scheduled")
+    taken = start_run(worker, DEC1, now=billing_datetime(DEC1, 2, 0), trigger="scheduled")
     assert taken.how == "takenOver"
-    api.clock.set(msk(DEC1, 3, 59))  # 3 h 29 min after the first start
+    api.clock.set(billing_datetime(DEC1, 3, 59))  # 3 h 29 min after the first start
     code, body = status_of(api)
     assert (code, body["status"], body["ageSeconds"]) == (200, "running", 7140)
-    api.clock.set(msk(DEC1, 4, 0))
+    api.clock.set(billing_datetime(DEC1, 4, 0))
     assert status_of(api)[:1] == (503,)
     assert status_of(api)[1]["status"] == "running"
 
@@ -162,9 +182,11 @@ def test_the_grace_of_a_taken_over_run_counts_from_the_takeover(api, worker, mig
 def test_a_run_taken_over_again_and_again_is_overdue_once_its_date_is_late():
     """The grace restarts on every takeover, so a worker that keeps dying would never let
     it run out: a running run of a date before the expected one is 503 regardless."""
-    looping = run("running", DEC1, msk(DEC2, 2, 0))  # just taken over again
-    assert freshness(looping, msk(DEC2, 2, 29), TZ, RUN_AT)[0] == 200  # expected: Dec 1
-    code, body = freshness(looping, msk(DEC2, 2, 30), TZ, RUN_AT)  # expected: Dec 2
+    looping = run("running", DEC1, billing_datetime(DEC2, 2, 0))  # just taken over again
+    assert (
+        freshness(looping, billing_datetime(DEC2, 2, 29), TZ, RUN_AT)[0] == 200
+    )  # expected: Dec 1
+    code, body = freshness(looping, billing_datetime(DEC2, 2, 30), TZ, RUN_AT)  # expected: Dec 2
     assert (code, body["status"], body["date"]) == (503, "running", "2026-12-01")
 
 

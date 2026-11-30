@@ -46,7 +46,7 @@ def test_context(api):
     assert body == {
         "businessDate": "2026-10-01",
         "now": "2026-10-01T09:00:00Z",
-        "timeZone": "Europe/Moscow",
+        "timeZone": "Europe/Istanbul",
         "utcOffset": "+03:00",
         "environment": settings.app_env,
         "operator": "i.petrova",
@@ -57,7 +57,7 @@ def test_context(api):
 
 
 def test_context_business_date_is_the_date_in_billing_tz(api):
-    api.clock.set(datetime(2026, 10, 1, 22, 30, tzinfo=UTC))  # 01:30 on Oct 2 in Moscow
+    api.clock.set(datetime(2026, 10, 1, 22, 30, tzinfo=UTC))  # 01:30 on Oct 2 in Istanbul
     assert api.get(f"{BASE}/context").json()["businessDate"] == "2026-10-02"
 
 

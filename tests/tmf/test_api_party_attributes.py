@@ -23,13 +23,13 @@ CONTACT_MEDIA = [
         "contactType": "work",
         "emailAddress": "jane@example.org",
     },
-    {"@type": "PhoneContactMedium", "phoneNumber": "+7 495 000 00 00"},
+    {"@type": "PhoneContactMedium", "phoneNumber": "+90 555 010 00 00"},
     {
         "@type": "GeographicAddressContactMedium",
-        "city": "Moscow",
-        "country": "Russia",
-        "postCode": "101000",
-        "street1": "Tverskaya 1",
+        "city": "Istanbul",
+        "country": "Turkey",
+        "postCode": "34433",
+        "street1": "Istiklal 1",
         "validFor": {"startDateTime": "2026-01-01T00:00:00Z"},
     },
 ]

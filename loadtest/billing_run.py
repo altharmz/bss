@@ -81,7 +81,7 @@ def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--date", type=date.fromisoformat, required=True)
     parser.add_argument("--cpus", default="1")
-    parser.add_argument("--tz", default="Europe/Moscow")
+    parser.add_argument("--tz", default="Europe/Istanbul")
     parser.add_argument("--run-at", default="00:30")
     args = parser.parse_args()
 

@@ -10,7 +10,7 @@ from app.repository import prepaid_commands as commands
 from tests.builders.billing.settlement_db import make_payment
 from tests.factories import NOW, account, offering, product
 
-TZ = ZoneInfo("Europe/Moscow")
+TZ = ZoneInfo("Europe/Istanbul")
 
 
 def prepared(conn, *, amount="10", tax="2", request_changes=None):

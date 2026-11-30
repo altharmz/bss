@@ -341,16 +341,16 @@ describe('party and customer dialogs', () => {
       target: { value: ' anna@example.org ' },
     });
     fireEvent.change(within(dialog).getByLabelText('Phone'), {
-      target: { value: ' +7 900 000-00-00 ' },
+      target: { value: ' +90 555 010 00 00 ' },
     });
     fireEvent.change(within(dialog).getByLabelText('Street address'), {
-      target: { value: ' Tverskaya 1 ' },
+      target: { value: ' Istiklal 1 ' },
     });
-    fireEvent.change(within(dialog).getByLabelText('City'), { target: { value: ' Moscow ' } });
+    fireEvent.change(within(dialog).getByLabelText('City'), { target: { value: ' Istanbul ' } });
     fireEvent.change(within(dialog).getByLabelText('Postal code'), {
-      target: { value: ' 101000 ' },
+      target: { value: ' 34433 ' },
     });
-    fireEvent.change(within(dialog).getByLabelText('Country'), { target: { value: ' Russia ' } });
+    fireEvent.change(within(dialog).getByLabelText('Country'), { target: { value: ' Turkey ' } });
     fireEvent.click(within(dialog).getByRole('button', { name: 'Create' }));
     await screen.findByText('Anna Lee created');
     expect(writes(fetchMock)).toEqual([
@@ -360,9 +360,9 @@ describe('party and customer dialogs', () => {
         '{"@type":"Individual","givenName":"Anna","familyName":"Lee","status":"validated",' +
           '"contactMedium":[{"@type":"EmailContactMedium","contactType":"email",' +
           '"emailAddress":"anna@example.org"},{"@type":"PhoneContactMedium","contactType":"phone",' +
-          '"phoneNumber":"+7 900 000-00-00"},{"@type":"GeographicAddressContactMedium",' +
-          '"contactType":"postalAddress","street1":"Tverskaya 1","city":"Moscow",' +
-          '"postCode":"101000","country":"Russia"}],"birthDate":"1990-01-02T00:00:00+03:00"}',
+          '"phoneNumber":"+90 555 010 00 00"},{"@type":"GeographicAddressContactMedium",' +
+          '"contactType":"postalAddress","street1":"Istiklal 1","city":"Istanbul",' +
+          '"postCode":"34433","country":"Turkey"}],"birthDate":"1990-01-02T00:00:00+02:00"}',
       ],
     ]);
   });
@@ -400,7 +400,7 @@ describe('party and customer dialogs', () => {
   it('edits every supported party document in one merge patch', async () => {
     const { fetchMock } = backend({
       [`GET ${PARTY}/individual/${OLGA}`]: () =>
-        json({ ...INDIVIDUALS[1], birthDate: '1990-01-01T21:00:00Z' }),
+        json({ ...INDIVIDUALS[1], birthDate: '1990-01-01T22:00:00Z' }),
       [`PATCH ${PARTY}/individual/${OLGA}`]: () => json({}),
     });
     await open();
@@ -443,7 +443,7 @@ describe('party and customer dialogs', () => {
       [
         'PATCH',
         `${PARTY}/individual/${OLGA}`,
-        '{"birthDate":"1985-04-03T00:00:00+04:00","status":"validated",' +
+        '{"birthDate":"1985-04-03T00:00:00+02:00","status":"validated",' +
           '"contactMedium":[{"@type":"EmailContactMedium","contactType":"email",' +
           '"emailAddress":"olga@example.org"},{"@type":"PhoneContactMedium","contactType":"phone",' +
           '"phoneNumber":"+1 555 0100"},{"@type":"GeographicAddressContactMedium",' +

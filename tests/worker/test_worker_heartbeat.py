@@ -25,7 +25,7 @@ from app.worker.process import RunAborted, bill_date
 from app.worker.queue import process_requests
 from tests.builders.worker.worker_failures import accounts_with_products, fail_for
 from tests.builders.worker.worker_process import DEC1, DEC2, DEC3, at, scenario, set_currency
-from tests.builders.worker.worker_schedule import RUN_AT, msk
+from tests.builders.worker.worker_schedule import RUN_AT, billing_datetime
 from tests.timeline import TZ
 
 THRESHOLD = 1.0  # stands for the healthcheck's 180 s
@@ -98,7 +98,7 @@ def wake(conn, clock, heartbeat):
 def test_a_scheduled_run_keeps_the_worker_alive(api, worker, monkeypatch):
     accounts_with_products(api, n=5)
     slow_accounts(monkeypatch)
-    api.clock.set(msk(DEC1, 0, 30))
+    api.clock.set(billing_datetime(DEC1, 0, 30))
     with Liveness() as alive:
         assert wake(worker, api.clock, alive).billed == [DEC1]
     alive.assert_fresh(accounts=5)
@@ -110,7 +110,7 @@ def test_a_retry_of_failed_accounts_keeps_the_worker_alive(api, worker, monkeypa
     s = scenario(api, worker, broken=True)
     set_currency(worker, s["fragile"]["id"], "USD")
     slow_accounts(monkeypatch)
-    api.clock.set(msk(DEC4, 0, 30))
+    api.clock.set(billing_datetime(DEC4, 0, 30))
     with Liveness() as alive:
         result = wake(worker, api.clock, alive)
     assert (result.retried, result.billed) == ([DEC1], [DEC4])

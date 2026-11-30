@@ -119,7 +119,7 @@ def test_9_price_change_applies_from_the_next_period():
 
 
 def test_9_price_boundary_is_midnight_in_billing_tz():
-    # Nov 1 00:00 UTC is Nov 1 03:00 in Moscow: at Moscow midnight A is still valid
+    # Nov 1 00:00 UTC is Nov 1 03:00 in Istanbul: at Istanbul midnight A is still valid
     utc_midnight = datetime(2026, 11, 1, tzinfo=UTC)
     a = price("300.00", date(2026, 1, 1), utc_midnight)
     b = price("330.00", utc_midnight)
