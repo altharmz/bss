@@ -1053,6 +1053,64 @@ def test_an_add_order_with_a_commitment_term_as_the_ui_sends_it(api):
     assert apidata.product_of(api, added.json())["productTerm"][0]["name"] == "24 months"
 
 
+def test_a_bundle_add_order_as_the_ui_sends_it(api):
+    """orderAdd() with a bundle's members (AddProduct, SubscriberCard.test.tsx 'shows a bundle
+    offering with its members'): each member an add item nested under the bundle's, ids
+    1.1, 1.2, ... (#531); the internal products view links each member to its bundle."""
+    member = apidata.sellable_offering(api, name="Mobile L")
+    bundle = apidata.sellable_offering(api, name="Fiber 100")
+    option = {
+        "@type": "BundledProductOfferingOption",
+        "numberRelOfferLowerLimit": 1,
+        "numberRelOfferDefault": 2,
+        "numberRelOfferUpperLimit": 3,
+    }
+    entry = {
+        "@type": "BundledProductOffering",
+        "id": member["id"],
+        "bundledProductOfferingOption": option,
+    }
+    patched = api.patch(bundle["href"], {"isBundle": True, "bundledProductOffering": [entry]})
+    assert patched.status_code == 200, patched.text
+    account = apidata.account(api)
+    api.clock.set(api.clock.now().replace(day=2))
+
+    def nested(item_id: str) -> dict:
+        return {
+            "@type": "ProductOrderItem",
+            "id": item_id,
+            "action": "add",
+            "productOffering": {"id": member["id"], "@type": "ProductOfferingRef"},
+        }
+
+    added = api.post(
+        ORDER,
+        {
+            "@type": "ProductOrder",
+            "billingAccount": {"id": account["id"], "@type": "BillingAccountRef"},
+            "requestedStartDate": f"2026-10-06T12:00:00{OFFSET}",
+            "productOrderItem": [
+                {
+                    "@type": "ProductOrderItem",
+                    "id": "1",
+                    "action": "add",
+                    "productOffering": {"id": bundle["id"], "@type": "ProductOfferingRef"},
+                    "productOrderItem": [nested("1.1"), nested("1.2"), nested("1.3")],
+                }
+            ],
+        },
+    )
+    assert added.status_code == 201 and added.json()["state"] == "completed", added.text
+    parent = apidata.product_of(api, added.json())
+    listed = api.get(f"/internal/v1/billingAccount/{account['id']}/products").json()
+    members = [p for p in listed if p["bundleProduct"] is not None]
+    assert len(members) == 3
+    assert {p["bundleProduct"]["id"] for p in members} == {parent["id"]}
+    assert all(p["price"] is None and p["nextChargeDate"] is None for p in members)
+    (top,) = [p for p in listed if p["id"] == parent["id"]]
+    assert top["bundleProduct"] is None and top["price"] is not None
+
+
 def test_undo_deactivation_as_the_ui_sends_it(api):
     """undoDeactivation(): the product's termination order from TMF637, then a
     cancelProductOrder with only productOrder."""

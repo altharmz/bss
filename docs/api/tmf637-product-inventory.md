@@ -62,6 +62,11 @@ Schema names refer to `components/schemas` (or `definitions`) of [`spec/TMF637-P
   `realizingService`) are stored as sent, checked against the spec, and change directly
   on PATCH (null removes one) - they neither create nor end a product
   (`tests/tmf/test_api_product_attributes.py`).
+- **Bundles:** `isBundle` and the `productRelationship` entries `bundles` (a bundle to each
+  member) and `bundledBy` (a member to its bundle) are derived from the bundle's order, never
+  stored: sending one is a 422 on POST and a 409 on PATCH. A member has no `productPrice`
+  ([catalog.md](../decisions/catalog.md#bundles-2026-11-30-issue-531),
+  `tests/orders/test_bundles.py`).
 - `productOffering.version`, when sent, must be the offering's current version (422).
 - `productOrderItem[]` holds the order items that created (`role: creation`), changed
   (`role: modification`: offering or status) and terminated (`role: termination`) the

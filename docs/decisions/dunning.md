@@ -26,7 +26,9 @@ change applies to the steps not yet taken.
   whose date has come is taken, and none once it or a later one was taken. A worker that was
   down, or a settings change that moves the steps, never sends two reminders on one day or a
   reminder after the suspension.
-- **Suspension:** every product of the account that is `active`, started and has no end set is
+- **Suspension:** every product of the account that is `active`, started and has no end set
+  (since #531 not a bundle's member: its bundle's order suspends and resumes it,
+  [catalog.md](catalog.md#bundles-2026-11-30-issue-531)) is
   suspended through an **internal TMF622 order** (modify `status=suspended`, dated today, cause
   `dunning`), so orders alone change products. A product with a status or delete order in flight
   is skipped. The product gets `dunning_suspended = true`.

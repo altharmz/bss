@@ -64,6 +64,7 @@ import { BillDialog, RecordPaymentModal, useBills } from './Bills';
 import { ActionDialog, BalanceActions } from './PrepaidHistory';
 import {
   ChangeOfferingDialog,
+  bundleOrder,
   offeredChanges,
   ProductActionsMenu,
   ProductChangeDialog,
@@ -590,7 +591,7 @@ function Card({
                   ...(canAdd ? { action: addButton } : {}),
                 }}
                 count={(data) => data.length}
-                rows={(data) => data}
+                rows={(data) => bundleOrder(data)}
                 onResetFilters={() => {}}
               >
                 {(rows) =>
@@ -1349,6 +1350,10 @@ function ProductRow({
   const note = statusNote(product);
   const ending = product.status === 'pendingTerminate';
   const name = product.productOffering.name;
+  // a bundle's member (issue 531): it follows its bundle, which is listed right above it
+  const member = product.bundleProduct != null;
+  const bundle = member ? siblings.find((p) => p.id === product.bundleProduct?.id) : undefined;
+  const memberCount = siblings.filter((p) => p.bundleProduct?.id === product.id).length;
 
   async function undo() {
     setBusy(true);
@@ -1404,6 +1409,17 @@ function ProductRow({
                 {name}
               </Link>
               <div className="bss-code">{code}</div>
+              {member && (
+                <div className="bss-secondary" data-ui="ui.subscriber.bundleMember">
+                  Part of {bundle?.productOffering.name ?? 'a bundle'}: suspended, resumed and
+                  deactivated with it
+                </div>
+              )}
+              {memberCount > 0 && (
+                <div className="bss-secondary" data-ui="ui.subscriber.bundle">
+                  Bundle of {plural(memberCount, 'member')}: its actions include them
+                </div>
+              )}
               <PlanFacts product={product} />
               <E911Line product={product} prepaid={account.ratingType === 'prepaid'} />
               <LivePasses plan={product} products={siblings} today={context.businessDate} />
@@ -1469,7 +1485,7 @@ function ProductRow({
             ),
           actions: !ending ? (
             <ProductActionsMenu
-              undoable={product.undoableStatusChange}
+              undoable={member ? null : product.undoableStatusChange}
               busy={busy}
               onUndo={() => {
                 if (product.undoableStatusChange)

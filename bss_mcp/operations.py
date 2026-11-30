@@ -665,7 +665,11 @@ OPERATIONS: dict[str, Op] = {
         " state rejected with productOrderErrorMessage (still 201); a malformed order is a"
         " 4xx and stores nothing. An offering with several commitment terms"
         " (productOfferingTerm) needs one named in the add item's itemTerm [{name}]; ending"
-        " a product before its commitment ends charges the penalty on the next bill.",
+        " a product before its commitment ends charges the penalty on the next bill. A bundle"
+        " offering (isBundle) takes its members as add items nested in its add item's"
+        " productOrderItem, within each bundledProductOfferingOption's limits; members not sent"
+        " get their default count. Members are billed through the bundle and are suspended,"
+        " resumed and ended with it (postpaid only).",
         body=OrderIn,
         idempotent=True,
         account_pin=True,

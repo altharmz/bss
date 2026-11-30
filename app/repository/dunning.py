@@ -169,11 +169,13 @@ def set_products(
 
 
 def suspended_products(conn: psycopg.Connection, account_id: UUID) -> list[Row]:
-    """The account's products under a dunning suspension, locked, in id order."""
+    """The account's products under a dunning suspension, locked, in id order. Bundle
+    members are left out: resuming their bundle resumes them (app/ordering/bundles.py)."""
     return fetch_all(
         conn,
         "SELECT * FROM product WHERE billing_account_id = %s AND dunning_suspended"
-        " AND status = 'suspended' AND termination_date IS NULL ORDER BY id FOR UPDATE",
+        " AND status = 'suspended' AND termination_date IS NULL"
+        " AND bundle_product_id IS NULL ORDER BY id FOR UPDATE",
         (account_id,),
     )
 
@@ -190,11 +192,13 @@ def suspended_ids(conn: psycopg.Connection, account_id: UUID) -> list[UUID]:
 
 
 def active_products(conn: psycopg.Connection, account_id: UUID, today: date) -> list[Row]:
-    """The account's products a suspension applies to: active, started, no end set; locked."""
+    """The account's products a suspension applies to: active, started, no end set; locked.
+    Bundle members are left out: suspending their bundle suspends them."""
     return fetch_all(
         conn,
         "SELECT * FROM product WHERE billing_account_id = %s AND status = 'active'"
-        " AND start_date <= %s AND termination_date IS NULL ORDER BY id FOR UPDATE",
+        " AND start_date <= %s AND termination_date IS NULL AND bundle_product_id IS NULL"
+        " ORDER BY id FOR UPDATE",
         (account_id, today),
     )
 

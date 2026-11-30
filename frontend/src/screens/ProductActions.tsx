@@ -55,6 +55,8 @@ export function offeredChanges(
   product: AccountProduct,
   ratingType?: Account['ratingType'],
 ): ProductAction[] {
+  // a bundle's member is suspended, resumed and ended with its bundle (issue 531)
+  if (product.bundleProduct != null) return [];
   const statusPending =
     !!product.undoableStatusChange || product.pendingChanges.some((c) => c.kind === 'status');
   const items: ProductAction[] = [];
@@ -138,13 +140,29 @@ export function productMenuExtra(
           },
         ]
       : []),
-    {
-      label: 'Deactivate',
-      tone: 'negative' as const,
-      ui: 'ui.subscriber.deactivate',
-      onClick: handlers.onDeactivate,
-    },
+    ...(product.bundleProduct != null
+      ? []
+      : [
+          {
+            label: 'Deactivate',
+            tone: 'negative' as const,
+            ui: 'ui.subscriber.deactivate',
+            onClick: handlers.onDeactivate,
+          },
+        ]),
   ];
+}
+
+/** The products with each bundle's members right after it (issue 531), otherwise in their
+ * order; a member whose bundle is not listed keeps its place. */
+export function bundleOrder<T extends Pick<AccountProduct, 'id' | 'bundleProduct'>>(
+  products: T[],
+): T[] {
+  const listed = new Set(products.map((p) => p.id));
+  const isPlaced = (p: T) => p.bundleProduct != null && listed.has(p.bundleProduct.id);
+  return products
+    .filter((p) => !isPlaced(p))
+    .flatMap((p) => [p, ...products.filter((m) => isPlaced(m) && m.bundleProduct?.id === p.id)]);
 }
 
 export function ProductActionsMenu({

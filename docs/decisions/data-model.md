@@ -43,6 +43,10 @@ Index: [README.md](README.md).
   ABR to its product or offering must use a left join. A `penalty` rate (#430) is the early
   end of a commitment: product and offering set, positive, one day, one per product
   ([billing-core.md](billing-core.md#early-termination-penalty-2026-11-28-issue-430)).
+- **Bundle members** (#531, migration `0095`): `product.bundle_product_id` links a member to its
+  bundle; members are never billed (`load_products` leaves them out) and follow the bundle's
+  suspension, resumption and end through items of the same order
+  ([catalog.md](catalog.md#bundles-2026-11-30-issue-531)).
 - **Half-open ranges everywhere.** `valid_for` is `tstzrange [start, end)`, NULL upper =
   open-ended (TMF TimePeriod without endDateTime). Billing periods are `daterange [start,
   end)`. `product.termination_date` is exclusive. Billability is driven by dates, not

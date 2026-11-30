@@ -288,7 +288,7 @@ function Actions({
         />
       ) : (
         <ProductActionsMenu
-          undoable={line.undoableStatusChange}
+          undoable={line.bundleProduct != null ? null : line.undoableStatusChange}
           busy={busy}
           onUndo={() => {
             if (line.undoableStatusChange) void undo(line.undoableStatusChange.productOrder.id);

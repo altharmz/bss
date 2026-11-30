@@ -664,6 +664,9 @@ items:
   - {id: ui.addProduct.e911, area: ui, stage: 5, title: "E911 address group of a Wi-Fi calling offering in Add product: Same as service address by default, or a typed address sent as product.place (issue 384)"}
   - {id: ui.addProduct.topUpShortfall, area: ui, stage: 5, title: "Top up the shortfall from Add product: opens the Top-up form with the amount typed in"}
   - {id: ui.addProduct.term, area: ui, stage: 5, title: "Add product: choose one of several commitment terms (itemTerm)"}
+  - {id: ui.addProduct.bundle, area: ui, stage: 5, title: "Add product: a bundle's member counts within their limits (nested add items, #531)"}
+  - {id: ui.subscriber.bundle, area: ui, stage: 5, title: "Subscriber card: a bundle row says its actions include its members (#531)"}
+  - {id: ui.subscriber.bundleMember, area: ui, stage: 5, title: "Subscriber card: a bundle member listed under its bundle, without its own lifecycle actions (#531)"}
   - {id: ui.addProduct.qualification, area: ui, stage: 5, title: "Add product: show the TMF679 qualification result and order reasons before placing the order"}
   - {id: ui.bills, area: ui, stage: 5, title: "Bills screen: bills and bill cycles tabs with state, account and billing date filters"}
   - {id: ui.wholesale, area: ui, stage: 5, title: "Wholesale invoice list with totals, discrepancies and margin"}

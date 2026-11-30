@@ -956,6 +956,65 @@ describe('add product', () => {
     ]);
   });
 
+  it('shows a bundle offering with its members and sends them as nested add items', async () => {
+    const bundled = [
+      {
+        '@type': 'BundledProductOffering',
+        id: O1,
+        bundledProductOfferingOption: {
+          '@type': 'BundledProductOfferingOption',
+          numberRelOfferLowerLimit: 1,
+          numberRelOfferDefault: 2,
+          numberRelOfferUpperLimit: 3,
+        },
+      },
+    ];
+    const { fetchMock } = backend({
+      ...catalog,
+      'GET /tmf-api/productCatalogManagement/v5/productOffering?lifecycleStatus=Active&isSellable=true&offset=0&limit=100':
+        () =>
+          json(
+            OFFERINGS.map((o) =>
+              o.id === O2 ? { ...o, isBundle: true, bundledProductOffering: bundled } : o,
+            ),
+            { total: 2 },
+          ),
+      [preview('2026-10-01')]: () => json(FIRST_CHARGE),
+      [`POST ${ORDERS}`]: () =>
+        json({ id: 'o', state: 'completed', '@type': 'ProductOrder' }, { status: 201 }),
+    });
+    const dialog = await openModal();
+    fireEvent.click((await within(dialog).findAllByRole('radio'))[1] as HTMLElement);
+    expect(expectUi('ui.addProduct.bundle')).toBeTruthy();
+    const count = within(dialog).getByLabelText('Mobile L members') as HTMLInputElement;
+    expect(count.value).toBe('2'); // the default
+    const activate = await within(dialog).findByRole('button', { name: 'Add Fiber 100' });
+    fireEvent.change(count, { target: { value: '4' } }); // above the upper limit
+    await waitFor(() => expect(within(dialog).getByTestId('first-charge')).toBeTruthy());
+    expect((activate as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.change(count, { target: { value: '3' } });
+    await waitFor(() => expect((activate as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(activate);
+
+    await screen.findByRole('status');
+    const post = fetchMock.mock.calls.find(([, init]) => init?.method === 'POST');
+    const member = (id: string) => ({
+      '@type': 'ProductOrderItem',
+      id,
+      action: 'add',
+      productOffering: { id: O1, '@type': 'ProductOfferingRef' },
+    });
+    expect(JSON.parse(String(post?.[1]?.body)).productOrderItem).toEqual([
+      {
+        '@type': 'ProductOrderItem',
+        id: '1',
+        action: 'add',
+        productOffering: { id: O2, '@type': 'ProductOfferingRef' },
+        productOrderItem: [member('1.1'), member('1.2'), member('1.3')],
+      },
+    ]);
+  });
+
   it('keeps the dialog open with the reasons when the order is rejected', async () => {
     backend({
       ...catalog,

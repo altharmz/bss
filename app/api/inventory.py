@@ -58,6 +58,7 @@ from app.billing.model import MissingPrice, OfferingChange
 from app.config import settings
 from app.events import emit
 from app.network import device, e911, profile
+from app.ordering import bundles
 from app.ordering import numbers as number_orders
 from app.ordering.network import offering_profile
 from app.ordering.process import ItemRequest, OrderRefused, OrderRequest, place_order
@@ -238,6 +239,7 @@ def product_bodies(conn: psycopg.Connection, rows: list[Row], today: date) -> li
         conn, "product_offering_price", "product_offering_id", offering_ids, "id"
     )
     terms = products.terms_of(conn, ids)
+    members = products.bundle_members(conn, ids)
     return [
         _product_body(
             row,
@@ -257,9 +259,67 @@ def product_bodies(conn: psycopg.Connection, rows: list[Row], today: date) -> li
             numbers[row["id"]],
             grants.get(row["id"]),
             terms.get(row["id"]),
+            members.get(row["id"], []),
         )
         for row in rows
     ]
+
+
+BUNDLE_RELATIONSHIPS = frozenset({"bundles", "bundledBy"})
+
+
+def is_bundle_product(offering: Row, members: Any) -> bool:
+    """A product is a bundle when it has members or its offering is a bundle (a bundle whose
+    options default to no member has none)."""
+    return bool(members) or bundles.is_bundle(offering["details"])
+
+
+def _relationship(product_id: Any, kind: str) -> dict[str, Any]:
+    return {
+        "id": str(product_id),
+        "href": product_href(product_id),
+        "relationshipType": kind,
+        "@referredType": "Product",
+        "@type": "ProductRelationship",
+    }
+
+
+def _with_bundle(details: dict[str, Any], row: Row, offering: Row, members: Any) -> None:
+    """TMF637 isBundle and the productRelationship entries `bundles` (a bundle to each
+    member) and `bundledBy` (a member to its bundle), derived from product.bundle_product_id
+    and merged after the stored relationships of other types."""
+    relationships = [
+        r
+        for r in details.get("productRelationship") or []
+        if r.get("relationshipType") not in BUNDLE_RELATIONSHIPS
+    ]
+    relationships += [_relationship(m["id"], "bundles") for m in members]
+    if row.get("bundle_product_id") is not None:
+        relationships.append(_relationship(row["bundle_product_id"], "bundledBy"))
+    if relationships:
+        details["productRelationship"] = relationships
+    else:
+        details.pop("productRelationship", None)
+    if is_bundle_product(offering, members):
+        details["isBundle"] = True
+    elif details.get("isBundle"):
+        details.pop("isBundle")
+
+
+def bundle_document_problem(documents: dict[str, Any], bundle: bool) -> str | None:
+    """A sent bundle relationship, or an isBundle that disagrees with what the product is
+    (`bundle`): both are derived from its bundle membership."""
+    if any(
+        isinstance(r, dict) and r.get("relationshipType") in BUNDLE_RELATIONSHIPS
+        for r in documents.get("productRelationship") or []
+    ):
+        return (
+            "productRelationship: bundles and bundledBy are derived from the bundle's order"
+            " (a bundle offering's add item and its nested member items)"
+        )
+    if documents.get("isBundle") is not None and documents["isBundle"] != bundle:
+        return f"isBundle: the product is {'' if bundle else 'not '}a bundle"
+    return None
 
 
 def term_body(term: Row) -> dict[str, Any]:
@@ -300,6 +360,7 @@ def _product_body(
     numbers,
     grant,
     term=None,
+    members=(),
 ):
     paid = None
     if account["rating_type"] == "prepaid":
@@ -319,8 +380,11 @@ def _product_body(
     specification = specifications.get(spec_id)
     customer = customers[account["customer_id"]]
     prices = []
-    if row["status"] not in ("cancelled", "aborted") and (
-        terminated is None or terminated > row["start_date"]
+    # a bundle's member is never billed: the bundle's prices are (app/ordering/bundles.py)
+    if (
+        row.get("bundle_product_id") is None
+        and row["status"] not in ("cancelled", "aborted")
+        and (terminated is None or terminated > row["start_date"])
     ):
         day = min(today, terminated - timedelta(days=1)) if terminated else today
         # the first day of the segment that bills `day` (billing-core.md)
@@ -374,6 +438,7 @@ def _product_body(
     if term is not None:
         # the commitment is the term the order took, never what was sent
         details["productTerm"] = [term_body(term)]
+    _with_bundle(details, row, offering, members)
     if row.get("e911_address") is not None or (
         specification is not None and profile.is_line(specification["details"])
     ):
@@ -618,6 +683,11 @@ def create_product(body: JsonBody, request: Request, tx: Tx, clock: ClockDep) ->
                 | {"@type": "OrderTerm"}
                 for t in chosen_terms
             ]
+        offering = catalog.get_product_offering(conn, data.product_offering.id)
+        if offering is not None and (
+            why := bundle_document_problem(documents, bundles.is_bundle(offering["details"]))
+        ):
+            raise unprocessable(why)
         item = ItemRequest(
             "1",
             "add",
@@ -636,7 +706,8 @@ def create_product(body: JsonBody, request: Request, tx: Tx, clock: ClockDep) ->
             now=now,
             today=today,
         )
-        (placed,) = order["items"]
+        # a bundle's order also holds its members' items
+        placed = next(i for i in order["items"] if i["item_id"] == "1")
         if ends is not None:
             _end(conn, placed["product_id"], str(placed["product_id"]), ends, now=now, today=today)
         new = product_body(conn, products.get_product(conn, placed["product_id"]), today)
@@ -725,6 +796,8 @@ def patch_product(
             raise conflict(
                 "productTerm: a product's commitment is fixed by the order that created it"
             )
+        if why := bundle_document_problem(documents, bool(before.get("isBundle"))):
+            raise conflict(why)
         check_server_set(server_set, before)
         _check_fixed(data, current)
         check_rated(conn, data.billing_account if "billing_account" in sent else None)

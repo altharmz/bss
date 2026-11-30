@@ -914,7 +914,8 @@ def load_products(
 ) -> tuple[Product, ...]:
     """The account's products as known at `visible_before`: a product exists once the
     order that created it completed before that instant, and its termination (or
-    cancellation) counts once the order that set it did. Later orders are invisible."""
+    cancellation) counts once the order that set it did. Later orders are invisible.
+    Bundle members are never billed: their bundle's prices are (app/ordering/bundles.py)."""
     rows = fetch_all(
         conn,
         """
@@ -927,6 +928,7 @@ def load_products(
         LEFT JOIN product_order_item ti ON ti.id = p.terminated_by_item_id
         LEFT JOIN product_order t ON t.id = ti.product_order_id
         WHERE p.billing_account_id = %(account)s AND c.completion_date < %(before)s
+          AND p.bundle_product_id IS NULL
         ORDER BY p.id
         """,
         {"account": account_id, "before": visible_before},

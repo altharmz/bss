@@ -382,6 +382,17 @@ chosen and the add item carries `itemTerm [{name}]`. An offering with one term s
 note (the server applies it); refusals (`termRequired`, `termUnknown`, `termNotOnPrepaid`)
 show their mapped copy.
 
+**Bundle members** (`ui.addProduct.bundle`, #531): a bundle offering (TMF620 `isBundle` with
+`bundledProductOffering`) lists its member offerings with a count each, at the default of its
+`bundledProductOfferingOption` and limited to its lower and upper limits (at least 1 when the
+default is above 0: a member count left out is the server's default). Add stays disabled while
+a count is out of range; the add item carries the members as nested add items `1.1`, `1.2`, ...
+Member lines take pool numbers (no number field per member). Qualification is not offered for a
+bundle: the order checks its members. On the subscriber card each member is listed right under
+its bundle (`ui.subscriber.bundleMember`: "Part of ...", no price, no Suspend, Resume, Change
+offering, Deactivate or Undo), and the bundle says its actions include them
+(`ui.subscriber.bundle`).
+
 On a **prepaid** account (`ui.addProduct.prepaidPreview`) the preview shows period, price, “paid in full in advance”, **Required now** (or **Required on {date}**), Available, Shortfall (only when > 0) and Ledger after (start today only). A shortfall with a start today adds the warning, disables the secondary Add action and makes **Top up {amount} {currency}…** (`ui.addProduct.topUpShortfall`) the primary; it closes this dialog and opens the card's Top-up form with the amount typed in. A future start only shows an information hint and leaves Add enabled because funds are checked on its start date. Save as draft stays available. Prepaid copy says Paid from the balance on <date> and omits the cycle day.
 API: `GET /tmf-api/productCatalogManagement/v5/productOffering?lifecycleStatus=Active&isSellable=true`,
 `GET .../productOfferingPrice?priceType=recurring`,

@@ -301,6 +301,13 @@ The terms themselves are in [catalog.md](catalog.md#commitment-terms-2026-11-28-
 - The internal products view loads commitments too (it runs the core with the stored ABRs),
   and its `commitment.earlyTerminationCharge` is `penalty(product, today)`.
 
+## Bundle members (2026-11-30, issue #531)
+
+`load_products` leaves out products with `bundle_product_id`: a bundle's members are never
+charged (no recurring, refund or penalty ABR), whatever prices their offerings have when sold
+alone; the bundle is charged like any product. The rest is in
+[catalog.md](catalog.md#bundles-2026-11-30-issue-531).
+
 ## Open questions
 
 - **Changing `billCycleDay`** is issue #68. PATCH is a 409 today; the billing core assumes
