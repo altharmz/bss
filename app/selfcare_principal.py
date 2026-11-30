@@ -19,6 +19,7 @@ _READS = (
     ("TMF629", "customer", "customer_id"),
     ("TMF666", "billingAccount", "account_id"),
     ("TMF637", "product", "product_id"),
+    ("TMF639", "resource", "resource_id"),
     ("TMF620", "productOffering", "offering_id"),
     ("TMF678", "customerBill", "bill_id"),
     ("TMF678", "appliedCustomerBillingRate", "rate_id"),

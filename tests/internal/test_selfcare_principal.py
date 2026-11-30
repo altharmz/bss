@@ -17,6 +17,8 @@ from tests.builders.prepaid.api_reserve import post as reserve
 from tests.builders.prepaid.api_topup import post as record_topup
 from tests.builders.prepaid.api_topup import prepaid, remaining
 from tests.builders.prepaid.payment_gateway import card_body, run, save
+from tests.builders.resources.api_resource_inventory import URL as RESOURCE
+from tests.builders.resources.api_resource_inventory import number
 from tests.builders.tmf.events import stored, subscribe
 
 SECRET = "test-selfcare-credential"
@@ -45,6 +47,12 @@ def credential(monkeypatch):
         ("PATCH", f"{TICKET}/some-id"),
         ("POST", f"{BASES['TMF621']}/hub"),
         ("POST", f"{BASES['TMF629']}/hub"),
+        ("POST", RESOURCE),
+        ("PATCH", f"{RESOURCE}/some-id"),
+        ("DELETE", f"{RESOURCE}/some-id"),
+        ("POST", f"{BASES['TMF639']}/hub"),
+        ("GET", f"{BASES['TMF639']}/hub/some-id"),
+        ("DELETE", f"{BASES['TMF639']}/hub/some-id"),
         ("GET", f"{apidata.CUSTOMER}/"),
         ("GET", f"{BASES['TMF678']}/customerBill/some-id/document.pdf"),
         ("POST", f"{BASES['TMF654']}/topupBalance"),
@@ -86,6 +94,23 @@ def test_read_and_credential_separation(api, credential, monkeypatch):
     )
     monkeypatch.setattr(settings, "bss_selfcare_secret", "")
     assert raw.get(customer["href"], headers=HEADERS).status_code == 401
+
+
+def test_selfcare_reads_resource_by_id_and_filters_by_msisdn(api, credential):
+    msisdn = "12025550123"
+    resource = number(api, value=msisdn)
+    number(api, value="12025550124")
+    raw = api.client
+    raw.cookies.clear()
+
+    response = raw.get(RESOURCE, params={"value": msisdn}, headers=HEADERS)
+    assert response.status_code == 200, response.text
+    (match,) = response.json()
+    assert (match["id"], match["value"]) == (resource["id"], msisdn)
+
+    response = raw.get(resource["href"], headers=HEADERS)
+    assert response.status_code == 200, response.text
+    assert response.json() == match
 
 
 def test_write_audit_and_v5_event_name_authenticated_principal(api, db_conn, credential):
