@@ -25,6 +25,15 @@ there) plus its own API to its UI. Its brief, plan and decisions are in that rep
   first-charge quote and history without `/internal/v1` (#522); card details from a TMF670
   token (#523); a pool number assigned on a TMF622 order (#524); allowance usage (#427).
 
+### Resource reads for the external app (#542)
+
+The `selfcare` credential can list and retrieve TMF639 resources. The app reads resource
+IDs from the session customer's products to display line numbers and eSIM activation
+codes. For sign-in by phone number, it filters the TMF639 list by `value` (the MSISDN),
+finds the product through TMF637 `realizingResource.id`, and verifies that the product's
+billing account belongs to the customer for the login. The TMF639 credential scope covers
+only the two resource GET routes.
+
 ## Separate from operators
 
 - Customers are never `app_user` rows. A customer session never reaches `/internal/v1` or the
