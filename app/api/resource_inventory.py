@@ -60,6 +60,14 @@ DOCUMENTS = (
     "activationFeature",
     "startOperatingDate",
     "endOperatingDate",
+    # Reported inventory metadata. Assignment and provisioning use their own state.
+    "alarmStatus",
+    "availabilityStatus",
+    "controlStatus",
+    "lifecycleState",
+    "operationalState",
+    "proceduralStatus",
+    "unknownStatus",
 )
 SERVER_SET = ("creationDate", "usageState", "allocationStatus", "resourceSpecification")
 # PhysicalResource attributes of a physical SIM, derived from the stock columns

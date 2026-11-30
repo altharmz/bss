@@ -155,3 +155,32 @@ billing account list and its search, which read claims, found nothing.
   does not list says so instead of "does not use subscriber numbers".
 - Tests: `tests/resources/test_number_refs_need_a_claim.py`, `Products.test.tsx`,
   `Numbers.test.tsx`.
+
+## TMF639 reported resource states
+
+The TMF639 v5 `LogicalResource_FVO` (POST) and `LogicalResource` (PATCH) schemas
+validate resource state metadata. The inventory API accepts reports from authorized
+clients, including attributes whose TMF descriptions reserve writes to the
+reporting system in the underlying management model.
+
+| Field | Owner | Stored value |
+|---|---|---|
+| `alarmStatus` | Inventory client | Array of TMF639 alarm enums, including an empty array |
+| `availabilityStatus` | Inventory client | TMF639 availability enum |
+| `controlStatus` | Inventory client | TMF639 control enum |
+| `lifecycleState` | Inventory client | TMF639 lifecycle enum |
+| `operationalState` | Inventory client | TMF639 operational enum |
+| `proceduralStatus` | Inventory client | TMF639 procedural enum |
+| `unknownStatus` | Inventory client | Boolean, including `false` |
+
+These optional fields use the existing `subscriber_number.attrs` object. An absent
+or null field on POST is unset. PATCH replaces a supplied value as a whole,
+preserves omitted fields and clears fields supplied as merge-patch null or removed
+by JSON Patch. Reads omit unset fields, including for previously created records.
+Values outside the pinned schemas give 422. Changes emit
+`ResourceAttributeValueChangeEvent` through the existing outbox.
+
+The fields describe reported inventory state. The order lifecycle owns number
+assignments. The server derives `usageState` and `allocationStatus` from assignment
+dates and quarantine rules. The existing administrative lock and SIM lifecycle
+continue to govern availability and provisioning.

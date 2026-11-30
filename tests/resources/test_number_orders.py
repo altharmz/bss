@@ -268,6 +268,41 @@ def test_quarantine_starts_at_effective_release(api, shop, monkeypatch, days):
     assert add(api, shop, n["id"], day + timedelta(days=days))["state"] == "completed"
 
 
+def test_reported_resource_states_do_not_control_assignment_or_reuse(api, shop, monkeypatch):
+    monkeypatch.setattr(settings, "msisdn_quarantine_days", 3)
+    resource = number(api)
+    uid, href = resource["id"], resource["href"]
+    purchase = add(api, shop, uid)
+    assert purchase["state"] == "completed"
+    product = apidata.product_of(api, purchase)
+    changed = api.patch(href, {"operationalState": "disabled", "lifecycleState": "pendingRemoval"})
+    assert changed.status_code == 200, changed.text
+    assert changed.json()["usageState"] == "busy"
+    assert changed.json()["allocationStatus"] == "allocated"
+    assert api.get(product["href"]).json()["realizingResource"][0]["id"] == uid
+    refused = add(api, shop, uid)
+    assert refused["state"] == "rejected" and errors(refused) == ["numberUnavailable"]
+
+    api.clock.set(api.clock.now() + timedelta(days=1))
+    release = api.clock.today()
+    ended = apidata.order(api, shop[1], apidata.delete_item(product["id"]))
+    assert ended["state"] == "completed"
+    changed = api.patch(
+        href,
+        {
+            "availabilityStatus": "online",
+            "operationalState": "enabled",
+            "lifecycleState": "installed",
+        },
+    )
+    assert changed.status_code == 200, changed.text
+    assert changed.json()["usageState"] == "idle"
+    assert changed.json()["allocationStatus"] == "quarantined"
+    refused = add(api, shop, uid)
+    assert refused["state"] == "rejected" and errors(refused) == ["numberUnavailable"]
+    assert add(api, shop, uid, release + timedelta(days=3))["state"] == "completed"
+
+
 @pytest.mark.parametrize("explicit", [True, False])
 def test_draft_claims_at_submission(api, shop, explicit):
     (n,) = pool(api, "415")

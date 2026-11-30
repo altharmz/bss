@@ -5,8 +5,7 @@
 # a returned value), content-type (415), base path. Behaviour gaps (states, rewrites,
 # order) are in docs/tmf-gap-analysis.md.
 # Restrictions for the new contracts (TMF639 implemented, TMF654 reads and hub implemented):
-# TMF639: LogicalResource/msisdn only; other subclasses and non-number states are
-# excluded from number inventory. Assigned numbers use busy; quarantine uses the
+# TMF639: the probe covers LogicalResource/msisdn. Assigned numbers use busy; quarantine uses the
 # free-string allocationStatus, never a new usageState enum.
 # TMF654: funded allowance buckets are read-only. Monetary actions exclude recurring adjustment,
 # automatic top-up,
@@ -25,36 +24,15 @@
 # POST /product: billing cannot charge a product without an account and an offering.
 TMF637 POST /product requires billingAccount
 TMF637 POST /product requires productOffering
-# TMF639 number-only inventory: no network/alarm/lifecycle management. The built-in
-# specification has no resource catalog URL, name or version. Name/value are required;
+# TMF639: the built-in specification has no resource catalog URL, name or version.
+# Name/value are required;
 # href and PATCH id are managed by the server. See docs/decisions/prepaid.md (N3).
-TMF639 GET /resource/{id} missing alarmStatus
-TMF639 GET /resource/{id} missing availabilityStatus
-TMF639 GET /resource/{id} missing controlStatus
-TMF639 GET /resource/{id} missing lifecycleState
-TMF639 GET /resource/{id} missing operationalState
-TMF639 GET /resource/{id} missing proceduralStatus
 TMF639 GET /resource/{id} missing resourceSpecification.href
 TMF639 GET /resource/{id} missing resourceSpecification.name
 TMF639 GET /resource/{id} missing resourceSpecification.version
-TMF639 GET /resource/{id} missing unknownStatus
 TMF639 PATCH /resource/{id} read-only href
 TMF639 PATCH /resource/{id} read-only id
-TMF639 PATCH /resource/{id} refused alarmStatus
-TMF639 PATCH /resource/{id} refused availabilityStatus
-TMF639 PATCH /resource/{id} refused controlStatus
-TMF639 PATCH /resource/{id} refused lifecycleState
-TMF639 PATCH /resource/{id} refused operationalState
-TMF639 PATCH /resource/{id} refused proceduralStatus
-TMF639 PATCH /resource/{id} refused unknownStatus
 TMF639 POST /resource read-only href
-TMF639 POST /resource refused alarmStatus
-TMF639 POST /resource refused availabilityStatus
-TMF639 POST /resource refused controlStatus
-TMF639 POST /resource refused lifecycleState
-TMF639 POST /resource refused operationalState
-TMF639 POST /resource refused proceduralStatus
-TMF639 POST /resource refused unknownStatus
 TMF639 POST /resource requires name
 TMF639 POST /resource requires value
 # TMF654 bucket: a view of the account's funding ledger, never a deduction, so it has no
