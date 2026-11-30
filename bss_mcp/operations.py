@@ -58,9 +58,6 @@ from app.api.trouble_ticket import TicketCreate, TicketPatch
 from app.api.usage import UsageCreate
 from app.events.types import BASES
 from app.internal.billing_runs import OUTCOMES, CatchUp
-from app.internal.care_logins import CareLoginInvite
-from app.internal.care_signups import STATES as SIGNUP_STATES
-from app.internal.care_signups import Decision as SignupDecision
 from app.internal.catalog import PriceChange
 from app.internal.dunning import LAST_STEPS as DUNNING_STEPS
 from app.internal.dunning import Exemption as DunningExemption
@@ -117,34 +114,6 @@ AUTH_OPERATIONS = {
     ("PATCH", "/tmf-api/bss/v1/billingAccount/{account_id}/autoTopup"),
     ("GET", "/tmf-api/bss/v1/billingAccount/{account_id}/firstCharge"),
     ("GET", "/tmf-api/bss/v1/billingAccount/{account_id}/transactions"),
-    # customers' own sign-in and session (docs/decisions/self-care.md)
-    ("POST", "/self-care/v1/session"),
-    ("GET", "/self-care/v1/session"),
-    ("DELETE", "/self-care/v1/session"),
-    ("POST", "/self-care/v1/session/verify"),
-    ("POST", "/self-care/v1/password"),
-    ("POST", "/self-care/v1/password/reset"),
-    ("GET", "/self-care/v1/customer/{customer_id}"),
-    # a customer's own reads and writes in a self-care session (#376): never a model's tools
-    ("GET", "/self-care/v1/account"),
-    ("GET", "/self-care/v1/line"),
-    ("GET", "/self-care/v1/line/{line_id}/usage"),
-    ("GET", "/self-care/v1/history"),
-    ("GET", "/self-care/v1/offering"),
-    ("GET", "/self-care/v1/paymentMethod"),
-    ("POST", "/self-care/v1/paymentMethod"),
-    ("DELETE", "/self-care/v1/paymentMethod/{method_id}"),
-    ("POST", "/self-care/v1/topUp"),
-    ("GET", "/self-care/v1/topUp/{command_id}"),
-    ("PUT", "/self-care/v1/autoTopUp"),
-    ("POST", "/self-care/v1/addOn"),
-    # online signup (#377): a new customer's own steps, before any session
-    ("GET", "/self-care/v1/signup/plans"),
-    ("POST", "/self-care/v1/signup"),
-    ("GET", "/self-care/v1/signup/{signup_id}"),
-    ("POST", "/self-care/v1/signup/{signup_id}/verify"),
-    ("PUT", "/self-care/v1/signup/{signup_id}/details"),
-    ("POST", "/self-care/v1/signup/{signup_id}/payment"),
 }
 
 # Query shapes
@@ -825,37 +794,6 @@ OPERATIONS: dict[str, Op] = {
         body=TicketPatch,
     ),
     # --- internal ---
-    "get_care_login": Op(
-        "A customer's self-care login: email, status (invited, active, locked, disabled),"
-        " wrong passwords counted, lockedUntil and live sessions. 404 when it has none."
-    ),
-    "invite_care_login": Op(
-        "Invite a customer to self-care with an email: creates the login (or restarts a"
-        " disabled or never-activated one) and emails a link code to set the password. 409"
-        " while self-care is disabled, the customer has an active login or the email is taken.",
-        body=CareLoginInvite,
-    ),
-    "disable_care_login": Op(
-        "Disable a customer's self-care login: no more sign-ins, its sessions end at once."
-    ),
-    "list_care_signups": Op(
-        "Online signups, newest first: state (started, identityPending, identityPassed,"
-        " identityFailed, identityReview, paid, activating, active, failed, expired), the"
-        " identity check, the first payment, what was created and, when failed, the reason"
-        " (the first top-up of a failed signup stays on its account as balance).",
-        query=PAGE,
-        extra={
-            "state": {"type": "string", "enum": list(SIGNUP_STATES)},
-            "email": {"type": "string", "maxLength": 200},
-        },
-    ),
-    "get_care_signup": Op("One online signup (never a code or the eSIM activation code)."),
-    "decide_care_signup": Op(
-        "Decide a signup in identityReview: approve (the customer may pay) or reject (the"
-        " signup ends; nothing beyond it was created), with an optional reason. 409 in any"
-        " other state.",
-        body=SignupDecision,
-    ),
     "get_context": Op(
         "Business date, time zone, currency, billing run time, payment term, and the"
         " operator (your principal)."

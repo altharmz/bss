@@ -97,13 +97,6 @@ class Settings(BaseSettings):
         default="stub", validation_alias=AliasChoices("BSS_PAYMENT_ADAPTER", "payment_adapter")
     )
     payment_max_attempts: int = Field(default=5, ge=1)
-    # Identity check of online signup (docs/decisions/self-care.md). Only the stub exists; an
-    # unknown value fails startup. Temporary errors: attempts before the signup goes to an
-    # operator for a decision.
-    identity_adapter: Literal["stub"] = Field(
-        default="stub", validation_alias=AliasChoices("BSS_IDENTITY_ADAPTER", "identity_adapter")
-    )
-    identity_max_attempts: int = Field(default=5, ge=1)
     # Customer notifications (docs/decisions/notifications.md). Only the `log` sender exists;
     # an unknown value fails startup. Send attempts before a message is `failed`; how far back
     # the detectors look for events (so a deploy does not replay history); the low-balance and
@@ -155,25 +148,6 @@ class Settings(BaseSettings):
         ge=1,
         le=1440,
         validation_alias=AliasChoices("BSS_PIN_LOCKOUT_MINUTES", "pin_lockout_minutes"),
-    )
-    # Customer self-care (docs/decisions/self-care.md): off, every /self-care/v1 route answers
-    # 404 and no login can be invited. Exposing it in production is the human's decision. A
-    # customer session ends after the idle time and at the absolute lifetime (seconds).
-    self_care_enabled: bool = Field(
-        default=False,
-        validation_alias=AliasChoices("BSS_SELF_CARE_ENABLED", "self_care_enabled"),
-    )
-    care_session_idle_seconds: int = Field(
-        default=30 * 60,
-        ge=60,
-        validation_alias=AliasChoices("BSS_CARE_SESSION_IDLE_SECONDS", "care_session_idle_seconds"),
-    )
-    care_session_absolute_seconds: int = Field(
-        default=12 * 3600,
-        ge=60,
-        validation_alias=AliasChoices(
-            "BSS_CARE_SESSION_ABSOLUTE_SECONDS", "care_session_absolute_seconds"
-        ),
     )
     # Separate credentials: smoke can only read; MCP cannot access user/session APIs.
     bss_service_secret: str = ""

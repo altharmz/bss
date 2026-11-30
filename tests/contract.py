@@ -49,8 +49,6 @@ SPEC_FILES = {
     "TMF678": "TMF678-CustomerBill-v5.0.0.oas.yaml",
     # ours: the internal API for the admin UI (not vendored, not TMF)
     "INTERNAL": "internal/bss-internal.oas.yaml",
-    # ours: the customers' self-care API (docs/decisions/self-care.md)
-    "SELF_CARE": "self-care/bss-self-care.oas.yaml",
     "BSS_EXTENSIONS": "extensions/bss-extensions.oas.yaml",
 }
 

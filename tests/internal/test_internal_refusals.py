@@ -52,8 +52,6 @@ def test_a_bad_list_filter_is_a_400(api, url, message):
 def test_unknown_ids_are_a_404(api):
     refused(api.get(f"{BASE}/network/command/{NIL}"), 404, f"networkCommand {NIL} not found")
     refused(api.get(f"{BASE}/port/{NIL}"), 404, f"portRequest {NIL} not found")
-    decision = api.post(f"{BASE}/careSignup/{NIL}/decision", {"decision": "approve"})
-    refused(decision, 404, f"careSignup {NIL} not found")
 
 
 def test_an_invoice_upload_takes_query_parameters_it_knows_only(api):
@@ -188,3 +186,22 @@ def test_a_number_pool_request_keeps_numbers_already_held_and_waits_out_the_carr
 
     monkeypatch.setattr(network(), "request_numbers", down)
     refused(api.post(pool, {"areaCode": "212", "count": 1}), 503, "the carrier is unavailable")
+
+
+@pytest.mark.parametrize(
+    ("method", "path"),
+    [
+        ("POST", "/self-care/v1/session"),
+        ("GET", "/self-care/v1/account"),
+        ("GET", "/self-care/v1/signup/plans"),
+        ("GET", f"{BASE}/customer/{NIL}/careLogin"),
+        ("POST", f"{BASE}/customer/{NIL}/careLogin"),
+        ("GET", f"{BASE}/careSignup"),
+        ("POST", f"{BASE}/careSignup/{NIL}/decision"),
+    ],
+)
+def test_the_built_in_self_care_is_gone(api, method, path):
+    """#525: self-care is the separate app; the BSS serves neither the customer API nor the
+    operator's login and signup endpoints."""
+    response = api.client.request(method, path, headers={"X-Bss-Request": "1"})
+    assert response.status_code == 404, response.text
