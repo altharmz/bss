@@ -421,6 +421,14 @@ def item_request(
         _check_characteristics(item)
     if item.product and item.product.product_relationship is not None and item.action != "add":
         raise unprocessable("productRelationship is writable only on add items")
+    if item.product and any(
+        isinstance(r, dict) and r.get("relationshipType") in ("bundles", "bundledBy")
+        for r in item.product.product_relationship or []
+    ):
+        raise unprocessable(
+            f"item {item.id}: productRelationship bundles and bundledBy are derived: send a"
+            " bundle's members as add items nested under its add item"
+        )
     if item.product and (
         item.product.realizing_resource is not None
         or item.product.product_characteristic is not None

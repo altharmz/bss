@@ -2655,6 +2655,12 @@ components:
           description: Prepaid accounts only. plan, addOn (a pack bought for a plan's period) or payAsYouGo.
           type: string
           enum: [plan, addOn, payAsYouGo]
+        bundleProduct:
+          description: >-
+            The bundle this product is a member of (TMF637 productRelationship bundledBy,
+            issue 531); null otherwise. A member has no price and no next charge: the bundle is
+            billed, and it is suspended, resumed and ended with its bundle.
+          allOf: [{$ref: '#/components/schemas/NullableLink'}]
         parentProduct:
           description: Prepaid accounts only. An add-on's plan product; null otherwise.
           allOf: [{$ref: '#/components/schemas/NullableLink'}]

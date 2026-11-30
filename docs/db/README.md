@@ -2,7 +2,7 @@
 
 # Database reference
 
-PostgreSQL schema at Alembic head **0094**, read from `pg_catalog` of a throwaway database migrated to head (`tests/docs_collect.py`). Descriptions are the tables' and columns' `COMMENT`s (migration `alembic/versions/0005_schema_comments.py`). Migrations live in [`alembic/versions/`](../../alembic/versions/); the schema rules behind them are explained in [domain.md](../domain.md).
+PostgreSQL schema at Alembic head **0095**, read from `pg_catalog` of a throwaway database migrated to head (`tests/docs_collect.py`). Descriptions are the tables' and columns' `COMMENT`s (migration `alembic/versions/0005_schema_comments.py`). Migrations live in [`alembic/versions/`](../../alembic/versions/); the schema rules behind them are explained in [domain.md](../domain.md).
 
 | Table | Area | Description |
 |---|---|---|
@@ -386,6 +386,7 @@ flowchart LR
   prepaid_lifecycle_event -->|"product_id"| product
   prepaid_lifecycle_event -->|"product_order_id"| product_order
   product -->|"billing_account_id"| billing_account
+  product -->|"bundle_product_id, billing_account_id"| product
   product -->|"created_by_item_id"| product_order_item
   product -->|"parent_product_id, billing_account_id"| product
   product -->|"product_offering_id"| product_offering
@@ -793,6 +794,7 @@ erDiagram
     boolean lifecycle_suspended
     jsonb e911_address
     boolean dunning_suspended
+    uuid bundle_product_id FK
   }
   product_offering_change {
     uuid id PK
@@ -936,6 +938,7 @@ erDiagram
   billing_account |o--o{ port_request : "billing_account_id"
   billing_account ||--o{ product : "billing_account_id"
   product |o--o{ port_request : "product_id"
+  product |o--o{ product : "bundle_product_id, billing_account_id"
   product |o--o{ product : "parent_product_id, billing_account_id"
   product |o--o{ subscriber_number : "sim_product_id"
   product ||--o{ number_assignment : "product_id"

@@ -968,6 +968,52 @@ export interface Offering {
   wifiCalling?: number | undefined;
   /** its commitment terms (TMF620 productOfferingTerm with a duration, issue 430) */
   terms?: CommitmentTerm[];
+  /** a bundle's member offerings with their limits (TMF620 isBundle, issue 531) */
+  bundle?: BundleMember[] | undefined;
+}
+
+/** A member offering of a bundle: how many members of it the bundle takes. */
+export interface BundleMember {
+  offeringId: string;
+  name: string;
+  lower: number;
+  default: number;
+  upper: number;
+}
+
+/** A bundle offering's members, as the server reads them (app/ordering/bundles.py): each
+ * bundledProductOffering's option gives the lower limit, default and upper limit; a
+ * missing value falls back to the default, a missing default to the lower limit, then 1.
+ * Undefined when the offering is no bundle. Names come from `names` (the loaded catalog). */
+export function bundleOf(
+  body: { isBundle?: boolean; bundledProductOffering?: unknown },
+  names: Map<string, string>,
+): BundleMember[] | undefined {
+  if (body.isBundle !== true) return undefined;
+  const entries = (body.bundledProductOffering ?? []) as {
+    id?: string;
+    name?: string;
+    bundledProductOfferingOption?: {
+      numberRelOfferLowerLimit?: number;
+      numberRelOfferDefault?: number;
+      numberRelOfferUpperLimit?: number;
+    };
+  }[];
+  return entries.flatMap((entry) => {
+    if (entry.id === undefined) return [];
+    const option = entry.bundledProductOfferingOption ?? {};
+    const lowerSent = option.numberRelOfferLowerLimit;
+    const fallback = option.numberRelOfferDefault ?? lowerSent ?? 1;
+    return [
+      {
+        offeringId: entry.id,
+        name: names.get(entry.id) ?? entry.name ?? entry.id,
+        lower: lowerSent ?? fallback,
+        default: fallback,
+        upper: option.numberRelOfferUpperLimit ?? fallback,
+      },
+    ];
+  });
 }
 
 /** A commitment term of an offering: an add item names it in itemTerm when there are
@@ -1071,6 +1117,7 @@ export async function loadSellableOfferings(
     getAll<PriceBody>(`${PATHS.prices}?priceType=recurring`, signal),
   ]);
   const byId = new Map(prices.map((price) => [need(price.id, 'price id'), price]));
+  const names = new Map(offerings.map((o) => [need(o.id, 'offering id'), need(o.name, 'name')]));
   return offerings.map((offering) => ({
     id: need(offering.id, 'offering id'),
     name: need(offering.name, 'offering name'),
@@ -1080,6 +1127,7 @@ export async function loadSellableOfferings(
     kind: kindOf(offering),
     wifiCalling: (narrowedValue(offering, 'wifiCalling') as number | undefined) ?? undefined,
     terms: termsOf(offering),
+    bundle: bundleOf(offering, names),
     prices: (offering.productOfferingPrice ?? []).flatMap((ref) => {
       const price = ref.id === undefined ? undefined : byId.get(ref.id);
       return price === undefined || price.price?.unit !== currency ? [] : [toCatalogPrice(price)];
@@ -2014,6 +2062,8 @@ export interface AddCharacteristics {
   place?: unknown[];
   /** the commitment term's name (itemTerm), for an offering with several (issue 430) */
   term?: string;
+  /** a bundle's members: how many of each member offering (nested add items, issue 531) */
+  members?: { offeringId: string; count: number }[];
 }
 
 /** The product part of an add item: the chosen resources, the `simType` and `imei`
@@ -2057,7 +2107,20 @@ function addItem(
     ...(chosen.term !== undefined
       ? { itemTerm: [{ '@type': 'OrderTerm', name: chosen.term }] }
       : {}),
+    ...(chosen.members !== undefined ? { productOrderItem: memberItems(id, chosen.members) } : {}),
   };
+}
+
+/** A bundle's members as add items nested under its item `parent` (ids parent.1, ...). */
+function memberItems(parent: string, members: { offeringId: string; count: number }[]) {
+  return members
+    .flatMap((member) => Array.from({ length: member.count }, () => member.offeringId))
+    .map((offeringId, index) => ({
+      '@type': 'ProductOrderItem',
+      id: `${parent}.${index + 1}`,
+      action: 'add',
+      productOffering: { id: offeringId, '@type': 'ProductOfferingRef' },
+    }));
 }
 
 /** Place an add order. With `draftKey` it is saved as a draft instead (TMF622

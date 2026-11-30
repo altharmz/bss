@@ -32,7 +32,7 @@ order with none of them is refused. Items that name another account are rejected
 (`billingAccountMismatch`, `productOfOtherAccount`), as before.
 """
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime, time
 from typing import Any
 from uuid import UUID, uuid4
@@ -44,13 +44,13 @@ from app.billing.funding import InsufficientFunds
 from app.config import settings
 from app.events import emit
 from app.network import kind as offering_kind
+from app.ordering import bundles, terms
 from app.ordering import devices as device_orders
 from app.ordering import e911 as e911_orders
 from app.ordering import network as network_orders
 from app.ordering import numbers as number_orders
 from app.ordering import prepaid as prepaid_orders
 from app.ordering import security as security_orders
-from app.ordering import terms
 from app.ordering.states import item_transition, order_transition
 from app.repository import billing, catalog, orders, parties, prepaid_commands, products
 from app.repository._sql import Row
@@ -79,6 +79,9 @@ class ItemRequest:
     lifecycle: bool = False
     # postpaid dunning's own suspension/resumption (worker only, docs/decisions/dunning.md)
     dunning: bool = False
+    # a bundle's member item: nested under the same action of its bundle's item
+    # (app/ordering/bundles.py), set by expansion
+    bundled: bool = False
     # the network's verdict on the item's IMEI (ordering/devices.py), filled by validation
     device_check: dict[str, Any] = field(default_factory=dict, compare=False)
     # the E911 address the item stores (ordering/e911.py), filled by validation
@@ -302,6 +305,12 @@ def _process(
         raise OrderRefused(f"billingAccount {account_id} does not exist")
     if probe["rating_type"] != account["rating_type"]:
         raise OrderRefused("billing account mode changed; retry the order")
+    # A bundle's members: the items the client sent for them, plus those it left out
+    # (app/ordering/bundles.py). A rejected order shows the members it would have made.
+    expanded, bundle_problems = bundles.expand(
+        conn, request.items, prepaid=account["rating_type"] == "prepaid"
+    )
+    request = replace(request, items=expanded)
     for item in request.items:
         offering_id = item.product_offering_id
         # FOR SHARE until commit: a concurrent price or offering delete waits for this
@@ -324,7 +333,7 @@ def _process(
     # an open state, or it would collide with the open delete it is rejected for.
     quotes: dict[str, Row] = {}
     secured, accepted = security_orders.screen(conn, request, account, locked, start, now)
-    problems = [Problem(*p) for p in secured]
+    problems = [Problem(*p) for p in secured] + [Problem(*p) for p in bundle_problems]
     problems += _validate(conn, request, account, start, today, locked, quotes)
     sim_problems = [Problem(*p) for p in number_orders.pick_sims(conn, request)]
     if not problems:
@@ -490,6 +499,13 @@ def _item_problems(
 ) -> list[tuple[str, str]]:
     if item.billing_account_id not in (None, account["id"]):
         return [("billingAccountMismatch", "the item's billingAccount differs from the order's")]
+    if item.product_id is not None and (
+        item.action == "delete"
+        or (item.action == "modify" and item.product_status is not None)
+        or (item.action == "modify" and item.product_offering_id is not None)
+    ):
+        if problem := bundles.member_problem(item, locked[item.product_id]):
+            return [problem]
     if item.action == "modify" and item.product_status is not None:
         return _status_problems(conn, item, account, start, locked)
     if device_orders.device_only(item) or e911_orders.address_only(item):
@@ -623,6 +639,8 @@ def _modify_problems(
         return [("openModifyItem", f"another order already changes its offering on {day}")]
     if products.offering_on(conn, product["id"], start) == item.product_offering_id:
         return [("offeringUnchanged", f"the product is on this offering on {start} already")]
+    if problem := bundles.offering_change_problem(conn, item, product):
+        return [problem]
     if number_orders.requirements(
         conn, item.product_offering_id
     ) != number_orders.product_requirements(product):
@@ -704,6 +722,9 @@ def _add_problems(
         if account["rating_type"] != "prepaid":
             problems.append(("prepaidOnly", f"a {found} offering is for prepaid accounts"))
         return problems
+    if item.bundled:
+        # a bundle's member: the bundle's prices are billed, not the member's (bundles.py)
+        return problems
     price = catalog.price_at(
         conn,
         product_offering_id=offering["id"],
@@ -735,6 +756,10 @@ def _term_problems(
     """The commitment term an add item takes (app/ordering/terms.py): named by its
     itemTerm, or the offering's only one. Prepaid lines have none: their charges are paid
     in advance and nothing would collect a penalty."""
+    if item.bundled:
+        if (item.details or {}).get("itemTerm"):
+            return [("termUnknown", "a bundle's member takes no term: the bundle does")]
+        return []
     offering = catalog.get_product_offering(conn, item.product_offering_id)
     assert offering is not None  # checked before the order was stored
     term, problem = terms.choose(offering["details"], item.details)
@@ -879,6 +904,7 @@ def _execute(
     state = order_transition(order["state"], "inProgress")
     orders.set_order_state(conn, order["id"], state)
     currency = parties.get_billing_account(conn, order["billing_account_id"])["currency"]
+    created: dict[str, UUID] = {}  # add item id -> its product (a bundle before its members)
     for item in request.items:
         row = rows[item.item_id]
         progress = item_transition(row["state"], "inProgress")
@@ -897,7 +923,9 @@ def _execute(
                 # billing is driven by the dates, not by this status
                 status="active" if start <= today else "created",
                 new=new_product,
+                bundle_product_id=created[item.parent_item_id] if item.bundled else None,
             )
+            created[item.item_id] = product["id"]
             orders.set_order_item_product(conn, row["id"], product["id"])
             _create_term(conn, item, product, currency)
             number_orders.execute(conn, item, product["id"], row["id"], start, now)

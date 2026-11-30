@@ -36,8 +36,10 @@ def create_product(
     parent_product_id: UUID | None = None,
     grantless: bool = False,
     termination_date: date | None = None,
+    bundle_product_id: UUID | None = None,
 ) -> Row:
-    """An add-on (`parent_product_id`) or pay-as-you-go product (`grantless`) has no funded
+    """A bundle member (`bundle_product_id`, from 0095) is created with its bundle.
+    An add-on (`parent_product_id`) or pay-as-you-go product (`grantless`) has no funded
     interval; an add-on is created with its end date (the plan's paid-through date).
     Without a `name`, the product is named after its offering at creation (the
     database's `product_default_name`); the name is its own from then on. Name and
@@ -58,6 +60,8 @@ def create_product(
         columns["parent_product_id"] = parent_product_id
         columns["grantless"] = grantless
         columns["termination_date"] = termination_date
+    if bundle_product_id is not None:
+        columns["bundle_product_id"] = bundle_product_id
     row = returning(
         conn,
         sql.SQL("INSERT INTO product ({}) VALUES ({}) RETURNING *").format(
@@ -74,6 +78,22 @@ def create_product(
     if new.name is None and not new.details:
         return row
     return describe(conn, row["id"], name=new.name or row["name"], details=new.details or {})
+
+
+def bundle_members(conn: psycopg.Connection, product_ids: list[UUID]) -> dict[UUID, list[Row]]:
+    """The members of each of `product_ids` that is a bundle (others are absent), oldest
+    first. Members are created with their bundle and never move, so no lock is needed to
+    read them."""
+    if not product_ids:
+        return {}
+    members: dict[UUID, list[Row]] = {}
+    for row in fetch_all(
+        conn,
+        "SELECT * FROM product WHERE bundle_product_id = ANY(%s) ORDER BY created_at, id",
+        (list(product_ids),),
+    ):
+        members.setdefault(row["bundle_product_id"], []).append(row)
+    return members
 
 
 def describe(

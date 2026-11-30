@@ -137,6 +137,13 @@ Everything else that is wrong is a **business rejection: the order is stored wit
   has the same price.
 - **Nested items** are processed like the others and answered nested
   (`::test_nested_items_are_processed_and_kept_nested`).
+- **Bundles** (TMF620 `isBundle` offerings, postpaid): the members are add items nested in
+  the bundle's add item, within each `bundledProductOfferingOption`'s limits; the server adds
+  the default count of each bundled offering the client sent none of. A delete or status
+  change of a bundle gets a nested item per member; a member never changes alone
+  (`bundleMember`). Codes and rules:
+  [catalog.md](../decisions/catalog.md#bundles-2026-11-30-issue-531),
+  `tests/orders/test_bundles.py`.
 - **Row lock:** the products of delete, modify and noChange items are locked `FOR UPDATE` in id
   order before anything about them is read; a concurrent second delete waits, then is
   rejected `productAlreadyEnded` (`tests/orders/test_order_concurrency.py`).

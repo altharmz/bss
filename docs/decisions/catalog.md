@@ -26,6 +26,71 @@ Like `oneTime`, an alteration has no `recurringChargePeriodType` (422). Migratio
 `0028` adds the three values to `price_type` (rolling back refuses while such a price
 exists). Test: `tests/tmf/test_api_document_attributes.py`.
 
+### Bundles (2026-11-30, issue #531)
+
+The bundles slice of #430. Plan approved by the human on the issue (2026-11-30, "go").
+Migration `0095`. Code: `app/ordering/bundles.py`, `app/ordering/process.py`,
+`app/api/inventory.py` (`_with_bundle`). Tests: `tests/orders/test_bundles.py`. The cases
+refused below are follow-up #544.
+
+- **A bundle offering** has `isBundle: true` and a non-empty `bundledProductOffering[]`. Each
+  entry's `bundledProductOfferingOption` gives how many members of that offering a bundle has:
+  `numberRelOfferLowerLimit`, `numberRelOfferDefault`, `numberRelOfferUpperLimit`. A missing
+  value falls back to the default, a missing default to the lower limit, then 1, so an entry
+  without an option means exactly one. The references stay stored as sent (decided
+  2026-10-18): they are resolved when an order is placed, so nothing is checked on catalog
+  writes and no stored offering had to be migrated.
+- **Ordering (TMF622): members are nested items.** A bundle's add item may carry `add` items
+  nested under it, one per member, for offerings of its `bundledProductOffering`. A family plan
+  sends each line's MSISDN or SIM there. For each bundled offering the client sent no member
+  for, the server adds that offering's default count of nested add items (ids `<parent>.1`,
+  `<parent>.2`, ..., skipping ids the order uses). A member line without a number gets one from
+  the pool (#539). A rejected order shows the member items it would have made.
+- **Refusals** (TMF622 error codes on the order; a TMF679 check gives the same, being a dry
+  run): `bundleNotOnPrepaid`, `bundleEmpty`, `bundleOptionInvalid` (not `0 <= lower <= default
+  <= upper`, upper 0, a non-integer value, or an offering listed twice), `bundleOfferingUnknown`
+  (a bundled offering that does not exist, is not a UUID, or is not sellable and Active),
+  `bundleOfferingNotIncluded` (a nested add item whose offering is not bundled),
+  `bundleCardinality` (the members sent for an offering are outside its limits), `bundleNested`
+  (a bundled offering that is a bundle), `bundleGroupsUnsupported`
+  (`bundledGroupProductOffering`). A member's `itemTerm` is `termUnknown`: the commitment is the
+  bundle's.
+- **A member needs no price of its own:** `noRecurringPrice` and `priceEnds` do not apply to it.
+  The bundle's own checks stay as they are.
+- **`product.bundle_product_id`** (immutable, set when the bundle's order creates the member;
+  same account, never the product itself, never an add-on) is the relationship. I chose a column
+  over a table because there is one relationship type and one bundle per member, and over the
+  `details` document because billing and the cascade must not depend on client-written JSON.
+- **Billing charges the bundle's prices only.** `load_products` leaves members out, so a member
+  is never charged (recurring, penalty), whatever prices its offering has when sold alone. The
+  bundle's recurring price and its term's penalty (#430) apply as for any product. TMF637 and
+  the internal products view show a member with no price (and no next charge).
+- **The lifecycle cascade.** A delete or a status `modify` item (suspend, resume) on a bundle
+  gets one nested item of the same action, status and date for each live member that no item of
+  the order names. Each member is then ended or changed by its own item, so
+  `terminated_by_item_id` stays unique, the order records every change, and cancelProductOrder
+  undoes the tree together (it cancels an order's items as one). A future date is applied per
+  product by the worker, as before.
+- **A member changes only with its bundle:** a delete, a status change or an offering change of a
+  member that is not nested under the same change of its bundle is `bundleMember`. An offering
+  change of a bundle, or to a bundle offering, is `bundleOfferingChange`. Number, device and E911
+  changes of a member stay its own (they concern one line).
+- **Dunning** suspends and resumes top-level products only (`active_products`,
+  `suspended_products`); their members follow by the cascade.
+- **TMF637:** a bundle's `productRelationship` lists `{relationshipType: bundles, id, href,
+  @referredType: Product}` per member and a member's lists `bundledBy` for its bundle, after the
+  stored relationships of other types. `isBundle` is true on a bundle (it has members, or its
+  offering is a bundle) and not served true otherwise. A sent `bundles`/`bundledBy` relationship
+  or a disagreeing `isBundle` is a 422 on POST `/product` and TMF622 add items, a 409 on PATCH.
+  POST `/product` of a bundle offering places the same order, so members are expanded the same
+  way.
+- **UI and MCP:** `create_order` already takes nested items. The admin UI's Add product sets the
+  member counts and the subscriber card lists members under their bundle
+  ([ui.md](../ui.md#add-product-uisubscriberaddproduct-uiaddproductsavedraft-uiaddproductsavedraftchanges---screensaddproducttsx)).
+  **Deviation from the approved plan:** Add product has no number field per member line; lines
+  take pool numbers, and an operator who needs a given number places the order through the API
+  or changes the line's number afterwards.
+
 ### Usage prices (2026-11-06, issue #191)
 
 `priceType: usage` is a price per block of its `unitOfMeasure` on a pay-as-you-go offering,
@@ -105,7 +170,10 @@ POST and PATCH and returned (`fields=` included). TMF620 has no gap lines left.
   version, externalIdentifier, unitOfMeasure, isBundle, percentage, popRelationship,
   bundledPopRelationship, prodSpecCharValueUse, productOfferingTerm, place, policy,
   pricingLogicAlgorithm and tax; a catalog's relatedParty. **Records only:** ordering
-  and billing ignore bundles (#531) and `percentage`/`popRelationship` (discounts, #532).
+  and billing ignore a price's `isBundle`/`bundledPopRelationship`, `percentage` and
+  `popRelationship` (discounts, #532). An offering's `isBundle` and `bundledProductOffering`
+  are ordered as bundles since #531 ([Bundles](#bundles-2026-11-30-issue-531));
+  `bundledGroupProductOffering` is refused at ordering (#544).
   An offering's `productOfferingTerm` with a duration is a commitment since #430
   ([Commitment terms](#commitment-terms-2026-11-28-issue-430)).
   **`tax` is applied by billing since slice 7** and is part of a price's charge below

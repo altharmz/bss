@@ -609,7 +609,10 @@ def open_products(account_id: str, request: Request, tx: Tx, clock: ClockDep) ->
             price = price_at(core, max(today, p["start_date"]), prices, account.currency, tz)
         except MissingPrice:
             price = None
-        if account.rating_type != "prepaid":
+        member = p.get("bundle_product_id") is not None
+        if member:
+            price = None  # a bundle's member is never billed: the bundle's price is
+        if account.rating_type != "prepaid" and not member:
             try:
                 nxt = _next_charge(
                     BillingState(
@@ -656,6 +659,13 @@ def open_products(account_id: str, request: Request, tx: Tx, clock: ClockDep) ->
                     else None
                 ),
                 "pendingChanges": [_pending_change(c) for c in pending.get(p["id"], [])],
+                # the bundle this product is a member of (#531); null otherwise
+                "bundleProduct": None
+                if not member
+                else {
+                    "id": str(p["bundle_product_id"]),
+                    "href": product_href(p["bundle_product_id"]),
+                },
                 **prepaid_views.get(p["id"], {}),
                 **(
                     {

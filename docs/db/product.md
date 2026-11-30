@@ -32,12 +32,14 @@ SID Product (TMF637 product): an instance of an offering on a billing account. W
 | `lifecycle_suspended` | `boolean` | no | `false` | The status timeline's suspension was taken by the prepaid lifecycle (manually_suspended is then true as well); it does not block renewal. |
 | `e911_address` | `jsonb` | yes |  | The registered E911 address of the line (TMF637 place, role e911Address): a normalized US GeographicAddress (streetNr, streetName, streetSuffix, city, stateOrProvince, postcode, country, geographicSubAddress). Sent to the network while the profile has wifiCalling; changed by an order only once the network confirmed it. Null: none. |
 | `dunning_suspended` | `boolean` | no | `false` | The product's applied suspension was placed by postpaid dunning (cause dunning): restoration resumes it, an operator's suspension it leaves alone. Cleared by any later applied status change. |
+| `bundle_product_id` | `uuid` | yes |  | The bundle product this one is a member of (TMF620 bundledProductOffering; TMF637 productRelationship bundles / bundledBy). Set at creation, immutable. A member is never billed (the bundle's prices are) and follows its bundle's suspension, resumption and end. |
 
 ## Foreign keys
 
 | Columns | References | Name |
 |---|---|---|
 | `billing_account_id` | [`billing_account`](billing_account.md) (id) | `product_billing_account_id_fkey` |
+| `bundle_product_id`, `billing_account_id` | [`product`](product.md) (id, billing_account_id) | `product_bundle_fkey` |
 | `created_by_item_id` | [`product_order_item`](product_order_item.md) (id) | `product_created_by_item_id_fkey` |
 | `parent_product_id`, `billing_account_id` | [`product`](product.md) (id, billing_account_id) | `product_parent_fkey` |
 | `product_offering_id` | [`product_offering`](product_offering.md) (id) | `product_product_offering_id_fkey` |
@@ -48,6 +50,8 @@ SID Product (TMF637 product): an instance of an offering on a billing account. W
 | Name | Kind | Definition |
 |---|---|---|
 | `product_base_type_check` | check | `CHECK ((length(base_type) > 0))` |
+| `product_bundle_not_add_on` | check | `CHECK (((bundle_product_id IS NULL) OR (parent_product_id IS NULL)))` |
+| `product_bundle_not_self` | check | `CHECK ((bundle_product_id <> id))` |
 | `product_check` | check | `CHECK ((termination_date >= start_date))` |
 | `product_details_check` | check | `CHECK ((jsonb_typeof(details) = 'object'::text))` |
 | `product_lifecycle_suspended_check` | check | `CHECK (((NOT lifecycle_suspended) OR manually_suspended))` |
@@ -64,6 +68,7 @@ SID Product (TMF637 product): an instance of an offering on a billing account. W
 | Name | Definition | Backs a constraint |
 |---|---|---|
 | `product_billing_account_id_idx` | `CREATE INDEX product_billing_account_id_idx ON product USING btree (billing_account_id)` | no |
+| `product_bundle_idx` | `CREATE INDEX product_bundle_idx ON product USING btree (bundle_product_id) WHERE (bundle_product_id IS NOT NULL)` | no |
 | `product_created_at_id_idx` | `CREATE INDEX product_created_at_id_idx ON product USING btree (created_at, id)` | no |
 | `product_created_by_item_id_key` | `CREATE UNIQUE INDEX product_created_by_item_id_key ON product USING btree (created_by_item_id)` | yes |
 | `product_dunning_suspended_idx` | `CREATE INDEX product_dunning_suspended_idx ON product USING btree (billing_account_id) WHERE dunning_suspended` | no |
@@ -77,6 +82,7 @@ SID Product (TMF637 product): an instance of an offering on a billing account. W
 ## Triggers
 
 - `account_review`: `CREATE TRIGGER account_review AFTER INSERT OR DELETE OR UPDATE ON product FOR EACH ROW EXECUTE FUNCTION account_review_by_column('billing_account_id')`
+- `product_bundle_immutable`: `CREATE TRIGGER product_bundle_immutable BEFORE UPDATE OF bundle_product_id ON product FOR EACH ROW EXECUTE FUNCTION product_bundle_immutable()`
 - `product_default_name`: `CREATE TRIGGER product_default_name BEFORE INSERT ON product FOR EACH ROW EXECUTE FUNCTION product_default_name()`
 - `product_set_updated_at`: `CREATE TRIGGER product_set_updated_at BEFORE UPDATE ON product FOR EACH ROW EXECUTE FUNCTION set_updated_at()`
 

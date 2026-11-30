@@ -28,6 +28,7 @@ import {
   replaceDraft,
   shownPrice,
   type Account,
+  type BundleMember,
   type FirstCharge,
   type QualificationItem,
   type SimType,
@@ -129,6 +130,8 @@ export function AddProductModal({
   const [imei, setImei] = useState(draft?.imei ?? '');
   // the commitment term an offering with several needs named (issue 430); '' = none chosen
   const [termName, setTermName] = useState('');
+  // a bundle's member counts by offering id, as the operator changed them (issue 531)
+  const [memberCounts, setMemberCounts] = useState<Record<string, number>>({});
   const [uncertain, setUncertain] = useState(false);
   // the E911 address of a Wi-Fi calling line (#384): the service address by default (the
   // server copies it when none is sent), or one typed here
@@ -220,11 +223,25 @@ export function AddProductModal({
   // one term applies by itself; of several, the operator names one (the server checks it)
   const asksTerm = terms.length > 1;
   const term = asksTerm && terms.some((t) => t.name === termName) ? termName : undefined;
+  // a bundle's members (issue 531): each member offering at its default count until changed;
+  // the order sends them as nested add items, lines take numbers from the pool
+  const bundle = chosen?.bundle;
+  const members = bundle?.map((m) => ({
+    offeringId: m.offeringId,
+    count: memberCounts[`${chosen?.id}:${m.offeringId}`] ?? m.default,
+  }));
+  const membersValid =
+    bundle === undefined ||
+    bundle.every((m, index) => {
+      const count = members?.[index]?.count ?? m.default;
+      return count >= memberMinimum(m) && count <= m.upper;
+    });
   const chosenCharacteristics = {
     ...(simType ? { simType } : {}),
     ...(typedImei ? { imei: typedImei } : {}),
     ...(typedE911 ? { place: placeOf(e911) } : {}),
     ...(term !== undefined ? { term } : {}),
+    ...(members !== undefined ? { members } : {}),
   };
   const portingNumber = needsNumber && porting;
   const resources = [needsNumber && !porting && numberId, needsImsi && !simType && imsiId].filter(
@@ -236,13 +253,16 @@ export function AddProductModal({
     (!needsImsi || simType !== undefined || imsiId !== '') &&
     imeiError === null &&
     (!typedE911 || e911Ready(e911)) &&
-    (!asksTerm || term !== undefined);
+    (!asksTerm || term !== undefined) &&
+    membersValid;
   const portedNumberId = portedId?.number === port.number.trim() ? portedId.id : undefined;
   const qualificationUnavailable = asksTerm
     ? 'Qualification is unavailable for offerings with a choice of commitment terms.'
-    : portingNumber && portedNumberId === undefined
-      ? 'Qualification needs the inventory number created by the port request.'
-      : null;
+    : bundle !== undefined
+      ? 'Qualification is unavailable for bundles: the order checks their members.'
+      : portingNumber && portedNumberId === undefined
+        ? 'Qualification needs the inventory number created by the port request.'
+        : null;
   const qualificationBody =
     draft === undefined &&
     chosen !== undefined &&
@@ -584,6 +604,40 @@ export function AddProductModal({
                       ))}
                   </SelectField>
                 </Field>
+              )}
+              {bundle !== undefined && chosen !== undefined && (
+                <fieldset className="bss-add-product-bundle" data-ui="ui.addProduct.bundle">
+                  <legend>Bundle members</legend>
+                  <p className="bss-secondary">
+                    Members are billed as part of the bundle. Lines take numbers from the pool.
+                  </p>
+                  {bundle.map((m, index) => (
+                    <Field
+                      key={m.offeringId}
+                      label={m.name}
+                      help={
+                        m.lower === m.upper
+                          ? `Exactly ${m.upper}`
+                          : `${memberMinimum(m)} to ${m.upper}`
+                      }
+                    >
+                      <TextInput
+                        aria-label={`${m.name} members`}
+                        type="number"
+                        min={memberMinimum(m)}
+                        max={m.upper}
+                        value={String(members?.[index]?.count ?? m.default)}
+                        onChange={(e) => {
+                          const count = Number.parseInt(e.target.value, 10);
+                          setMemberCounts((counts) => ({
+                            ...counts,
+                            [`${chosen.id}:${m.offeringId}`]: Number.isNaN(count) ? -1 : count,
+                          }));
+                        }}
+                      />
+                    </Field>
+                  ))}
+                </fieldset>
               )}
               {terms.length === 1 && (
                 <p className="bss-secondary" data-ui="ui.addProduct.term">
@@ -1186,4 +1240,10 @@ function PortInFields({
       </Note>
     </>
   );
+}
+
+/** The fewest members of an offering the dialog sends. A count of 0 is not sent (the server
+ * then adds the default), so a member with a default reaches at least 1. */
+function memberMinimum(member: BundleMember): number {
+  return member.default === 0 ? 0 : Math.max(member.lower, 1);
 }
