@@ -4,7 +4,7 @@
 
 - Base path here: `/tmf-api/troubleTicket/v5`
 - Contract: [`spec/TMF621-Trouble_Ticket-v5.0.1.oas.yaml`](../../spec/TMF621-Trouble_Ticket-v5.0.1.oas.yaml) - Trouble Ticket version 5.0.1; the spec's server URL is `{apiRoot}/tmf-api/troubleTicket/v5/`
-- Operations exposed: 7
+- Operations exposed: 12
 
 
 ## Operations
@@ -18,6 +18,11 @@
 | POST | `/tmf-api/troubleTicket/v5/troubleTicket` | query: `fields`; body: `application/json` | `TroubleTicket_FVO` | 201 `TroubleTicket_RES` | [`app/api/trouble_ticket.py`](../../app/api/trouble_ticket.py) |
 | GET | `/tmf-api/troubleTicket/v5/troubleTicket/{ticket_id}` | path: `ticket_id`; query: `fields` | - | 200 `TroubleTicket_RES` | [`app/api/trouble_ticket.py`](../../app/api/trouble_ticket.py) |
 | PATCH | `/tmf-api/troubleTicket/v5/troubleTicket/{ticket_id}` | path: `ticket_id`; query: `fields`; body: `application/merge-patch+json` | `TroubleTicket_MVO` | 200 `TroubleTicket_RES` | [`app/api/trouble_ticket.py`](../../app/api/trouble_ticket.py) |
+| GET | `/tmf-api/troubleTicket/v5/troubleTicketSpecification` | query: `offset`, `limit` (max 100), `fields`; filters (equality): `id`, `lifecycleStatus`, `name`, `version` | - | 200 `array of TroubleTicketSpecification_RES` | [`app/api/trouble_ticket_specification.py`](../../app/api/trouble_ticket_specification.py) |
+| POST | `/tmf-api/troubleTicket/v5/troubleTicketSpecification` | query: `fields`; body: `application/json` | `TroubleTicketSpecification_FVO` | 201 `TroubleTicketSpecification_RES` | [`app/api/trouble_ticket_specification.py`](../../app/api/trouble_ticket_specification.py) |
+| DELETE | `/tmf-api/troubleTicket/v5/troubleTicketSpecification/{specification_id}` | path: `specification_id` | - | 204 (no body) | [`app/api/trouble_ticket_specification.py`](../../app/api/trouble_ticket_specification.py) |
+| GET | `/tmf-api/troubleTicket/v5/troubleTicketSpecification/{specification_id}` | path: `specification_id`; query: `fields` | - | 200 `TroubleTicketSpecification_RES` | [`app/api/trouble_ticket_specification.py`](../../app/api/trouble_ticket_specification.py) |
+| PATCH | `/tmf-api/troubleTicket/v5/troubleTicketSpecification/{specification_id}` | path: `specification_id`; query: `fields`; body: `application/merge-patch+json` | `TroubleTicketSpecification_MVO` | 200 `TroubleTicketSpecification_RES` | [`app/api/trouble_ticket_specification.py`](../../app/api/trouble_ticket_specification.py) |
 
 Schema names refer to `components/schemas` (or `definitions`) of [`spec/TMF621-Trouble_Ticket-v5.0.1.oas.yaml`](../../spec/TMF621-Trouble_Ticket-v5.0.1.oas.yaml). Every response in the test suite is validated against them by `tests/apiclient.py` (2xx: the resource schema; anything else: `Error`).
 
@@ -25,7 +30,7 @@ Schema names refer to `components/schemas` (or `definitions`) of [`spec/TMF621-T
 ## Coverage of the spec
 
 - Declared by the spec for the implemented resources but **not exposed** (an unsupported method on an exposed path answers 405; an unknown path 404): `DELETE /troubleTicket/{id}`.
-- Resources of the spec that are **not implemented**: `/listener`, `/troubleTicketSpecification` (`/listener/*` is the client's side: hubs subscribe, this service sends).
+- Resources of the spec that are **not implemented**: `/listener` (`/listener/*` is the client's side: hubs subscribe, this service sends).
 
 
 ## Behaviour and deviations
@@ -43,8 +48,14 @@ Schema names refer to `components/schemas` (or `definitions`) of [`spec/TMF621-T
   a reopening) are the server's. `TroubleTicketResolvedEvent` is sent at resolved.
 - Notes are append-only (the server sets `id`, `author`, `date`); a PATCH `relatedEntity`
   replaces the list. `relatedParty` is read-only on PATCH.
-- `troubleTicketSpecification` is not implemented; `attachment`, `externalIdentifier`,
-  `troubleTicketRelationship` and `troubleTicketCharacteristic` are 422. DELETE is 405.
+- `troubleTicketSpecification` is optional on ticket POST and PATCH. A null PATCH value
+  clears it on a mutable ticket. Reads return the referenced specification's current
+  name, version and href. The ticket itself is a permanent record.
+- Specifications support create, list, retrieve, patch and delete. An administrator or
+  authorized service principal can write them. Specification deletion returns 409 while
+  a ticket refers to it.
+- The API returns 422 for `attachment`, `externalIdentifier`,
+  `troubleTicketRelationship` and `troubleTicketCharacteristic`.
 - Opening, every status change and every note added write an account audit entry.
 - Lists filter by `id`, `relatedParty.id`, `product.id`, `billingAccount.id`, `status`,
   `severity`, `ticketType` and `priority`, newest first.

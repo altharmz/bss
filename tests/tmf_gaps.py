@@ -64,8 +64,7 @@ SPECS = (
 # Resources (first path segment) whose operations are not implemented yet: each is one
 # "endpoint absent" line, and the attribute probes skip it. Remove a resource here when
 # its routes land, which enables those probes.
-# TMF621: simple cases have no templates (docs/decisions/care.md)
-PENDING: dict[str, frozenset[str]] = {"TMF621": frozenset({"troubleTicketSpecification"})}
+PENDING: dict[str, frozenset[str]] = {}
 NESTED = "nested"
 PARTS = (*SPECS, NESTED)
 # probe_nested_reads' lines: one level into a response attribute
@@ -371,6 +370,9 @@ def _care(api: Any, cust: dict[str, Any], acc: dict[str, Any]) -> None:
     with notes and a status history (TMF683, TMF621 reads)."""
     customer = [{"role": "customer", "partyOrPartyRole": {"id": cust["id"]}}]
     account = {"role": "billing", "entity": {"id": acc["id"], "@referredType": "BillingAccount"}}
+    specification = _created(
+        api, f"{BASES['TMF621']}/troubleTicketSpecification", {"name": "Probe specification"}
+    )
     ticket = _created(
         api,
         "/tmf-api/troubleTicket/v5/troubleTicket",
@@ -381,6 +383,7 @@ def _care(api: Any, cust: dict[str, Any], acc: dict[str, Any]) -> None:
             "relatedParty": customer,
             "channel": {"id": "phone"},
             "relatedEntity": [account],
+            "troubleTicketSpecification": {"id": specification["id"]},
             "note": [{"text": "probe"}],
         },
     )

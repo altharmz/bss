@@ -58,6 +58,10 @@ CREATES = {
         f"{CATALOG}/productSpecification",
         lambda api: {"name": "Fiber", "lifecycleStatus": "In Design"},
     ),
+    "troubleTicketSpecification": (
+        "/tmf-api/troubleTicket/v5/troubleTicketSpecification",
+        lambda api: {"name": "Service outage"},
+    ),
     "category": (f"{CATALOG}/category", lambda api: {"name": "Home"}),
     "productCatalog": (f"{CATALOG}/productCatalog", lambda api: {"name": "Retail"}),
     "productOrder": (

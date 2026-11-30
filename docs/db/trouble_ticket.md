@@ -29,12 +29,14 @@ A customer case (TMF621 TroubleTicket): a simple ticket with a status. A record:
 | `updated_at` | `timestamp with time zone` | no |  |  |
 | `base_type` | `text` | yes |  |  |
 | `schema_location` | `text` | yes |  |  |
+| `specification_id` | `uuid` | yes |  | Optional specification reference. A referenced specification cannot be deleted. |
 
 ## Foreign keys
 
 | Columns | References | Name |
 |---|---|---|
 | `customer_id` | [`customer`](customer.md) (id) | `trouble_ticket_customer_id_fkey` |
+| `specification_id` | [`trouble_ticket_specification`](trouble_ticket_specification.md) (id) | `trouble_ticket_specification_id_fkey` |
 
 ## Constraints
 
@@ -60,6 +62,7 @@ A customer case (TMF621 TroubleTicket): a simple ticket with a status. A record:
 | `trouble_ticket_created_idx` | `CREATE INDEX trouble_ticket_created_idx ON trouble_ticket USING btree (created_at DESC, id DESC)` | no |
 | `trouble_ticket_customer_idx` | `CREATE INDEX trouble_ticket_customer_idx ON trouble_ticket USING btree (customer_id, created_at DESC, id DESC)` | no |
 | `trouble_ticket_pkey` | `CREATE UNIQUE INDEX trouble_ticket_pkey ON trouble_ticket USING btree (id)` | yes |
+| `trouble_ticket_specification_ref_idx` | `CREATE INDEX trouble_ticket_specification_ref_idx ON trouble_ticket USING btree (specification_id) WHERE (specification_id IS NOT NULL)` | no |
 | `trouble_ticket_status_idx` | `CREATE INDEX trouble_ticket_status_idx ON trouble_ticket USING btree (status, created_at DESC, id DESC)` | no |
 
 ## Referenced by

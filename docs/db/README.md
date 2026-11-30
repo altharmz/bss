@@ -2,7 +2,7 @@
 
 # Database reference
 
-PostgreSQL schema at Alembic head **0095**, read from `pg_catalog` of a throwaway database migrated to head (`tests/docs_collect.py`). Descriptions are the tables' and columns' `COMMENT`s (migration `alembic/versions/0005_schema_comments.py`). Migrations live in [`alembic/versions/`](../../alembic/versions/); the schema rules behind them are explained in [domain.md](../domain.md).
+PostgreSQL schema at Alembic head **0096**, read from `pg_catalog` of a throwaway database migrated to head (`tests/docs_collect.py`). Descriptions are the tables' and columns' `COMMENT`s (migration `alembic/versions/0005_schema_comments.py`). Migrations live in [`alembic/versions/`](../../alembic/versions/); the schema rules behind them are explained in [domain.md](../domain.md).
 
 | Table | Area | Description |
 |---|---|---|
@@ -93,6 +93,7 @@ PostgreSQL schema at Alembic head **0095**, read from `pg_catalog` of a throwawa
 | [`party_interaction_item`](party_interaction_item.md) | care | What a contact was about (TMF683 interactionItem): a product (the line), a billing account, a trouble ticket or an audit log entry. |
 | [`party_interaction_note`](party_interaction_note.md) | care | Notes of an interaction (TMF683 note): append-only, the author is the operator and the date the clock. |
 | [`trouble_ticket`](trouble_ticket.md) | care | A customer case (TMF621 TroubleTicket): a simple ticket with a status. A record: never deleted. |
+| [`trouble_ticket_specification`](trouble_ticket_specification.md) | care | TMF621 templates for trouble tickets. |
 | [`trouble_ticket_related_entity`](trouble_ticket_related_entity.md) | care | What a case is about (TMF621 relatedEntity): a product (the line), a billing account, a party interaction or an audit log entry. |
 | [`trouble_ticket_note`](trouble_ticket_note.md) | care | Notes of a case (TMF621 note): append-only, the author is the operator and the date the clock. |
 | [`trouble_ticket_status_change`](trouble_ticket_status_change.md) | care | Every status a case had (TMF621 statusChangeHistory), the first being acknowledged: append-only. |
@@ -223,6 +224,7 @@ flowchart LR
     party_interaction_item[party_interaction_item]
     party_interaction_note[party_interaction_note]
     trouble_ticket[trouble_ticket]
+    trouble_ticket_specification[trouble_ticket_specification]
     trouble_ticket_related_entity[trouble_ticket_related_entity]
     trouble_ticket_note[trouble_ticket_note]
     trouble_ticket_status_change[trouble_ticket_status_change]
@@ -422,6 +424,7 @@ flowchart LR
   tax_transaction -->|"applied_rate_id"| applied_customer_billing_rate
   tax_transaction -->|"billing_account_id"| billing_account
   trouble_ticket -->|"customer_id"| customer
+  trouble_ticket -->|"specification_id"| trouble_ticket_specification
   trouble_ticket_note -->|"ticket_id"| trouble_ticket
   trouble_ticket_related_entity -->|"billing_account_id"| billing_account
   trouble_ticket_related_entity -->|"party_interaction_id"| party_interaction
@@ -1878,6 +1881,19 @@ erDiagram
     timestamptz updated_at
     text base_type
     text schema_location
+    uuid specification_id FK
+  }
+  trouble_ticket_specification {
+    uuid id PK
+    text name
+    text description
+    text lifecycle_status
+    text version
+    jsonb details
+    text base_type
+    text schema_location
+    timestamptz created_at
+    timestamptz updated_at
   }
   trouble_ticket_related_entity {
     uuid id PK
@@ -1929,6 +1945,7 @@ erDiagram
   trouble_ticket ||--o{ trouble_ticket_note : "ticket_id"
   trouble_ticket ||--o{ trouble_ticket_related_entity : "ticket_id"
   trouble_ticket ||--o{ trouble_ticket_status_change : "ticket_id"
+  trouble_ticket_specification |o--o{ trouble_ticket : "specification_id"
 ```
 
 Tables from other areas are shown with their key only: [`customer`](customer.md), [`billing_account`](billing_account.md), [`product`](product.md).

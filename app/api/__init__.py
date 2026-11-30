@@ -37,6 +37,7 @@ from app.api import (
     topup,
     transfer,
     trouble_ticket,
+    trouble_ticket_specification,
     usage,
 )
 
@@ -71,6 +72,7 @@ def install(app: FastAPI) -> None:
         consumption,
         interaction,
         trouble_ticket,
+        trouble_ticket_specification,
         qualification,
     ):
         app.include_router(module.router)

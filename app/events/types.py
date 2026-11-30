@@ -122,8 +122,7 @@ EVENT_TYPES: dict[str, frozenset[str]] = {
         for kind in ("Create", "Failure", "Cancel")
     ),
     # Both name their state event "StatusChange". Interactions and tickets are records:
-    # Delete is never sent, nor InformationRequired; ticket specifications are not
-    # implemented (docs/decisions/care.md), so their four events are never sent either.
+    # their Delete events and the ticket's InformationRequired event are never sent.
     "TMF683": frozenset(
         f"PartyInteraction{kind}Event"
         for kind in ("AttributeValueChange", "Create", "Delete", "StatusChange")

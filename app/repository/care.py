@@ -241,6 +241,7 @@ def insert_ticket(
     channel: str | None,
     requested: datetime | None,
     expected: datetime | None,
+    specification_id: UUID | None,
     reason: str | None,
     operator: str,
     now: datetime,
@@ -248,9 +249,9 @@ def insert_ticket(
     row = returning(
         conn,
         "INSERT INTO trouble_ticket (id, customer_id, name, description, severity, ticket_type,"
-        " priority, channel, requested_resolution_date, expected_resolution_date, status,"
-        " status_change_date, status_change_reason, created_by, created_at, updated_at)"
-        " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, 'acknowledged', %s, %s, %s, %s, %s)"
+        " priority, channel, requested_resolution_date, expected_resolution_date, specification_id,"
+        " status, status_change_date, status_change_reason, created_by, created_at, updated_at)"
+        " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, 'acknowledged', %s, %s, %s, %s, %s)"
         " RETURNING *",
         (
             uid or uuid4(),
@@ -263,6 +264,7 @@ def insert_ticket(
             channel,
             requested,
             expected,
+            specification_id,
             now,
             reason,
             operator,
