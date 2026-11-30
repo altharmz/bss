@@ -6,12 +6,12 @@ an audit log entry) and the agents' notes. GET list and retrieve, POST, PATCH an
 ticket is created `acknowledged` and moves only along the transitions below (409 otherwise);
 `closed`, `rejected` and `cancelled` are final. DELETE is 405 (a case is a record), notes
 are append-only, and the status history is the server's. A ticket can refer to a
-specification. `attachment`, `externalIdentifier`, `troubleTicketRelationship` and
-`troubleTicketCharacteristic` are not supported (422). Opening a case, every status change
-and every note added leave an entry in the account audit log.
+specification and other tickets for the same customer. Opening a case, every status
+change and every note added leave an entry in the account audit log.
 """
 
 from typing import Any
+from uuid import UUID
 
 import psycopg
 from fastapi import APIRouter, Request
@@ -19,15 +19,16 @@ from pydantic import AwareDatetime, Field
 
 from app.api import care, listing
 from app.api.common import (
-    TmfModel,
     check_server_set,
     check_type,
     claim_id,
     created,
+    documents_model,
+    merge_documents,
     meta_body,
     meta_columns,
     not_null,
-    parse,
+    parse_documented,
     parse_id,
     take_id,
     take_server_set,
@@ -38,7 +39,7 @@ from app.api.common import (
 from app.api.deps import ClockDep, JsonBody, MergePatchBody, Tx
 from app.api.errors import conflict, not_found, unprocessable
 from app.api.guards import actor_of, audit_selfcare_write
-from app.api.tmfjson import TmfJSONResponse
+from app.api.tmfjson import TmfJSONResponse, equal
 from app.api.trouble_ticket_specification import (
     TABLE as SPECIFICATION_TABLE,
 )
@@ -50,7 +51,7 @@ from app.api.trouble_ticket_specification import (
 from app.events import emit
 from app.events.types import BASES
 from app.repository import care as repo
-from app.repository._sql import Row, rows_by_id
+from app.repository._sql import Row, jsonb, rows_by_id
 
 API = "TMF621"
 BASE = BASES[API]
@@ -58,6 +59,13 @@ RESOURCE = "troubleTicket"
 KIND = repo.TICKET
 router = APIRouter(prefix=BASE)
 
+DOCUMENTS = (
+    "attachment",
+    "externalIdentifier",
+    "troubleTicketRelationship",
+    "troubleTicketCharacteristic",
+)
+TicketDocuments = documents_model("TicketDocuments", API, DOCUMENTS)
 ATTRIBUTES = (
     "name",
     "description",
@@ -78,12 +86,7 @@ ATTRIBUTES = (
     "relatedEntity",
     "troubleTicketSpecification",
     "note",
-)
-UNSUPPORTED = (
-    "attachment",
-    "external_identifier",
-    "trouble_ticket_relationship",
-    "trouble_ticket_characteristic",
+    *DOCUMENTS,
 )
 # status -> the statuses it can move to; a status without an entry is final
 TRANSITIONS = {
@@ -110,7 +113,7 @@ COLUMNS = {
 }
 
 
-class TicketCreate(TmfModel):
+class TicketCreate(TicketDocuments):
     description: str = Field(min_length=1)
     severity: str
     ticket_type: str
@@ -123,14 +126,10 @@ class TicketCreate(TmfModel):
     related_party: list[care.RelatedPartyIn] | None = None
     related_entity: list[care.RelatedEntityIn] | None = None
     note: list[care.NoteIn] | None = None
-    attachment: Any = None
-    external_identifier: Any = None
-    trouble_ticket_relationship: Any = None
     trouble_ticket_specification: SpecificationRef | None = None
-    trouble_ticket_characteristic: Any = None
 
 
-class TicketPatch(TmfModel):
+class TicketPatch(TicketDocuments):
     description: str | None = Field(default=None, min_length=1)
     severity: str | None = None
     ticket_type: str | None = None
@@ -141,13 +140,10 @@ class TicketPatch(TmfModel):
     expected_resolution_date: AwareDatetime | None = None
     status: str | None = None
     status_change_reason: str | None = Field(default=None, min_length=1)
+    related_party: list[care.RelatedPartyIn] | None = None
     related_entity: list[care.RelatedEntityIn] | None = None
     note: list[care.NoteIn] | None = None
-    attachment: Any = None
-    external_identifier: Any = None
-    trouble_ticket_relationship: Any = None
     trouble_ticket_specification: SpecificationRef | None = None
-    trouble_ticket_characteristic: Any = None
 
 
 def _date(value: Any) -> Any:
@@ -162,51 +158,55 @@ def _body(
     history: list[Row],
     specification: Row | None,
 ) -> dict[str, Any]:
-    return without_nulls(
-        {
-            "id": str(row["id"]),
-            "href": care.ticket_href(row["id"]),
-            "@type": "TroubleTicket",
-            "name": row["name"],
-            "description": row["description"],
-            "severity": row["severity"],
-            "ticketType": row["ticket_type"],
-            "priority": row["priority"],
-            "channel": None if row["channel"] is None else care.channel_body(row["channel"]),
-            "creationDate": utc(row["created_at"]),
-            "lastUpdate": utc(row["updated_at"]),
-            "requestedResolutionDate": _date(row["requested_resolution_date"]),
-            "expectedResolutionDate": _date(row["expected_resolution_date"]),
-            "resolutionDate": _date(row["resolution_date"]),
-            "status": row["status"],
-            "statusChangeDate": utc(row["status_change_date"]),
-            "statusChangeReason": row["status_change_reason"],
-            "statusChangeHistory": [
-                without_nulls(
+    return (
+        without_nulls(
+            {
+                "id": str(row["id"]),
+                "href": care.ticket_href(row["id"]),
+                "@type": "TroubleTicket",
+                "name": row["name"],
+                "description": row["description"],
+                "severity": row["severity"],
+                "ticketType": row["ticket_type"],
+                "priority": row["priority"],
+                "channel": None if row["channel"] is None else care.channel_body(row["channel"]),
+                "creationDate": utc(row["created_at"]),
+                "lastUpdate": utc(row["updated_at"]),
+                "requestedResolutionDate": _date(row["requested_resolution_date"]),
+                "expectedResolutionDate": _date(row["expected_resolution_date"]),
+                "resolutionDate": _date(row["resolution_date"]),
+                "status": row["status"],
+                "statusChangeDate": utc(row["status_change_date"]),
+                "statusChangeReason": row["status_change_reason"],
+                "statusChangeHistory": [
+                    without_nulls(
+                        {
+                            "status": change["status"],
+                            "statusChangeDate": utc(change["at"]),
+                            "statusChangeReason": change["reason"],
+                            "@type": "StatusChange",
+                        }
+                    )
+                    for change in history
+                ],
+                "relatedParty": [care.customer_party(customer, "RelatedPartyRefOrPartyRoleRef")],
+                "relatedEntity": [
                     {
-                        "status": change["status"],
-                        "statusChangeDate": utc(change["at"]),
-                        "statusChangeReason": change["reason"],
-                        "@type": "StatusChange",
+                        "role": entity["role"],
+                        "entity": care.entity_body(entity),
+                        "@type": "RelatedEntity",
                     }
-                )
-                for change in history
-            ],
-            "relatedParty": [care.customer_party(customer, "RelatedPartyRefOrPartyRoleRef")],
-            "relatedEntity": [
-                {
-                    "role": entity["role"],
-                    "entity": care.entity_body(entity),
-                    "@type": "RelatedEntity",
-                }
-                for entity in entities
-            ],
-            "note": [care.note_body(note) for note in notes],
-            "troubleTicketSpecification": (
-                None if specification is None else reference_body(specification)
-            ),
-        }
-    ) | meta_body(row)
+                    for entity in entities
+                ],
+                "note": [care.note_body(note) for note in notes],
+                "troubleTicketSpecification": (
+                    None if specification is None else reference_body(specification)
+                ),
+            }
+        )
+        | row["details"]
+        | meta_body(row)
+    )
 
 
 def ticket_bodies(conn: psycopg.Connection, rows: list[Row]) -> list[dict[str, Any]]:
@@ -269,6 +269,30 @@ def _links(
     ]
 
 
+def _check_ticket_relationships(
+    conn: psycopg.Connection,
+    customer_id: UUID,
+    ticket_id: UUID | None,
+    relationships: list[dict[str, Any]],
+) -> None:
+    targets = {}
+    for index, relationship in enumerate(relationships):
+        path = f"troubleTicketRelationship.{index}"
+        try:
+            target = UUID(relationship.get("id", ""))
+        except ValueError:
+            raise unprocessable(f"{path}.id must identify a trouble ticket by UUID") from None
+        if target == ticket_id:
+            raise unprocessable(f"{path}.id cannot refer to this ticket")
+        if relationship.get("@referredType", "TroubleTicket") != "TroubleTicket":
+            raise unprocessable(f"{path}.@referredType must be TroubleTicket")
+        targets.setdefault(target, path)
+    rows = rows_by_id(conn, KIND.table, list(targets))
+    for target, path in targets.items():
+        if target not in rows or rows[target]["customer_id"] != customer_id:
+            raise unprocessable(f"{path}.id must refer to a ticket of the same customer")
+
+
 @router.get(f"/{RESOURCE}")
 def list_trouble_tickets(request: Request, tx: Tx) -> TmfJSONResponse:
     query = listing.parse_list_query(request, filters=FILTERS, attributes=ATTRIBUTES)
@@ -297,8 +321,7 @@ def create_trouble_ticket(
     check_type(body, "TroubleTicket")
     uid = take_id(body)
     server_set = take_server_set(body, ("href", "status", "statusChangeDate", "resolutionDate"))
-    data = parse(TicketCreate, body)
-    care.refuse_unsupported(data, UNSUPPORTED)
+    data, documents = parse_documented(TicketCreate, body, DOCUMENTS, API, "TroubleTicket_FVO")
     _choices(data)
     channel = None if data.channel is None else care.channel_of("channel", data.channel)
     texts = care.new_notes(data.note, [])
@@ -308,6 +331,9 @@ def create_trouble_ticket(
         claim_id(conn, KIND.table, uid)
         customer = care.customer_of(conn, data.related_party)
         links = _links(conn, customer["id"], data.related_entity)
+        _check_ticket_relationships(
+            conn, customer["id"], uid, documents.get("troubleTicketRelationship") or []
+        )
         row = repo.insert_ticket(
             conn,
             uid=uid,
@@ -321,6 +347,7 @@ def create_trouble_ticket(
             requested=data.requested_resolution_date,
             expected=data.expected_resolution_date,
             specification_id=specification_id(conn, data.trouble_ticket_specification),
+            details=without_nulls(documents),
             reason=data.status_change_reason,
             operator=actor.operator,
             now=now,
@@ -389,8 +416,7 @@ def patch_trouble_ticket(
     fields = listing.retrieve_fields(request, ATTRIBUTES)
     check_type(body, "TroubleTicket")
     server_set = take_server_set(body, ("id", "href", "resolutionDate", "statusChangeHistory"))
-    data = parse(TicketPatch, body, read_only=("relatedParty",))
-    care.refuse_unsupported(data, UNSUPPORTED)
+    data, documents = parse_documented(TicketPatch, body, DOCUMENTS, API, "TroubleTicket_MVO")
     not_null(
         data,
         "description",
@@ -414,6 +440,13 @@ def patch_trouble_ticket(
         check_server_set(server_set, before)
         if row["status"] not in TRANSITIONS and data.model_fields_set - {"at_type"}:
             raise conflict(f"the ticket is {row['status']}: a final ticket takes no change")
+        if "related_party" in data.model_fields_set:
+            customer = care.customer_of(conn, data.related_party)
+            if customer["id"] != row["customer_id"]:
+                raise unprocessable("relatedParty must name the ticket's current customer")
+        _check_ticket_relationships(
+            conn, row["customer_id"], uid, documents.get("troubleTicketRelationship") or []
+        )
         old = emit.before(conn, API, RESOURCE, lambda: before, kind="StatusChange")
         changes: dict[str, Any] = {
             column: getattr(data, name)
@@ -422,6 +455,10 @@ def patch_trouble_ticket(
         }
         if "channel" in data.model_fields_set and channel != row["channel"]:
             changes["channel"] = channel
+        if documents:
+            details = merge_documents(row["details"], documents)
+            if not equal(details, row["details"]):
+                changes["details"] = jsonb(details)
         if "trouble_ticket_specification" in data.model_fields_set:
             linked_id = specification_id(conn, data.trouble_ticket_specification)
             if linked_id != row["specification_id"]:

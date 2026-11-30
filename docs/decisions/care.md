@@ -64,13 +64,32 @@ Both: `GET` list and by id, `POST`, `PATCH` (the four PATCH formats), `/hub` (TM
   reopening (422), and refused without a status change. `statusChangeHistory` (every status,
   the first `acknowledged`) and `statusChangeDate` are the server's; `resolutionDate` is set
   at `resolved`, kept at `closed` and cleared by a reopening (a CHECK holds it).
-- Not built: `attachment`, `externalIdentifier`, `troubleTicketRelationship`,
-  `troubleTicketCharacteristic` (422), assignment to an operator, SLA timers.
 - Filters: `id`, `relatedParty.id`, `product.id`, `billingAccount.id`, `status`, `severity`,
   `ticketType`, `priority`; newest first.
 
 A client may choose the `id` on POST (a UUID), and `@baseType`/`@schemaLocation` are kept,
 as on every resource (tmf-api.md, "Nothing dropped or rewritten").
+
+### Ticket details and ownership (#546)
+
+Ticket POST and PATCH validate `attachment`, `externalIdentifier`,
+`troubleTicketCharacteristic` and `troubleTicketRelationship` against the vendored
+create and modify schemas respectively. Attachments accept the schema's value and
+reference forms, including optional embedded content. The API stores the supplied
+documents and performs no retrieval of attachment URLs. Ticket relationship IDs must
+refer to another existing ticket owned by the same customer. References are directional.
+
+PATCH replaces each supplied array in full. An empty array is returned as an empty
+array, an explicit null removes the attribute, and an omitted attribute is preserved.
+Lists, item reads, write responses and events use the same representation. Migration
+0098 adds `trouble_ticket.details` with an empty object for existing tickets.
+
+The ticket has one permanent customer. PATCH accepts a `relatedParty` list naming
+that same customer with role `customer` and returns the canonical reference. A
+confirmation alone leaves the ticket and audit log unchanged. A missing, different
+or additional customer in a supplied list, a different role, and removal of the
+list return 422. The external self-care principal can supply ticket details on create
+with the same checks and audit attribution as any other self-care ticket.
 
 ### Ticket specifications (#545)
 

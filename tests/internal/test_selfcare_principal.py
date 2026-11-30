@@ -145,6 +145,7 @@ def test_write_audit_and_v5_event_name_authenticated_principal(api, db_conn, cre
 
 def test_selfcare_opens_ticket_with_audit_and_event_attribution(api, db_conn, credential):
     customer = apidata.customer(api)
+    identifiers = [{"@type": "ExternalIdentifier", "id": "web-123", "owner": "selfcare"}]
     subscribe(api, "TMF621", "TroubleTicketCreateEvent")
     response = api.post(
         TICKET,
@@ -153,6 +154,7 @@ def test_selfcare_opens_ticket_with_audit_and_event_attribution(api, db_conn, cr
             "description": "No data since yesterday",
             "severity": "major",
             "ticketType": "incident",
+            "externalIdentifier": identifiers,
             "relatedParty": [
                 {
                     "role": "customer",
@@ -169,8 +171,33 @@ def test_selfcare_opens_ticket_with_audit_and_event_attribution(api, db_conn, cr
     assert response.status_code == 201, response.text
     ticket = response.json()
     assert ticket["status"] == "acknowledged"
+    assert ticket["externalIdentifier"] == identifiers
     refused = api.patch(ticket["href"], {"status": "inProgress"}, headers=HEADERS)
     assert refused.status_code == 403, refused.text
+    refused = api.patch(ticket["href"], {"relatedParty": ticket["relatedParty"]}, headers=HEADERS)
+    assert refused.status_code == 403, refused.text
+
+    other = apidata.customer(api)
+    refused = api.post(
+        TICKET,
+        {
+            "description": "Cross-customer relationship",
+            "severity": "major",
+            "ticketType": "incident",
+            "relatedParty": [{"role": "customer", "partyOrPartyRole": {"id": other["id"]}}],
+            "troubleTicketRelationship": [
+                {
+                    "@type": "TroubleTicketRelationship",
+                    "id": ticket["id"],
+                    "relationshipType": "duplicateOf",
+                }
+            ],
+        },
+        headers=HEADERS,
+    )
+    assert refused.status_code == 422, refused.text
+    assert "troubleTicketRelationship.0.id" in refused.json()["message"]
+    assert api.get(ticket["href"]).json() == ticket
 
     audit = api.get("/internal/v1/security/audit", params={"customer.id": customer["id"]})
     assert audit.status_code == 200, audit.text
@@ -192,6 +219,7 @@ def test_selfcare_opens_ticket_with_audit_and_event_attribution(api, db_conn, cr
     assert event_type == "TroubleTicketCreateEvent"
     assert event["source"] == {"id": "selfcare", "@type": "EntityRef"}
     assert event["event"]["troubleTicket"]["id"] == ticket["id"]
+    assert event["event"]["troubleTicket"]["externalIdentifier"] == identifiers
     assert "login-ticket" not in str(event)
 
 

@@ -19,6 +19,7 @@ from app.repository._sql import (
     conditions,
     fetch_all,
     fetch_one,
+    jsonb,
     returning,
     rows_grouped_by,
     select_by_id,
@@ -242,6 +243,7 @@ def insert_ticket(
     requested: datetime | None,
     expected: datetime | None,
     specification_id: UUID | None,
+    details: dict[str, Any],
     reason: str | None,
     operator: str,
     now: datetime,
@@ -250,8 +252,10 @@ def insert_ticket(
         conn,
         "INSERT INTO trouble_ticket (id, customer_id, name, description, severity, ticket_type,"
         " priority, channel, requested_resolution_date, expected_resolution_date, specification_id,"
+        " details,"
         " status, status_change_date, status_change_reason, created_by, created_at, updated_at)"
-        " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, 'acknowledged', %s, %s, %s, %s, %s)"
+        " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s,"
+        " 'acknowledged', %s, %s, %s, %s, %s)"
         " RETURNING *",
         (
             uid or uuid4(),
@@ -265,6 +269,7 @@ def insert_ticket(
             requested,
             expected,
             specification_id,
+            jsonb(details),
             now,
             reason,
             operator,

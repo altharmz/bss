@@ -636,7 +636,7 @@ def test_a_patch_changes_the_case_its_links_and_adds_notes(api, line):
         ({"resolutionDate": "2020-01-01T00:00:00Z"}, 422),
         ({"requestedResolutionDate": "tomorrow"}, 422),
         ({"attachment": [{"name": "x"}]}, 422),
-        ({"externalIdentifier": [{"id": "1"}]}, 422),
+        ({"externalIdentifier": [{"@type": "ExternalIdentifier", "owner": "CRM"}]}, 422),
         ({"troubleTicketRelationship": [{"id": "1"}]}, 422),
         ({"troubleTicketCharacteristic": [{"name": "a", "value": 1}]}, 422),
         ({"id": "nope"}, 422),
@@ -667,7 +667,6 @@ def test_a_bad_ticket_patch_is_refused(api, line):
     customer, _, _ = line
     case = ticket(api, customer)
     for change in (
-        {"relatedParty": party(customer)},
         {"creationDate": "2020-01-01T00:00:00Z"},
         {"@type": "Other"},
         {"zz": 1},
@@ -695,6 +694,174 @@ def test_a_bad_ticket_patch_is_refused(api, line):
     )
     assert kept.status_code == 200  # the server's own values are accepted
     assert api.patch(f"{TICKET}/{apidata.NIL}", {"priority": "low"}).status_code == 404
+    assert api.get(case["href"]).json() == case
+
+
+@pytest.mark.parametrize(
+    ("field", "created", "replacement"),
+    [
+        (
+            "attachment",
+            [
+                {
+                    "@type": "Attachment",
+                    "attachmentType": "evidence",
+                    "mimeType": "text/plain",
+                    "content": "SGVsbG8=",
+                    "size": {"amount": 1.5, "units": "kB"},
+                    "validFor": {"startDateTime": "2026-07-01T00:00:00Z"},
+                }
+            ],
+            [
+                {
+                    "@type": "AttachmentRef",
+                    "id": "document-7",
+                    "url": "https://example.com/evidence",
+                    "@referredType": "Attachment",
+                }
+            ],
+        ),
+        (
+            "externalIdentifier",
+            [{"@type": "ExternalIdentifier", "id": "CASE-123", "owner": "CRM"}],
+            [{"@type": "ExternalIdentifier", "id": "789", "externalIdentifierType": "Incident"}],
+        ),
+        (
+            "troubleTicketCharacteristic",
+            [
+                {
+                    "@type": "ObjectCharacteristic",
+                    "name": "diagnosis",
+                    "value": {"network": {"bands": [12, 71], "connected": False}},
+                    "characteristicRelationship": [
+                        {
+                            "@type": "CharacteristicRelationship",
+                            "id": "device",
+                            "relationshipType": "uses",
+                        }
+                    ],
+                }
+            ],
+            [{"@type": "IntegerArrayCharacteristic", "name": "bands", "value": [3, 7]}],
+        ),
+        (
+            "troubleTicketRelationship",
+            [{"@type": "TroubleTicketRelationship", "relationshipType": "duplicateOf"}],
+            [{"@type": "TroubleTicketRelationship", "relationshipType": "causedBy"}],
+        ),
+    ],
+)
+def test_ticket_attributes_round_trip(api, field, created, replacement):
+    customer = apidata.customer(api)
+    if field == "troubleTicketRelationship":
+        first, second = ticket(api, customer), ticket(api, customer)
+        created = [created[0] | {"id": first["id"], "@referredType": "TroubleTicket"}]
+        replacement = [replacement[0] | {"id": second["id"], "@referredType": "TroubleTicket"}]
+    case = ticket(api, customer, **{field: created})
+    url = case["href"]
+    assert case[field] == created
+    assert api.get(f"{url}?fields={field}").json()[field] == created
+    page = api.get(f"{TICKET}?id={case['id']}&fields={field}").json()
+    assert [item[field] for item in page] == [created]
+
+    advance(api, 1)
+    patched = api.patch(url, {field: replacement})
+    assert patched.status_code == 200, patched.text
+    assert patched.json()[field] == replacement
+    assert patched.json()["lastUpdate"] == now_z(api)
+    assert api.get(url).json()[field] == replacement
+
+    emptied = api.patch(url, {field: []})
+    assert emptied.status_code == 200, emptied.text
+    assert emptied.json()[field] == []
+    removed = api.patch(url, {field: None})
+    assert removed.status_code == 200, removed.text
+    assert field not in removed.json() and field not in api.get(url).json()
+
+
+def test_ticket_characteristic_json_patch_distinguishes_boolean_and_number(api, db_conn):
+    customer = apidata.customer(api)
+    subscribe(api, "TMF621", "TroubleTicketAttributeValueChangeEvent")
+    characteristic = {"@type": "ObjectCharacteristic", "name": "flag", "value": {"ok": True}}
+    case = ticket(api, customer, troubleTicketCharacteristic=[characteristic])
+    change = [{"op": "replace", "path": "/troubleTicketCharacteristic/0/value/ok", "value": 1}]
+    reply = api.patch(case["href"], change, JSON_PATCH)
+    assert reply.status_code == 200, reply.text
+    assert type(reply.json()["troubleTicketCharacteristic"][0]["value"]["ok"]) is int
+    ((_, event),) = stored(db_conn, "TMF621")
+    sent = event["event"]["troubleTicket"]["troubleTicketCharacteristic"]
+    assert type(sent[0]["value"]["ok"]) is int
+
+
+def test_ticket_related_party_patch_confirms_ownership(api, db_conn):
+    customer, other = apidata.customer(api), apidata.customer(api)
+    subscribe(api, "TMF621", "TroubleTicketAttributeValueChangeEvent")
+    case = ticket(api, customer)
+    advance(api, 1)
+    confirmed = api.patch(case["href"], {"relatedParty": party(customer)})
+    assert confirmed.status_code == 200, confirmed.text
+    assert confirmed.json() == case
+    for related in (
+        None,
+        [],
+        party(other),
+        party(customer) + party(other),
+        [party(customer)[0] | {"role": "reporter"}],
+        party({"id": apidata.NIL}),
+        [
+            {
+                "role": "customer",
+                "partyOrPartyRole": {"id": customer["id"], "@referredType": "Individual"},
+            }
+        ],
+    ):
+        refused = api.patch(case["href"], {"relatedParty": related, "description": "changed"})
+        assert refused.status_code == 422, refused.text
+        assert "relatedParty" in refused.json()["message"]
+    assert api.get(case["href"]).json() == case
+    assert types(db_conn, "TMF621") == []
+    assert [entry["action"] for entry in audit(api)] == ["ticket_opened"]
+    updated = api.patch(case["href"], {"relatedParty": party(customer), "description": "Updated"})
+    assert updated.status_code == 200, updated.text
+    assert updated.json()["description"] == "Updated"
+    assert updated.json()["relatedParty"] == case["relatedParty"]
+
+
+def test_ticket_rejects_invalid_relationships_on_create_and_patch(api):
+    customer, other = apidata.customer(api), apidata.customer(api)
+    case, stranger = ticket(api, customer), ticket(api, other)
+    for identifier, referred_type in (
+        ("invalid", "TroubleTicket"),
+        (apidata.NIL, "TroubleTicket"),
+        (stranger["id"], "TroubleTicket"),
+        (case["id"], "BillingAccount"),
+    ):
+        change = {
+            "troubleTicketRelationship": [
+                {
+                    "@type": "TroubleTicketRelationship",
+                    "@referredType": referred_type,
+                    "id": identifier,
+                    "relationshipType": "duplicateOf",
+                }
+            ]
+        }
+        for refused in (
+            api.post(TICKET, ticket_body(customer) | change),
+            api.patch(case["href"], change),
+        ):
+            assert refused.status_code == 422, refused.text
+            assert "troubleTicketRelationship.0." in refused.json()["message"]
+    cycle = {
+        "troubleTicketRelationship": [
+            {
+                "@type": "TroubleTicketRelationship",
+                "id": case["id"],
+                "relationshipType": "duplicateOf",
+            }
+        ]
+    }
+    assert api.patch(case["href"], cycle).status_code == 422
     assert api.get(case["href"]).json() == case
 
 

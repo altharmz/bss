@@ -171,11 +171,13 @@ def changed(
     change date, its history), so they alone make no AttributeValueChange."""
     if old is None:
         return
+    from app.api.tmfjson import equal
+
     keys = (set(old) | set(new)) - IGNORED - derived - ({state} if state else set())
     events = []
     if state is not None and old.get(state) != new.get(state):
         events.append(kind)
-    if any(old.get(k) != new.get(k) for k in keys):
+    if any(not equal(old.get(k), new.get(k)) for k in keys):
         events.append("AttributeValueChange")
     wanted_now = wanted(conn, api, resource, *events) if events else set()
     for event in events:
