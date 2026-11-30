@@ -56,14 +56,6 @@ export const NAV: NavSection[] = [
         tmf: 'TMF637 product',
       },
       { label: 'Orders', href: '/orders', routes: ['orders'], tmf: 'TMF622 productOrder' },
-      {
-        // not under System (#457 decision 4): System becomes admin-only (#467) and every
-        // operator works the signups
-        label: 'Online signups',
-        href: '/signups',
-        routes: ['careSignups'],
-        tmf: 'internal (online signups)',
-      },
     ],
   },
   {

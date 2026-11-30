@@ -1,15 +1,12 @@
 # Frontend (admin UI, stage 5): decisions and conventions
 
-## Customer self-care
+## Customer self-care (removed, #525)
 
-Vite builds a second HTML entry at `care/index.html`. Both entries share the generated
-API types, design tokens and QR renderer. Customer requests use the same-origin
-`/self-care/v1` API and its path-scoped session cookie. A separate stub gateway document
-returns a test token to the embedding form. The receiver checks the sending window and
-origin. Signup progress is resumed using the signup id in this tab's session storage.
-The signup creation contract requires the chosen offering id with the email address.
-Before requesting a code, the browser lists the on-sale plans from
-`GET /self-care/v1/signup/plans`, which returns their names and ids.
+The customer web app (the second Vite entry `care/index.html`), the subscriber card's
+Self-care login panel and the Online signups screen (`/signups`, `ui.careSignups.*`) were
+removed in #525: self-care is the separate application `altharmz/selfcare`
+([self-care.md](self-care.md)). Vite builds one entry again. Sections below that mention them
+record how they were built.
 
 ## GUI review fixes
 

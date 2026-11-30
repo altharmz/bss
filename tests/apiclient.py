@@ -160,10 +160,6 @@ INTERNAL: dict[str, str] = {
     "/wholesale/invoice/{id}": "WholesaleInvoice",
     "/wholesale/invoice/{id}/discrepancies": "WholesaleDiscrepancy",
     "/wholesale/invoice/{id}/lines": "WholesaleLine",
-    "/customer/{id}/careLogin": "CareLogin",
-    "/careSignup": "CareSignup",
-    "/careSignup/{id}": "CareSignup",
-    "/careSignup/{id}/decision": "CareSignup",
     "/notification/consent": "NotificationConsent",
     "/notification/message/{id}/resend": "ResentMessage",
     "/port": "PortRequest",
@@ -178,11 +174,7 @@ INTERNAL: dict[str, str] = {
     "/payment/command/{id}": "PaymentCommand",
     "/payment/command/{id}/retry": "PaymentCommand",
 }
-# The customers' self-care API (spec/self-care/bss-self-care.oas.yaml): the response schema is
-# the one the spec names for the method and status.
-SELF_CARE_BASE = "/self-care/v1"
 BSS_EXTENSIONS_BASE = "/tmf-api/bss/v1"
-SELF_CARE_LITERALS = {"/session/verify", "/password/reset", "/signup/plans"}  # no id
 # Our own JSON Schemas for TMF extensions, served outside the TMF resource paths.
 SCHEMA_PREFIX = "/tmf-api/schema/"
 # Statuses we return that the specs do not declare on any operation (decided in
@@ -271,7 +263,7 @@ class TmfClient:
             assert "detail" not in body, "FastAPI's default error body leaked"
             return
 
-        if api in {"SELF_CARE", "BSS_EXTENSIONS"}:
+        if api == "BSS_EXTENSIONS":
             schema = contract.response_schema(api, spec_path, method.lower(), response.status_code)
         assert schema is not None, f"2xx from a path with no schema: {path}"
         declared = contract.declared_statuses(api, spec_path, method.lower())
@@ -318,12 +310,6 @@ class TmfClient:
             if len(parts) == 4 and parts[2] == "cardTopup":
                 parts[3] = "{command_id}"
             return "BSS_EXTENSIONS", parts[0], None, "/" + "/".join(parts)
-        if path.startswith(SELF_CARE_BASE + "/"):
-            spec_path = path[len(SELF_CARE_BASE) :]
-            parts = spec_path.split("/")  # "", collection, id, sub-resource...
-            if len(parts) > 2 and spec_path not in SELF_CARE_LITERALS:
-                spec_path = "/".join([*parts[:2], "{id}", *parts[3:]])
-            return "SELF_CARE", "selfCare", "", spec_path
         if path.startswith(INTERNAL_BASE + "/"):
             parts = path[len(INTERNAL_BASE) + 1 :].split("/")
             if parts[:2] == ["prepaid", "command"]:  # a two-segment collection

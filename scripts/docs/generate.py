@@ -160,7 +160,6 @@ APIS = (
         "TMF679",
         "v5",
     ),
-    Api("self-care", "Self-care API (customers)", "/self-care/v1", "SELF_CARE", "v1"),
     Api("bss-extensions", "BSS API extensions", "/tmf-api/bss/v1", "BSS_EXTENSIONS", "v1"),
     Api("service", "Service endpoints", "", None, "-"),
 )
@@ -234,16 +233,6 @@ HANDLERS = {
     "/internal/v1/session": "app/internal/users.py",
     "/internal/v1/users": "app/internal/users.py",
     "/internal/v1/wholesale": "app/internal/wholesale.py",
-    "/internal/v1/customer": "app/internal/care_logins.py",
-    "/internal/v1/careSignup": "app/internal/care_signups.py",
-    "/self-care/v1": "app/care/routes.py",
-    **{
-        f"/self-care/v1/{name}": "app/care/api.py"
-        for name in ("account", "line", "history", "offering", "paymentMethod", "topUp")
-    },
-    "/self-care/v1/autoTopUp": "app/care/api.py",
-    "/self-care/v1/addOn": "app/care/api.py",
-    "/self-care/v1/signup": "app/care/signup.py",
     "/tmf-api/schema": "app/api/account.py",
     "/billing-status": "app/status.py",
     "/healthz": "app/main.py",
@@ -346,13 +335,6 @@ AREAS = {
         "trouble_ticket_note",
         "trouble_ticket_status_change",
     ),
-    "selfcare": (
-        "customer_login",
-        "customer_session",
-        "customer_login_code",
-        "care_signup",
-        "identity_check",
-    ),
     "wholesale": ("wholesale_invoice", "wholesale_invoice_line", "wholesale_discrepancy"),
     "users": (
         "app_user",
@@ -374,7 +356,6 @@ AREA_TITLES = {
     "notifications": "Customer notifications (TMF681)",
     "security": "Account security: PIN, line locks, audit log (ours)",
     "care": "Customer care: interaction notes and cases (TMF683, TMF621)",
-    "selfcare": "Customer self-care logins, sessions and codes (ours)",
     "wholesale": "Wholesale reconciliation with the partner's invoices (ours)",
     "users": "Application users and sessions (ours)",
 }

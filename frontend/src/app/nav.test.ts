@@ -24,7 +24,6 @@ const ALL_ROUTES: Record<RouteName, true> = {
   billingRuns: true,
   prepaidCommands: true,
   financialAccounts: true,
-  careSignups: true,
   parties: true,
   customers: true,
   settings: true,
@@ -86,7 +85,6 @@ describe('sidebar navigation data', () => {
       ['Billing accounts', '/billing-accounts'],
       ['Products', '/products'],
       ['Orders', '/orders'],
-      ['Online signups', '/signups'],
     ]);
     expect(labels('catalog')).toEqual([['Product catalog', '/catalog']]);
   });
@@ -115,7 +113,6 @@ describe('sidebar navigation data', () => {
     expect(labels(true)).toEqual(expect.arrayContaining(system));
     for (const label of system) expect(labels(false)).not.toContain(label);
     expect(visibleNav(false).map((section) => section.key)).not.toContain('system');
-    expect(labels(false)).toContain('Online signups');
     expect(labels(false)).toContain('Dunning');
   });
 
@@ -123,7 +120,7 @@ describe('sidebar navigation data', () => {
     for (const name of ['integrations', 'wholesale', 'settings', 'users', 'logging'] as const) {
       expect(isAdminRoute(name)).toBe(true);
     }
-    for (const name of ['careSignups', 'dunning', 'bills', 'subscriber', 'notFound'] as const) {
+    for (const name of ['dunning', 'bills', 'subscriber', 'notFound'] as const) {
       expect(isAdminRoute(name)).toBe(false);
     }
   });

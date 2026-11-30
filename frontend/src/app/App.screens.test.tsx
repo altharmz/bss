@@ -28,7 +28,6 @@ describe('App screens', () => {
     ['/sims', 'SIMs', 'ui.sims.list'],
     ['/ports', 'Port requests', 'ui.ports.list'],
     ['/reports', 'Prepaid KPIs', 'ui.reports'],
-    ['/signups', 'Signups', null],
     [`/wholesale/${ID}`, 'Wholesale invoice', 'ui.wholesale.detail'],
   ])('opens %s on its own screen', async (path, title, marker) => {
     start(path);

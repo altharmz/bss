@@ -266,7 +266,6 @@ describe('shell', () => {
       '/billing-accounts',
       '/products',
       '/orders',
-      '/signups',
       '/catalog',
       '/numbers',
       '/sims',
@@ -298,7 +297,6 @@ describe('shell', () => {
       '/billing-accounts',
       '/products',
       '/orders',
-      '/signups',
       '# Catalog',
       '/catalog',
       '# Resources',
@@ -372,7 +370,7 @@ describe('shell', () => {
       expect(hrefs).not.toContain(href);
     }
     expect(within(nav).queryByText('System')).toBeNull();
-    expect(hrefs).toContain('/signups'); // every operator keeps the online signups
+    expect(hrefs).toContain('/dunning'); // every operator keeps the operator screens
   });
 
   it('shows the red "failed" badge when the latest run failed', async () => {

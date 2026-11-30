@@ -11,20 +11,9 @@ from app.repository._sql import Row, fetch_all, fetch_one, jsonb, returning
 
 # care work (docs/decisions/care.md): logged with the rest, never a customer alert
 CARE_ACTIONS = ("interaction_logged", "ticket_opened", "ticket_status_changed", "care_note_added")
-# a customer's own self-care sign-in (docs/decisions/self-care.md): logged, not alerted (the code
-# itself went to the login's email)
-SELF_CARE_ACTIONS = (
-    "care_sign_in",
-    "care_locked",
-    "care_password_changed",
-    # the customer's own writes in a self-care session (#376)
-    "care_top_up",
-    "care_card_saved",
-    "care_card_removed",
-    "care_auto_top_up",
-    "care_add_on",
-    "selfcare_tmf_write",
-)
+# the external self-care app's TMF writes (docs/decisions/self-care.md, #521): logged, never a
+# customer alert
+SELF_CARE_ACTIONS = ("selfcare_tmf_write",)
 # an operator's account settings (docs/decisions/dunning.md): logged, never a customer alert
 SETTING_ACTIONS = ("dunning_exemption",)
 ACTIONS = (
@@ -246,7 +235,7 @@ def audit_page(
 
 def audit_since(conn: psycopg.Connection, since: datetime, extra: str = "") -> list[Row]:
     """The entries the customer is told about: done actions, and a port-out that a lock
-    stopped. Care work (interactions, cases, notes), a customer's own self-care sign-in and an
+    stopped. Care work (interactions, cases, notes), the self-care app's writes and an
     operator's account setting (the dunning exemption) are no alert. `extra` is a further fixed
     SQL condition (the notifier's `untold`)."""
     return fetch_all(

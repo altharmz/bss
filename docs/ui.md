@@ -1,13 +1,8 @@
 # Admin UI (stage 5)
 
-Operators can open **Self-care login** on a subscriber card to check the customer's login,
-send an invitation, or disable access. Under **Customers → Online signups**, filter by state and
-open a signup to inspect its plan and identity result. A signup in identity review offers
-Approve and Reject actions.
-
-Customers open `/care/` to sign in with their password and emailed code. The account page
-shows each line's plan, paid period and usage. Account controls group transaction history,
-saved cards, top-ups and the auto top-up rule by billing account.
+Customer self-care (sign-in, signup, the customer web app) is the separate application
+`altharmz/selfcare` ([self-care.md](decisions/self-care.md)); its login card, the Online signups
+screen and the `/care/` web app were removed from this UI in #525.
 
 R11 money dialogs use the M Ledger Dialog, account context IDs, currency MoneyFields,
 outcome and busy labels, and Balance after computed from loaded figures. Transfer has
@@ -85,7 +80,7 @@ The sidebar is one `<nav aria-label="Main">` rendered from the data in `app/nav.
 labelled sections in TMF / ODA domain order (`ui.shell.section.<key>`, #414, #457):
 
 - **Customers**, down the account hierarchy: Parties, Financial accounts, Customers, Billing
-  accounts, Products, Orders, then Online signups
+  accounts, Products, Orders
 - **Catalog:** Product catalog
 - **Resources:** Numbers, SIMs, Port requests
 - **Billing:** Billing runs (failed badge), Bills, Payments, Dunning

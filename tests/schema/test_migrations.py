@@ -384,7 +384,7 @@ def test_cloned_test_databases_are_at_the_current_head(db_conn):
         " t.schemaname, t.tablename)::regclass WHERE t.schemaname = 'public'"
         " AND NOT c.relispartition"
     ).fetchone()[0]
-    assert tables == 106  # 105 domain tables + alembic_version
+    assert tables == 101  # 100 domain tables + alembic_version
 
 
 @pytest.mark.migration_history
@@ -1297,4 +1297,79 @@ def test_0076_moves_usage_records_into_month_partitions_and_back(temp_db_url):
             " AND confrelid = 'usage_record'::regclass"
         ).fetchone()
     assert back == rows and kind == ("r",) and foreign == (2,)
+    command.upgrade(cfg, "head")
+
+
+SELF_CARE_TABLES = (
+    "customer_login",
+    "customer_session",
+    "customer_login_code",
+    "care_signup",
+    "identity_check",
+)
+
+
+def _self_care_state(url: str) -> tuple[list[str], list[tuple[str, str]]]:
+    with psycopg.connect(url) as conn:
+        tables = [
+            name
+            for name in SELF_CARE_TABLES
+            if conn.execute("SELECT to_regclass(%s)", (name,)).fetchone()[0] is not None
+        ]
+        audit = conn.execute(
+            "SELECT action, verification FROM account_audit ORDER BY seq"
+        ).fetchall()
+    return tables, audit
+
+
+def _audit(conn, action: str, verification: str) -> None:
+    conn.execute(
+        "INSERT INTO account_audit (id, at, operator, action, outcome, verification)"
+        " VALUES (gen_random_uuid(), now(), 'test', %s, 'done', %s)",
+        (action, verification),
+    )
+
+
+def test_0097_removes_the_built_in_self_care(temp_db_url):
+    """#525: the self-care tables go with their rows, and so do the audit values only the
+    built-in self-care wrote; the external app's selfcare_tmf_write and the rest stay."""
+    cfg = Config("alembic.ini")
+    command.upgrade(cfg, "0096")
+    with psycopg.connect(temp_db_url) as conn:
+        party = conn.execute(
+            "INSERT INTO party (party_type, family_name) VALUES ('Individual', 'Doe') RETURNING id"
+        ).fetchone()[0]
+        customer = conn.execute(
+            "INSERT INTO customer (party_id, status, name) VALUES (%s, 'Created', 'Doe')"
+            " RETURNING id",
+            (party,),
+        ).fetchone()[0]
+        conn.execute(
+            "INSERT INTO customer_login (id, customer_id, email, created_by, created_at,"
+            " updated_at) VALUES (gen_random_uuid(), %s, 'doe@example.test', 'test', now(), now())",
+            (customer,),
+        )
+        _audit(conn, "pin_set", "none")
+        _audit(conn, "care_sign_in", "password+code")
+        _audit(conn, "care_top_up", "session")
+        _audit(conn, "selfcare_tmf_write", "none")
+        _audit(conn, "sim_swap", "pin")
+    assert _self_care_state(temp_db_url)[0] == list(SELF_CARE_TABLES)
+
+    command.upgrade(cfg, "0097")
+    tables, audit = _self_care_state(temp_db_url)
+    assert tables == []
+    assert audit == [("pin_set", "none"), ("selfcare_tmf_write", "none"), ("sim_swap", "pin")]
+    for action, verification in (("care_sign_in", "none"), ("pin_set", "code")):
+        with psycopg.connect(temp_db_url) as conn, pytest.raises(psycopg.errors.CheckViolation):
+            _audit(conn, action, verification)
+    with psycopg.connect(temp_db_url) as conn, pytest.raises(psycopg.errors.RaiseException):
+        conn.execute("DELETE FROM account_audit")  # the immutability trigger is back on
+
+    command.downgrade(cfg, "0096")
+    tables, audit = _self_care_state(temp_db_url)
+    assert tables == list(SELF_CARE_TABLES)
+    with psycopg.connect(temp_db_url) as conn:
+        assert conn.execute("SELECT count(*) FROM customer_login").fetchone() == (0,)
+        _audit(conn, "care_add_on", "session")  # the values are allowed again
     command.upgrade(cfg, "head")
