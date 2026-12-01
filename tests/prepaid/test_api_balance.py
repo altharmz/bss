@@ -19,7 +19,7 @@ from tests.builders.prepaid.balance_actions import (
 )
 from tests.builders.resources.number_persistence import assignment, number
 from tests.factories import offering, product
-from tests.timeline import TODAY
+from tests.timeline import TODAY, z
 
 BASE = "/tmf-api/prepayBalanceManagement/v4"
 
@@ -104,12 +104,17 @@ def test_bucket_describes_its_account_and_follows_its_state(api, db_conn):
     assert owner["id"] == str(acc.row["customer_id"]) and owner["role"] == "customer"
     assert owner["@referredType"] == "Customer"
     assert body["product"] == [] and body["logicalResource"] == []
-    assert set(body["validFor"]) == {"startDateTime"}  # monetary credit does not expire
+    (created_at,) = db_conn.execute(
+        "SELECT created_at FROM prepaid_bucket WHERE id = %s", (acc.bucket,)
+    ).fetchone()
+    assert body["validFor"] == {"startDateTime": z(created_at)}
+    assert "requestedDate" not in body and "confirmationDate" not in body
     for state, status in (("Suspended", "suspended"), ("Closed", "expired")):
         db_conn.execute("UPDATE billing_account SET state = %s WHERE id = %s", (state, acc.id))
         db_conn.commit()
-        assert bucket(api, acc.bucket)["status"] == status
-        assert bucket(api, acc.bucket)["partyAccount"]["status"] == state
+        updated = bucket(api, acc.bucket)
+        assert updated["status"] == status and updated["partyAccount"]["status"] == state
+        assert updated["validFor"] == body["validFor"]
 
 
 def test_live_products_and_numbers_fund_from_the_bucket(api, db_conn):

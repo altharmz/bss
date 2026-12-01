@@ -27,7 +27,8 @@ from app.repository._sql import Row
 API = "TMF654"
 BASE = "/tmf-api/prepayBalanceManagement/v4"
 router = APIRouter(prefix=BASE)
-# requestedDate and confirmationDate date a deduction: a bucket is never one.
+# requestedDate and confirmationDate are timestamps of a specific deduction.
+# Both bucket kinds present balances aggregated across operations.
 BUCKET_ATTRIBUTES = (
     "name",
     "description",

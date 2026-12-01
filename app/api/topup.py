@@ -240,8 +240,9 @@ def _unknown(name: str, ids: list[UUID]) -> Exception:
 def check_references(conn, data, bucket: Row, today) -> str | None:
     """422 for a reference that is malformed, unknown or contradicts another; otherwise
     the refusal (None: accepted) for a valid reference that is not the account's. `data`
-    is any create model with amount, product and logical_resource."""
-    if data.amount.units != bucket["currency"]:
+    is any create model with amount, product and logical_resource. Units are checked
+    when an amount is present."""
+    if data.amount is not None and data.amount.units != bucket["currency"]:
         raise unprocessable(
             f"amount.units {data.amount.units} does not match the bucket's currency"
             f" {bucket['currency']}"

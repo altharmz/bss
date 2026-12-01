@@ -271,7 +271,10 @@ Its UUID identifies the product, funded period start, zone and kind. A domestic 
 uses its account and pool period in that identity, so all member lines reference one bucket.
 The network-confirmed profile supplies the allowance, including confirmed add-ons and passes.
 Remaining data uses the plan's MB (1,048,576 bytes), voice uses minutes and SMS uses messages.
-The funded interval is half-open in the billing timezone. At its end the bucket leaves the
-current view. A new funded period has its own ID. A line without a grant contributes no buckets.
+`validFor.startDateTime` and `validFor.endDateTime` come from the funded interval or shared
+pool period, both expressed as midnight in the billing timezone. The period is half-open.
+At its end the bucket leaves the current view. A new funded period has its own ID. A line
+without a grant contributes no buckets. A bucket aggregates usage for the period, so the
+timestamps for requesting and confirming a specific deduction are absent.
 
 A TMF677 report captures those quantities at creation and retains them for retrieval by ID.
