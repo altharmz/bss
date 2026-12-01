@@ -16,6 +16,14 @@ def get(conn, uid, *, lock=False):
     return select_by_id(conn, "subscriber_number", uid, lock="update" if lock else None)
 
 
+def lock_msisdn_value(conn, value):
+    """Serialize checks and writes of the same MSISDN across inventory, pool and port-in."""
+    conn.execute(
+        "SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))",
+        (f"subscriber_number:value:msisdn:{value}",),
+    )
+
+
 def pick_pool_number(conn, start, quarantine_days, *, exclude=()):
     """Lock the oldest eligible MSISDN from the pool, skipping locked rows."""
     return fetch_one(
@@ -34,7 +42,9 @@ def pick_pool_number(conn, start, quarantine_days, *, exclude=()):
     )
 
 
-def states(conn, uid, today, quarantine_days):
+def states(conn, resource, today, quarantine_days):
+    if resource["value"] is None:
+        return {"usageState": "idle", "allocationStatus": "unavailable"}
     row = fetch_one(
         conn,
         """SELECT
@@ -46,7 +56,7 @@ def states(conn, uid, today, quarantine_days):
             AND NOT isempty(valid_for)), false) AS quarantined
         FROM number_assignment
         WHERE subscriber_number_id = %(uid)s AND cancelled_at IS NULL""",
-        {"uid": uid, "today": today, "days": quarantine_days},
+        {"uid": resource["id"], "today": today, "days": quarantine_days},
     )
     allocation = (
         "allocated"
@@ -79,7 +89,8 @@ def page(conn, where, offset, limit, today, quarantine_days):
     # Derive state before filtering/paging: state filters must also count future claims.
     source = sql.SQL("""WITH inventory AS (
         SELECT n.*, CASE WHEN a.busy THEN 'busy' ELSE 'idle' END AS usage_state,
-          CASE WHEN a.busy THEN 'allocated' WHEN a.reserved THEN 'reserved'
+          CASE WHEN n.value IS NULL THEN 'unavailable'
+               WHEN a.busy THEN 'allocated' WHEN a.reserved THEN 'reserved'
                WHEN a.quarantined THEN 'quarantined' ELSE 'available' END AS allocation_status
         FROM subscriber_number n LEFT JOIN LATERAL (
           SELECT bool_or(valid_for @> %s::date) AS busy,

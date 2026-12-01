@@ -35,6 +35,27 @@ def test_number_requirement_migration_preserves_existing_products(temp_db_url):
     command.downgrade(cfg, "0032")
 
 
+@pytest.mark.migration_history
+def test_optional_resource_metadata_preserves_existing_numbers(temp_db_url):
+    cfg = Config("alembic.ini")
+    command.upgrade(cfg, "0099")
+    with psycopg.connect(temp_db_url) as conn:
+        uid = number(conn)
+        before = conn.execute("SELECT * FROM subscriber_number WHERE id = %s", (uid,)).fetchone()
+    command.upgrade(cfg, "0100")
+    with psycopg.connect(temp_db_url) as conn:
+        after = conn.execute("SELECT * FROM subscriber_number WHERE id = %s", (uid,)).fetchone()
+        assert after == before
+        pending = conn.execute(
+            "INSERT INTO subscriber_number (created_at, updated_at) VALUES (%s, %s) RETURNING id",
+            (NOW, NOW),
+        ).fetchone()[0]
+        with rejected(conn, errors.CheckViolation):
+            conn.execute("UPDATE subscriber_number SET origin = 'pool' WHERE id = %s", (pending,))
+    with pytest.raises(Exception, match="missing names or values must be retained"):
+        command.downgrade(cfg, "0099")
+
+
 @pytest.mark.parametrize(
     "value",
     [

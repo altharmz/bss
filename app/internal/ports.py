@@ -26,7 +26,7 @@ from app.api.inventory import order_href, product_href
 from app.api.listing import page_response, parse_page, split_page
 from app.api.resource_inventory import API as RESOURCE_API
 from app.api.resource_inventory import BASE as RESOURCE_BASE
-from app.api.resource_inventory import resource_body
+from app.api.resource_inventory import SPECIFICATION_NAMES, resource_body, specification
 from app.api.tmfjson import TmfJSONResponse
 from app.config import settings
 from app.events import emit
@@ -46,6 +46,16 @@ MAX_POOL = 100
 Text = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)]
 Zip = Annotated[str, StringConstraints(pattern=r"^[0-9]{5}(-[0-9]{4})?$")]
 Pin = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=40)]
+
+
+@router.get("/resourceSpecification/{specification_id}")
+def get_resource_specification(specification_id: str, request: Request) -> TmfJSONResponse:
+    no_query(request)
+    if specification_id not in SPECIFICATION_NAMES:
+        raise not_found("resource specification", specification_id)
+    body = specification(specification_id)
+    body["@type"] = body.pop("@referredType")
+    return TmfJSONResponse(body)
 
 
 class PortIn(TmfModel):
@@ -137,13 +147,6 @@ def _new_number(conn, value: str, origin: str, now, today) -> Row:
     return row
 
 
-def _lock_value(conn, value: str) -> None:
-    conn.execute(
-        "SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))",
-        (f"subscriber_number:value:msisdn:{value}",),
-    )
-
-
 # --- number pool ---
 
 
@@ -168,7 +171,7 @@ def request_pool(body: JsonBody, request: Request, tx: Tx, clock: ClockDep) -> T
     created = []
     with tx() as conn:
         for value in sorted(set(values)):
-            _lock_value(conn, value)
+            number_repo.lock_msisdn_value(conn, value)
             if fetch_one(
                 conn,
                 "SELECT 1 FROM subscriber_number WHERE resource_specification_id = 'msisdn'"
@@ -318,7 +321,7 @@ def create_port_in(body: JsonBody, request: Request, tx: Tx, clock: ClockDep) ->
     data = parse(PortIn, body)
     now, today = clock.now(), clock.today()
     with tx() as conn:
-        _lock_value(conn, data.number)
+        number_repo.lock_msisdn_value(conn, data.number)
         number = fetch_one(
             conn,
             "SELECT * FROM subscriber_number WHERE resource_specification_id = 'msisdn'"

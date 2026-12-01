@@ -21,17 +21,6 @@
 
 # accepted deviations: gaps kept on purpose, each with its reason (docs/decisions/tmf-api.md,
 # "The last gaps"). The probe still finds them; the lock is exact.
-# TMF639: the built-in specification has no resource catalog URL, name or version.
-# Name/value are required;
-# href and PATCH id are managed by the server. See docs/decisions/prepaid.md (N3).
-TMF639 GET /resource/{id} missing resourceSpecification.href
-TMF639 GET /resource/{id} missing resourceSpecification.name
-TMF639 GET /resource/{id} missing resourceSpecification.version
-TMF639 PATCH /resource/{id} read-only href
-TMF639 PATCH /resource/{id} read-only id
-TMF639 POST /resource read-only href
-TMF639 POST /resource requires name
-TMF639 POST /resource requires value
 # TMF654 bucket: a view of the account's funding ledger, never a deduction, so it has no
 # requestedDate/confirmationDate (balance actions carry theirs). Monetary credit does not
 # expire: validFor starts at the bucket's creation and has no end; a closed account's

@@ -151,6 +151,7 @@ INTERNAL: dict[str, str] = {
     "/sim/batch": "SimBatch",
     "/sim/esim-generate": "SimBatch",
     "/number/pool": "NumberPool",
+    "/resourceSpecification/{id}": "BuiltinResourceSpecification",
     "/usage/summary": "UsageSummary",
     "/report/kpi": "KpiReport",
     "/security/pin/{id}": "AccountPin",

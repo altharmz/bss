@@ -15,6 +15,7 @@ import {
   NUMBER_PAGE,
   numberDigits,
   loadNumberProducts,
+  type InventoryNumber,
   type SubscriberNumber,
 } from '../api/numbers';
 import { explain } from '../api/client';
@@ -67,7 +68,7 @@ export function NumbersScreen() {
   );
   const [creating, setCreating] = useState(false);
   const [pooling, setPooling] = useState(false);
-  const [selected, setSelected] = useState<SubscriberNumber | null>(null);
+  const [selected, setSelected] = useState<InventoryNumber | null>(null);
   return (
     <div className="bss-screen" data-ui="ui.numbers.list">
       <PageHeader
@@ -122,7 +123,9 @@ export function NumbersScreen() {
                   key={n.id}
                   columns={COLUMNS}
                   cells={{
-                    value: <Button onClick={() => setSelected(n)}>{n.value}</Button>,
+                    value: (
+                      <Button onClick={() => setSelected(n)}>{n.value ?? 'Value pending'}</Button>
+                    ),
                     kind: <Tag>{kindOf(n) === 'imsi' ? 'IMSI' : 'MSISDN'}</Tag>,
                     allocation: n.allocationStatus && <Tag>{n.allocationStatus}</Tag>,
                     usage: n.usageState && <Tag>{n.usageState}</Tag>,
@@ -258,9 +261,9 @@ function NumberDetail({
   onClose,
   onChanged,
 }: {
-  number: SubscriberNumber;
+  number: InventoryNumber;
   onClose: () => void;
-  onChanged: (n: SubscriberNumber) => void;
+  onChanged: (n: InventoryNumber) => void;
 }) {
   // the detail is GET resource/{id}; the list row shows until it arrives
   const fresh = useResource(`number:${listed.id}:${listed.administrativeState}`, (signal) =>
@@ -283,8 +286,9 @@ function NumberDetail({
   const neverAssigned =
     products.status === 'ok' &&
     products.data.length === 0 &&
-    number.allocationStatus === 'available' &&
+    (number.allocationStatus === 'available' || number.allocationStatus === 'unavailable') &&
     number.usageState === 'idle';
+  const label = number.value ?? number.name ?? 'Value pending';
   async function toggle() {
     setBusy(true);
     try {
@@ -299,7 +303,7 @@ function NumberDetail({
   return (
     <Dialog
       onSubmit={submitDialogPrimary}
-      title={number.value ?? 'Number'}
+      title={label}
       size="M"
       onClose={onClose}
       ui="ui.numbers.detail"
@@ -312,7 +316,7 @@ function NumberDetail({
               onClick={() =>
                 void remove.run(async () => {
                   await deleteNumber(number.id);
-                  return `Number ${number.value} deleted`;
+                  return `Number ${number.value ?? number.id} deleted`;
                 })
               }
             >
@@ -353,8 +357,8 @@ function NumberDetail({
             </Button>
             {confirming && (
               <p>
-                Delete {number.value} from the inventory? This cannot be undone; the server refuses
-                a number that has ever been assigned.
+                Delete {number.value ?? 'this resource'} from the inventory? This cannot be undone;
+                the server refuses a number that has ever been assigned.
               </p>
             )}
           </>

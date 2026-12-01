@@ -56,6 +56,26 @@ selected number. If stock is unavailable, the order is stored as `rejected` with
 A TMF679 qualification check uses the same rule in its dry run. The qualification query
 continues to list offerings that require the caller to supply a resource input.
 
+## TMF639 resource metadata (issue #549)
+
+MSISDN and IMSI resources point to built-in, versioned specifications. Each reference
+includes the stable kind ID, a display name, version `1.0` and an href served by
+`GET /internal/v1/resourceSpecification/{id}`. The two definitions live in code and
+apply to both new inventory and existing rows.
+
+On POST, a client may supply a UUID and echo its canonical relative resource href.
+Without an ID the server generates one. PATCH accepts the current ID and href as
+assertions and returns 422 for a mismatch. A duplicate client UUID returns 409.
+
+On create, `name` and `value` may be omitted. An omitted name has no effect on
+allocation. A resource without a value is inventory only and reports
+`usageState: idle` and `allocationStatus: unavailable`. Explicit order claims reject
+it, and automatic number assignment selects carrier pool records, which must have a
+value. Typed SIM stock and port-in records also retain that requirement. A PATCH may
+set the first value, after which it is immutable. The existing per-kind digit
+checks and uniqueness key apply, and a duplicate returns 409. An explicit null for
+`name` or `value` is invalid.
+
 ## Port-in (the design gate)
 
 1. `POST /port/in {number, carrierAccountNumber, transferPin, billingZip, firstName, lastName}`

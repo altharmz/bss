@@ -1,9 +1,11 @@
 """TMF639 subscriber numbers. Assignment state is derived; only orders assign numbers."""
 
 import re
+from contextlib import contextmanager
 from typing import Literal
 
 from fastapi import APIRouter, Request, Response
+from psycopg.errors import UniqueViolation
 from pydantic import Field
 
 from app.api import listing, specschema
@@ -34,12 +36,20 @@ from app.repository._sql import delete_by_id, jsonb
 API = "TMF639"
 BASE = "/tmf-api/resourceInventory/v5"
 router = APIRouter(prefix=BASE)
-KINDS = ("msisdn", "imsi")
+SPECIFICATION_BASE = "/internal/v1/resourceSpecification"
+SPECIFICATION_NAMES = {"msisdn": "MSISDN", "imsi": "IMSI"}
 ICCID = re.compile(r"^89[0-9]{16,18}$")
 
 
 def specification(kind):
-    return {"id": kind, "@type": "ResourceSpecificationRef"}
+    return {
+        "id": kind,
+        "href": f"{SPECIFICATION_BASE}/{kind}",
+        "name": SPECIFICATION_NAMES[kind],
+        "version": "1.0",
+        "@type": "ResourceSpecificationRef",
+        "@referredType": "ResourceSpecification",
+    }
 
 
 # Descriptive documents carry no provisioning or assignment behaviour.
@@ -87,16 +97,15 @@ ATTRIBUTES = (
 
 
 class ResourceCreate(ResourceDocuments):
-    name: str = Field(min_length=1)
-    value: str
+    id: str | None = None
+    href: str | None = None
+    name: str | None = Field(default=None, min_length=1)
+    value: str | None = None
     description: str | None = None
     administrative_state: Literal["locked", "unlocked"] = "unlocked"
 
 
-class ResourcePatch(ResourceDocuments):
-    name: str | None = Field(default=None, min_length=1)
-    value: str | None = None
-    description: str | None = None
+class ResourcePatch(ResourceCreate):
     administrative_state: Literal["locked", "unlocked"] | None = None
 
 
@@ -104,7 +113,7 @@ def resource_body(conn, row, today):
     state = (
         {"usageState": row["usage_state"], "allocationStatus": row["allocation_status"]}
         if "usage_state" in row
-        else repo.states(conn, row["id"], today, settings.msisdn_quarantine_days)
+        else repo.states(conn, row, today, settings.msisdn_quarantine_days)
     )
     return (
         without_nulls(
@@ -238,11 +247,24 @@ def metadata(data, previous=None):
     return jsonb(merge_documents(previous or {}, values))
 
 
-def server_values(body):
-    values = take_server_set(body, (*SERVER_SET, *SIM_SET))
+def server_values(body, *, patch=False):
+    names = ("id", "href", *SIM_SET) if patch else ("href",)
+    values = take_server_set(body, (*names, *SERVER_SET))
     # Check nested structure even though these fields are compared rather than stored.
-    normalized, problems = specschema.check(API, "LogicalResource_FVO", values)
-    return normalized, problems
+    return specschema.check(API, "PhysicalResource" if patch else "LogicalResource_FVO", values)
+
+
+@contextmanager
+def inventory_conflicts():
+    # The unique keys arbitrate writes from TMF639, carrier pools and SIM imports.
+    try:
+        yield
+    except UniqueViolation as exc:
+        if exc.diag.constraint_name == "subscriber_number_kind_value_key":
+            raise conflict("a resource with this value already exists") from None
+        if exc.diag.constraint_name == "subscriber_number_iccid_key":
+            raise conflict("a resource with this iccid already exists") from None
+        raise
 
 
 @router.get("/resource")
@@ -288,33 +310,19 @@ def create_resource(body: JsonBody, request: Request, tx: Tx, clock: ClockDep) -
     check_type(body, "LogicalResource")
     uid = take_id(body)
     server, problems = server_values(body)
-    sent_kind = (server.get("resourceSpecification") or {}).get("id")
-    kind = sent_kind if sent_kind in KINDS else "msisdn"
     data, documents = parse_documented(
         ResourceCreate, body, DOCUMENTS, API, "LogicalResource_FVO", found=problems
     )
-    check_value(kind, data.value)
+    sent_kind = (server.get("resourceSpecification") or {}).get("id")
+    kind = sent_kind if sent_kind in SPECIFICATION_NAMES else "msisdn"
+    not_null(data, "name", "value")
+    if data.value is not None:
+        check_value(kind, data.value)
     iccid, documents = split_iccid(kind, documents)
     with tx() as conn:
         claim_id(conn, "subscriber_number", uid)
-        # The unique constraint also protects callers outside this API. This lock gives
-        # concurrent API duplicates a useful 409 rather than an aborted transaction.
-        conn.execute(
-            "SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))",
-            (f"subscriber_number:value:{kind}:{data.value}",),
-        )
-        if conn.execute(
-            "SELECT 1 FROM subscriber_number WHERE resource_specification_id = %s AND value = %s",
-            (kind, data.value),
-        ).fetchone():
-            raise conflict("a resource with this value already exists")
-        if (
-            iccid is not None
-            and conn.execute(
-                "SELECT 1 FROM subscriber_number WHERE iccid = %s", (iccid,)
-            ).fetchone()
-        ):
-            raise conflict("a resource with this iccid already exists")
+        if kind == "msisdn" and data.value is not None:
+            repo.lock_msisdn_value(conn, data.value)
         now = clock.now()
         values = {
             "name": data.name,
@@ -330,7 +338,8 @@ def create_resource(body: JsonBody, request: Request, tx: Tx, clock: ClockDep) -
         }
         if uid is not None:
             values["id"] = uid
-        row = repo.create(conn, values)
+        with inventory_conflicts():
+            row = repo.create(conn, values)
         new = resource_body(conn, row, clock.today())
         check_server_set(server, new)
         emit.created(conn, API, "resource", new, at=now)
@@ -343,7 +352,7 @@ def patch_resource(
 ) -> TmfJSONResponse:
     fields = listing.retrieve_fields(request, ATTRIBUTES)
     check_type(body, "LogicalResource", "PhysicalResource")  # a physical SIM: see below
-    server, problems = server_values(body)
+    server, problems = server_values(body, patch=True)
     # TMF639's PATCH uses Resource, including LogicalResource properties.
     data, documents = parse_documented(
         ResourcePatch, body, DOCUMENTS, API, "LogicalResource", found=problems
@@ -357,25 +366,26 @@ def patch_resource(
         before = resource_body(conn, row, today)
         check_server_set(server, before)
         not_null(data, "name", "value", "administrative_state")
-        if "value" in data.model_fields_set and data.value != row["value"]:
-            raise conflict("number value is immutable")
+        kind = row["resource_specification_id"]
+        if data.value is not None and data.value != row["value"]:
+            if row["value"] is not None:
+                raise conflict("number value is immutable")
+            check_value(kind, data.value)
+            if kind == "msisdn":
+                repo.lock_msisdn_value(conn, data.value)
         documents = drop_derived(row, before, documents)
-        iccid, documents = split_iccid(row["resource_specification_id"], documents)
+        iccid, documents = split_iccid(kind, documents)
         iccid_change = {}
         if iccid is not None and iccid != row["iccid"]:
             if conn.execute(
                 "SELECT 1 FROM number_assignment WHERE subscriber_number_id = %s LIMIT 1", (uid,)
             ).fetchone():
                 raise conflict("iccid cannot change once the IMSI has been assigned")
-            if conn.execute(
-                "SELECT 1 FROM subscriber_number WHERE iccid = %s AND id <> %s", (iccid, uid)
-            ).fetchone():
-                raise conflict("a resource with this iccid already exists")
             iccid_change = {"iccid": iccid}
         old = emit.before(conn, API, "resource", lambda: before)
         changes = {
             key: getattr(data, key)
-            for key in ("name", "description", "administrative_state")
+            for key in ("name", "value", "description", "administrative_state")
             if key in data.model_fields_set
         }
         changes |= iccid_change | {
@@ -383,7 +393,8 @@ def patch_resource(
             "tmf_meta": metadata(data, row["tmf_meta"]),
             "updated_at": now,
         }
-        updated = repo.update(conn, uid, changes)
+        with inventory_conflicts():
+            updated = repo.update(conn, uid, changes)
         if data.administrative_state == "unlocked" and row["administrative_state"] == "locked":
             sims.unlock_state(conn, uid, today, now)  # a retired SIM is stocked again
             updated = repo.get(conn, uid)

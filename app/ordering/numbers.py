@@ -224,7 +224,9 @@ def _item_problems(conn, item, product, needs, refs, locked, start, seen):
         if item.action == "modify" and current.get(kind) == uid:
             continue  # unchanged member of the complete resulting set
         changed += 1
-        if row["administrative_state"] != "unlocked":
+        if row["value"] is None:
+            reason = f"{NOUN[kind]} has no value"
+        elif row["administrative_state"] != "unlocked":
             reason = f"{NOUN[kind]} is locked"
         elif kind == "imsi" and row["sim_state"] != "in_stock":
             reason = f"IMSI is {row['sim_state']}, not in stock"

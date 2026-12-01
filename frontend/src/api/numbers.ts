@@ -14,7 +14,13 @@ import { PATHS } from './bss';
 
 export const NUMBERS = '/tmf-api/resourceInventory/v5/resource';
 type NumberBody = T639['schemas']['LogicalResource'];
-export type SubscriberNumber = NumberBody & { id: string; value: string };
+export type InventoryNumber = NumberBody & { id: string };
+export type SubscriberNumber = InventoryNumber & { value: string };
+
+function toInventoryNumber(body: NumberBody): InventoryNumber {
+  if (!body.id) throw new Error('The API sent a number without an id');
+  return { ...body, id: body.id };
+}
 
 function toNumber(body: NumberBody): SubscriberNumber {
   if (!body.id || !body.value) throw new Error('The API sent a number without id or value');
@@ -76,14 +82,14 @@ export async function loadNumberPage(
   filter: { value: string | null; kind: ResourceKind | null },
   offset: number,
   signal: AbortSignal,
-): Promise<{ items: SubscriberNumber[]; more: boolean; offset: number }> {
+): Promise<{ items: InventoryNumber[]; more: boolean; offset: number }> {
   const query = new URLSearchParams();
   if (filter.value) query.set('value', filter.value);
   if (filter.kind) query.set('resourceSpecification.id', filter.kind);
   query.set('offset', String(offset));
   query.set('limit', String(NUMBER_PAGE));
   const page = await getPage<NumberBody>(`${NUMBERS}?${query}`, signal);
-  return { items: page.items.map(toNumber), more: page.more, offset };
+  return { items: page.items.map(toInventoryNumber), more: page.more, offset };
 }
 
 /**
@@ -166,14 +172,14 @@ export function createNumber(
   }).then(toNumber);
 }
 
-export function lockNumber(id: string, locked: boolean): Promise<SubscriberNumber> {
+export function lockNumber(id: string, locked: boolean): Promise<InventoryNumber> {
   return patchJson<NumberBody>(`${NUMBERS}/${id}`, {
     administrativeState: locked ? 'locked' : 'unlocked',
-  }).then(toNumber);
+  }).then(toInventoryNumber);
 }
 
-export function loadNumber(id: string, signal: AbortSignal): Promise<SubscriberNumber> {
-  return getJson<NumberBody>(`${NUMBERS}/${id}`, signal).then(toNumber);
+export function loadNumber(id: string, signal: AbortSignal): Promise<InventoryNumber> {
+  return getJson<NumberBody>(`${NUMBERS}/${id}`, signal).then(toInventoryNumber);
 }
 
 /** Deletes a number that was never assigned; the server refuses one with history (409). */

@@ -12,7 +12,7 @@ from app.config import settings
 from app.ordering.process import ItemRequest, OrderRequest, place_order
 from tests import apidata, timeline
 from tests.apidata import ORDER, PRODUCT
-from tests.builders.resources.api_resource_inventory import number
+from tests.builders.resources.api_resource_inventory import URL, number
 from tests.builders.resources.network_provisioning import stub  # noqa: F401 - fixture
 from tests.builders.resources.number_orders import cancel, refs
 from tests.builders.tmf.events import stored, subscribe
@@ -109,6 +109,22 @@ def pool(api, area_code, count=1):
     response = api.post("/internal/v1/number/pool", {"areaCode": area_code, "count": count})
     assert response.status_code == 201, response.text
     return response.json()["numbers"]
+
+
+def test_valueless_resource_is_unavailable_for_explicit_and_automatic_orders(api, shop):
+    pending = api.post(URL, {}).json()
+    rejected = add(api, shop, pending["id"])
+    assert rejected["state"] == "rejected" and errors(rejected) == ["numberUnavailable"]
+    assert api.get(pending["href"]).json()["allocationStatus"] == "unavailable"
+    (stock,) = pool(api, "415")
+    purchase = add(api, shop)
+    assigned = apidata.product_of(api, purchase)["realizingResource"]
+    assert [ref["id"] for ref in assigned] == [stock["id"]]
+    assert api.get(stock["href"]).json()["allocationStatus"] == "allocated"
+    assert api.patch(pending["href"], {"value": "12025550195"}).status_code == 200
+    purchase = add(api, shop, pending["id"])
+    assert purchase["state"] == "completed"
+    assert api.get(pending["href"]).json()["allocationStatus"] == "allocated"
 
 
 def test_pool_selection_skips_locked_busy_future_and_quarantined_numbers(api, shop, monkeypatch):
