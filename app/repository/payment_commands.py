@@ -42,12 +42,15 @@ def insert(
     request: dict[str, Any],
     now: datetime,
     renewal_command_id: UUID | None = None,
+    topup_schedule_id: UUID | None = None,
+    topup_installment: int | None = None,
 ) -> Row:
     return returning(
         conn,
         "INSERT INTO payment_command (billing_account_id, payment_method_id, purpose, amount,"
-        " currency, client_key, request, created_at, renewal_command_id)"
-        " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s) RETURNING *",
+        " currency, client_key, request, created_at, renewal_command_id,"
+        " topup_schedule_id, topup_installment)"
+        " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) RETURNING *",
         (
             account_id,
             method_id,
@@ -58,6 +61,8 @@ def insert(
             jsonb(request),
             now,
             renewal_command_id,
+            topup_schedule_id,
+            topup_installment,
         ),
     )
 

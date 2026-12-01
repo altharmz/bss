@@ -119,7 +119,7 @@ approved by the human on 2026-11-09; the growth inventory of the 100k dataset
   |---|---|
   | `billing_run_account` | `ok` rows of completed runs with `run_date` more than 90 days back; the counts stay on `billing_run` (#284). The accounts list of such a run is then empty |
   | `app_session` | absolute (`expires_at`) or idle expiry more than 1 day past |
-  | `idempotency_key` | `created_at` more than 30 days back, tombstoned or not: a replay after 30 days is a new request |
+  | `idempotency_key` | `created_at` more than 30 days back, tombstoned or not. A scheduled top-up's retained key survives housekeeping. |
   | `event_delivery` | finished (not pending) more than 30 days ago |
   | `event` | `occurred_at` more than 90 days back and no delivery refers to it |
   | `worker_request` | done more than 90 days ago |

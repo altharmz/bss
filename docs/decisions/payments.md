@@ -99,6 +99,25 @@ internal API and MCP) and changes nothing: no payment, no top-up. The same
 the amount or card differ), so a repeated request never charges twice; the key's uniqueness
 is a database index.
 
+## Scheduled TMF654 top-ups (issue #550)
+
+The worker queues the first installment as soon as the instruction is due, starting at its
+acceptance instant. Weekly and fortnightly dates are seven and fourteen days apart. Monthly
+dates use the original day and time in UTC, clamped to the last day of each shorter month.
+Due dates stay anchored after a delay. A schedule queues one installment at a time, so past
+due installments are worked in order on subsequent wake-ups.
+
+A `scheduled_topup` payment command identifies one instruction and installment ordinal.
+The unique pair prevents a second command, and retries send the same command ID to the
+gateway. Gateway confirmation records the payment and receipt and advances the instruction
+in the same transaction. On the final successful installment the instruction becomes
+`completed`. A terminal decline, a closed account, or an unusable card at queue time ends
+the instruction as `failed`. A temporary failure uses the existing backoff. An exhausted
+command pauses the schedule until an operator retries it or cancels the instruction.
+Cancellation stops further queueing. A command already queued still runs to resolution,
+so a gateway charge in progress can settle and appears as a separate receipt. The account's
+threshold-based auto top-up and renewal charge rules run independently.
+
 ## Auto top-up
 
 Opt-in per account, `PATCH /internal/v1/billingAccount/{id}/autoTopup {enabled, threshold,

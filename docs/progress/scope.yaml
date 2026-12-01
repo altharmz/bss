@@ -108,6 +108,8 @@ items:
   - {id: db.sim_batch, area: db, stage: 5, table: sim_batch, title: "Stocked SIM and eSIM batches"}
   - {id: db.payment_method, area: db, stage: 5, table: payment_method, title: "Saved cards as gateway tokens (TMF670 tokenizedCard); the BSS never holds a card number"}
   - {id: db.payment_command, area: db, stage: 5, table: payment_command, title: "Durable card charges to the payment gateway: the balance rises only when the gateway confirms"}
+  - {id: db.prepaid_voucher, area: db, stage: 5, table: prepaid_voucher, title: "Issued one-use prepaid vouchers and their retained redemption receipts"}
+  - {id: db.prepaid_topup_schedule, area: db, stage: 5, table: prepaid_topup_schedule, title: "Durable TMF654 scheduled card instructions and the next due installment"}
   - {id: db.tax_transaction, area: db, stage: 5, table: tax_transaction, title: "Tax engine transaction behind a prepaid charge: committed when booked, voided when credited in full"}
   - {id: db.prepaid_funding_shortfall, area: db, stage: 5, table: prepaid_funding_shortfall, title: "Retained prepaid needs-top-up decisions"}
   - {id: db.funding_hold_conversion, area: db, stage: 5, table: funding_hold_conversion, title: "Durable command hold conversion results"}

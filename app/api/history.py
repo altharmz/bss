@@ -21,6 +21,7 @@ from app.api.tmfjson import TmfJSONResponse
 from app.api.topup import topup_bodies
 from app.api.transfer import transfer_bodies
 from app.repository import balance_actions as repo
+from app.repository import topup_schedules
 from app.repository._sql import Row, rows_by_id
 
 RESOURCE = "balanceActionHistory"
@@ -29,6 +30,7 @@ router = APIRouter(prefix=BASE)
 # Each kind's page builder and the TMF654 subclass it is.
 KINDS = {
     "topup": (topup_bodies, "TopupBalance"),
+    "topup_schedule": (topup_bodies, "TopupBalance"),
     "reservation": (reserve_bodies, "ReserveBalance"),
     "adjustment": (adjust_bodies, "AdjustBalance"),
     "transfer": (transfer_bodies, "TransferBalance"),
@@ -37,6 +39,8 @@ ATTRIBUTES = (
     "confirmationDate",
     "description",
     "isAutoTopup",
+    *topup_schedules.RECURRENCE_FIELDS,
+    "voucher",
     "reason",
     "requestedDate",
     "adjustType",

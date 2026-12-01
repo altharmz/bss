@@ -13,25 +13,26 @@ docs/decisions/payments.md.
 import logging
 from datetime import datetime
 from decimal import Decimal
-from typing import Any
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
 import psycopg
 from psycopg import errors as pg_errors
 
+from app.api.errors import TmfError
 from app.api.payment import PaymentCreate, post_payment
-from app.api.payment_method import method_href
 from app.api.topup import API as TOPUP_API
 from app.api.topup import RESOURCE as TOPUP_RESOURCE
-from app.api.topup import topup_body
+from app.api.topup import TopupCreate, card_reference, check_references, topup_body, topup_href
 from app.clock import Clock
 from app.config import settings
 from app.events import emit
 from app.integrations.payment import PaymentDeclined, PaymentTemporary, adapter
+from app.integrations.payment.charges import charge_request, usable
 from app.repository import balance_actions, funding, parties
 from app.repository import payment_commands as commands
 from app.repository import payment_methods as methods
+from app.repository import topup_schedules as schedules
 from app.repository._sql import Row
 from app.worker.process import Checkpoint, Heartbeat
 from app.worker.runs import ensure_ownership
@@ -43,27 +44,8 @@ REASON = {
     "topup": "Card top-up",
     "auto_topup": "Automatic card top-up",
     "renewal": "Card charge for a plan renewal",
+    "scheduled_topup": "Scheduled card top-up",
 }
-
-
-def charge_request(method: Row, amount: Decimal, currency: str, purpose: str) -> dict[str, Any]:
-    """What is sent to the gateway, built once and kept; every retry resends it unchanged."""
-    return {
-        "token": method["gateway_token"],
-        "amount": amount,
-        "currency": currency,
-        "paymentMethodId": str(method["id"]),
-        "purpose": purpose,
-    }
-
-
-def usable(method: Row | None, now: datetime) -> str | None:
-    """Why this card cannot be charged, or None."""
-    if method is None or method["status"] != "active":
-        return "the payment method does not exist or was removed"
-    if method["expiration_date"] is not None and method["expiration_date"] <= now:
-        return "the card has expired"
-    return None
 
 
 def process_payments(
@@ -81,12 +63,15 @@ def process_payments(
     acted: list[UUID] = []
     start_auto_topups(conn, now=now)
     start_renewal_charges(conn, now=now)
+    start_scheduled_topups(conn, clock=clock, now=now)
     for due in commands.to_send(conn, now):
         if checkpoint is not None and checkpoint():
             return acted
         with conn.transaction():
             cmd = commands.get(conn, due["id"], lock=True)
-            if cmd["state"] != "pending":
+            if cmd["state"] != "pending" or (
+                cmd["next_attempt_at"] is not None and cmd["next_attempt_at"] > now
+            ):
                 continue
             send(conn, cmd, now)
         acted.append(due["id"])
@@ -113,7 +98,7 @@ def send(conn: psycopg.Connection, cmd: Row, now: datetime) -> None:
             str(cmd["id"]), request["token"], Decimal(str(request["amount"])), request["currency"]
         )
     except PaymentDeclined as declined:
-        commands.decline(conn, cmd["id"], reason=declined.reason)
+        _decline(conn, cmd, declined.reason, now)
     except PaymentTemporary as error:
         _temporary(conn, cmd, str(error) or "temporary gateway error", now)
     except Exception as error:  # noqa: BLE001 - unknown outcome: send again later, same key
@@ -129,6 +114,20 @@ def _temporary(conn: psycopg.Connection, cmd: Row, error: str, now: datetime) ->
     )
 
 
+def _fail_schedule(conn: psycopg.Connection, action: Row, reason: str, now: datetime) -> None:
+    row = schedules.finish(conn, action, now, failure=reason)
+    emit.emit(conn, TOPUP_API, TOPUP_RESOURCE, "Failure", topup_body(conn, row), at=now)
+
+
+def _decline(conn: psycopg.Connection, cmd: Row, reason: str, now: datetime) -> None:
+    commands.decline(conn, cmd["id"], reason=reason)
+    if cmd.get("topup_schedule_id"):
+        parties.get_billing_account(conn, cmd["billing_account_id"], "update")
+        action = balance_actions.get(conn, cmd["topup_schedule_id"])
+        if action["status"] == "created":
+            _fail_schedule(conn, action, reason, now)
+
+
 def read_result(conn: psycopg.Connection, cmd: Row, now: datetime) -> bool:
     """Record the gateway's decision; False while it has none."""
     try:
@@ -139,7 +138,7 @@ def read_result(conn: psycopg.Connection, cmd: Row, now: datetime) -> bool:
     if result is None:
         return False
     if result.status == "declined":
-        commands.decline(conn, cmd["id"], reason=result.reason or "declined by the gateway")
+        _decline(conn, cmd, result.reason or "declined by the gateway", now)
     else:
         record_confirmed(conn, cmd, gateway_ref=result.gateway_ref or str(cmd["id"]), now=now)
     return True
@@ -171,21 +170,25 @@ def record_confirmed(conn: psycopg.Connection, cmd: Row, *, gateway_ref: str, no
     bucket = balance_actions.account_bucket(conn, account["id"])
     if bucket is None:
         raise ValueError(f"account {account['id']} has no prepaid bucket")
+    schedule_id = cmd.get("topup_schedule_id")
+    schedule = balance_actions.get(conn, schedule_id) if schedule_id else None
     request = {
+        **(schedule["request"] if schedule else {}),
         "@type": "TopupBalance",
         "amount": {"amount": cmd["amount"], "units": cmd["currency"]},
         "usageType": "monetary",
         "bucket": {"id": str(bucket["id"])},
         "partyAccount": {"id": str(account["id"])},
-        "isAutoTopup": cmd["purpose"] in {"auto_topup", "renewal"},
-        "paymentMethod": {
-            "id": str(method["id"]),
-            "href": method_href(method["id"]),
-            "name": label,
-            "@type": "PaymentMethodRef",
-            "@referredType": "tokenizedCard",
-        },
+        "isAutoTopup": cmd["purpose"] != "topup",
+        "paymentMethod": card_reference(method, label),
     }
+    if schedule:
+        request["balanceTopup"] = {
+            "id": str(schedule_id),
+            "href": topup_href(schedule_id),
+            "@referredType": "TopupBalance",
+            "role": "parent",
+        }
     topup = balance_actions.insert_topup(
         conn,
         bucket,
@@ -198,6 +201,8 @@ def record_confirmed(conn: psycopg.Connection, cmd: Row, *, gateway_ref: str, no
         payment_id=payment["id"],
     )
     emit.created(conn, TOPUP_API, TOPUP_RESOURCE, lambda: topup_body(conn, topup), at=now)
+    if schedule:
+        schedules.advance(conn, schedule, cmd["topup_installment"], now)
     return commands.confirm(
         conn,
         cmd["id"],
@@ -206,6 +211,59 @@ def record_confirmed(conn: psycopg.Connection, cmd: Row, *, gateway_ref: str, no
         topup_id=topup["id"],
         now=now,
     )
+
+
+def start_scheduled_topups(conn: psycopg.Connection, *, clock: Clock, now: datetime) -> None:
+    for candidate in schedules.due(conn, now):
+        with conn.transaction():
+            account = parties.get_billing_account(conn, candidate["billing_account_id"], "update")
+            action = balance_actions.get(conn, candidate["id"])
+            schedule = schedules.get(conn, candidate["id"])
+            due = schedule["next_due_at"]
+            if action["status"] != "created" or due is None or due > now:
+                continue
+            method = methods.get(conn, schedule["payment_method_id"])
+            reason = usable(method, now)
+            if account["state"] == "Closed" or reason:
+                _fail_schedule(conn, action, reason or "billing account is closed", now)
+                continue
+            bucket = balance_actions.bucket(conn, action["bucket_id"])
+            request = action["request"]
+            data = TopupCreate.model_validate(
+                {
+                    "amount": {"amount": action["amount"], "units": action["currency"]},
+                    "usageType": "monetary",
+                    "bucket": {"id": action["bucket_id"]},
+                    "partyAccount": {"id": account["id"]},
+                    "product": request.get("product", []),
+                    "logicalResource": request.get(
+                        "logicalResource", request.get("logical_resource", [])
+                    ),
+                }
+            )
+            try:
+                refusal = check_references(conn, data, bucket, clock.today())
+            except TmfError as error:
+                refusal = error.message
+            if refusal:
+                _fail_schedule(conn, action, refusal, now)
+                continue
+            commands.insert(
+                conn,
+                account_id=account["id"],
+                method_id=method["id"],
+                purpose="scheduled_topup",
+                amount=action["amount"],
+                currency=action["currency"],
+                client_key=None,
+                request=charge_request(
+                    method, action["amount"], action["currency"], "scheduled_topup"
+                ),
+                now=now,
+                topup_schedule_id=action["id"],
+                topup_installment=schedule["installment"],
+            )
+            schedules.queued(conn, action["id"])
 
 
 def start_auto_topups(conn: psycopg.Connection, *, now: datetime) -> list[UUID]:

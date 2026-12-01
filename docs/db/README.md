@@ -2,7 +2,7 @@
 
 # Database reference
 
-PostgreSQL schema at Alembic head **0100**, read from `pg_catalog` of a throwaway database migrated to head (`tests/docs_collect.py`). Descriptions are the tables' and columns' `COMMENT`s (migration `alembic/versions/0005_schema_comments.py`). Migrations live in [`alembic/versions/`](../../alembic/versions/); the schema rules behind them are explained in [domain.md](../domain.md).
+PostgreSQL schema at Alembic head **0101**, read from `pg_catalog` of a throwaway database migrated to head (`tests/docs_collect.py`). Descriptions are the tables' and columns' `COMMENT`s (migration `alembic/versions/0005_schema_comments.py`). Migrations live in [`alembic/versions/`](../../alembic/versions/); the schema rules behind them are explained in [domain.md](../domain.md).
 
 | Table | Area | Description |
 |---|---|---|
@@ -62,6 +62,8 @@ PostgreSQL schema at Alembic head **0100**, read from `pg_catalog` of a throwawa
 | [`tax_transaction`](tax_transaction.md) | billing | The tax engine transaction behind one prepaid charge (ABR): committed when the charge is booked, voided when the whole charge is credited. |
 | [`payment_method`](payment_method.md) | billing | A saved card as a gateway token (TMF670 tokenizedCard). The BSS never receives or stores a card number. |
 | [`payment_command`](payment_command.md) | billing | Durable outbound charge to the payment gateway: sent and retried by the billing worker, never inside a request. The balance rises only when the gateway confirms. |
+| [`prepaid_topup_schedule`](prepaid_topup_schedule.md) | billing | Recurring TMF654 top-up instructions. Each installment has its own payment command and, on success, its own ledger receipt. |
+| [`prepaid_voucher`](prepaid_voucher.md) | billing | Single-use prepaid voucher inventory issued by a trusted operator. Redemption links the completed TMF654 receipt. |
 | [`prepaid_funding_shortfall`](prepaid_funding_shortfall.md) | billing | Retained needs-top-up observations; current only while the command is pending. Not technical retry attempts. |
 | [`funded_interval`](funded_interval.md) | billing | Immutable prepaid service grants. Persistence foundation only; the future billing owner must atomically post and settle the charge, convert its hold and complete the command. |
 | [`funding_hold_conversion`](funding_hold_conversion.md) | billing | Retained internal command hold conversion; no runtime caller. |
@@ -179,6 +181,8 @@ flowchart LR
     tax_transaction[tax_transaction]
     payment_method[payment_method]
     payment_command[payment_command]
+    prepaid_topup_schedule[prepaid_topup_schedule]
+    prepaid_voucher[prepaid_voucher]
     prepaid_funding_shortfall[prepaid_funding_shortfall]
     funded_interval[funded_interval]
     funding_hold_conversion[funding_hold_conversion]
@@ -354,6 +358,7 @@ flowchart LR
   payment_command -->|"payment_method_id"| payment_method
   payment_command -->|"renewal_command_id"| prepaid_command
   payment_command -->|"topup_id"| balance_action
+  payment_command -->|"topup_schedule_id"| prepaid_topup_schedule
   payment_method -->|"billing_account_id"| billing_account
   port_request -->|"billing_account_id"| billing_account
   port_request -->|"product_id"| product
@@ -365,6 +370,9 @@ flowchart LR
   prepaid_lifecycle_event -->|"billing_account_id"| billing_account
   prepaid_lifecycle_event -->|"product_id"| product
   prepaid_lifecycle_event -->|"product_order_id"| product_order
+  prepaid_topup_schedule -->|"action_id"| balance_action
+  prepaid_topup_schedule -->|"payment_method_id"| payment_method
+  prepaid_voucher -->|"redeemed_action_id"| balance_action
   product -->|"billing_account_id"| billing_account
   product -->|"bundle_product_id, billing_account_id"| product
   product -->|"created_by_item_id"| product_order_item
@@ -1305,6 +1313,21 @@ erDiagram
     timestamptz sent_at
     timestamptz confirmed_at
     uuid renewal_command_id FK
+    uuid topup_schedule_id FK
+    integer topup_installment
+  }
+  prepaid_topup_schedule {
+    uuid action_id PK,FK
+    uuid payment_method_id FK
+    integer installment
+    timestamptz next_due_at
+  }
+  prepaid_voucher {
+    text code PK
+    numeric amount
+    text currency
+    timestamptz issued_at
+    uuid redeemed_action_id FK
   }
   prepaid_funding_shortfall {
     uuid command_id PK,FK
@@ -1496,9 +1519,11 @@ erDiagram
   applied_customer_billing_rate ||--o{ tax_transaction : "applied_rate_id"
   balance_action |o--o{ applied_customer_billing_rate : "balance_action_id"
   balance_action |o--o{ payment_command : "topup_id"
+  balance_action |o--o{ prepaid_voucher : "redeemed_action_id"
   balance_action ||--o{ balance_action_reversal : "action_id, billing_account_id, currency"
   balance_action ||--o{ funding_consumption : "action_id, billing_account_id"
   balance_action ||--o{ funding_source : "action_id"
+  balance_action ||--o{ prepaid_topup_schedule : "action_id"
   balance_action_reversal |o--o{ funding_consumption : "reversal_action_id, billing_account_id"
   bill_allocation ||--o{ funding_conversion_source : "allocation_id"
   bill_presentation_media ||--o{ account_presentation_media : "media_id"
@@ -1560,6 +1585,7 @@ erDiagram
   payment |o--o{ refund : "payment_id, billing_account_id"
   payment |o--o{ refund_source : "payment_id, billing_account_id"
   payment_method ||--o{ payment_command : "payment_method_id"
+  payment_method ||--o{ prepaid_topup_schedule : "payment_method_id"
   prepaid_bucket |o--o{ balance_action : "receiver_bucket_id, receiver_billing_account_id, receiver_currency"
   prepaid_bucket ||--o{ balance_action : "bucket_id, billing_account_id, currency"
   prepaid_command |o--o{ applied_customer_billing_rate : "usage_command_id"
@@ -1569,6 +1595,7 @@ erDiagram
   prepaid_command ||--o{ funded_interval : "command_id, billing_account_id, command_kind"
   prepaid_command ||--o{ prepaid_funding_shortfall : "command_id"
   prepaid_command ||--o{ usage_charge : "command_id"
+  prepaid_topup_schedule |o--o{ payment_command : "topup_schedule_id"
   product |o--o{ applied_customer_billing_rate : "product_id, billing_account_id"
   product |o--o{ network_command : "product_id"
   product |o--o{ usage_record : "product_id"
@@ -1628,6 +1655,7 @@ erDiagram
     text location
     timestamptz created_at
     timestamptz tombstoned_at
+    boolean retained
   }
   account_review {
     uuid billing_account_id PK

@@ -42,10 +42,13 @@ from app.api.common import (
 from app.api.deps import ClockDep, JsonBody, MergePatchBody, Tx
 from app.api.errors import conflict, not_found, unprocessable
 from app.api.payment import PaymentCreate, post_payment
+from app.api.payment_method import method_href
 from app.api.tmfjson import TmfJSONResponse
 from app.events import emit
+from app.integrations.payment.charges import usable
 from app.repository import balance_actions as repo
-from app.repository import buckets, idempotency, parties
+from app.repository import buckets, idempotency, parties, payment_methods, prepaid_vouchers
+from app.repository import topup_schedules as schedules
 from app.repository._sql import Row, fetch_all, rows_by_id
 
 API = "TMF654"
@@ -64,6 +67,8 @@ ATTRIBUTES = (
     "reason",
     "description",
     "isAutoTopup",
+    *schedules.RECURRENCE_FIELDS,
+    "voucher",
     "status",
     "requestedDate",
     "confirmationDate",
@@ -78,6 +83,7 @@ SERVER_SET = ("status", "requestedDate", "confirmationDate")
 PATCH_SERVER_SET = ("requestedDate", "confirmationDate")
 UNSPECIFIED_METHOD = "Unspecified recorded receipt"
 LIVE = "(termination_date IS NULL OR termination_date > %(today)s)"
+RecurringPeriod = Literal["weekly", "fortnightly", "monthly"]
 
 
 class Quantity(TmfModel):
@@ -132,9 +138,9 @@ class TopupCreate(Documents):
     logical_resource: list[LogicalResourceRef] = []
     product: list[ProductRef] = []
     is_auto_topup: bool | None = None
-    number_of_periods: int | None = None
-    recurring_period: str | None = None
-    voucher: str | None = None
+    number_of_periods: int | None = Field(default=None, strict=True, ge=1, le=2_147_483_647)
+    recurring_period: RecurringPeriod | None = None
+    voucher: str | None = Field(default=None, pattern=r"^[A-Za-z0-9_-]{1,128}$")
 
     @model_validator(mode="after")
     def _supported(self) -> "TopupCreate":
@@ -142,12 +148,12 @@ class TopupCreate(Documents):
             raise ValueError("usageType must be monetary (bundles are out of scope)")
         if self.amount.amount <= 0:
             raise ValueError("amount.amount must be positive")
-        if self.is_auto_topup:
-            raise ValueError("isAutoTopup is not supported (no payment collection)")
-        if self.recurring_period is not None or self.number_of_periods is not None:
-            raise ValueError("recurringPeriod and numberOfPeriods are not supported")
-        if self.voucher is not None:
-            raise ValueError("voucher is not supported (no voucher management)")
+        if self.recurring_period is None and (self.is_auto_topup or self.number_of_periods):
+            raise ValueError("recurringPeriod is required for scheduled top-ups")
+        if self.recurring_period is not None and self.is_auto_topup is False:
+            raise ValueError("recurringPeriod requires isAutoTopup to be true or omitted")
+        if self.voucher is not None and (self.recurring_period or self.payment_method):
+            raise ValueError("voucher cannot be combined with recurrence or paymentMethod")
         return self
 
 
@@ -217,6 +223,8 @@ def _topup_body(row: Row, account: Row) -> dict[str, Any]:
     for name in (
         "logicalResource",
         "product",
+        *schedules.RECURRENCE_FIELDS,
+        "voucher",
         *DOCUMENTS,
         "@baseType",
         "@schemaLocation",
@@ -275,6 +283,42 @@ def _method(documents: dict[str, Any]) -> tuple[str, str]:
     if not sent:
         return UNSPECIFIED_METHOD, "PaymentMethodRef"
     return sent.get("name") or str(sent["id"]), sent.get("@type") or "PaymentMethodRef"
+
+
+def _schedule_method(conn, documents, account, now) -> Row:
+    given = documents.get("paymentMethod")
+    if given is None:
+        method = payment_methods.default_of(conn, account["id"])
+        if method is None:
+            raise conflict("the account has no default card: save one or name paymentMethod")
+    else:
+        try:
+            method_id = UUID(given["id"])
+        except (KeyError, ValueError):
+            raise unprocessable("paymentMethod.id must identify a saved card") from None
+        method = payment_methods.get(conn, method_id)
+        if method is None or method["billing_account_id"] != account["id"]:
+            raise unprocessable("paymentMethod is not a saved card of this account")
+    reason = usable(method, now)
+    if reason:
+        raise conflict(reason)
+    return method
+
+
+def card_reference(method: Row, name: str) -> dict[str, Any]:
+    return ref(
+        "tokenizedCard", method_href(method["id"]), method["id"], name, ref_type="PaymentMethodRef"
+    )
+
+
+def _check_voucher(conn, code: str, amount: Quantity) -> None:
+    voucher = prepaid_vouchers.lock(conn, code)
+    if voucher is None:
+        raise unprocessable("voucher does not exist")
+    if voucher["redeemed_action_id"] is not None:
+        raise conflict("voucher has already been redeemed")
+    if voucher["amount"] != amount.amount or voucher["currency"] != amount.units:
+        raise unprocessable("voucher value does not match the requested amount and currency")
 
 
 def _payment_for(account: Row, amount: Decimal, name: str, at_type: str) -> PaymentCreate:
@@ -373,8 +417,18 @@ def create_topup_balance(
         if data.party_account.id != bucket["billing_account_id"]:
             raise unprocessable("partyAccount must be the billing account that owns the bucket")
         refused = check_references(conn, data, bucket, clock.today())
+        retained = body_sent.copy()
+        if data.recurring_period:
+            retained["isAutoTopup"] = True
+            retained["recurringPeriod"] = data.recurring_period
+            retained["numberOfPeriods"] = data.number_of_periods
+        if data.voucher is not None:
+            _check_voucher(conn, data.voucher, data.amount)
+            if refused:
+                # The voucher remains spendable. Do not retain it in a read or event body.
+                retained.pop("voucher")
         common = {
-            "request": body_sent,
+            "request": retained,
             "amount": data.amount.amount,
             "operator": operator,
             "now": now,
@@ -383,8 +437,14 @@ def create_topup_balance(
         }
         if refused:
             row = repo.insert_topup(conn, bucket, failure=refused, **common)
+        elif data.recurring_period:
+            method = _schedule_method(conn, documents, account, now)
+            retained["paymentMethod"] = card_reference(method, method["name"])
+            row = schedules.insert(conn, bucket, method, **common)
         else:
-            name, at_type = _method(documents)
+            name, at_type = (
+                ("Prepaid voucher", "PaymentMethodRef") if data.voucher else _method(documents)
+            )
             payment, _ = post_payment(
                 conn,
                 account,
@@ -395,6 +455,8 @@ def create_topup_balance(
                 record_topup=False,
             )
             row = repo.insert_topup(conn, bucket, payment_id=payment["id"], **common)
+            if data.voucher is not None:
+                prepaid_vouchers.redeem(conn, data.voucher, row["id"])
         new = topup_body(conn, row)
         check_server_set(server_set, new)
         emit.emit(conn, API, RESOURCE, "Failure" if refused else "Create", new, at=now)
@@ -403,6 +465,7 @@ def create_topup_balance(
             idempotency.store(
                 conn, operator, "POST", request.url.path, key, digest,
                 status_code=201, response=selected, location=new["href"], now=now,
+                retained=row["kind"] == "topup_schedule",
             )  # fmt: skip
     return created(selected)
 
@@ -433,11 +496,13 @@ def patch_topup_balance(
             if sent.get(name) is not None and not same(sent[name], before.get(name)):
                 raise conflict(f"{name} cannot change once the top-up was accepted")
         check_server_set(server_set, before)
-        for name in ("voucher", "numberOfPeriods", "recurringPeriod"):
-            if sent.get(name) is not None:
-                raise unprocessable(f"{name} is not supported")
         now = clock.now()
-        if data.status != row["status"]:
+        changed_status = data.status != row["status"]
+        is_schedule = row["kind"] == "topup_schedule"
+        if changed_status and is_schedule:
+            if row["status"] != "created" or data.status != "cancelled":
+                raise conflict(f"a {row['status']} schedule cannot become {data.status}")
+        elif changed_status:
             if not (row["status"] == "completed" and data.status == "cancelled"):
                 raise conflict(f"a {row['status']} top-up cannot become {data.status}")
             if repo.payment_in_use(conn, row["payment_id"]):
@@ -450,14 +515,16 @@ def patch_topup_balance(
             if column in data.model_fields_set
         }
         row = repo.set_descriptive(conn, uid, changes)
-        if data.status != before["status"]:
+        if changed_status and is_schedule:
+            row = schedules.finish(conn, row, now, cancelled=True)
+        elif changed_status:
             row = repo.cancel_topup(conn, row, operator=operator, now=now)
             try:
                 repo.check_bounds(conn)
             except pg_errors.CheckViolation:  # pragma: no cover - payment_in_use found it first
                 raise conflict("the top-up's money is in use: it cannot be reversed") from None
         new = topup_body(conn, row)
-        if data.status != before["status"]:
+        if changed_status:
             emit.emit(conn, API, RESOURCE, "Cancel", new, at=now)
     return TmfJSONResponse(listing.select_fields(new, fields))
 
@@ -475,6 +542,8 @@ def delete_topup_balance(topup_id: str, request: Request, tx: Tx, clock: ClockDe
         row = repo.get(conn, uid, lock=True)
         if row is None:
             raise not_found(RESOURCE, topup_id)
+        if row["kind"] == "topup_schedule":
+            raise conflict("scheduled top-ups are retained: cancel an active schedule instead")
         if row["status"] != "failed":
             raise conflict(
                 f"topupBalance {uid} is {row['status']}: only a failed top-up can be deleted"

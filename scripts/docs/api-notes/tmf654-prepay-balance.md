@@ -22,8 +22,8 @@
   (bucket) and `id`, `partyAccount.id` (accumulatedBalance), with standard paging and
   `fields`.
 - POST/DELETE `/hub` subscribe to the twelve balance-action events (v4
-  EventSubscription: no href, no `@type`). `balanceActionHistory` is not implemented yet; its
-  endpoints answer 404 (`tests/tmf-gaps.txt`).
+  EventSubscription: no href, no `@type`). `balanceActionHistory` lists and retrieves balance
+  actions, including scheduled instructions and linked installment receipts.
 
 Funded plan allowances appear as read-only data, voice and SMS buckets, with separate
 zones for passes. A shared data bucket lists the member products. Its remaining quantity
@@ -43,8 +43,16 @@ is the pool total. Monetary balance actions accept only monetary buckets.
   stored `failed`, answered 201, and sends `TopupBalanceFailureEvent`; no payment exists.
   `reason` stays the client's; a refused top-up without one states why. Suspended accounts
   may be topped up. Malformed or unknown references, a currency mismatch, `usageType` other
-  than `monetary`, `isAutoTopup: true`, `recurringPeriod`, `numberOfPeriods` and `voucher`
-  are 4xx and store nothing.
+  than `monetary` and invalid voucher or recurrence terms are 4xx and store nothing.
+- A one-time top-up may redeem an issued `voucher` of the same amount and currency. Its
+  payment, receipt and redemption commit together. Reusing the voucher returns 409.
+- For scheduled card top-ups, send `recurringPeriod` (`weekly`, `fortnightly` or `monthly`).
+  Send `Idempotency-Key` for retries. Omit `isAutoTopup` or set it to true, and specify a saved
+  `paymentMethod` or use the account default. The instruction starts at acceptance and
+  returns 201 with `status: created`. Omit `numberOfPeriods` for an ongoing schedule,
+  or pass a positive count including the first installment. The worker records a linked
+  receipt after each confirmation. The instruction completes at the count or fails on
+  a terminal refusal. Both top-up and history reads expose the applicable terms.
 - A payment POSTed straight to a prepaid account (with a bucket) records exactly one
   completed top-up, so the top-up list is complete whichever API took the money. It does
   not call the top-up API, and a replayed payment (same `Idempotency-Key`) records no second.
@@ -52,8 +60,10 @@ is the pool total. Monetary balance actions accept only monetary buckets.
   is entirely unspent, unallocated and unheld (409 otherwise) by appending a compensating
   entry; the payment stays `done` and no payout is invented. `reason` and `description` may
   change; everything else may only be repeated (409 otherwise). A failed, cancelled or
-  final top-up cannot change status. `TopupBalanceCancelEvent` follows a cancellation.
-- DELETE removes only a failed top-up (409 otherwise) and retires its idempotency key.
+  final top-up cannot change status. Canceling an active schedule stops future
+  installments. An already queued charge may still settle. `TopupBalanceCancelEvent`
+  follows a cancellation.
+- DELETE removes only a failed one-time top-up (409 otherwise) and retires its idempotency key.
 - Lists filter by `id`, `status`, `bucket.id` and `partyAccount.id`.
 
 ### adjustBalance

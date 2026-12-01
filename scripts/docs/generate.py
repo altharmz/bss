@@ -301,6 +301,8 @@ AREAS = {
         "tax_transaction",
         "payment_method",
         "payment_command",
+        "prepaid_topup_schedule",
+        "prepaid_voucher",
         "prepaid_funding_shortfall",
         "funded_interval",
         "funding_hold_conversion",
