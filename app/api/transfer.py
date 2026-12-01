@@ -22,7 +22,7 @@ from pydantic import Field, model_validator
 
 from app.api import listing
 from app.api.account import account_href
-from app.api.balance import BASE, bucket_href, quantity
+from app.api.balance import BASE, bucket_href, customer_party, quantity
 from app.api.common import (
     Money,
     check_server_set,
@@ -52,7 +52,7 @@ from app.events import emit
 from app.repository import balance_actions as repo
 from app.repository import buckets, funding, idempotency, parties
 from app.repository import prepaid_commands as commands
-from app.repository._sql import Row, fetch_all, rows_by_id
+from app.repository._sql import Row, fetch_all
 
 API = "TMF654"
 RESOURCE = "transferBalance"
@@ -68,6 +68,7 @@ ATTRIBUTES = (
     "receiverBucket",
     "receiverBucketUsageType",
     "partyAccount",
+    "relatedParty",
     "logicalResource",
     "receiverLogicalResource",
     "product",
@@ -84,10 +85,12 @@ ATTRIBUTES = (
 # What a PATCH may not change once the transfer was accepted: sent, each must equal what is
 # stored. The stored request is immutable (balance_action_retained), so the channel,
 # requestor and receiver cannot be edited either; only `reason` can.
-IMMUTABLE = tuple(a for a in ATTRIBUTES if a not in ("reason", "description", "status"))
+IMMUTABLE = tuple(
+    a for a in ATTRIBUTES if a not in ("reason", "description", "status", "relatedParty")
+)
 SERVER_SET = ("status", "requestedDate", "confirmationDate")
 # TransferBalance_Update skips these: a client echoing the resource back may repeat them.
-PATCH_SERVER_SET = (*SERVER_SET, "validFor", "description", "partyAccount")
+PATCH_SERVER_SET = (*SERVER_SET, "validFor", "description", "partyAccount", "relatedParty")
 
 Documents = documents_model("TransferBalanceDocuments", API, DOCUMENTS)
 PatchDocuments = documents_model("TransferBalancePatchDocuments", API, DOCUMENTS)
@@ -166,7 +169,7 @@ def transfer_bodies(
     """The bodies of a whole page: its billing accounts are read once (#302), or come
     from the caller (the history, which reads them once for every kind)."""
     if accounts is None:
-        accounts = rows_by_id(conn, "billing_account", [r["billing_account_id"] for r in rows])
+        accounts = repo.action_accounts(conn, [r["billing_account_id"] for r in rows])
     return [_transfer_body(row, accounts[row["billing_account_id"]]) for row in rows]
 
 
@@ -189,6 +192,7 @@ def _transfer_body(row: Row, account: Row) -> dict:
         "description": row["failure_reason"] or row["description"],
         "requestedDate": utc(row["requested_at"]),
         "confirmationDate": utc(row["confirmed_at"]) if row["confirmed_at"] else None,
+        "relatedParty": customer_party(account["customer_id"], account["customer_name"]),
         "bucket": ref("Bucket", bucket_href(row["bucket_id"]), row["bucket_id"]),
         "receiverBucket": ref(
             "Bucket", bucket_href(row["receiver_bucket_id"]), row["receiver_bucket_id"]

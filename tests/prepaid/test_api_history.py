@@ -4,8 +4,10 @@ Every response is checked against the vendored schema by the `api` client (the h
 receiverLogicalResource is waived for non-transfers, tests/contract.py)."""
 
 from decimal import Decimal as D
+from uuid import uuid4
 
 import pytest
+from psycopg.rows import dict_row
 
 from app.events.types import EVENT_TYPES
 from app.repository import balance_actions
@@ -17,7 +19,7 @@ from tests.builders.prepaid.api_reserve import RESERVE
 from tests.builders.prepaid.api_reserve import post as reserve
 from tests.builders.prepaid.api_topup import BASE, TOPUP, prepaid, remaining
 from tests.builders.prepaid.api_topup import post as topup
-from tests.builders.prepaid.api_transfer import pair
+from tests.builders.prepaid.api_transfer import TRANSFER, pair
 from tests.builders.prepaid.api_transfer import post as transfer
 from tests.builders.resources.number_persistence import number as unassigned_number
 from tests.builders.tmf.events import subscribe, types
@@ -90,14 +92,99 @@ def test_history_filters_pages_and_selects_fields(api, db_conn):
 
 def test_a_transfer_is_listed_with_its_receiver_and_both_sides_filter(api, db_conn):
     tx, rx = pair(api, db_conn)
-    moved = transfer(api, tx, rx, 10, transferCost={"unit": "USD", "value": 1}).json()
+    assert api.patch(rx.href, {"name": "Receiver account"}).status_code == 200
+    assert (
+        api.patch(
+            f"/tmf-api/resourceInventory/v5/resource/{rx.number}", {"name": "Receiver number"}
+        ).status_code
+        == 200
+    )
+    channel = {"id": "store", "name": "Store", "href": "https://example.com/channels/store"}
+    moved = transfer(
+        api,
+        tx,
+        rx,
+        10,
+        transferCost={"unit": "USD", "value": 1},
+        logicalResource=[{"id": tx.number, "name": "Stored sender label"}],
+        channel=channel,
+    ).json()
     entry = api.get(f"{HISTORY}/{moved['id']}").json()
     assert entry["@type"] == "TransferBalance" and entry["status"] == "created"
-    assert entry["receiverLogicalResource"]["id"] == str(rx.number)
-    assert entry["receiverBucket"]["id"] == rx.bucket
+    assert entry["channel"] == channel
+    for account, bucket, number in (
+        (tx, entry["bucket"], entry["logicalResource"][0]),
+        (rx, entry["receiverBucket"], entry["receiverLogicalResource"]),
+    ):
+        assert bucket["id"] == account.bucket
+        assert bucket["name"] == api.get(bucket["href"]).json()["name"]
+        assert number["id"] == account.number
+        assert number["name"] == api.get(number["href"]).json()["name"]
     assert entry["transferCost"] == {"unit": "USD", "value": 1}
     found = api.get(HISTORY, params={"receiverBucket.id": rx.bucket}).json()
-    assert [e["id"] for e in found] == [moved["id"]]
+    assert found == [entry]
+    assert api.get(HISTORY, params={"id": entry["id"], "partyAccount.id": rx.id}).json() == []
+    assert entry in api.get(HISTORY, params={"partyAccount.id": tx.id}).json()
+    db_conn.execute("UPDATE subscriber_number SET name = NULL WHERE id = %s", (tx.number,))
+    db_conn.commit()
+    (sender,) = api.get(entry["href"]).json()["logicalResource"]
+    assert sender["name"] == "Stored sender label"
+    assert sender["href"] == entry["logicalResource"][0]["href"]
+
+
+def test_each_action_projects_the_owning_customer(api, db_conn):
+    tx, rx = pair(api, db_conn)
+    owner = api.get(f"{BASE}/bucket/{tx.bucket}").json()["relatedParty"]
+    receiver = api.get(f"{BASE}/bucket/{rx.bucket}").json()["relatedParty"]
+    assert owner != receiver
+    for path, response in (
+        (ADJUST, adjust(api, tx, 1)),
+        (RESERVE, reserve(api, tx, 1)),
+        (TOPUP, topup(api, tx, 1)),
+        (TRANSFER, transfer(api, tx, rx, 1)),
+    ):
+        assert response.status_code == 201, response.text
+        action = response.json()
+        assert action["relatedParty"] == owner
+        assert api.get(f"{path}/{action['id']}?fields=relatedParty").json()["relatedParty"] == owner
+        assert api.get(f"{HISTORY}/{action['id']}").json()["relatedParty"] == owner
+
+
+def test_history_enriches_legacy_references_only_for_the_recorded_side(api, db_conn):
+    tx, rx = pair(api, db_conn)
+    # Older stored requests can carry a singleton sender, a one-element receiver list,
+    # or snake-case keys with bare IDs. The receiver below belongs to the sender.
+    with db_conn.cursor(row_factory=dict_row) as cursor:
+        cursor.execute("SELECT * FROM prepaid_bucket WHERE id IN (%s, %s)", (tx.bucket, rx.bucket))
+        buckets = {str(row["id"]): row for row in cursor.fetchall()}
+    for sender_ref in ({"id": tx.number}, tx.number):
+        stored_receiver = {"id": tx.number, "name": "Stored number name"}
+        legacy = balance_actions.insert_transfer(
+            db_conn,
+            buckets[tx.bucket],
+            buckets[rx.bucket],
+            action_id=uuid4(),
+            request={
+                "logical_resource": sender_ref,
+                "receiverLogicalResource": [stored_receiver],
+                "channel": "legacy-store",
+            },
+            amount=D(1),
+            cost=D(0),
+            cost_owner="originator",
+            operator="test",
+            now=api.clock.now(),
+            reason="Legacy transfer",
+            description=None,
+            failure="receiver number belongs to sender",
+        )
+        db_conn.commit()
+        entry = api.get(f"{HISTORY}/{legacy['id']}").json()
+        (sender,) = entry["logicalResource"]
+        assert sender["id"] == tx.number
+        assert sender["name"] == api.get(sender["href"]).json()["name"]
+        assert entry["receiverLogicalResource"] == stored_receiver
+        assert entry["channel"] == {"id": "legacy-store"}
 
 
 def test_the_twelve_event_names_are_registered_and_eleven_are_sent(api, db_conn):

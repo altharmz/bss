@@ -21,7 +21,7 @@ from pydantic import Field, field_validator, model_validator
 
 from app.api import listing
 from app.api.account import account_href
-from app.api.balance import BASE, bucket_href, quantity
+from app.api.balance import BASE, bucket_href, customer_party, quantity
 from app.api.common import (
     CENT,
     MONEY_LIMIT,
@@ -49,7 +49,7 @@ from app.integrations.payment.charges import usable
 from app.repository import balance_actions as repo
 from app.repository import buckets, idempotency, parties, payment_methods, prepaid_vouchers
 from app.repository import topup_schedules as schedules
-from app.repository._sql import Row, fetch_all, rows_by_id
+from app.repository._sql import Row, fetch_all
 
 API = "TMF654"
 RESOURCE = "topupBalance"
@@ -62,6 +62,7 @@ ATTRIBUTES = (
     "usageType",
     "bucket",
     "partyAccount",
+    "relatedParty",
     "logicalResource",
     "product",
     "reason",
@@ -75,10 +76,7 @@ ATTRIBUTES = (
     *DOCUMENTS,
 )
 # What a PATCH may not change once the top-up exists: sent, each must equal what is stored.
-IMMUTABLE = (
-    *(a for a in ATTRIBUTES if a not in ("reason", "description", "status")),
-    "relatedParty",
-)
+IMMUTABLE = tuple(a for a in ATTRIBUTES if a not in ("reason", "description", "status"))
 SERVER_SET = ("status", "requestedDate", "confirmationDate")
 PATCH_SERVER_SET = ("requestedDate", "confirmationDate")
 UNSPECIFIED_METHOD = "Unspecified recorded receipt"
@@ -190,7 +188,7 @@ def topup_bodies(
     """The bodies of a whole page: its billing accounts are read once (#302), or come
     from the caller (the history, which reads them once for every kind)."""
     if accounts is None:
-        accounts = rows_by_id(conn, "billing_account", [r["billing_account_id"] for r in rows])
+        accounts = repo.action_accounts(conn, [r["billing_account_id"] for r in rows])
     return [_topup_body(row, accounts[row["billing_account_id"]]) for row in rows]
 
 
@@ -210,6 +208,7 @@ def _topup_body(row: Row, account: Row) -> dict[str, Any]:
         "description": row["description"],
         "requestedDate": utc(row["requested_at"]),
         "confirmationDate": utc(row["confirmed_at"]) if row["confirmed_at"] else None,
+        "relatedParty": customer_party(account["customer_id"], account["customer_name"]),
         "bucket": ref("Bucket", bucket_href(row["bucket_id"]), row["bucket_id"]),
         "partyAccount": ref(
             "BillingAccount",

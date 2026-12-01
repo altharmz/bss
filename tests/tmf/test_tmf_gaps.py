@@ -95,6 +95,23 @@ def test_the_probe_finds_a_missing_nested_attribute(api, monkeypatch):
     assert line in tmf_gaps.probe_nested_reads(api.client, [], server_set, only)
 
 
+def test_prepaid_probe_seeds_a_transfer_with_owned_numbers_and_a_channel_href(api, db_conn):
+    now = api.clock.now()
+    tmf_gaps._prepaid(api, apidata.customer(api))
+    (moved,) = api.get(f"{tmf_gaps.BASES['TMF654']}/transferBalance").json()
+    assert moved["status"] == "created"
+    assert api.clock.now() == now
+    assert db_conn.execute("SELECT count(*) FROM billing_run WHERE kind = 'daily'").fetchone() == (
+        0,
+    )
+    assert moved["channel"]["href"] == "https://example.com/channel/probe"
+    sender_id = moved["logicalResource"][0]["id"]
+    receiver_id = moved["receiverLogicalResource"]["id"]
+    assert sender_id != receiver_id
+    for number_id in (sender_id, receiver_id):
+        assert api.get(f"{tmf_gaps.BASES['TMF639']}/resource/{number_id}").json()["name"]
+
+
 def test_every_recorded_line_belongs_to_a_part():
     # a line no part reports would never be compared
     assert {tmf_gaps.part_of(line) for line in recorded()} <= set(tmf_gaps.PARTS)

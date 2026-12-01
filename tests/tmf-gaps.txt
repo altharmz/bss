@@ -25,32 +25,13 @@
 # requestedDate/confirmationDate (balance actions carry theirs). Monetary credit does not
 # expire: validFor starts at the bucket's creation and has no end; a closed account's
 # bucket stays readable as expired. See docs/decisions/prepaid.md (P4c).
-# TMF654 adjustBalance: relatedParty is not in the Create schema and the owner is already on
-# the bucket and the partyAccount; recurring adjustments are a 422 (never returned). P4e.
-TMF654 GET /adjustBalance/{id} missing relatedParty
-# TMF654 balanceActionHistory: an entry is its action's body. Its references echo what the client sent
-# (channel, logicalResource) or are ours (a bucket has no name). P4i.
-TMF654 GET /balanceActionHistory/{id} missing bucket.name
-TMF654 GET /balanceActionHistory/{id} missing channel.href
-TMF654 GET /balanceActionHistory/{id} missing logicalResource.href
-TMF654 GET /balanceActionHistory/{id} missing logicalResource.name
-TMF654 GET /balanceActionHistory/{id} missing receiverBucket.name
-TMF654 GET /balanceActionHistory/{id} missing receiverLogicalResource.href
-TMF654 GET /balanceActionHistory/{id} missing receiverLogicalResource.name
 TMF654 GET /bucket/{id} missing confirmationDate
 TMF654 GET /bucket/{id} missing requestedDate
 # The nested probe seeds monetary credit, which has no expiry. Funded allowance buckets
 # return both ends of validFor (covered by the prepaid usage tests).
 TMF654 GET /bucket/{id} missing validFor.endDateTime
 # TMF654 reserveBalance: the Create schema leaves amount optional, but a hold without an amount
-# holds nothing, so it is required (422); relatedParty is as for adjustBalance. P4f.
-TMF654 GET /reserveBalance/{id} missing relatedParty
-# TMF654 topupBalance: relatedParty is not in the Create schema and the owner is
-# already on the bucket and the partyAccount. P4d.
-TMF654 GET /topupBalance/{id} missing relatedParty
-# TMF654 transferBalance: relatedParty is not in the Create schema and the sender is already on
-# the bucket and the partyAccount; the receiver is on receiverBucket. P4g.
-TMF654 GET /transferBalance/{id} missing relatedParty
+# holds nothing, so it is required (422). P4f.
 TMF654 POST /reserveBalance requires amount
 # accountBalance: one current balance per currency - the balance now, with no period.
 TMF666 GET /billingAccount/{id} missing accountBalance.validFor

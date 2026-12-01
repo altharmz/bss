@@ -471,7 +471,8 @@ def test_balance_action_lists(api, monkeypatch, balance_actions, name):
     url = f"{BALANCE}/{name}"
     one = statements(api, monkeypatch, f"{url}?limit=1")
     hundred = statements(api, monkeypatch, f"{url}?limit=100")
-    assert one == hundred == 6  # page, accounts, session auth and pool checks
+    expected = 7 if name == "balanceActionHistory" else 6
+    assert one == hundred == expected  # history adds one scoped number lookup
     page = api.client.get(f"{url}?limit=100").json()
     created = [
         body for kind in BALANCE_LISTS if name in (kind, "balanceActionHistory")

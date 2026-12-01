@@ -59,6 +59,23 @@ def quantity(amount, units: str) -> dict[str, Any]:
     return {"amount": amount.quantize(CENT), "units": units}
 
 
+def customer_party(customer_id, customer_name: str) -> list[dict[str, Any]]:
+    return [
+        ref(
+            "Customer",
+            customer_href(customer_id),
+            customer_id,
+            customer_name,
+            ref_type="RelatedParty",
+        )
+        | {"role": "customer"}
+    ]
+
+
+def bucket_name(account_name: str, currency: str) -> str:
+    return f"{account_name} {currency}"
+
+
 def _owner(conn, row: Row, today) -> dict[str, Any]:
     """What a bucket and its accumulatedBalance share: figures, owner, products, numbers."""
     figures = repo.figures(conn, row["billing_account_id"])
@@ -91,16 +108,7 @@ def _owner(conn, row: Row, today) -> dict[str, Any]:
             ref("Product", product_href(p["id"]), p["id"], p["name"], ref_type="ProductRef")
             for p in products
         ],
-        "relatedParty": [
-            ref(
-                "Customer",
-                customer_href(row["customer_id"]),
-                row["customer_id"],
-                row["customer_name"],
-                ref_type="RelatedParty",
-            )
-            | {"role": "customer"}
-        ],
+        "relatedParty": customer_party(row["customer_id"], row["customer_name"]),
     }
 
 
@@ -116,7 +124,7 @@ def bucket_body(conn, row: Row, today) -> dict[str, Any]:
         "id": str(row["id"]),
         "href": bucket_href(row["id"]),
         "@type": "Bucket",
-        "name": f"{row['account_name']} {currency}",
+        "name": bucket_name(row["account_name"], currency),
         "description": f"Prepaid {currency} balance of billing account {row['account_name']}",
         "usageType": row["usage_type"],
         "status": row["status"],
@@ -146,7 +154,7 @@ def accumulated_body(conn, row: Row, today) -> dict[str, Any]:
                 "Bucket",
                 bucket_href(row["id"]),
                 row["id"],
-                f"{row['account_name']} {currency}",
+                bucket_name(row["account_name"], currency),
                 ref_type="BucketRef",
             )
         ],

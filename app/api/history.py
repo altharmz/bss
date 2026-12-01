@@ -8,21 +8,25 @@ only a transfer has; the other kinds omit it rather than invent a number (docs/d
 the single schema exception). Actions that an order or a renewal owns are listed too.
 """
 
+from uuid import UUID
+
 from fastapi import APIRouter, Request
 
 from app.api import listing
 from app.api.adjust import adjust_bodies
-from app.api.balance import BASE
+from app.api.balance import BASE, bucket_name
 from app.api.common import parse_id
 from app.api.deps import Tx
 from app.api.errors import not_found
 from app.api.reserve import reserve_bodies
+from app.api.resource_inventory import BASE as RESOURCE_BASE
 from app.api.tmfjson import TmfJSONResponse
 from app.api.topup import topup_bodies
 from app.api.transfer import transfer_bodies
+from app.config import settings
 from app.repository import balance_actions as repo
 from app.repository import topup_schedules
-from app.repository._sql import Row, rows_by_id
+from app.repository._sql import Row
 
 RESOURCE = "balanceActionHistory"
 router = APIRouter(prefix=BASE)
@@ -67,10 +71,86 @@ ATTRIBUTES = (
 )
 
 
+def _references(value) -> list[dict]:
+    """Read legacy bare IDs and singleton objects alongside the standard reference shapes."""
+    references = []
+    for item in value if isinstance(value, list) else [value]:
+        if isinstance(item, str):
+            item = {"id": item}
+        if isinstance(item, dict) and isinstance(item.get("id"), str) and item["id"]:
+            references.append(item)
+    return references
+
+
+def _number_key(reference, account_id, requested_at):
+    try:
+        return UUID(reference["id"]), account_id, requested_at
+    except ValueError:
+        return None
+
+
+def _history_references(conn, rows, accounts, bodies) -> None:
+    resources = {}
+    keys = set()
+    for row in rows:
+        request = row["request"]
+        refs = resources[row["id"]] = {}
+        for field, legacy, account_id in (
+            ("logicalResource", "logical_resource", row["billing_account_id"]),
+            (
+                "receiverLogicalResource",
+                "receiver_logical_resource",
+                row["receiver_billing_account_id"],
+            ),
+        ):
+            if account_id is None:
+                continue
+            refs[field] = []
+            for reference in _references(request.get(field, request.get(legacy))):
+                key = _number_key(reference, account_id, row["requested_at"])
+                if key is not None:
+                    keys.add(key)
+                refs[field].append((reference, key))
+
+    numbers = repo.history_numbers(conn, keys, settings.billing_tz)
+    for row in rows:
+        body = bodies[row["id"]]
+        for field, account_id, currency in (
+            ("bucket", row["billing_account_id"], row["currency"]),
+            ("receiverBucket", row["receiver_billing_account_id"], row["receiver_currency"]),
+        ):
+            if account_id is not None:
+                body[field]["name"] = bucket_name(accounts[account_id]["name"], currency)
+
+        channel = _references(body.pop("channel", None))
+        if channel:
+            body["channel"] = channel[0]
+
+        for field, references in resources[row["id"]].items():
+            resolved = []
+            for reference, key in references:
+                number = numbers.get(key)
+                if number is not None:
+                    reference = reference | {"href": f"{RESOURCE_BASE}/resource/{number['id']}"}
+                    if number["name"] is not None:
+                        reference["name"] = number["name"]
+                resolved.append(reference)
+            if resolved:
+                body[field] = resolved if field == "logicalResource" else resolved[0]
+            elif body.get(field) != [] or field == "receiverLogicalResource":
+                body.pop(field, None)
+
+
 def history_bodies(conn, rows: list[Row]) -> list[dict]:
     """The entries of a page, in its order: the page's accounts are read once and each
     kind's rows are built from them, so a page costs the same whatever its size (#302)."""
-    accounts = rows_by_id(conn, "billing_account", [row["billing_account_id"] for row in rows])
+    if not rows:
+        return []
+    account_ids = {row["billing_account_id"] for row in rows}
+    account_ids.update(
+        row["receiver_billing_account_id"] for row in rows if row["receiver_billing_account_id"]
+    )
+    accounts = repo.action_accounts(conn, list(account_ids))
     bodies: dict = {}
     for kind, (build, subclass) in KINDS.items():
         of_kind = [row for row in rows if row["kind"] == kind]
@@ -79,6 +159,7 @@ def history_bodies(conn, rows: list[Row]) -> list[dict]:
             body["@type"] = subclass
             body["@baseType"] = "BalanceActionHistory"
             bodies[row["id"]] = body
+    _history_references(conn, rows, accounts, bodies)
     return [bodies[row["id"]] for row in rows]
 
 
