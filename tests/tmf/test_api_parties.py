@@ -171,18 +171,26 @@ def test_the_extension_schema_is_served_and_valid(api):
 
 
 def test_balance_is_payments_minus_charges_positive_means_credit(api):
+    opened = datetime(2026, 3, 10, 8, 30, tzinfo=UTC)
+    api.clock.set(opened)
     acc = apidata.account(api)
+    api.clock.set(datetime(2026, 4, 2, 12, tzinfo=UTC))
     apidata.payment(api, acc, 1000.50)
     apidata.payment(api, acc, 499.5)
     balance = decimals(api.get(acc["href"]))["accountBalance"]
+    # validFor: the running total since the account opened, open-ended (no endDateTime)
+    assert [datetime.fromisoformat(b["validFor"]["startDateTime"]) for b in balance] == [opened]
     assert balance == [
         {
             "id": "currentBalance-USD",
             "balanceType": "currentBalance",
             "amount": {"unit": "USD", "value": Decimal("1500.00")},
+            "validFor": {"startDateTime": balance[0]["validFor"]["startDateTime"]},
             "@type": "AccountBalance",
         }
     ]
+    (listed,) = [a for a in decimals(api.get(ACCOUNT)) if a["id"] == acc["id"]]
+    assert listed["accountBalance"] == balance
 
 
 @pytest.mark.parametrize(

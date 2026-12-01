@@ -415,7 +415,8 @@ reason. What the implementation decided beyond the plan:
   split. Two negative controls lock the probe (a defined-but-refused attribute, a
   defined-but-never-returned nested one).
 - **Four more accepted deviations** (no value here, rather than an invented one):
-  `accountBalance.validFor` (the balance now, no period) and `billDocument.href`, `url`,
+  `accountBalance.validFor` (the balance now, no period; closed by #553, see
+  [accounts](accounts.md): from `opened_at`, open-ended) and `billDocument.href`, `url`,
   `validFor` (the document is embedded as `content`: no address of its own, no validity).
   `accountBalance.id` is `currentBalance-<currency>`; a bill document's `id` is its
   bill's, `size` its byte length, `description` names the bill and its format.
