@@ -8,9 +8,7 @@
 # TMF639: the probe covers LogicalResource/msisdn. Assigned numbers use busy; quarantine uses the
 # free-string allocationStatus, never a new usageState enum.
 # TMF654: funded allowance buckets are read-only. Monetary actions exclude recurring adjustment,
-# automatic top-up,
-# vouchers or future operator holds. Monetary Quantity requires explicit amount
-# and units; reserveBalance requires an explicit amount (no inferred all-funds hold).
+# future operator holds. A monetary Quantity, when sent, requires amount and units.
 # Executed action financial/ownership fields are immutable; transfers are final.
 # BalanceActionHistory: waive required receiverLogicalResource only for persisted
 # TopupBalance, AdjustBalance and ReserveBalance kinds. Status always remains required;
@@ -21,18 +19,10 @@
 
 # accepted deviations: gaps kept on purpose, each with its reason (docs/decisions/tmf-api.md,
 # "The last gaps"). The probe still finds them; the lock is exact.
-# TMF654 bucket: a view of the account's funding ledger, never a deduction, so it has no
-# requestedDate/confirmationDate (balance actions carry theirs). Monetary credit does not
-# expire: validFor starts at the bucket's creation and has no end; a closed account's
-# bucket stays readable as expired. See docs/decisions/prepaid.md (P4c).
+# TMF654 bucket: monetary credit and funded allowances are aggregates. The schema dates
+# a specific deduction, whose timestamps belong to the action. See prepaid.md (P4c).
 TMF654 GET /bucket/{id} missing confirmationDate
 TMF654 GET /bucket/{id} missing requestedDate
-# The nested probe seeds monetary credit, which has no expiry. Funded allowance buckets
-# return both ends of validFor (covered by the prepaid usage tests).
-TMF654 GET /bucket/{id} missing validFor.endDateTime
-# TMF654 reserveBalance: the Create schema leaves amount optional, but a hold without an amount
-# holds nothing, so it is required (422). P4f.
-TMF654 POST /reserveBalance requires amount
 # accountBalance: one current balance per currency - the balance now, with no period.
 TMF666 GET /billingAccount/{id} missing accountBalance.validFor
 # appliedTax: a tax line is embedded in its rate (Entity's id and href); probed since the

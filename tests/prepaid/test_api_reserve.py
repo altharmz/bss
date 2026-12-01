@@ -2,8 +2,10 @@
 
 Every response is checked against the vendored schema by the `api` client."""
 
+from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 from decimal import Decimal as D
+from threading import Barrier
 from uuid import UUID, uuid4
 
 import pytest
@@ -12,7 +14,7 @@ from app.repository import funding
 from tests import apidata
 from tests.apidata import ORDER
 from tests.builders.prepaid.api_adjust import post as adjust
-from tests.builders.prepaid.api_reserve import RESERVE, post
+from tests.builders.prepaid.api_reserve import RESERVE, body, post
 from tests.builders.prepaid.api_topup import BASE, prepaid, remaining
 from tests.builders.prepaid.api_topup import post as topup
 from tests.builders.prepaid.prepaid_orders import purchase
@@ -49,6 +51,79 @@ def order(api, off, acc):
 
 def reserved(api, acc):
     return api.get(f"{BASE}/bucket/{acc.bucket}").json()["reservedValue"]["amount"]
+
+
+def test_an_omitted_amount_records_a_failure_without_touching_funds(api, db_conn):
+    _, acc = prepaid(api, db_conn)
+    topup(api, acc, 10)
+    post(api, acc, 4)
+    subscribe(api, "TMF654")
+    payload = body(acc, 1)
+    del payload["amount"]
+    headers = {"Idempotency-Key": "missing-amount"}
+    response = api.post(RESERVE, payload, headers=headers)
+    assert response.status_code == 201, response.text
+    failed = response.json()
+    assert failed["status"] == "failed"
+    assert failed["amount"] == {"amount": 0, "units": "USD"}
+    assert failed["reason"] == "no reservation amount supplied"
+    assert api.get(failed["href"]).json() == failed
+    assert api.post(RESERVE, payload, headers=headers).json() == failed
+    assert post(api, acc, 1, headers=headers).status_code == 409
+    assert types(db_conn, "TMF654") == ["ReserveBalanceFailureEvent"]
+    assert db_conn.execute(
+        "SELECT request ? 'amount', hold_id FROM balance_action WHERE id = %s",
+        (failed["id"],),
+    ).fetchone() == (False, None)
+    snapshot = funding.load(db_conn, UUID(acc.id))
+    assert (snapshot.ledger, snapshot.reserved, snapshot.spendable) == (10, 4, 6)
+
+
+def test_concurrent_reservations_cannot_hold_the_same_funds(api, db_conn):
+    _, acc = prepaid(api, db_conn)
+    topup(api, acc, 10)
+    explicit = body(acc, 6)
+    omitted = {key: value for key, value in explicit.items() if key != "amount"}
+    gate = Barrier(3, timeout=15)
+
+    def submit(payload):
+        gate.wait()
+        response = api.post(RESERVE, payload)
+        assert response.status_code == 201, response.text
+        return response.json()
+
+    with ThreadPoolExecutor(max_workers=3) as executor:
+        results = list(executor.map(submit, [explicit, explicit, omitted]))
+    assert sorted(result["status"] for result in results[:2]) == ["created", "failed"]
+    assert results[2]["status"] == "failed" and results[2]["amount"]["amount"] == 0
+    snapshot = funding.load(db_conn, UUID(acc.id))
+    assert (snapshot.ledger, snapshot.reserved, snapshot.spendable) == (10, 6, 4)
+    assert db_conn.execute("SELECT count(*) FROM funding_hold").fetchone() == (1,)
+
+
+@pytest.mark.parametrize("omit_amount", [False, True])
+def test_reservation_rolls_back_if_the_request_conflicts_with_server_status(
+    api, db_conn, omit_amount
+):
+    _, acc = prepaid(api, db_conn)
+    topup(api, acc, 10)
+    subscribe(api, "TMF654")
+    payload = body(acc, 4, status="completed")
+    if omit_amount:
+        del payload["amount"]
+    headers = {"Idempotency-Key": "retry-hold"}
+    assert api.post(RESERVE, payload, headers=headers).status_code == 422
+    assert api.get(RESERVE).json() == []
+    assert types(db_conn, "TMF654") == []
+    assert db_conn.execute("SELECT count(*) FROM funding_hold").fetchone() == (0,)
+    assert db_conn.execute("SELECT count(*) FROM funding_hold_source").fetchone() == (0,)
+    snapshot = funding.load(db_conn, UUID(acc.id))
+    assert (snapshot.ledger, snapshot.reserved, snapshot.spendable) == (10, 0, 10)
+    db_conn.rollback()
+    del payload["status"]
+    retried = api.post(RESERVE, payload, headers=headers)
+    assert retried.status_code == 201, retried.text
+    assert retried.json()["status"] == ("failed" if omit_amount else "created")
 
 
 def test_a_hold_pins_spendable_funds_without_moving_the_ledger(api, db_conn):
@@ -105,6 +180,7 @@ def test_malformed_holds_store_nothing(api, db_conn):
     _, acc = prepaid(api, db_conn)
     topup(api, acc, 10)
     bad = [
+        {"amount": None},
         {"amount": {"amount": 0, "units": "USD"}},
         {"amount": {"amount": -1, "units": "USD"}},
         {"amount": {"amount": 1.234, "units": "USD"}},

@@ -6,11 +6,12 @@ The file's `# accepted deviations` section holds the gaps kept on purpose, each 
 reason; the probe still finds them, so they are locked the same way.
 """
 
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import pytest
 
-from tests import apidata, tmf_gaps
+from tests import apidata, timeline, tmf_gaps
 
 GAPS_FILE = Path(__file__).resolve().parents[1] / "tmf-gaps.txt"
 DEVIATIONS = "# accepted deviations"
@@ -110,6 +111,33 @@ def test_prepaid_probe_seeds_a_transfer_with_owned_numbers_and_a_channel_href(ap
     assert sender_id != receiver_id
     for number_id in (sender_id, receiver_id):
         assert api.get(f"{tmf_gaps.BASES['TMF639']}/resource/{number_id}").json()["name"]
+
+
+def test_prepaid_probe_seeds_a_bucket_with_a_funded_period(api):
+    now = api.clock.now()
+    start = timeline.midnight(api.clock.today())
+    account_id = tmf_gaps._funded_allowance(api, apidata.customer(api))
+    assert api.clock.now() == now
+    url = f"{tmf_gaps.BASES['TMF654']}/bucket"
+    query = f"{url}?partyAccount.id={account_id}&usageType=data"
+    (bucket,) = api.get(query).json()
+    end = datetime.fromisoformat(bucket["validFor"]["endDateTime"])
+    assert datetime.fromisoformat(bucket["validFor"]["startDateTime"]) == start
+    assert end > now
+    assert api.get(bucket["href"]).json() == bucket
+    assert "requestedDate" not in bucket and "confirmationDate" not in bucket
+    line = "TMF654 GET /bucket/{id} missing validFor.endDateTime"
+    assert line not in tmf_gaps.probe_nested_reads(api.client, [], set(), frozenset({"bucket"}))
+
+    for instant, status in (
+        (start - timedelta(microseconds=1), 404),
+        (start, 200),
+        (end - timedelta(microseconds=1), 200),
+        (end, 404),
+    ):
+        api.clock.set(instant)
+        assert api.get(bucket["href"]).status_code == status
+        assert bool(api.get(query).json()) == (status == 200)
 
 
 def test_every_recorded_line_belongs_to_a_part():

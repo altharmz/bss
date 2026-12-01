@@ -4,9 +4,9 @@ A client-created hold pins the amount's funding sources under the account's row 
 no order, renewal, debit, refund or settlement can spend it. It ends when the client
 cancels it or its `validFor.endDateTime` passes: the next spend under the lock, or the
 worker's wake-up, releases it. Holds an order or renewal owns are not this resource's to
-change (409). A business refusal (a closed account, an amount above the spendable funds, a
-number or product that is not the account's) is stored `failed`, answered 201, and sends a
-Failure event; a malformed or unknown reference is a 4xx that stores nothing.
+change (409). A business refusal, including an omitted amount, is stored `failed`,
+answered 201, and sends a Failure event. A malformed or unknown reference is a 4xx
+that stores nothing.
 """
 
 import copy
@@ -16,7 +16,7 @@ from typing import Literal
 
 import psycopg
 from fastapi import APIRouter, Request, Response
-from pydantic import model_validator
+from pydantic import field_validator, model_validator
 
 from app.api import listing
 from app.api.account import account_href
@@ -84,7 +84,7 @@ PatchDocuments = documents_model("ReserveBalancePatchDocuments", API, PATCH_DOCU
 
 
 class ReserveCreate(Documents):
-    amount: Quantity
+    amount: Quantity | None = None
     usage_type: str
     bucket: BucketRef
     party_account: PartyAccountRef
@@ -93,11 +93,18 @@ class ReserveCreate(Documents):
     logical_resource: list[LogicalResourceRef] = []
     product: list[ProductRef] = []
 
+    @field_validator("amount")
+    @classmethod
+    def _non_null_amount(cls, value: Quantity | None) -> Quantity:
+        if value is None:
+            raise ValueError("must be a quantity")
+        return value
+
     @model_validator(mode="after")
     def _supported(self) -> "ReserveCreate":
         if self.usage_type != "monetary":
             raise ValueError("usageType must be monetary (bundles are out of scope)")
-        if self.amount.amount <= 0:
+        if self.amount is not None and self.amount.amount <= 0:
             raise ValueError("amount.amount must be positive")
         return self
 
@@ -238,21 +245,26 @@ def create_reserve_balance(
         bucket = repo.bucket(conn, data.bucket.id) or bucket  # its state, under the lock
         if data.party_account.id != bucket["billing_account_id"]:
             raise unprocessable("partyAccount must be the billing account that owns the bucket")
-        repo.release_expired(conn, bucket["billing_account_id"], now)
+        account_id = bucket["billing_account_id"]
+        if data.amount is not None:
+            repo.release_expired(conn, account_id, now)
         refused = check_references(conn, data, bucket, clock.today())
         hold_id = None
+        if data.amount is None:
+            amount = Decimal(0)
+            refused = refused or "no reservation amount supplied"
+        else:
+            amount = data.amount.amount
         if not refused:
             try:
-                hold_id = funding.reserve(
-                    conn, bucket["billing_account_id"], data.amount.amount, held_at=now
-                )
+                hold_id = funding.reserve(conn, account_id, amount, held_at=now)
             except InsufficientFunds as e:
                 refused = f"hold exceeds the spendable funds ({max(Decimal(0), e.available)})"
         row = repo.insert_reservation(
             conn,
             bucket,
             request=body_sent,
-            amount=data.amount.amount,
+            amount=amount,
             operator=operator,
             now=now,
             reason=data.reason,

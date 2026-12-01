@@ -273,8 +273,8 @@ OPERATIONS: dict[str, Op] = {
     "create_reserve_balance": Op(
         "Hold an amount of a prepaid bucket's spendable funds so nothing can spend it, until"
         " it is cancelled or validFor.endDateTime passes. Monetary only, exact cents in the"
-        " bucket currency; a refusal (closed account, amount above the spendable funds) is"
-        " stored failed with 201.",
+        " bucket currency. An omitted amount records a failed request with zero reserved."
+        " Business refusals return 201 with status failed.",
         body=ReserveCreate,
         idempotent=True,
     ),

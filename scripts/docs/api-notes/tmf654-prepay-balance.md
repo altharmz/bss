@@ -13,7 +13,8 @@
   products not yet ended today, `logicalResource[]` the number each of them holds (today's
   assignment, else its next accepted claim); `isShared` is true with more than one number.
   `validFor` starts when the bucket was created and has no end: monetary credit does not
-  expire. A bucket is never a deduction, so it has no `requestedDate`/`confirmationDate`.
+  expire. Both bucket kinds omit `requestedDate` and `confirmationDate`, which TMF654
+  defines for a specific deduction.
 - `accumulatedBalance` totals the account's buckets (one today): `totalBalance` is the
   sum of their `remainingValue`, `bucket[]` references them. Its v4 `logicalResource` is a
   single reference, given only when exactly one number is funded.
@@ -33,7 +34,9 @@
 
 Funded plan allowances appear as read-only data, voice and SMS buckets, with separate
 zones for passes. A shared data bucket lists the member products. Its remaining quantity
-is the pool total. Monetary balance actions accept only monetary buckets.
+is the pool total. `validFor` uses the line's funded period or the pool period, from
+midnight to midnight in the billing timezone. An allowance bucket leaves the current
+view at the end instant. Monetary balance actions accept only monetary buckets.
 
 ### topupBalance
 
@@ -105,8 +108,9 @@ is the pool total. Monetary balance actions accept only monetary buckets.
   renewal, debit, refund, settlement, another hold) and by the worker's wake-up; it becomes
   `cancelled` with `ReserveBalanceCancelEvent`. A GET between the end and that release can
   still read `created`.
-- A refusal (a closed account, an amount above the spendable funds, a number or product that
-  is not the account's) is stored `failed`, answered 201, with `ReserveBalanceFailureEvent`.
+- A business refusal is stored as `failed` and returns 201 with `ReserveBalanceFailureEvent`.
+  If the request omits `amount`, the refusal records zero in the bucket currency and
+  creates no hold. An explicit null or nonpositive amount returns 422.
 - PATCH requires `status` and `reason`. `cancelled` releases a created hold; a hold an order
   or renewal owns is a 409. `reason` and `description` may change; everything else may only
   be repeated (409 otherwise).

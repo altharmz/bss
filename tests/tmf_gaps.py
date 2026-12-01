@@ -45,7 +45,10 @@ from tests.builders.billing.settlement_db import make_payment
 from tests.builders.prepaid.api_transfer import party
 from tests.builders.prepaid.api_transfer import post as transfer
 from tests.builders.prepaid.prepaid_orders import shop
-from tests.seed import seed
+from tests.builders.resources.api_resource_inventory import number
+from tests.builders.resources.network_provisioning import make_line
+from tests.builders.resources.number_orders import refs
+from tests.seed import seed, settle_prepaid
 
 CONTROL = "zzProbe"
 # The specs' base paths are ours, per API (tests/apiclient.py)
@@ -343,6 +346,7 @@ def populate(api: Any) -> None:
     account_api = "/tmf-api/accountManagement/v5"
     export = _created(api, f"{apidata.CATALOG}/exportJob", {"@type": "ExportJob"})
     _prepaid(api, cust)
+    _funded_allowance(api, cust)
     for url, body in (
         (
             "/tmf-api/resourceInventory/v5/resource",
@@ -564,7 +568,35 @@ def _prepaid(api: Any, cust: dict[str, Any]) -> None:
     assert moved.status_code == 201 and moved.json()["status"] == "created", moved.text
 
 
-def _versioned_offering(api: Any) -> dict[str, Any]:
+def _funded_allowance(api: Any, cust: dict[str, Any]) -> str:
+    """Fund a plan with a confirmed allowance on the day the probe reads it."""
+    now, day = api.clock.now(), api.clock.today()
+    start = timeline.midnight(day)
+    try:
+        api.clock.set(start - timedelta(hours=1))
+        offering = _versioned_offering(api, start=start.isoformat())
+        spec = offering["productSpecification"]["href"]
+        response = api.patch(
+            spec, {"resourceSpecification": [{"id": "msisdn", "@type": "ResourceSpecificationRef"}]}
+        )
+        assert response.status_code == 200, response.text
+        make_line(api, offering)
+    finally:
+        api.clock.set(now)
+    acc = apidata.account(api, cust, name="Allowance probe", ratingType="prepaid")
+    apidata.payment(api, acc, 150)
+    item = apidata.add_item(offering)
+    item["product"] = {
+        "@type": "ProductRefOrValue",
+        "realizingResource": refs(number(api, value="12025550197")["id"]),
+    }
+    apidata.order(api, acc, item)
+    with psycopg.connect(settings.database_url) as conn:
+        settle_prepaid(conn, api.clock)
+    return acc["id"]
+
+
+def _versioned_offering(api: Any, *, start: str = apidata.START) -> dict[str, Any]:
     """An offering whose references carry what the seed's never do: versions, a target
     product schema, a price's unit of measure."""
     spec = _created(
@@ -592,7 +624,7 @@ def _versioned_offering(api: Any) -> dict[str, Any]:
             "recurringChargePeriodType": "monthly",
             "price": {"unit": "USD", "value": 100},
             "unitOfMeasure": {"amount": 1, "units": "line"},
-            "validFor": {"startDateTime": apidata.START},
+            "validFor": {"startDateTime": start},
         },
     )
     return _created(
@@ -603,7 +635,7 @@ def _versioned_offering(api: Any) -> dict[str, Any]:
             "name": "Probe",
             "version": "1.0",
             "lifecycleStatus": "Active",
-            "validFor": {"startDateTime": apidata.START},
+            "validFor": {"startDateTime": start},
             "productSpecification": {"id": spec["id"], "@type": "ProductSpecificationRef"},
             "productOfferingPrice": [{"id": price["id"], "@type": "ProductOfferingPriceRef"}],
         },

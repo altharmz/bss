@@ -499,13 +499,18 @@ The v4 `accumulatedBalance.logicalResource` is a single reference, given only wh
 exactly one number is funded. Reads never create a bucket; account creation (P5a) and
 the PATCH to prepaid write `prepaid_bucket`.
 
-Accepted deviations (gap ledger): a bucket is never a deduction, so no
-`requestedDate`/`confirmationDate`; monetary credit does not expire, so `validFor` has
-no end. The hub is a v4 EventSubscription; `EVENT_TYPES` now lists the twelve action
+Monetary `validFor.startDateTime` comes from `prepaid_bucket.created_at`. Credit remains
+open-ended, including when a Closed account changes the bucket status to `expired`.
+Funded allowances use the funded or pool period, as described in
+[usage.md](usage.md#allowance-buckets-and-consumption-reports). Both kinds aggregate
+balance activity. TMF654 defines `requestedDate` and `confirmationDate` as timestamps of
+a specific deduction, so the gap ledger retains their absence on bucket responses.
+The hub is a v4 EventSubscription. `EVENT_TYPES` now lists the twelve action
 events so subscriptions can name them, while P4d-P4i emit them. The gap probe tracks
 pending operations per resource (`tests/tmf_gaps.py` PENDING: 22 action/history
 endpoints), detects Swagger 2 request schemas by document instead of by TMF676, and its
-nested probe populates a prepaid bucket with a payment and a hold through the database.
+nested probe includes a prepaid bucket with a payment and a hold, plus a confirmed
+funded allowance with a finite period (#552).
 
 ## P4b: Idempotency-Key journal (2026-10-23)
 
@@ -655,9 +660,11 @@ write): between the end and the next spend a GET can show `created` while the mo
 already spendable.
 
 A hold is limited to the spendable funds (the same plan a debit uses), positive, and in the
-bucket's currency. `amount` is required although the schema leaves it optional (accepted
-deviation). Suspended accounts may hold; a Closed one is a stored
-refusal. Tests: `tests/prepaid/test_api_reserve.py`.
+bucket's currency. If a valid request omits the optional `amount`, the server records a
+failed reservation with 201, a Failure event and zero in the bucket currency (#552).
+It creates no hold and leaves existing holds and ledger entries alone. An explicit
+null or nonpositive amount remains invalid. Suspended accounts may hold. A Closed
+account is a stored refusal. See `tests/prepaid/test_api_reserve.py`.
 
 ## P4a: balance action and source schema (2026-10-23)
 
