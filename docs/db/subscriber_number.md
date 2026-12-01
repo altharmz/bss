@@ -13,10 +13,10 @@ TMF639 LogicalResource inventory: subscriber identities, built-in msisdn (E.164 
 | `id` | `uuid` | no | `gen_random_uuid()` | Resource UUID. |
 | `created_at` | `timestamp with time zone` | no |  | Creation instant from the injected clock. |
 | `updated_at` | `timestamp with time zone` | no |  | Last edit instant from the injected clock. |
-| `value` | `text` | no |  | Digits unique per specification: msisdn 8..15 digits, first nonzero; imsi 14..15 digits. |
+| `value` | `text` | yes |  | Digits unique per specification: msisdn 8..15 digits, first nonzero; imsi 14..15 digits. NULL is inventory only and cannot be allocated. |
 | `administrative_state` | `resource_administrative_state_type` (enum, see [README](README.md#enums)) | no | `'unlocked'::resource_administrative_state_type` | TMF639 administrativeState; locking does not end service. |
-| `resource_specification_id` | `text` | no | `'msisdn'::text` | Built-in msisdn or imsi reference; no resource catalog href. |
-| `name` | `text` | no |  | TMF639 resource display name. |
+| `resource_specification_id` | `text` | no | `'msisdn'::text` | Built-in msisdn or imsi, resolved through the read-only specification endpoint. |
+| `name` | `text` | yes |  | Optional TMF639 display name. |
 | `description` | `text` | yes |  | TMF639 resource description. |
 | `attrs` | `jsonb` | no | `'{}'::jsonb` | Schema-validated descriptive TMF639 attributes. |
 | `tmf_meta` | `jsonb` | no | `'{}'::jsonb` | TMF polymorphism metadata as sent. |
@@ -52,6 +52,7 @@ TMF639 LogicalResource inventory: subscriber identities, built-in msisdn (E.164 
 | `subscriber_number_sim_kind_check` | check | `CHECK ((((sim_type IS NULL) AND (sim_batch IS NULL)) OR (resource_specification_id = 'imsi'::text)))` |
 | `subscriber_number_sim_state_check` | check | `CHECK ((sim_state = ANY (ARRAY['in_stock'::text, 'reserved'::text, 'active'::text, 'retired'::text])))` |
 | `subscriber_number_sim_type_check` | check | `CHECK ((sim_type = ANY (ARRAY['physical'::text, 'esim'::text])))` |
+| `subscriber_number_stock_value_check` | check | `CHECK (((value IS NOT NULL) OR ((origin = 'manual'::text) AND (sim_type IS NULL))))` |
 | `subscriber_number_tmf_meta_check` | check | `CHECK ((jsonb_typeof(tmf_meta) = 'object'::text))` |
 | `subscriber_number_value_check` | check | `CHECK ((((resource_specification_id = 'msisdn'::text) AND (value ~ '^[1-9][0-9]{7,14}$'::text)) OR ((resource_specification_id = 'imsi'::text) AND (value ~ '^[0-9]{14,15}$'::text))))` |
 | `subscriber_number_pkey` | primary key | `PRIMARY KEY (id)` |

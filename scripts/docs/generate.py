@@ -216,6 +216,7 @@ HANDLERS = {
     "/internal/v1/device": "app/internal/devices.py",
     "/internal/v1/port": "app/internal/ports.py",
     "/internal/v1/number": "app/internal/ports.py",
+    "/internal/v1/resourceSpecification": "app/internal/ports.py",
     "/internal/v1/usage": "app/internal/usage.py",
     "/tmf-api/communicationManagement/v4": "app/api/communication.py",
     "/tmf-api/partyInteractionManagement/v5": "app/api/interaction.py",

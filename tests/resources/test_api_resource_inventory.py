@@ -28,7 +28,14 @@ def test_number_crud_and_immutable_identity(api):
     )
     assert created["id"] == uid and created["usageState"] == "idle"
     assert created["allocationStatus"] == "available"
-    assert created["resourceSpecification"] == {"id": "msisdn", "@type": "ResourceSpecificationRef"}
+    assert created["resourceSpecification"] == {
+        "id": "msisdn",
+        "href": "/internal/v1/resourceSpecification/msisdn",
+        "name": "MSISDN",
+        "version": "1.0",
+        "@type": "ResourceSpecificationRef",
+        "@referredType": "ResourceSpecification",
+    }
     assert created["@baseType"] == "Resource"
     assert api.get(created["href"]).json() == created
     edited = api.patch(
@@ -65,7 +72,7 @@ def test_number_crud_and_immutable_identity(api):
         ({"value": None}, 422),
         ({"administrativeState": None}, 422),
         ({"@type": "PhysicalResource"}, 400),
-        ({"id": str(uuid4())}, 400),
+        ({"id": str(uuid4())}, 422),
         ({"zzProbe": True}, 400),
     ]:
         result = api.patch(created["href"], body)
@@ -89,6 +96,92 @@ def test_number_crud_and_immutable_identity(api):
     assert api.get(created["href"]).status_code == 404
     assert api.patch(created["href"], {}).status_code == 404
     assert api.delete(created["href"]).status_code == 404
+
+
+@pytest.mark.parametrize("kind", ["msisdn", "imsi"])
+def test_builtin_specification_resolves_and_accepts_matching_reference(api, kind):
+    href = f"/internal/v1/resourceSpecification/{kind}"
+    target = api.get(href)
+    assert target.status_code == 200
+    data = target.json()
+    assert data == {
+        "@type": "ResourceSpecification",
+        "id": kind,
+        "href": href,
+        "name": kind.upper(),
+        "version": "1.0",
+    }
+    ref = data | {"@type": "ResourceSpecificationRef", "@referredType": data["@type"]}
+    posted = api.post(URL, {"resourceSpecification": ref})
+    assert posted.status_code == 201, posted.text
+    assert posted.json()["resourceSpecification"] == ref
+    assert api.patch(posted.json()["href"], {"resourceSpecification": ref}).status_code == 200
+    assert api.post(URL, {"resourceSpecification": ref | {"version": "2.0"}}).status_code == 422
+    assert api.get("/internal/v1/resourceSpecification/other").status_code == 404
+
+
+def test_resource_identifiers_are_canonical_on_create_and_patch(api):
+    uid = str(uuid4())
+    href = f"{URL}/{uid}"
+    created = api.post(URL, {"id": uid, "href": href})
+    assert created.status_code == 201, created.text
+    assert created.headers["Location"] == href
+    body = created.json()
+    assert (body["id"], body["href"]) == (uid, href)
+    assert api.patch(href, {"id": uid, "href": href}).json() == body
+    other_uid = str(uuid4())
+    other_href = f"{URL}/{other_uid}"
+    for method, url, identifiers in [
+        ("POST", URL, {"id": other_uid, "href": href}),
+        ("POST", URL, {"href": other_href}),
+        ("PATCH", href, {"id": other_uid}),
+        ("PATCH", href, {"href": other_href}),
+        ("PATCH", href, {"href": None}),
+    ]:
+        assert api.request(method, url, json=identifiers).status_code == 422
+    for content_type in ("application/json-patch+json", "application/json-patch-query+json"):
+        changed = api.patch(
+            href,
+            [
+                {"op": "replace", "path": "/id", "value": uid},
+                {"op": "replace", "path": "/href", "value": href},
+                {"op": "add", "path": "/name", "value": "Imported"},
+            ],
+            content_type=content_type,
+        )
+        assert changed.status_code == 200, changed.text
+        assert (changed.json()["id"], changed.json()["href"]) == (uid, href)
+        refused = api.patch(
+            href,
+            [{"op": "replace", "path": "/href", "value": other_href}],
+            content_type=content_type,
+        )
+        assert refused.status_code == 422, refused.text
+    assert api.get(href).json() == body | {"name": "Imported"}
+    assert api.get(other_href).status_code == 404
+
+
+def test_omitted_name_and_value_round_trip_and_value_can_be_set_once(api):
+    unnamed = api.post(URL, {"value": "12025550123"})
+    assert unnamed.status_code == 201, unnamed.text
+    assert "name" not in unnamed.json()
+    assert unnamed.json()["allocationStatus"] == "available"
+    first = api.post(URL, {"name": "Pending"}).json()
+    second = api.post(URL, {}).json()
+    assert first["id"] != second["id"]
+    assert "value" not in first and "name" not in second and "value" not in second
+    assert first["allocationStatus"] == second["allocationStatus"] == "unavailable"
+    unavailable = api.get(URL + "?allocationStatus=unavailable").json()
+    assert {row["id"]: row for row in unavailable} == {first["id"]: first, second["id"]: second}
+    assert api.get(URL + "?allocationStatus=available").json() == [unnamed.json()]
+    assert api.patch(first["href"], {"value": "+12025550124"}).status_code == 422
+    assert api.patch(first["href"], {"value": unnamed.json()["value"]}).status_code == 409
+    assert api.get(first["href"]).json() == first
+    completed = api.patch(first["href"], {"value": "12025550124"})
+    assert completed.status_code == 200, completed.text
+    assert completed.json() == first | {"value": "12025550124", "allocationStatus": "available"}
+    assert api.patch(first["href"], {"value": "12025550125"}).status_code == 409
+    assert api.post(URL, {"value": "12025550124"}).status_code == 409
 
 
 @pytest.mark.parametrize(

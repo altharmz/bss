@@ -30,10 +30,17 @@ Schema names refer to `components/schemas` (or `definitions`) of [`spec/TMF639-R
 
 ## Behaviour and deviations
 
-- Subscriber numbers are `LogicalResource` instances with unique canonical E.164
-  `value` (8..15 ASCII digits, first nonzero, no plus or formatting), a required display
-  name and the immutable built-in `resourceSpecification.id: msisdn`. The specification
-  has no catalog URL. Other resource subclasses are outside this release.
+- Subscriber numbers and plain IMSIs are `LogicalResource` instances. The built-in
+  specification references (`msisdn`, `imsi`) include a name, version and href, served
+  by `GET /internal/v1/resourceSpecification/{id}`. Supplied values are unique per
+  specification. An MSISDN has 8..15 ASCII digits with a nonzero first digit. An IMSI
+  has 14 or 15 ASCII digits.
+- A create request may omit the display `name` or `value`. A resource with no value
+  is visible but unavailable for allocation until PATCH supplies its first valid
+  unique value. An omitted name has no effect on allocation. Explicit null gives 422
+  for either field.
+- POST may use a client-supplied UUID. A supplied `href` must match the canonical
+  link for that UUID. PATCH accepts matching `id` and `href`. Mismatches give 422.
 - `name`, `description`, descriptive documents and `administrativeState` (`locked` or
   `unlocked`) are editable. Locking preserves current and future accepted assignments.
   POST and PATCH also accept optional reported state metadata using the TMF639 v5
@@ -46,12 +53,13 @@ Schema names refer to `components/schemas` (or `definitions`) of [`spec/TMF639-R
   These fields report external state. Provisioning, assignments and reuse eligibility
   follow the existing lifecycle.
 - `usageState` is `busy` during a current assignment, otherwise `idle`.
-  `allocationStatus` is `allocated`, `reserved` for a future claim, `quarantined` after
-  release, otherwise `available`, in that priority order. States use the injected
+  `allocationStatus` is `unavailable` without a value. With a value it is `allocated`,
+  `reserved` for a future claim, `quarantined` after release, otherwise `available`,
+  in that priority order. States use the injected
   business date and half-open assignment intervals; cancelled and empty claims occupy
   no dates. `MSISDN_QUARANTINE_DAYS` defaults to zero and must be nonnegative.
 - Creation date, usage/allocation and the fixed specification may only repeat their
-  server values (422 otherwise). Changing a number value gives 409. Descriptive
+  server values (422 otherwise). Changing an existing number value gives 409. Descriptive
   documents are checked recursively against the pinned TMF639 schemas, stored and
   returned as sent, with date-times normalized to UTC. They do not change assignments.
 - Lists support equality filters on `id`, `name`, `value`, `administrativeState`,

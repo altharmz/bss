@@ -65,6 +65,8 @@ def test_import_a_batch_then_list_and_filter_by_state_and_batch(api):
     first = next(r for r in physical if r["value"] == sim(1)["imsi"])
     assert first["@type"] == "PhysicalResource"
     assert first["serialNumber"] == sim(1)["iccid"] and first["batchNumber"] == "B1"
+    matching = {key: first[key] for key in ("@type", "id", "href", "serialNumber", "batchNumber")}
+    assert api.patch(first["href"], matching).json() == first
     assert characteristic(first, "simType") == "physical"
     assert characteristic(first, "simState") == "in_stock"
     assert characteristic(first, "iccid") == sim(1)["iccid"]

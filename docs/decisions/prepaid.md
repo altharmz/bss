@@ -1414,12 +1414,13 @@ log: `/tmp/bss-n2-test.log`. No second full run was needed for the test-only cor
 
 ## N3: subscriber-number inventory API (2026-10-20)
 
-TMF639 now exposes the five resource operations and POST/GET/DELETE hubs, with eight
-MCP tools. Resources are canonical E.164 LogicalResource numbers with the fixed
-`msisdn` specification (no fictitious catalog href). Value is immutable; descriptions,
+TMF639 exposes the five resource operations and POST/GET/DELETE hubs, with eight
+MCP tools. An MSISDN has canonical E.164 digits and the fixed `msisdn` specification.
+A value becomes immutable when first set. Descriptions,
 schema-validated documents and lock/unlock are editable. Any assignment history,
-including cancelled and empty intervals, prevents deletion. Writes lock the number
-row; duplicate API creation is serialized by value and client-selected id.
+including cancelled and empty intervals, prevents deletion.
+See [TMF639 resource metadata](numbers.md#tmf639-resource-metadata-issue-549) for
+specification links, identifier handling and resources waiting for their first value.
 
 Reads derive busy/idle and allocated/reserved/quarantined/available from half-open
 business-date assignments, excluding cancelled and empty claims. Current use takes
@@ -1430,8 +1431,8 @@ Locking preserves current use and accepted future claims. Only N4 will write cla
 
 Creation date, computed state and specification accept equal values only. Unknown
 nested attributes are refused; documents use FVO schemas on creation and Resource
-schemas on PATCH, as the pinned contract declares. Unsupported resource subclasses
-and required name/value are explicit gap restrictions. For reported states see
+schemas on PATCH, as the pinned contract declares. The API supports the inventory
+subclasses used for numbers and SIM stock. For reported states see
 [TMF639 reported resource states](numbers.md#tmf639-reported-resource-states).
 All four PATCH formats, fields selection, paging and equality filters use existing
 conventions. Outbox events cover creation/deletion, administrative state changes and
@@ -1692,7 +1693,7 @@ The IMSI is a second TMF639 `LogicalResource` beside the MSISDN, assigned and ch
 TMF622 orders exactly like the subscriber number (plan: issue #66). Out of scope: port-in/out,
 physical SIM inventory, network provisioning.
 
-- **Resource.** Built-in specification `imsi` (fixed reference, no href). `value` is
+- **Resource.** Built-in specification `imsi` (fixed reference). `value` is
   `^[0-9]{14,15}$`, unique per specification. The optional ICCID is the `resourceCharacteristic`
   `{"@type": "StringCharacteristic", "name": "iccid", "valueType": "string", "value": "89..."}`
   (`@type` is required by the vendored TMF639 schema), `^89[0-9]{16,18}$`, unique over IMSI

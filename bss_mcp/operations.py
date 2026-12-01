@@ -84,6 +84,7 @@ EXCLUDED = {
     ("PUT", "/internal/v1/logging"),
     ("GET", "/internal/v1/service/log-level"),
     ("POST", "/internal/v1/number/pool"),
+    ("GET", "/internal/v1/resourceSpecification/{specification_id}"),
     ("GET", "/internal/v1/port"),
     ("GET", "/internal/v1/port/{port_id}"),
     ("POST", "/internal/v1/port/in"),
@@ -181,12 +182,13 @@ OPERATIONS: dict[str, Op] = {
     ),
     "get_resource": Op("One subscriber number with dated allocation state.", query=FIELDS),
     "create_resource": Op(
-        "Create a canonical E.164 number (digits only); built-in msisdn specification.",
+        "Create an MSISDN (canonical E.164 digits) or an IMSI. Name and value may be omitted."
+        " An optional href must match the canonical link for the supplied UUID.",
         body=ResourceCreate,
     ),
     "patch_resource": Op(
-        "Edit descriptions or lock/unlock a number. Value and specification are immutable;"
-        " locking preserves assignments.",
+        "Edit descriptions, lock/unlock, or supply a pending resource's first value."
+        " An existing value and the specification are fixed. Echo only the current id and href.",
         body=ResourcePatch,
     ),
     "delete_resource": Op(

@@ -102,7 +102,14 @@ def modify(api, account, product, *uids, day=None):
 def test_imsi_resource_crud_filter_and_iccid(api):
     msisdn = number(api)
     sim = made(api, iccid=ICCID)
-    assert sim["resourceSpecification"] == {"id": "imsi", "@type": "ResourceSpecificationRef"}
+    assert sim["resourceSpecification"] == {
+        "id": "imsi",
+        "href": "/internal/v1/resourceSpecification/imsi",
+        "name": "IMSI",
+        "version": "1.0",
+        "@type": "ResourceSpecificationRef",
+        "@referredType": "ResourceSpecification",
+    }
     assert sim["resourceCharacteristic"] == [
         {"@type": "StringCharacteristic", "name": "iccid", "valueType": "string", "value": ICCID}
     ]

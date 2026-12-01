@@ -64,6 +64,27 @@ function inventory() {
 }
 
 describe('number inventory', () => {
+  it('displays and opens a resource whose value is pending', async () => {
+    const pending = {
+      id: 'pending',
+      name: 'Pending import',
+      allocationStatus: 'unavailable',
+      administrativeState: 'unlocked',
+      usageState: 'idle',
+    };
+    stubFetch({
+      ...inventoryOf([stock, pending]),
+      [`GET ${PATHS.products}?realizingResource.id=pending&offset=0&limit=100`]: () =>
+        json([], { total: 0 }),
+    });
+    inventory();
+    expect(await screen.findByRole('button', { name: stock.value })).toBeTruthy();
+    fireEvent.click(await screen.findByRole('button', { name: 'Value pending' }));
+    const detail = screen.getByRole('dialog', { name: 'Pending import' });
+    expect(within(detail).getByText('unavailable')).toBeTruthy();
+    expect(await within(detail).findByRole('button', { name: 'Delete number' })).toBeTruthy();
+  });
+
   it('searches, creates an exact number, inspects assignment and locks', async () => {
     const { fetchMock } = stubFetch({
       ...inventoryOf([stock]),
