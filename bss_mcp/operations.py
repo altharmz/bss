@@ -714,12 +714,15 @@ OPERATIONS: dict[str, Op] = {
         " simType, place (E911), realizingResource (number), productRelationship (an add-on's"
         " plan), id (modify/delete)}, expectedActivationDate}]; at least one item names the"
         " billing account. Answer: qualificationResult and per item qualified or unqualified"
-        " with reasons. Nothing is reserved; the answer expires at the end of the day.",
+        " with reasons. Nothing is reserved; the answer expires at the end of the day."
+        " Without items the check is acknowledged and answers nothing until patched.",
         body=CheckCreate,
     ),
     "patch_qualification_check": Op(
-        "Change what describes a check (description, note, channel, relatedParty); its items"
-        " and answer are read-only.",
+        "Change what describes a check (description, note, channel, relatedParty), or ask it"
+        " again: new checkProductOfferingQualificationItem (replaced whole) or provide* flags"
+        " are answered as a create would be. Answer attributes (state, qualificationResult,"
+        " dates) are the server's: sent, they must equal the new answer.",
         body=CheckPatch,
     ),
     "delete_qualification_check": Op("Delete a stored eligibility check."),
@@ -737,12 +740,15 @@ OPERATIONS: dict[str, Op] = {
         " {id}, optional productCharacteristic imei, productRelationship (an add-on's plan)},"
         " optional productOffering {id}}. Each Active, sellable offering is checked as an add"
         " item; it is listed when only a missing input (number, SIM, address, a pack's plan)"
-        " stands against it - check it with those inputs before ordering.",
+        " stands against it - check it with those inputs before ordering. Without"
+        " searchCriteria the query is acknowledged and searches nothing until patched.",
         body=QueryCreate,
     ),
     "patch_qualification_query": Op(
-        "Change what describes a query (description, note, channel, relatedParty); its search"
-        " criteria and answer are read-only.",
+        "Change what describes a query (description, note, channel, relatedParty), or ask it"
+        " again: searchCriteria (merged into the criteria sent before) lists the offerings"
+        " anew. Answer attributes (state, qualifiedProductOfferingItem, dates) are the"
+        " server's: sent, they must equal the new answer.",
         body=QueryPatch,
     ),
     "delete_qualification_query": Op("Delete a stored offering query."),

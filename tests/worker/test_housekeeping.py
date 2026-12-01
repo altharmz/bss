@@ -206,11 +206,11 @@ def qualifications(conn) -> None:
         created = NOW - timedelta(days=days)
         conn.execute(
             "INSERT INTO product_offering_qualification (id, kind, billing_account_id, state,"
-            " qualification_result, qualification_date, created_at, expires_at, updated_at,"
-            " items, details) VALUES (%s, 'check', %s, 'done', 'qualified', %s, %s, %s, %s,"
-            " '[]', jsonb_build_object('description', %s::text))",
-            (uuid4(), uuid4(), created.date(), created, created + timedelta(hours=1), created,
-             name),
+            " qualification_result, qualification_date, created_at, answered_at, expires_at,"
+            " updated_at, items, details) VALUES (%s, 'check', %s, 'done', 'qualified', %s, %s,"
+            " %s, %s, %s, '[]', jsonb_build_object('description', %s::text))",
+            (uuid4(), uuid4(), created.date(), created, created, created + timedelta(hours=1),
+             created, name),
         )  # fmt: skip
 
 

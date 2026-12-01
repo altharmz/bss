@@ -1,7 +1,8 @@
-"""Product offering qualifications (TMF679), stored as answered (migration 0092,
-docs/decisions/qualification.md). A row is written once by POST; PATCH changes only its
-details (what the client sent that has no behaviour); DELETE removes it, and so does the
-worker's housekeeping 30 days after its creation (app/repository/housekeeping.py)."""
+"""Product offering qualifications (TMF679), stored as answered (migrations 0092, 0102,
+docs/decisions/qualification.md). POST writes a row answered (`done`), or `acknowledged` when
+it has no question yet; a PATCH that sends the question answers it again (`update`); DELETE
+removes it, and so does the worker's housekeeping 30 days after its creation
+(app/repository/housekeeping.py)."""
 
 from datetime import date, datetime
 from typing import Any
@@ -37,9 +38,10 @@ def insert(
     *,
     uid: UUID | None,
     kind: str,
-    billing_account_id: UUID,
+    state: str,
+    billing_account_id: UUID | None,
     qualification_result: str | None,
-    qualification_date: date,
+    qualification_date: date | None,
     now: datetime,
     expires_at: datetime,
     items: list[dict[str, Any]],
@@ -49,18 +51,20 @@ def insert(
         conn,
         """
         INSERT INTO product_offering_qualification (id, kind, billing_account_id, state,
-            qualification_result, qualification_date, created_at, expires_at, updated_at,
-            items, details)
-        VALUES (%s, %s, %s, 'done', %s, %s, %s, %s, %s, %s, %s)
+            qualification_result, qualification_date, created_at, answered_at, expires_at,
+            updated_at, items, details)
+        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
         RETURNING *
         """,
         (
             uid or uuid4(),
             kind,
             billing_account_id,
+            state,
             qualification_result,
             qualification_date,
             now,
+            now if state == "done" else None,
             expires_at,
             now,
             _items(items),
@@ -86,6 +90,8 @@ def page(
 def update(conn: psycopg.Connection, uid: UUID, changes: dict[str, Any]) -> Row:
     if "details" in changes:
         changes = changes | {"details": jsonb(changes["details"])}
+    if "items" in changes:
+        changes = changes | {"items": _items(changes["items"])}
     return update_by_id(conn, TABLE, uid, changes)
 
 
