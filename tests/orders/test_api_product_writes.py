@@ -118,7 +118,9 @@ def test_post_validation(api, shop):
         api.post(PRODUCT, product_body(account, offering, status="terminated")).status_code == 422
     )
     assert api.post(PRODUCT, product_body(account, offering, colour="red")).status_code == 400
-    assert api.post(PRODUCT, {"productOffering": {"id": offering["id"]}}).status_code == 422
+    # without billingAccount it is an inventory-only product, never ordered (#547)
+    unordered = api.post(PRODUCT, {"productOffering": {"id": offering["id"]}})
+    assert unordered.status_code == 201 and "productOrderItem" not in unordered.json()
     missing = product_body({"id": apidata.NIL}, offering)
     assert api.post(PRODUCT, missing).status_code == 422
     past = product_body(account, offering, startDate=iso(midnight(date(2026, 10, 19))))

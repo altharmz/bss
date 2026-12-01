@@ -10,6 +10,10 @@ DELETE a delete order effective today. An order that would be rejected is a 409 
 its reasons, and nothing is stored. DELETE ends the product; it stays readable as
 billing history.
 
+A POST without billingAccount or productOffering records an inventory-only product
+(inventory_product, never billed) instead; the PATCH that supplies both places its add
+order (docs/decisions/tmf-api.md#inventory-only-products-2026-12-01-issue-547).
+
 A product's name (default: its offering's name at creation) and its descriptive
 attributes (`DOCUMENTS`: stored as sent, checked against the spec) are its own: they
 neither create nor end it, so PATCH changes them directly
@@ -161,6 +165,85 @@ def _with_paid_through(details: dict[str, Any], paid: date | None) -> dict[str, 
 
 
 def product_bodies(conn: psycopg.Connection, rows: list[Row], today: date) -> list[dict[str, Any]]:
+    """The bodies of a page of products and inventory-only products, in its order."""
+    inventory = [r for r in rows if products.is_inventory_only(r)]
+    if not inventory:
+        return _billable_bodies(conn, rows, today)
+    billable = [r for r in rows if not products.is_inventory_only(r)]
+    bodies = {
+        b["id"]: b
+        for b in (*_billable_bodies(conn, billable, today), *inventory_bodies(conn, inventory))
+    }
+    return [bodies[str(r["id"])] for r in rows]
+
+
+def inventory_bodies(conn: psycopg.Connection, rows: list[Row]) -> list[dict[str, Any]]:
+    """Inventory-only products (#547): what was recorded, with no order, price or
+    lifecycle (status is always created)."""
+    accounts = rows_by_id(
+        conn, "billing_account", [r["billing_account_id"] for r in rows if r["billing_account_id"]]
+    )
+    offerings = rows_by_id(
+        conn,
+        "product_offering",
+        [r["product_offering_id"] for r in rows if r["product_offering_id"]],
+    )
+    specifications = rows_by_id(
+        conn,
+        "product_specification",
+        [
+            o["product_specification_id"]
+            for o in offerings.values()
+            if o["product_specification_id"] is not None
+        ],
+    )
+    customers = rows_by_id(conn, "customer", [a["customer_id"] for a in accounts.values()])
+    bodies = []
+    for row in rows:
+        account = accounts.get(row["billing_account_id"])
+        offering = offerings.get(row["product_offering_id"])
+        specification = (
+            specifications.get(offering["product_specification_id"]) if offering else None
+        )
+        customer = customers[account["customer_id"]] if account else None
+        body = {
+            "id": str(row["id"]),
+            "href": product_href(row["id"]),
+            "name": row["name"],
+            "status": row["status"],
+            **row["details"],
+            "creationDate": utc(row["creation_date"]),
+            "startDate": from_billing_date(row["start_date"]) if row["start_date"] else None,
+            "terminationDate": from_billing_date(row["termination_date"])
+            if row["termination_date"]
+            else None,
+            "billingAccount": account_ref(account) if account else None,
+            "productOffering": offering_ref(offering) if offering else None,
+            "productSpecification": specification_ref(specification) if specification else None,
+            "relatedParty": None if customer is None else [_customer_party(customer)],
+            "@type": "Product",
+        }
+        bodies.append(without_nulls(body) | meta_body(row))
+    return bodies
+
+
+def _customer_party(customer: Row) -> dict[str, Any]:
+    return {
+        "role": "customer",
+        "@type": "RelatedPartyRefOrPartyRoleRef",
+        "partyOrPartyRole": ref(
+            "Customer",
+            f"/tmf-api/customer/v5/customer/{customer['id']}",
+            customer["id"],
+            customer["name"],
+            ref_type="PartyRoleRef",
+        ),
+    }
+
+
+def _billable_bodies(
+    conn: psycopg.Connection, rows: list[Row], today: date
+) -> list[dict[str, Any]]:
     """Load each relation once for the page; rendering never queries per product."""
     if not rows:
         return []
@@ -478,19 +561,7 @@ def _product_body(
             "productSpecification": None
             if specification is None
             else specification_ref(specification),
-            "relatedParty": [
-                {
-                    "role": "customer",
-                    "@type": "RelatedPartyRefOrPartyRoleRef",
-                    "partyOrPartyRole": ref(
-                        "Customer",
-                        f"/tmf-api/customer/v5/customer/{customer['id']}",
-                        customer["id"],
-                        customer["name"],
-                        ref_type="PartyRoleRef",
-                    ),
-                }
-            ],
+            "relatedParty": [_customer_party(customer)],
             "productOffering": offering_ref(offering),
             "productOrderItem": [
                 _related_order_item(items[item_id]) for item_id in item_ids if item_id
@@ -524,7 +595,8 @@ def list_products(request: Request, tx: Tx, clock: ClockDep) -> TmfJSONResponse:
 def get_product(product_id: str, request: Request, tx: Tx, clock: ClockDep) -> TmfJSONResponse:
     fields = listing.retrieve_fields(request, ATTRIBUTES)
     with tx() as conn:
-        row = products.get_product(conn, parse_id("product", product_id))
+        uid = parse_id("product", product_id)
+        row = products.get_product(conn, uid) or products.get_inventory_product(conn, uid)
         if row is None:
             raise not_found("product", product_id)
         body = product_body(conn, row, clock.today())
@@ -538,8 +610,9 @@ ProductDocuments = documents_model("ProductDocuments", API, DOCUMENTS)
 
 
 class ProductCreate(ProductDocuments):  # type: ignore[misc,valid-type]
-    billing_account: RatedBillingAccountRef
-    product_offering: OfferingRef
+    # either may be left out: the product is then inventory only (#547)
+    billing_account: RatedBillingAccountRef | None = None
+    product_offering: OfferingRef | None = None
     start_date: AwareDatetime | None = None
     termination_date: AwareDatetime | None = None
     name: str | None = Field(default=None, min_length=1)
@@ -636,21 +709,127 @@ def _check_offering_version(conn: psycopg.Connection, reference: OfferingRef) ->
         check_version(reference, offering, "productOffering")
 
 
+def _claim_product_id(conn: psycopg.Connection, uid: UUID | None) -> None:
+    """A client-chosen id is unique across products and inventory-only products (the
+    advisory lock of claim_id serializes both)."""
+    claim_id(conn, "product", uid)
+    if uid is not None and products.get_inventory_product(conn, uid) is not None:
+        raise conflict(f"id {uid} is already in use")
+
+
+def _check_references(
+    conn: psycopg.Connection,
+    account: RatedBillingAccountRef | None,
+    offering: OfferingRef | None,
+) -> Row | None:
+    """The references an inventory-only product records must exist (an order refuses
+    unknown ones the same way, 422); the offering, if any."""
+    if account is not None:
+        if parties.get_billing_account(conn, account.id) is None:
+            raise unprocessable(f"billingAccount {account.id} does not exist")
+        check_rated(conn, account)
+    if offering is None:
+        return None
+    row = catalog.get_product_offering(conn, offering.id)
+    if row is None:
+        raise unprocessable(f"productOffering {offering.id} does not exist")
+    check_version(offering, row, "productOffering")
+    return row
+
+
+def _check_inventory_numbers(conn: psycopg.Connection, documents: dict[str, Any]) -> None:
+    """Numbers are only ever attached by a product order: an inventory-only product may
+    not reference one (a bare reference no claim backs, #477)."""
+    if number_orders.number_rows(conn, documents.get("realizingResource")):
+        raise conflict(
+            "realizingResource: an inventory-only product takes no subscriber number or IMSI;"
+            " order the product with the number"
+        )
+
+
+def _order_product(
+    conn: psycopg.Connection,
+    *,
+    account_id: UUID,
+    offering_id: UUID,
+    chosen: products.NewProduct,
+    start: date | None,
+    ends: date | None,
+    now,
+    today,
+) -> Row:
+    """An add order for one product of the offering on the account, from `start` (today
+    if None), holding `chosen`'s documents (its productTerm chooses the commitment, as an
+    add item's itemTerm does), then, with `ends`, a delete order with that date. The new
+    product."""
+    documents = dict(chosen.details or {})
+    # served from the product's term (product_term), never stored as sent
+    chosen_terms = documents.pop("productTerm", None)
+    chosen = products.NewProduct(
+        id=chosen.id,
+        base_type=chosen.base_type,
+        schema_location=chosen.schema_location,
+        name=chosen.name,
+        details=documents,
+    )
+    # a line's place is its E911 address: the order checks and stores it
+    line_place = documents.get("place") if _is_line(conn, offering_id) else None
+    if line_place is not None:
+        if (why := e911.role_problem(line_place)) is not None:
+            raise bad_request(why)
+        found = e911.address_problems(line_place[0].get("place"), "place.0.place")
+        if found:
+            raise problems_error([(where, message, False) for where, message in found])
+    item_details: dict[str, Any] = {}
+    if line_place is not None:
+        item_details["product"] = {"place": line_place}
+    if chosen_terms:
+        item_details["itemTerm"] = [
+            {k: v for k, v in t.items() if k in ("name", "description", "duration")}
+            | {"@type": "OrderTerm"}
+            for t in chosen_terms
+        ]
+    offering = catalog.get_product_offering(conn, offering_id)
+    if offering is not None and (
+        why := bundle_document_problem(documents, bundles.is_bundle(offering["details"]))
+    ):
+        raise unprocessable(why)
+    item = ItemRequest(
+        "1",
+        "add",
+        product_offering_id=offering_id,
+        new_product=chosen,
+        details=item_details or None,
+    )
+    order = _place(
+        conn,
+        OrderRequest(billing_account_id=account_id, items=(item,), requested_start=start),
+        now=now,
+        today=today,
+    )
+    # a bundle's order also holds its members' items
+    placed = next(i for i in order["items"] if i["item_id"] == "1")
+    if ends is not None:
+        _end(conn, placed["product_id"], str(placed["product_id"]), ends, now=now, today=today)
+    product = products.get_product(conn, placed["product_id"])
+    assert product is not None
+    return product
+
+
 @router.post("/product")
 def create_product(body: JsonBody, request: Request, tx: Tx, clock: ClockDep) -> TmfJSONResponse:
-    """An add order for one product of the offering on the account, from startDate
-    (today if absent), named `name` (default: the offering's name) and holding the
-    documents sent. With terminationDate, a delete order with that date follows in the
-    same transaction: two ordinary orders, all or nothing."""
+    """With billingAccount and productOffering: an add order for one product of the
+    offering on the account, from startDate (today if absent), named `name` (default: the
+    offering's name) and holding the documents sent; with terminationDate, a delete order
+    with that date follows in the same transaction (two ordinary orders, all or nothing).
+    Without either: an inventory-only product, recorded with what was sent and never
+    billed until a PATCH supplies both (#547)."""
     fields = listing.retrieve_fields(request, ATTRIBUTES)
     check_type(body, "Product")
     uid = take_id(body)
     server_set = take_server_set(body, (*SERVER_SET, "status"))
     data, documents = parse_documented(ProductCreate, body, DOCUMENTS, API, "Product_FVO")
-    # productTerm chooses the commitment, as an add item's itemTerm does; served from the
-    # product's term (product_term), never stored as sent
-    chosen_terms = documents.pop("productTerm", None)
-    if chosen_terms is not None and len(chosen_terms) > 1:
+    if documents.get("productTerm") is not None and len(documents["productTerm"]) > 1:
         raise unprocessable("productTerm: a product takes at most one commitment term")
     now, today = clock.now(), clock.today()
     start = to_billing_date(data.start_date) if data.start_date else None
@@ -658,61 +837,149 @@ def create_product(body: JsonBody, request: Request, tx: Tx, clock: ClockDep) ->
     if ends is not None and ends <= (start or today):
         raise unprocessable("terminationDate must be after the product's start date")
     meta = meta_columns(data)
-    chosen = products.NewProduct(
-        id=uid,
-        base_type=meta.get("base_type"),
-        schema_location=meta.get("schema_location"),
-        name=data.name,
-        details={name: value for name, value in documents.items() if value is not None},
-    )
+    details = {name: value for name, value in documents.items() if value is not None}
     with tx() as conn:
-        # a line's place is its E911 address: the order checks and stores it
-        line_place = documents.get("place") if _is_line(conn, data.product_offering.id) else None
-        if line_place is not None:
-            if (why := e911.role_problem(line_place)) is not None:
-                raise bad_request(why)
-            found = e911.address_problems(line_place[0].get("place"), "place.0.place")
-            if found:
-                raise problems_error([(where, message, False) for where, message in found])
-        item_details: dict[str, Any] = {}
-        if line_place is not None:
-            item_details["product"] = {"place": line_place}
-        if chosen_terms:
-            item_details["itemTerm"] = [
-                {k: v for k, v in t.items() if k in ("name", "description", "duration")}
-                | {"@type": "OrderTerm"}
-                for t in chosen_terms
-            ]
-        offering = catalog.get_product_offering(conn, data.product_offering.id)
-        if offering is not None and (
-            why := bundle_document_problem(documents, bundles.is_bundle(offering["details"]))
-        ):
-            raise unprocessable(why)
-        item = ItemRequest(
-            "1",
-            "add",
-            product_offering_id=data.product_offering.id,
-            new_product=chosen,
-            details=item_details or None,
-        )
-        _check_offering_version(conn, data.product_offering)
-        check_rated(conn, data.billing_account)
-        claim_id(conn, "product", uid)
-        order = _place(
-            conn,
-            OrderRequest(
-                billing_account_id=data.billing_account.id, items=(item,), requested_start=start
-            ),
-            now=now,
-            today=today,
-        )
-        # a bundle's order also holds its members' items
-        placed = next(i for i in order["items"] if i["item_id"] == "1")
-        if ends is not None:
-            _end(conn, placed["product_id"], str(placed["product_id"]), ends, now=now, today=today)
-        new = product_body(conn, products.get_product(conn, placed["product_id"]), today)
+        if data.billing_account is not None and data.product_offering is not None:
+            _check_offering_version(conn, data.product_offering)
+            check_rated(conn, data.billing_account)
+            _claim_product_id(conn, uid)
+            row = _order_product(
+                conn,
+                account_id=data.billing_account.id,
+                offering_id=data.product_offering.id,
+                chosen=products.NewProduct(
+                    id=uid,
+                    base_type=meta.get("base_type"),
+                    schema_location=meta.get("schema_location"),
+                    name=data.name,
+                    details=details,
+                ),
+                start=start,
+                ends=ends,
+                now=now,
+                today=today,
+            )
+            new = product_body(conn, row, today)
+        else:
+            offering = _check_references(conn, data.billing_account, data.product_offering)
+            # without an offering only the derived relationships are checked here; the
+            # order that makes it billable checks isBundle against the offering
+            bundle = (
+                bundles.is_bundle(offering["details"])
+                if offering
+                else bool(details.get("isBundle"))
+            )
+            if why := bundle_document_problem(details, bundle):
+                raise unprocessable(why)
+            _check_inventory_numbers(conn, details)
+            _claim_product_id(conn, uid)
+            row = products.create_inventory_product(
+                conn,
+                id=uid,
+                creation_date=now,
+                billing_account_id=data.billing_account.id if data.billing_account else None,
+                product_offering_id=data.product_offering.id if data.product_offering else None,
+                start_date=start,
+                termination_date=ends,
+                name=data.name,
+                details=details,
+                base_type=meta.get("base_type"),
+                schema_location=meta.get("schema_location"),
+            )
+            new = product_body(conn, row, today)
+            emit.created(conn, API, "product", new, at=now)
         check_server_set(server_set, new)
     return created(listing.select_fields(new, fields))
+
+
+# A PATCH of an inventory-only product sets these directly (null removes them).
+INVENTORY_FIELDS = {
+    "name": "name",
+    "billing_account": "billing_account_id",
+    "product_offering": "product_offering_id",
+    "start_date": "start_date",
+    "termination_date": "termination_date",
+}
+
+
+def _patch_inventory(
+    conn: psycopg.Connection,
+    current: Row,
+    data: ProductPatch,
+    documents: dict[str, Any],
+    server_set: dict[str, Any],
+    *,
+    now,
+    today,
+) -> Row:
+    """Name, documents, dates and references change directly: it is not billed. Once
+    both references are known, the add order (with a delete order for terminationDate)
+    makes it a product with the same id and the inventory row is removed, in this
+    transaction: the order's rules and its ProductCreateEvent apply (#547)."""
+    sent = data.model_fields_set
+    if "status" in sent:
+        raise conflict(
+            "status: an inventory-only product has no lifecycle; supply billingAccount and"
+            " productOffering to order it"
+        )
+    before = product_body(conn, current, today)
+    if why := bundle_document_problem(
+        documents, bool(documents.get("isBundle", before.get("isBundle")))
+    ):
+        raise unprocessable(why)
+    if documents.get("productTerm") is not None and len(documents["productTerm"]) > 1:
+        raise unprocessable("productTerm: a product takes at most one commitment term")
+    check_server_set(server_set, before)
+    _check_inventory_numbers(conn, documents)
+    _check_references(
+        conn,
+        data.billing_account if "billing_account" in sent else None,
+        data.product_offering if "product_offering" in sent else None,
+    )
+    values: dict[str, Any] = {}
+    for name, column in INVENTORY_FIELDS.items():
+        if name not in sent:
+            continue
+        value = getattr(data, name)
+        if name in ("billing_account", "product_offering") and value is not None:
+            value = value.id
+        elif name in ("start_date", "termination_date") and value is not None:
+            value = to_billing_date(value)
+        values[column] = value
+    if documents:
+        values["details"] = merge_documents(current["details"], documents)
+    values |= meta_columns(data)
+    start = values.get("start_date", current["start_date"])
+    ends = values.get("termination_date", current["termination_date"])
+    if ends is not None and ends <= (start or today):
+        raise unprocessable("terminationDate must be after the product's start date")
+    account_id = values.get("billing_account_id", current["billing_account_id"])
+    offering_id = values.get("product_offering_id", current["product_offering_id"])
+    if account_id is None or offering_id is None:
+        old = emit.before(conn, API, "product", lambda: before)
+        row = (
+            products.update_inventory_product(conn, current["id"], **values) if values else current
+        )
+        emit.changed(conn, API, "product", old, product_body(conn, row, today), at=now)
+        return row
+    record = current | values
+    products.delete_inventory_product(conn, current["id"])
+    return _order_product(
+        conn,
+        account_id=account_id,
+        offering_id=offering_id,
+        chosen=products.NewProduct(
+            id=current["id"],
+            base_type=record["base_type"],
+            schema_location=record["schema_location"],
+            name=record["name"],
+            details=record["details"],
+        ),
+        start=start,
+        ends=ends,
+        now=now,
+        today=today,
+    )
 
 
 def _patch_problems(data: ProductPatch) -> None:
@@ -767,7 +1034,6 @@ def patch_product(
     check_type(body, "Product")
     server_set = take_server_set(body, SERVER_SET)
     data, documents = parse_documented(ProductPatch, body, DOCUMENTS, API, "Product_MVO")
-    _patch_problems(data)
     sent = data.model_fields_set
     if not sent and not server_set:
         raise bad_request("PATCH changes nothing")
@@ -776,7 +1042,14 @@ def patch_product(
         uid = parse_id("product", product_id)
         current = products.get_product(conn, uid)
         if current is None:
-            raise not_found("product", product_id)
+            inventory = products.get_inventory_product(conn, uid, lock=True)
+            if inventory is None:
+                raise not_found("product", product_id)
+            row = _patch_inventory(
+                conn, inventory, data, documents, server_set, now=now, today=today
+            )
+            return TmfJSONResponse(listing.select_fields(product_body(conn, row, today), fields))
+        _patch_problems(data)
         account = parties.get_billing_account(conn, current["billing_account_id"])
         if account["rating_type"] == "prepaid":
             billing.load_account(conn, account["id"])
@@ -844,12 +1117,13 @@ def delete_product(product_id: str, request: Request, tx: Tx, clock: ClockDep) -
     The product stays readable - it is billing history."""
     listing.no_query(request)
     with tx() as conn:
-        _end(
-            conn,
-            parse_id("product", product_id),
-            product_id,
-            None,
-            now=clock.now(),
-            today=clock.today(),
-        )
+        uid = parse_id("product", product_id)
+        inventory = products.get_inventory_product(conn, uid, lock=True)
+        if inventory is not None:
+            # nothing was ever billed: an inventory-only product is removed (#547)
+            body = product_body(conn, inventory, clock.today())
+            products.delete_inventory_product(conn, uid)
+            emit.deleted(conn, API, "product", body, at=clock.now())
+            return Response(status_code=204)
+        _end(conn, uid, product_id, None, now=clock.now(), today=clock.today())
     return Response(status_code=204)

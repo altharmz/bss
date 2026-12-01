@@ -32,6 +32,12 @@ Index: [README.md](README.md).
   as v4, so v4 there). Specs live in `spec/`, pinned by commit; see `spec/README.md`.
 - **Orders are the only way to create or terminate products.** `product.created_by_item_id`
   is NOT NULL; termination records `terminated_by_item_id`.
+- **Inventory-only products** (#547, migration `0099`): a TMF637 product recorded without a
+  billing account or an offering lives in `inventory_product`, never in `product`. Billing,
+  prepaid and provisioning read only `product`, so the boundary of billing eligibility is
+  the table: a row is chargeable once an add order created it. `inventory_product_incomplete`
+  forbids a row with both references; ids are unique across the two tables
+  ([tmf-api.md](tmf-api.md#inventory-only-products-2026-12-01-issue-547)).
 - **Only the billing run writes ABRs** (`applied_customer_billing_rate.billing_run_id` is
   NOT NULL).
 - **ABR rules are scoped by `charge_type`** (migration `0047`). `recurring` and `refund`

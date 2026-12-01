@@ -21,9 +21,6 @@
 
 # accepted deviations: gaps kept on purpose, each with its reason (docs/decisions/tmf-api.md,
 # "The last gaps"). The probe still finds them; the lock is exact.
-# POST /product: billing cannot charge a product without an account and an offering.
-TMF637 POST /product requires billingAccount
-TMF637 POST /product requires productOffering
 # TMF639: the built-in specification has no resource catalog URL, name or version.
 # Name/value are required;
 # href and PATCH id are managed by the server. See docs/decisions/prepaid.md (N3).

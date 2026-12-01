@@ -261,6 +261,7 @@ AREAS = {
     ),
     "inventory": (
         "product",
+        "inventory_product",
         "product_offering_change",
         "product_status_change",
         "product_term",
