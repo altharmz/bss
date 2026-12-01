@@ -11,6 +11,7 @@ from app.config import Settings, settings
 from app.integrations import tax as tax_package
 from app.integrations.tax import ChargeLine, TaxUnavailable, adapter
 from app.integrations.tax.stub import FAILING_ZIP
+from app.repository import billing
 from app.worker import loop
 from tests import apidata
 from tests.apidata import ACCOUNT, ORDER, service_address_contact
@@ -71,6 +72,32 @@ def test_a_purchase_gets_the_engine_taxes_and_the_total_is_net_plus_taxes(api, d
     body = api.get(f"/tmf-api/customerBillManagement/v5/appliedCustomerBillingRate/{abr_id}")
     assert body.status_code == 200
     assert body.json()["appliedTax"][0]["jurisdiction"] == "CA state"
+
+
+def test_each_tax_line_has_a_stable_id_and_an_href_into_its_rate(api, db_conn):
+    """#554: TMF678 appliedTax ids are derived from the rate and the line's position, so they
+    are distinct, the same on every read and need no write; the href is the rate's href with
+    the line's id as fragment. Totals, the stored lines and the bill snapshot are unchanged."""
+    _, acc, _ = buy(api, db_conn, CA)
+    tick(db_conn, api.clock.now())
+    ((abr_id, _, _, tax, stored, _),) = charges(db_conn)
+    url = f"/tmf-api/customerBillManagement/v5/appliedCustomerBillingRate/{abr_id}"
+    first = api.get(url).json()
+    snapshot = api.get(first["bill"]["href"]).json()["billDocument"]
+    again = api.get(url).json()
+    lines = first["appliedTax"]
+    ids = [line["id"] for line in lines]
+    assert len(lines) == 3 and len(set(ids)) == 3
+    assert ids == [billing.applied_tax_id(abr_id, i) for i in range(3)]
+    assert again["appliedTax"] == lines
+    for line in lines:
+        rate_href, fragment = line["href"].split("#")
+        assert rate_href == first["href"] and fragment == f"appliedTax/{line['id']}"
+        resolved = api.get(rate_href).json()["appliedTax"]
+        assert [x for x in resolved if x["id"] == line["id"]] == [line]
+    assert sum(D(str(line["taxAmount"]["value"])) for line in lines) == tax == D("1.82")
+    assert all("id" not in line for line in stored)  # nothing written: older rates get ids too
+    assert api.get(first["bill"]["href"]).json()["billDocument"] == snapshot
 
 
 def test_the_renewal_history_lists_the_engine_tax_lines(api, db_conn):

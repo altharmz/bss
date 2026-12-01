@@ -9,7 +9,7 @@ import weakref
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 from typing import Any
-from uuid import UUID
+from uuid import UUID, uuid5
 from zoneinfo import ZoneInfo
 
 import psycopg
@@ -605,6 +605,16 @@ def applied_taxes(row: Row) -> tuple[AppliedTax, ...]:
         )
         for t in row.get("applied_tax") or ()
     )
+
+
+APPLIED_TAX_NAMESPACE = UUID("3b7e2c91-6d4f-5a08-b1e5-7c9a2f4d8e63")
+
+
+def applied_tax_id(rate_id: UUID, position: int) -> str:
+    """A tax line's TMF678 id: derived from its rate and its 0-based position in the rate's
+    applied_tax array, which is written once with the rate and never changes, so the id is
+    the same on every read and for rates booked before ids were shown (#554)."""
+    return str(uuid5(APPLIED_TAX_NAMESPACE, f"{rate_id}:{position}"))
 
 
 def abr_total(row: Row) -> Decimal:

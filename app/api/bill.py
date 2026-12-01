@@ -303,10 +303,11 @@ def _rate_body(row: Row, account: Row, offering: Row) -> dict[str, Any]:
             f"; {multi_line.note(row['discount_amount'], row['currency'])}"
             f" (productOfferingPrice {row['discount_price_id']})"
         )
+    href = f"{BASE}/appliedCustomerBillingRate/{row['id']}"
     return without_nulls(
         {
             "id": str(row["id"]),
-            "href": f"{BASE}/appliedCustomerBillingRate/{row['id']}",
+            "href": href,
             "name": name,
             "description": description,
             "characteristic": [],  # billing sets none
@@ -316,13 +317,17 @@ def _rate_body(row: Row, account: Row, offering: Row) -> dict[str, Any]:
             "taxIncludedAmount": money(billing.abr_total(row), row["currency"]),
             "appliedTax": [
                 {
+                    # no TMF678 resource of its own: the href is the rate's, the fragment the
+                    # line's id (docs/decisions/taxes.md, "Tax line identity")
+                    "id": (tax_id := billing.applied_tax_id(row["id"], i)),
+                    "href": f"{href}#appliedTax/{tax_id}",
                     "taxCategory": t.category,
                     "taxRate": t.rate,
                     "taxAmount": money(t.amount, row["currency"]),
                     "@type": "AppliedBillingTaxRate",
                 }
                 | ({"jurisdiction": t.jurisdiction} if t.jurisdiction else {})
-                for t in billing.applied_taxes(row)
+                for i, t in enumerate(billing.applied_taxes(row))
             ],
             "periodCoverage": date_period(row["period"]),
             "isBilled": bill_id is not None,
