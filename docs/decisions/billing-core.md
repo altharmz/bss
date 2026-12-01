@@ -148,7 +148,8 @@ left to "what TMF recommends" by the human. Migration `0025`. Five lines removed
   `taxExemptionCertificate` stays a record (only the account's are "levied to the
   account").
 - **What carries tax.** ABR: `appliedTax[]` (`taxCategory`, `taxRate`, `taxAmount`,
-  `@type: AppliedBillingTaxRate`), `taxExcludedAmount` (the stored `amount`),
+  `@type: AppliedBillingTaxRate`; a derived `id` and `href` since #554, see
+  [taxes](taxes.md#tax-line-identity-issue-554-2026-12-01)), `taxExcludedAmount` (the stored `amount`),
   `taxIncludedAmount`. Stored as `applied_tax` jsonb + `tax_amount` (their sum). Bill:
   `amountDue` = `taxIncludedAmount` = the sum of its ABRs with tax (as written by the
   run or the on-demand bill), `taxExcludedAmount` = their nets, `taxItem[]` = their lines

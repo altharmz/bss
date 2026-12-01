@@ -39,7 +39,8 @@ def vat(rate, amount) -> dict:
 
 
 def without_type(lines: list[dict]) -> list[dict]:
-    return [{k: v for k, v in line.items() if k != "@type"} for line in lines]
+    """Tax lines without their type and their derived id and href (tested in test_tax_engine)."""
+    return [{k: v for k, v in line.items() if k not in ("@type", "id", "href")} for line in lines]
 
 
 @pytest.fixture
@@ -72,7 +73,13 @@ def test_a_charge_carries_its_tax_lines_and_the_bill_is_due_with_them(api, db_co
     [rate] = rates(api, account)
     assert rate["taxExcludedAmount"] == usd("300.00")
     assert rate["taxIncludedAmount"] == usd("360.00")
-    assert rate["appliedTax"] == [{**vat(20, "60.00"), "@type": "AppliedBillingTaxRate"}]
+    [line] = rate["appliedTax"]
+    assert line == {
+        "id": line["id"],
+        "href": f"{rate['href']}#appliedTax/{line['id']}",
+        **vat(20, "60.00"),
+        "@type": "AppliedBillingTaxRate",
+    }
     [b] = bills(api, account)
     assert (b["taxExcludedAmount"], b["taxIncludedAmount"], b["amountDue"]) == (
         usd("300.00"),
