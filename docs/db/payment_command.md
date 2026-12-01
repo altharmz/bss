@@ -31,6 +31,8 @@ Durable outbound charge to the payment gateway: sent and retried by the billing 
 | `sent_at` | `timestamp with time zone` | yes |  |  |
 | `confirmed_at` | `timestamp with time zone` | yes |  |  |
 | `renewal_command_id` | `uuid` | yes |  | For a renewal charge: the prepaid renewal command whose shortfall it covers. |
+| `topup_schedule_id` | `uuid` | yes |  | The TMF654 recurring instruction that authorized this installment. |
+| `topup_installment` | `integer` | yes |  | Ordinal within the schedule. Retries reuse this command and its gateway key. |
 
 ## Foreign keys
 
@@ -41,6 +43,7 @@ Durable outbound charge to the payment gateway: sent and retried by the billing 
 | `payment_method_id` | [`payment_method`](payment_method.md) (id) | `payment_command_payment_method_id_fkey` |
 | `renewal_command_id` | [`prepaid_command`](prepaid_command.md) (id) | `payment_command_renewal_command_id_fkey` |
 | `topup_id` | [`balance_action`](balance_action.md) (id) | `payment_command_topup_id_fkey` |
+| `topup_schedule_id` | [`prepaid_topup_schedule`](prepaid_topup_schedule.md) (action_id) | `payment_command_topup_schedule_id_fkey` |
 
 ## Constraints
 
@@ -51,10 +54,13 @@ Durable outbound charge to the payment gateway: sent and retried by the billing 
 | `payment_command_check` | check | `CHECK (((state = 'declined'::text) = (decline_reason IS NOT NULL)))` |
 | `payment_command_check1` | check | `CHECK (((state = 'confirmed'::text) = (confirmed_at IS NOT NULL)))` |
 | `payment_command_kind_check` | check | `CHECK ((kind = ANY (ARRAY['charge'::text, 'refund'::text])))` |
-| `payment_command_purpose_check` | check | `CHECK ((purpose = ANY (ARRAY['topup'::text, 'auto_topup'::text, 'renewal'::text])))` |
+| `payment_command_purpose_check` | check | `CHECK ((purpose = ANY (ARRAY['topup'::text, 'auto_topup'::text, 'renewal'::text, 'scheduled_topup'::text])))` |
 | `payment_command_request_check` | check | `CHECK ((jsonb_typeof(request) = 'object'::text))` |
+| `payment_command_schedule_fields` | check | `CHECK ( CASE     WHEN (purpose = 'scheduled_topup'::text) THEN (num_nonnulls(topup_schedule_id, topup_installment) = 2)     ELSE (num_nonnulls(topup_schedule_id, topup_installment) = 0) END)` |
 | `payment_command_state_check` | check | `CHECK ((state = ANY (ARRAY['pending'::text, 'sent'::text, 'confirmed'::text, 'declined'::text, 'exhausted'::text, 'cancelled'::text])))` |
+| `payment_command_topup_installment_check` | check | `CHECK ((topup_installment > 0))` |
 | `payment_command_pkey` | primary key | `PRIMARY KEY (id)` |
+| `payment_command_schedule_installment` | unique | `UNIQUE (topup_schedule_id, topup_installment)` |
 
 ## Indexes
 
@@ -71,3 +77,4 @@ Durable outbound charge to the payment gateway: sent and retried by the billing 
 | `payment_command_payment_method_id_idx` | `CREATE INDEX payment_command_payment_method_id_idx ON payment_command USING btree (payment_method_id)` | no |
 | `payment_command_pkey` | `CREATE UNIQUE INDEX payment_command_pkey ON payment_command USING btree (id)` | yes |
 | `payment_command_renewal_idx` | `CREATE INDEX payment_command_renewal_idx ON payment_command USING btree (renewal_command_id) WHERE (renewal_command_id IS NOT NULL)` | no |
+| `payment_command_schedule_installment` | `CREATE UNIQUE INDEX payment_command_schedule_installment ON payment_command USING btree (topup_schedule_id, topup_installment)` | yes |

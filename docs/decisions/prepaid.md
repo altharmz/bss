@@ -575,9 +575,36 @@ Closed accounts. `/topupBalance` stores a refusal on a Closed account (`failed`)
 direct payment to a Closed prepaid account is recorded as a completed top-up: a failed
 top-up cannot link a payment (0045), and the payment already happened.
 
-Gap ledger: automatic top-up, voucher and `relatedParty` are recorded as accepted
-deviations; the top-up endpoints leave `PENDING`. MCP: five tools (`*_topup_balance`),
-over HTTP without the idempotency header.
+P4d originally treated automatic top-up, voucher and `relatedParty` as accepted
+deviations. #550 adds voucher and scheduled top-ups. MCP exposes the top-up operations
+and can forward the idempotency key.
+
+### Voucher redemption and scheduled top-ups (issue #550)
+
+A trusted inventory process provisions `prepaid_voucher` with a randomly generated code,
+exact amount, currency and issue instant after receiving payment for the voucher. The code
+uses up to 128 URL-safe alphanumeric, dash or underscore characters. Provisioning uses the
+database inventory and has no TMF endpoint. An operator redeems it by sending `voucher`
+on a one-time monetary top-up with matching amount and currency. Unknown or mismatched
+vouchers return 422, and redeemed vouchers return 409. A voucher cannot be combined with
+a card or a schedule. The voucher row is locked until the TMF676 payment, the completed
+top-up and the voucher's redemption reference commit together. A billing account or
+reference refusal leaves the voucher available and excludes its code from the recorded
+failure and its event. A successful receipt and its history expose the redeemed code.
+Reversing the prepaid credit leaves the voucher consumed.
+
+`recurringPeriod` creates a saved-card instruction with status `created` and
+`isAutoTopup: true`. `numberOfPeriods` is an optional positive count including the
+first installment. When POST supplies `Idempotency-Key`, the journal retains the key for
+the schedule's lifetime and afterward. A repeat returns the original response, and the
+same key with changed terms returns 409. The instruction keeps the
+specified card, or the account's default at creation. Its own row carries no payment
+and never adds money to the ledger. The worker creates a linked top-up receipt and
+TMF676 payment for each successful installment. The receipt names the instruction as
+its parent in `balanceTopup`. Both surfaces expose the recurrence terms in
+`topupBalance` and `balanceActionHistory`. `PATCH` can cancel an active instruction
+without reversing existing receipts. Failed and canceled instructions are retained.
+See [payment processing and timing](payments.md#scheduled-tmf654-top-ups-issue-550).
 
 ## P4e: adjustments (2026-10-23)
 

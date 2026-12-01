@@ -87,7 +87,7 @@ def test_an_unspecified_method_is_not_implied_to_be_collected_money(api, db_conn
     [
         {"usageType": "voice"},
         {"isAutoTopup": True},
-        {"recurringPeriod": "monthly"},
+        {"recurringPeriod": "quarterly"},
         {"numberOfPeriods": 3},
         {"voucher": "ABC-123"},
         {"amount": {"amount": 0, "units": "USD"}},
@@ -350,10 +350,10 @@ def test_a_product_of_another_account_is_refused_not_rejected(api, db_conn):
     "name, value",
     [("voucher", "V-1"), ("numberOfPeriods", 2), ("recurringPeriod", "monthly")],
 )
-def test_patch_refuses_what_a_top_up_does_not_support(api, db_conn, name, value):
+def test_patch_cannot_add_payment_terms_to_an_existing_top_up(api, db_conn, name, value):
     _, acc = prepaid(api, db_conn)
     topup = post(api, acc, 10).json()
     response = api.patch(f"{TOPUP}/{topup['id']}", {"status": "completed", name: value})
-    assert response.status_code == 422, response.text
-    assert response.json()["message"] == f"{name} is not supported"
+    assert response.status_code == 409, response.text
+    assert response.json()["message"] == f"{name} cannot change once the top-up was accepted"
     assert api.get(f"{TOPUP}/{topup['id']}").json() == topup

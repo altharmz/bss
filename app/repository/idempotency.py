@@ -87,11 +87,24 @@ def store(
     response: dict[str, Any],
     location: str | None,
     now: datetime,
+    retained: bool = False,
 ) -> None:
     conn.execute(
         "INSERT INTO idempotency_key (operator, method, route, key, request_hash, status_code,"
-        " response, location, created_at) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)",
-        (operator, method, route, key, digest, status_code, jsonb(response), location, now),
+        " response, location, created_at, retained)"
+        " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
+        (
+            operator,
+            method,
+            route,
+            key,
+            digest,
+            status_code,
+            jsonb(response),
+            location,
+            now,
+            retained,
+        ),
     )
 
 

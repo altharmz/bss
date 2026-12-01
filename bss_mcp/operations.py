@@ -222,18 +222,20 @@ OPERATIONS: dict[str, Op] = {
     ),
     "get_topup_balance": Op("One top-up.", query=FIELDS),
     "create_topup_balance": Op(
-        "Record money received on a prepaid bucket: creates its done TMF676 payment in the same"
-        " transaction. Monetary only, exact cents in the bucket currency; a refusal (closed"
-        " account, number not the account's) is stored failed with 201.",
+        "Record money received or redeem an issued voucher on a prepaid bucket. To schedule"
+        " saved-card charges, give recurringPeriod with an optional numberOfPeriods."
+        " Supply idempotency_key when retrying. Each installment credits after confirmation.",
         body=TopupCreate,
         idempotent=True,
     ),
     "patch_topup_balance": Op(
-        "status cancelled reverses a completed top-up whose money is unspent and unheld (409"
-        " otherwise); reason and description may change; the rest must repeat as stored.",
+        "status cancelled stops an active schedule or reverses a completed receipt whose"
+        " money is unspent and unheld. Reason and description may change.",
         body=TopupPatch,
     ),
-    "delete_topup_balance": Op("Delete a failed top-up; a completed or cancelled one is history."),
+    "delete_topup_balance": Op(
+        "Delete a failed one-time top-up. Scheduled instructions are retained."
+    ),
     "list_adjust_balances": Op(
         "Balance adjustments (signed corrections), newest first; filter by status, bucket.id or"
         " partyAccount.id.",

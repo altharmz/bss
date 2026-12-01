@@ -20,6 +20,7 @@ Stored success response of a request carrying an Idempotency-Key, per operator, 
 | `location` | `text` | yes |  | Stored Location header, if the response had one. |
 | `created_at` | `timestamp with time zone` | no |  |  |
 | `tombstoned_at` | `timestamp with time zone` | yes |  | Set once when the created resource was deleted: the key then answers 409 and is never reused. |
+| `retained` | `boolean` | no | `false` | Keep keys for scheduled top-up instructions so even a late replay cannot start another schedule. |
 
 ## Constraints
 

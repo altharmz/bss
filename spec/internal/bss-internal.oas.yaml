@@ -3410,7 +3410,7 @@ components:
         id: {type: string, format: uuid, description: The idempotency key sent to the gateway.}
         href: {type: string}
         kind: {type: string, enum: [charge, refund]}
-        purpose: {type: string, enum: [topup, auto_topup, renewal]}
+        purpose: {type: string, enum: [topup, auto_topup, renewal, scheduled_topup]}
         state:
           description: Internal state, not a TMF enum.
           type: string

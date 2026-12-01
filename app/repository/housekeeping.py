@@ -16,7 +16,7 @@ from app.repository._sql import fetch_all, fetch_one
 # how long each table keeps its rows (the human's decision of 2026-11-09)
 RUN_OUTCOMES_DAYS = 90  # ok outcomes of completed runs; the counts stay on billing_run
 SESSION_GRACE = timedelta(days=1)  # past the absolute or the idle expiry
-IDEMPOTENCY_DAYS = 30  # a replay after that is a new request
+IDEMPOTENCY_DAYS = 30  # after that, a replay is new unless the key is retained
 DELIVERY_DAYS = 30  # finished event deliveries
 EVENT_DAYS = 90  # events no delivery refers to any more
 WORKER_REQUEST_DAYS = 90  # done requests
@@ -80,14 +80,13 @@ def delete_sessions(
 def delete_idempotency_keys(
     conn: psycopg.Connection, *, now: datetime, batch: int, **_: object
 ) -> int:
-    """Keys stored more than 30 days ago, tombstoned or not. The table's trigger refuses
-    every delete except inside a housekeeping transaction."""
+    """Unretained keys more than 30 days old, including tombstones."""
     conn.execute("SET LOCAL bss.housekeeping = 'on'")
     return _count(
         conn,
         "DELETE FROM idempotency_key WHERE (operator, method, route, key) IN"
         " (SELECT operator, method, route, key FROM idempotency_key"
-        "   WHERE created_at < %(cut)s ORDER BY created_at LIMIT %(batch)s)",
+        "   WHERE created_at < %(cut)s AND NOT retained ORDER BY created_at LIMIT %(batch)s)",
         {"cut": now - timedelta(days=IDEMPOTENCY_DAYS), "batch": batch},
     )
 

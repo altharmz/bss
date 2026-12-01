@@ -78,8 +78,9 @@ def get(
     conn: psycopg.Connection, action_id: UUID, *, lock: bool = False, kind: str | None = "topup"
 ) -> Row | None:
     """The action; of `kind`, or of any kind when `kind` is None (the history)."""
-    query = "SELECT * FROM balance_action WHERE id = %s AND (%s::text IS NULL OR kind = %s)"
-    return fetch_one(conn, query + (" FOR UPDATE" if lock else ""), (action_id, kind, kind))
+    kinds = ["topup", "topup_schedule"] if kind == "topup" else [kind] if kind else None
+    query = "SELECT * FROM balance_action WHERE id = %s AND (%s::text[] IS NULL OR kind = ANY(%s))"
+    return fetch_one(conn, query + (" FOR UPDATE" if lock else ""), (action_id, kinds, kinds))
 
 
 def page(
@@ -98,7 +99,9 @@ def page(
     if filters is None:
         return [], False
     conds, params = filters
-    if kind is not None:
+    if kind == "topup":
+        conds.insert(0, sql.SQL("kind IN ('topup', 'topup_schedule')"))
+    elif kind is not None:
         conds.insert(0, sql.SQL("kind = %s"))
         params.insert(0, kind)
     clause = sql.SQL(" WHERE ") + sql.SQL(" AND ").join(conds) if conds else sql.SQL("")
