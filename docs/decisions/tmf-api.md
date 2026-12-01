@@ -479,7 +479,8 @@ lines) and say so before going on.
   `productOffering.version`** checked like slice 6's reference versions.
 - **POST requires `billingAccount`, `productOffering`: kept as recorded deviations**
   (billing cannot charge a product without an account and an offering; the rule allows
-  exactly this). `tests/tmf-gaps.txt` gets a section `# accepted deviations` the probe
+  exactly this). **Superseded on 2026-12-01 (#547):** either may be left out, see
+  [Inventory-only products](#inventory-only-products-2026-12-01-issue-547). `tests/tmf-gaps.txt` gets a section `# accepted deviations` the probe
   output is compared with as well, holding these two lines with their reason; the lock
   stays exact.
 - **Suspension** (the human: "follow TMF recommendations"). TMF622 changes a product's
@@ -607,6 +608,43 @@ events.
   POST still stores rejected orders, as before). Reference problems are a 422.
 - Tests: `tests/orders/test_api_product_writes.py`. Negative proof: without the savepoint
   rollback a rejected add answers 500 instead of 409.
+
+### Inventory-only products (2026-12-01, issue #547)
+
+TMF637's `Product_FVO` leaves `billingAccount` and `productOffering` optional. The
+approved plan keeps "orders alone create products" and billing untouched by recording such
+a product apart from the billable ones.
+
+- **POST `/product` with both references** is unchanged: an add order (and a delete order
+  for `terminationDate`).
+- **POST with either or both left out** stores an `inventory_product` row (migration
+  `0099`), with no order. Supplied references must exist: an unknown account or offering,
+  a stale offering `version` or a wrong `ratingType` is a 422, as an order's are. Dates
+  are stored as sent (`terminationDate` after `startDate`, or after today when there is no
+  start); `status` is always `created` (another value sent is a 422); derived bundle
+  relationships and more than one `productTerm` are refused as for any product. A
+  client-chosen `id` is unique across both tables (409). ProductCreateEvent.
+- **Reads.** GET by id and the list serve both kinds, in creation order (the list's
+  `billingAccount.id` and `status` filters apply to both; `realizingResource.id` matches
+  products only). An inventory-only product has `creationDate` (the POST's clock),
+  `billingAccount`/`relatedParty` and `productOffering`/`productSpecification` when
+  known, and no `orderDate`, `productOrderItem` or `productPrice`.
+- **What enables billing.** A PATCH that leaves both references known places the
+  ordinary add order (its rules: a sellable offering, a start date that has not passed;
+  a rejection is a 409 and nothing changes) for a product with the same id, name,
+  documents, `@baseType`/`@schemaLocation` and `startDate` (today if none; a stored
+  `productTerm` chooses the commitment), then a delete order for a stored
+  `terminationDate`; the `inventory_product` row is deleted in the same transaction. The
+  add order emits the ProductCreateEvent of the billable product. From then on it is an
+  ordinary product.
+- **Other writes.** Before that, PATCH sets `name`, the documents, the dates and the
+  references directly (null removes them); `status` is a 409 (no lifecycle until
+  ordered). DELETE removes the row (nothing was ever billed; ProductDeleteEvent), so it is
+  a 404 afterwards. Orders cannot name an inventory-only product: it is not a product yet.
+- **Never billed, charged or provisioned:** billing, prepaid funding, the network steps,
+  the internal open-products view and the account card read `product` only.
+- Tests: `tests/orders/test_api_inventory_only_products.py`; the two `requires` lines left
+  `tests/tmf-gaps.txt`.
 
 ### Billing cycle specification writes (2026-10-17)
 

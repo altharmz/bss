@@ -331,6 +331,7 @@ items:
   - {id: api.tmf678.hub.create, area: api, stage: 5, method: POST, path: /tmf-api/customerBillManagement/v5/hub, title: "Subscribe to TMF678 events"}
   - {id: api.tmf678.hub.delete, area: api, stage: 5, method: DELETE, path: "/tmf-api/customerBillManagement/v5/hub/{hub_id}", title: "Unsubscribe from TMF678 events"}
   - {id: db.product, area: db, stage: 1, table: product, title: "Products (TMF637)"}
+  - {id: db.inventory_product, area: db, stage: 5, table: inventory_product, title: "Inventory-only TMF637 products (#547)"}
   - {id: db.product_offering_change, area: db, stage: 5, table: product_offering_change, title: "Offering changes (TMF622 modify items)"}
   - {id: db.product_term, area: db, stage: 5, table: product_term, title: "Commitment terms (TMF637 productTerm): the term an add item took, its committed days and penalty price"}
   - {id: db.product_status_change, area: db, stage: 5, table: product_status_change, title: "Suspensions and resumptions (TMF622 modify items with product.status)"}

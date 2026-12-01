@@ -9,7 +9,7 @@ from uuid import UUID
 import psycopg
 from psycopg import sql
 
-from app.repository._sql import Row, fetch_all, fetch_one, jsonb, returning, select_page
+from app.repository._sql import Row, conditions, fetch_all, fetch_one, jsonb, returning
 
 
 @dataclass(frozen=True)
@@ -217,7 +217,7 @@ def list_products(
     where = dict(where)
     number_id = where.pop("realizingResource.id", None)
     if number_id is None:
-        return select_page(conn, "product", where=where, offset=offset, limit=limit)
+        return _page_with_inventory(conn, where=where, offset=offset, limit=limit)
     conditions = [
         sql.SQL(
             """EXISTS (SELECT 1 FROM number_assignment a WHERE a.product_id = product.id
@@ -750,3 +750,117 @@ def terms_of(conn: psycopg.Connection, product_ids: list[UUID]) -> dict[UUID, Ro
         conn, "SELECT * FROM product_term WHERE product_id = ANY(%s)", (list(product_ids),)
     )
     return {row["product_id"]: row for row in rows}
+
+
+# --- inventory-only products (#547): recorded without an account or an offering; billing,
+# prepaid and provisioning never read inventory_product ---
+
+INVENTORY_COLUMNS = (
+    "id",
+    "creation_date",
+    "billing_account_id",
+    "product_offering_id",
+    "start_date",
+    "termination_date",
+    "name",
+    "details",
+    "base_type",
+    "schema_location",
+)
+
+
+def is_inventory_only(row: Row) -> bool:
+    """A row of inventory_product (only it has creation_date), not a billable product."""
+    return "creation_date" in row
+
+
+def create_inventory_product(conn: psycopg.Connection, **values: Any) -> Row:
+    """`values`: INVENTORY_COLUMNS (id None: generated)."""
+    columns = {name: values.get(name) for name in INVENTORY_COLUMNS}
+    columns["details"] = jsonb(columns["details"] or {})
+    return returning(
+        conn,
+        sql.SQL("INSERT INTO inventory_product ({}) VALUES ({}) RETURNING *").format(
+            sql.SQL(", ").join(map(sql.Identifier, columns)),
+            sql.SQL(", ").join(
+                sql.SQL("COALESCE(%s::uuid, gen_random_uuid())")
+                if name == "id"
+                else sql.Placeholder()
+                for name in columns
+            ),
+        ),
+        tuple(columns.values()),
+    )
+
+
+def get_inventory_product(
+    conn: psycopg.Connection, product_id: UUID, *, lock: bool = False
+) -> Row | None:
+    query = "SELECT * FROM inventory_product WHERE id = %s"
+    if lock:
+        query = "SELECT * FROM inventory_product WHERE id = %s FOR UPDATE"
+    return fetch_one(conn, query, (product_id,))
+
+
+def update_inventory_product(conn: psycopg.Connection, product_id: UUID, **values: Any) -> Row:
+    """Change the given INVENTORY_COLUMNS (never id or creation_date)."""
+    if "details" in values:
+        values["details"] = jsonb(values["details"] or {})
+    return returning(
+        conn,
+        sql.SQL("UPDATE inventory_product SET {} WHERE id = %s RETURNING *").format(
+            sql.SQL(", ").join(sql.SQL("{} = %s").format(sql.Identifier(name)) for name in values)
+        ),
+        (*values.values(), product_id),
+    )
+
+
+def delete_inventory_product(conn: psycopg.Connection, product_id: UUID) -> None:
+    conn.execute("DELETE FROM inventory_product WHERE id = %s", (product_id,))
+
+
+def _page_with_inventory(
+    conn: psycopg.Connection, *, where: dict[str, Any], offset: int, limit: int
+) -> tuple[list[Row], bool]:
+    """One page of products and inventory-only products together, in creation order (both
+    tables carry billing_account_id and status, the filters TMF637 lists offer)."""
+    filters = conditions(conn, "product", where)
+    if filters is None:
+        return [], False
+    conds, params = filters
+    clause = sql.SQL(" WHERE ") + sql.SQL(" AND ").join(conds) if conds else sql.SQL("")
+    # one query for the page and its products (a list costs what it did before #547); the
+    # inventory-only rows of the page, if any, are read by a second one
+    page = fetch_all(
+        conn,
+        sql.SQL("WITH page AS (SELECT id, created_at, false AS inventory FROM product")
+        + clause
+        + sql.SQL(" UNION ALL SELECT id, created_at, true FROM inventory_product")
+        + clause
+        + sql.SQL(
+            " ORDER BY created_at, id OFFSET %s LIMIT %s)"
+            " SELECT page.id AS page_id, page.inventory AS page_inventory, product.*"
+            " FROM page LEFT JOIN product ON NOT page.inventory AND product.id = page.id"
+            " ORDER BY page.created_at, page.id"
+        ),
+        [*params, *params, offset, limit + 1],
+    )
+    more = len(page) > limit
+    page = page[:limit]
+    inventory_ids = [p["page_id"] for p in page if p["page_inventory"]]
+    inventory = (
+        {
+            row["id"]: row
+            for row in fetch_all(
+                conn, "SELECT * FROM inventory_product WHERE id = ANY(%s)", (inventory_ids,)
+            )
+        }
+        if inventory_ids
+        else {}
+    )
+    return [
+        inventory[p["page_id"]]
+        if p["page_inventory"]
+        else {k: v for k, v in p.items() if k not in ("page_id", "page_inventory")}
+        for p in page
+    ], more

@@ -2,7 +2,7 @@
 
 # Database reference
 
-PostgreSQL schema at Alembic head **0098**, read from `pg_catalog` of a throwaway database migrated to head (`tests/docs_collect.py`). Descriptions are the tables' and columns' `COMMENT`s (migration `alembic/versions/0005_schema_comments.py`). Migrations live in [`alembic/versions/`](../../alembic/versions/); the schema rules behind them are explained in [domain.md](../domain.md).
+PostgreSQL schema at Alembic head **0099**, read from `pg_catalog` of a throwaway database migrated to head (`tests/docs_collect.py`). Descriptions are the tables' and columns' `COMMENT`s (migration `alembic/versions/0005_schema_comments.py`). Migrations live in [`alembic/versions/`](../../alembic/versions/); the schema rules behind them are explained in [domain.md](../domain.md).
 
 | Table | Area | Description |
 |---|---|---|
@@ -25,6 +25,7 @@ PostgreSQL schema at Alembic head **0098**, read from `pg_catalog` of a throwawa
 | [`cancel_product_order`](cancel_product_order.md) | ordering | TMF622 cancelProductOrder: done on insert (a refused one is not stored); one per order. |
 | [`product_offering_qualification`](product_offering_qualification.md) | ordering | A TMF679 product offering qualification as answered: a check (can this account get these offerings, with this device, number and address?) or a query (which offerings can it get?). Synchronous, a dry run of the order engine; deleted by housekeeping 30 days after creation. |
 | [`product`](product.md) | inventory | SID Product (TMF637 product): an instance of an offering on a billing account. Written only by orders; billable on start_date <= d < termination_date. |
+| [`inventory_product`](inventory_product.md) | inventory | TMF637 product recorded without a billing account or an offering (or both): inventory only. Billing, prepaid and provisioning never read it. Supplying the missing references places an add order that creates the product (same id) and deletes this row; ids are unique across product and inventory_product. |
 | [`product_offering_change`](product_offering_change.md) | inventory | TMF622 modify items: the product's offering from change_date on (billed prorated). The offering on day d is the latest change on or before d, else product.product_offering_id. |
 | [`product_status_change`](product_status_change.md) | inventory | TMF622 modify items with product.status: the product is suspended (or active again) from change_date on. Billing does not read it. |
 | [`product_term`](product_term.md) | inventory | A product's commitment (TMF637 productTerm), taken by its add item from the offering's productOfferingTerm. Immutable; ending the product before upper(commitment) charges the penalty price prorated by the committed days left. |
@@ -139,6 +140,7 @@ flowchart LR
   end
   subgraph area_inventory["Inventory (TMF637, TMF639)"]
     product[product]
+    inventory_product[inventory_product]
     product_offering_change[product_offering_change]
     product_status_change[product_status_change]
     product_term[product_term]
@@ -316,6 +318,8 @@ flowchart LR
   funding_source -->|"action_id"| balance_action
   funding_source -->|"billing_account_id"| billing_account
   funding_source -->|"consumption_id, billing_account_id"| funding_consumption
+  inventory_product -->|"billing_account_id"| billing_account
+  inventory_product -->|"product_offering_id"| product_offering
   line_lock -->|"product_id"| product
   network_command -->|"product_id"| product
   network_command -->|"product_order_id"| product_order
@@ -773,6 +777,21 @@ erDiagram
     boolean dunning_suspended
     uuid bundle_product_id FK
   }
+  inventory_product {
+    uuid id PK
+    timestamptz created_at
+    timestamptz updated_at
+    timestamptz creation_date
+    uuid billing_account_id FK
+    uuid product_offering_id FK
+    product_status_type status
+    date start_date
+    date termination_date
+    text name
+    jsonb details
+    text base_type
+    text schema_location
+  }
   product_offering_change {
     uuid id PK
     timestamptz created_at
@@ -912,6 +931,7 @@ erDiagram
   product_order {
     uuid id PK
   }
+  billing_account |o--o{ inventory_product : "billing_account_id"
   billing_account |o--o{ port_request : "billing_account_id"
   billing_account ||--o{ product : "billing_account_id"
   product |o--o{ port_request : "product_id"
@@ -924,6 +944,7 @@ erDiagram
   product ||--o{ product_offering_change : "product_id"
   product ||--o{ product_status_change : "product_id"
   product ||--o{ product_term : "product_id"
+  product_offering |o--o{ inventory_product : "product_offering_id"
   product_offering ||--o{ product : "product_offering_id"
   product_offering ||--o{ product_offering_change : "product_offering_id"
   product_offering_price |o--o{ product_term : "penalty_price_id"
@@ -2059,7 +2080,7 @@ TMF-derived enums are verbatim from `spec/` (camelCase included) and locked by `
 | `price_type` | `recurring`, `oneTime`, `discount`, `allowance`, `penalty`, `usage` | [`product_offering_price.price_type`](product_offering_price.md) |
 | `product_order_item_state_type` | `acknowledged`, `rejected`, `pending`, `held`, `inProgress`, `cancelled`, `completed`, `failed`, `partial`, `assessingCancellation`, `pendingCancellation` | [`product_order_item.state`](product_order_item.md) |
 | `product_order_state_type` | `acknowledged`, `rejected`, `pending`, `held`, `inProgress`, `cancelled`, `completed`, `failed`, `partial`, `assessingCancellation`, `pendingCancellation`, `draft`, `inProgress.accepted` | [`product_order.state`](product_order.md) |
-| `product_status_type` | `created`, `pendingActive`, `cancelled`, `active`, `pendingTerminate`, `terminated`, `suspended`, `aborted` | [`product.status`](product.md), [`product_order_item.product_status`](product_order_item.md), [`product_status_change.status`](product_status_change.md) |
+| `product_status_type` | `created`, `pendingActive`, `cancelled`, `active`, `pendingTerminate`, `terminated`, `suspended`, `aborted` | [`inventory_product.status`](inventory_product.md), [`product.status`](product.md), [`product_order_item.product_status`](product_order_item.md), [`product_status_change.status`](product_status_change.md) |
 | `recurring_charge_period_type` | `monthly` | - |
 | `resource_administrative_state_type` | `locked`, `unlocked`, `shuttingDown` | [`subscriber_number.administrative_state`](subscriber_number.md) |
 | `trouble_ticket_status_type` | `acknowledged`, `rejected`, `pending`, `held`, `inProgress`, `cancelled`, `closed`, `resolved` | [`trouble_ticket.status`](trouble_ticket.md), [`trouble_ticket_status_change.status`](trouble_ticket_status_change.md) |
