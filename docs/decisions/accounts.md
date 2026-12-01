@@ -189,6 +189,18 @@ specification with another `paymentDueDateOffset` is stored; answering the store
 `alembic downgrade 0022` by hand (drops `details` on four tables and the billing
 account's `description`/`account_type`).
 
+## Balance validity (2026-12-01, #553)
+
+A billing account's `currentBalance` entry carries `validFor: {startDateTime: opened_at}`
+with no `endDateTime`. The figure is the running total of every ledger entry since the
+account opened (payments, ABRs, refunds, balance actions), so its period starts when the
+account opened, by the injected clock (`opened_at`, never the database's `created_at`), and
+stays open: it holds until the next entry, which nobody knows yet. Every account has
+`opened_at` (NOT NULL), so new and existing accounts get the same answer with no migration,
+and no read of the wall clock. The amount does not change. Financial accounts keep their
+entries without `validFor`: a sum over accounts opened at different times has no single
+start, and the spec does not require one there (no gap line).
+
 ## UI: financial account writes, linking and billing account delete (slice 16, 2026-10-25)
 
 Built as designed, frontend only;

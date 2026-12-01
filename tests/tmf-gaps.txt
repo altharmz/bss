@@ -23,8 +23,6 @@
 # a specific deduction, whose timestamps belong to the action. See prepaid.md (P4c).
 TMF654 GET /bucket/{id} missing confirmationDate
 TMF654 GET /bucket/{id} missing requestedDate
-# accountBalance: one current balance per currency - the balance now, with no period.
-TMF666 GET /billingAccount/{id} missing accountBalance.validFor
 # appliedTax: a tax line is embedded in its rate (Entity's id and href); probed since the
 # seed's prepaid accounts have a service address and are taxed (#321).
 TMF678 GET /appliedCustomerBillingRate/{id} missing appliedTax.href

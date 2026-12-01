@@ -27,6 +27,8 @@ current billing period is an open question for stage 3.
 
 The balance is the spec's own `accountBalance[]`: one read-only `currentBalance` entry,
 computed on every read. Positive = the customer is in credit (payments exceed charges).
+Its `validFor` starts at the account's `opened_at` and has no end: the figure is the running
+total of every ledger entry since the account opened, and it stands until the next one.
 
 `creditLimit` is the spec's own Money attribute, always in the account's currency.
 Informational only: nothing (ordering included) is ever refused because of it.
@@ -591,6 +593,7 @@ def _account_body(
                 "id": balance_id(row["currency"]),
                 "balanceType": BALANCE_TYPE,
                 "amount": money(balance.quantize(CENT), row["currency"]),
+                "validFor": {"startDateTime": utc(row["opened_at"])},
                 "@type": "AccountBalance",
             }
         ],
