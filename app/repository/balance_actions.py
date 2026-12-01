@@ -17,6 +17,43 @@ from app.repository import billing, funding
 from app.repository._sql import Row, conditions, fetch_all, fetch_one, jsonb, returning
 
 
+def action_accounts(conn: psycopg.Connection, account_ids: list[UUID]) -> dict[UUID, Row]:
+    """Accounts and their customers for a page of TMF654 projections."""
+    if not account_ids:
+        return {}
+    rows = fetch_all(
+        conn,
+        "SELECT a.id, a.name, a.state, a.description, a.customer_id, c.name AS customer_name"
+        " FROM billing_account a JOIN customer c ON c.id = a.customer_id WHERE a.id = ANY(%s)",
+        (account_ids,),
+    )
+    return {row["id"]: row for row in rows}
+
+
+def history_numbers(
+    conn: psycopg.Connection, references: set[tuple[UUID, UUID, datetime]], billing_tz: str
+) -> dict[tuple[UUID, UUID, datetime], Row]:
+    """Resolve each number only for the side that held its claim at the action's request."""
+    numbers, accounts, requested = zip(*references, strict=True) if references else ([], [], [])
+    rows = fetch_all(
+        conn,
+        """SELECT n.id, n.name, r.account_id, r.requested_at
+        FROM unnest(%s::uuid[], %s::uuid[], %s::timestamptz[])
+             AS r(number_id, account_id, requested_at)
+        JOIN subscriber_number n ON n.id = r.number_id
+        WHERE EXISTS (
+            SELECT 1 FROM number_assignment a JOIN product p ON p.id = a.product_id
+            WHERE a.subscriber_number_id = n.id AND p.billing_account_id = r.account_id
+              AND a.resource_specification_id = 'msisdn' AND NOT isempty(a.valid_for)
+              AND a.created_at <= r.requested_at
+              AND (a.cancelled_at IS NULL OR a.cancelled_at > r.requested_at)
+              AND (a.released_on IS NULL OR a.released_on > (r.requested_at AT TIME ZONE %s)::date)
+        )""",
+        (list(numbers), list(accounts), list(requested), billing_tz),
+    )
+    return {(r["id"], r["account_id"], r["requested_at"]): r for r in rows}
+
+
 def bucket(conn: psycopg.Connection, bucket_id: UUID) -> Row | None:
     """The bucket with its account's state; the account is not locked."""
     return fetch_one(

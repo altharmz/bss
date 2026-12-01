@@ -576,8 +576,9 @@ direct payment to a Closed prepaid account is recorded as a completed top-up: a 
 top-up cannot link a payment (0045), and the payment already happened.
 
 P4d originally treated automatic top-up, voucher and `relatedParty` as accepted
-deviations. #550 adds voucher and scheduled top-ups. MCP exposes the top-up operations
-and can forward the idempotency key.
+deviations. #550 adds voucher and scheduled top-ups. #551 derives `relatedParty` from
+the account's customer. MCP exposes the top-up operations and can forward the
+idempotency key.
 
 ### Voucher redemption and scheduled top-ups (issue #550)
 
@@ -630,7 +631,7 @@ one tombstones it.
 
 TMF654 AdjustBalance_Create skips `partyAccount`: the owner follows the bucket, and a sent
 `partyAccount` is a 400 (unknown attribute). `adjustType` is returned as `oneTime`; `recurring`
-is a 422. `relatedParty` is recorded as an accepted deviation. MCP: five tools
+is a 422. MCP: five tools
 (`*_adjust_balance`); the five endpoints leave the gap ledger's pending list. The topup module's
 reference check is shared (`topup.check_references`).
 
@@ -655,7 +656,7 @@ already spendable.
 
 A hold is limited to the spendable funds (the same plan a debit uses), positive, and in the
 bucket's currency. `amount` is required although the schema leaves it optional (accepted
-deviation, with `relatedParty`). Suspended accounts may hold; a Closed one is a stored
+deviation). Suspended accounts may hold; a Closed one is a stored
 refusal. Tests: `tests/prepaid/test_api_reserve.py`.
 
 ## P4a: balance action and source schema (2026-10-23)
@@ -1649,16 +1650,14 @@ changes the entry's status. Decisions the spec leaves open:
 
 - The entry id equals its action id; `href` names the history. `@type` is the action's
   subclass (`TopupBalance`...) with `@baseType: BalanceActionHistory`, so the kind is
-  readable without an extra attribute. The body is the action's own body, so every
-  attribute the action returns appears and nothing is invented.
+  readable without an extra attribute. The entry uses the action's body and enriches
+  its references as described below.
 - The one schema exception is unchanged: `receiverLogicalResource` (required by the schema)
   is given only by a transfer, which takes it in its request. The test client validates
   history entries with `contract.balance_history_errors(kind)`, status stays required.
 - Filters: `id`, `status`, `bucket.id`, `receiverBucket.id`, `partyAccount.id`; paging and
   `fields=` as elsewhere. Read-only: the spec defines no write.
-- The gap lock loses the two "endpoint absent" lines and `PENDING` is empty; the attribute
-  probe adds the vouchers/auto-top-up attributes and the nested echoes of client references
-  (channel, logicalResource href/name, bucket name) as accepted deviations.
+- The gap lock loses the two "endpoint absent" lines and `PENDING` is empty.
 
 Events: all twelve names were registered since P4c; P4i adds a test that sends eleven
 (Create, Failure and Cancel of top-up, adjustment and reservation; Create and Failure of
@@ -1673,6 +1672,21 @@ TMF676 refund, not a balance action, and so are not in the history (plan: "Cash 
 
 The MCP registry must name every operation, so P4i adds the read tools `list_history` and
 `get_history` (184 tools, 85 with read scope); the remaining prepaid tooling is P5b.
+
+### Action owners and history references (issue #551)
+
+Adjustments, holds, top-ups and transfers project the owning billing account's
+customer as the TMF654 `relatedParty` with role `customer`. On transfers it is
+the sender's customer. The receiver is represented separately by `receiverBucket`
+and `receiverLogicalResource`.
+
+History uses the same name as each monetary bucket. A logical-resource reference
+gets the TMF639 href and name when the recorded account on that side held the number
+claim at the request instant. Unresolved references retain their stored metadata.
+The history projection reads older bare IDs and singleton/list variants in the
+contract's reference shapes. Channel metadata comes from the stored reference.
+History pages batch the account and number lookups, and the history routes remain
+outside the self-care credential's scope.
 
 ## P5a: enable prepaid accounts (2026-10-23)
 

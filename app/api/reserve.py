@@ -20,7 +20,7 @@ from pydantic import model_validator
 
 from app.api import listing
 from app.api.account import account_href
-from app.api.balance import BASE, bucket_href, quantity
+from app.api.balance import BASE, bucket_href, customer_party, quantity
 from app.api.common import (
     check_server_set,
     check_type,
@@ -49,7 +49,7 @@ from app.billing.funding import InsufficientFunds
 from app.events import emit
 from app.repository import balance_actions as repo
 from app.repository import funding, idempotency, parties
-from app.repository._sql import Row, rows_by_id
+from app.repository._sql import Row
 
 API = "TMF654"
 RESOURCE = "reserveBalance"
@@ -63,6 +63,7 @@ ATTRIBUTES = (
     "usageType",
     "bucket",
     "partyAccount",
+    "relatedParty",
     "logicalResource",
     "product",
     "reason",
@@ -73,10 +74,7 @@ ATTRIBUTES = (
     *DOCUMENTS,
 )
 # What a PATCH may not change once the hold exists: sent, each must equal what is stored.
-IMMUTABLE = (
-    *(a for a in ATTRIBUTES if a not in ("reason", "description", "status")),
-    "relatedParty",
-)
+IMMUTABLE = tuple(a for a in ATTRIBUTES if a not in ("reason", "description", "status"))
 SERVER_SET = ("status", "requestedDate", "confirmationDate")
 PATCH_SERVER_SET = ("requestedDate", "confirmationDate")
 
@@ -134,7 +132,7 @@ def reserve_bodies(
     """The bodies of a whole page: its billing accounts are read once (#302), or come
     from the caller (the history, which reads them once for every kind)."""
     if accounts is None:
-        accounts = rows_by_id(conn, "billing_account", [r["billing_account_id"] for r in rows])
+        accounts = repo.action_accounts(conn, [r["billing_account_id"] for r in rows])
     return [_reserve_body(row, accounts[row["billing_account_id"]]) for row in rows]
 
 
@@ -153,6 +151,7 @@ def _reserve_body(row: Row, account: Row) -> dict:
         "description": row["description"],
         "requestedDate": utc(row["requested_at"]),
         "confirmationDate": utc(row["confirmed_at"]) if row["confirmed_at"] else None,
+        "relatedParty": customer_party(account["customer_id"], account["customer_name"]),
         "bucket": ref("Bucket", bucket_href(row["bucket_id"]), row["bucket_id"]),
         "partyAccount": ref(
             "BillingAccount",

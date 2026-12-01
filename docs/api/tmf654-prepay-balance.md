@@ -74,6 +74,12 @@ Schema names refer to `components/schemas` (or `definitions`) of [`spec/TMF654-P
 - POST/DELETE `/hub` subscribe to the twelve balance-action events (v4
   EventSubscription: no href, no `@type`). `balanceActionHistory` lists and retrieves balance
   actions, including scheduled instructions and linked installment receipts.
+- Adjustments, reservations, top-ups and transfers expose the owning account's customer
+  as `relatedParty` with role `customer`. Transfers use the sender's customer.
+- History includes the canonical monetary bucket name on each side and TMF639 names
+  and hrefs for numbers held by the corresponding account at the request instant.
+  Other number references retain their stored metadata, and the channel href comes
+  from the stored channel reference when present.
 
 Funded plan allowances appear as read-only data, voice and SMS buckets, with separate
 zones for passes. A shared data bucket lists the member products. Its remaining quantity

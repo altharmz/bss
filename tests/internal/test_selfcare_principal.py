@@ -55,6 +55,8 @@ def credential(monkeypatch):
         ("DELETE", f"{BASES['TMF639']}/hub/some-id"),
         ("GET", f"{apidata.CUSTOMER}/"),
         ("GET", f"{BASES['TMF678']}/customerBill/some-id/document.pdf"),
+        ("GET", f"{BASES['TMF654']}/balanceActionHistory"),
+        ("GET", f"{BASES['TMF654']}/balanceActionHistory/some-id"),
         ("POST", f"{BASES['TMF654']}/topupBalance"),
         ("POST", f"{BASES['TMF676']}/payment"),
         ("POST", f"{MONEY_API}/some-id/cardTopup/command-id/retry"),
