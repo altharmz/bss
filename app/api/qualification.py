@@ -12,20 +12,28 @@ housekeeping deletes a qualification 30 days after its creation.
 A check item is a TMF622 order item in TMF679 clothes: `action` (default add),
 `productOffering`, `product` (id, billingAccount, productCharacteristic imei/simType, place,
 realizingResource, productRelationship, status - exactly what an order item's product
-takes), `qualificationItemRelationship` and `expectedActivationDate` (the order's
-requestedStartDate: one for all items; default today). An item is `qualified` when the order
-engine names no reason against it nor against the order as a whole; each reason is an
-eligibilityResultReason {code, label}: the productOrderErrorMessage code and reason. No
-alternates are proposed (`provideAlternative` is kept as sent).
+takes), `qualificationItemRelationship`, `expectedActivationDate` (the order's
+requestedStartDate: one for all items; default today) and nested items
+(`CheckProductOfferingQualificationItem`: a bundle's members, the order's nested items). An
+item is `qualified` when the order engine names no reason against it nor against the order as
+a whole; each reason is an eligibilityResultReason {code, label}: the productOrderErrorMessage
+code and reason. A `category` adds one rule (the offering must be in it: `NOT_IN_CATEGORY`);
+`promotion` and `note` are kept as sent; `terminationError` is the server's (the reasons that
+only say an input is missing). With `provideAlternative`, an unqualified add item gets the
+offerings of its category that the same order would accept in its place.
 
 A query's searchCriteria names the billing account (`product.billingAccount`), optionally a
 device, an add-on pack's plan and the like (`product`) or one offering (`productOffering`).
-Each Active, sellable offering is qualified as an add item; it is listed when nothing but a
-missing input (a number, a SIM, an address, a pack's plan: `NEEDS_INPUT`) stands against it.
+Each Active, sellable offering (of `category`, when named) is qualified as an add item; it is
+listed when nothing but a missing input (a number, a SIM, an address, a pack's plan:
+`NEEDS_INPUT`) stands against it. A listed item carries the product, category and promotion it
+was qualified with, and relates to the items of its bundle (bundles / bundledBy).
 The engine checks prepaid funds only once nothing else stands against an order, so a plan that
 needs a number is listed whatever the balance; the check with the number answers fully.
 """
 
+from collections.abc import Iterator
+from dataclasses import dataclass, replace
 from datetime import datetime, time, timedelta
 from typing import Any, Literal
 from uuid import UUID
@@ -36,7 +44,7 @@ from pydantic import AwareDatetime, Field
 
 from app.api import listing
 from app.api.account import account_ref, check_rated
-from app.api.catalog import offering_ref
+from app.api.catalog import CategoryRef, category_ref, offering_ref
 from app.api.common import (
     ProductOfferingRef,
     RatedBillingAccountRef,
@@ -52,6 +60,7 @@ from app.api.common import (
     meta_columns,
     parse_documented,
     parse_id,
+    same,
     take_id,
     take_server_set,
     to_billing_date,
@@ -66,9 +75,10 @@ from app.api.ordering import ItemProduct, OrderItemIn, item_request
 from app.api.tmfjson import TmfJSONResponse
 from app.events import emit
 from app.events.types import BASES
+from app.ordering import bundles
 from app.ordering import qualification as engine
-from app.ordering.process import ItemRequest, OrderRefused, OrderRequest
-from app.repository import catalog, parties
+from app.ordering.process import ItemRequest, OrderRefused, OrderRequest, Problem
+from app.repository import catalog, classification, parties
 from app.repository import qualification as repo
 from app.repository._sql import Row
 
@@ -79,6 +89,7 @@ QUERY = "queryProductOfferingQualification"
 TYPES = {CHECK: "CheckProductOfferingQualification", QUERY: "QueryProductOfferingQualification"}
 KINDS = {CHECK: "check", QUERY: "query"}
 CHECK_ITEMS = "checkProductOfferingQualificationItem"
+NESTED = "CheckProductOfferingQualificationItem"  # an item's own items: TMF679 capitalizes it
 router = APIRouter(prefix=BASE)
 
 # what describes a qualification: stored as sent (details), changeable by PATCH
@@ -111,6 +122,10 @@ READ_ONLY = {
 }
 # a query qualifies at most this many offerings; a bigger catalog names one in searchCriteria
 MAX_CANDIDATES = 100
+# an unqualified item gets at most this many alternates (each one is a dry run of the order)
+MAX_ALTERNATES = 3
+# the reason a check item's offering is outside the category the item names
+NOT_IN_CATEGORY = "offeringNotInCategory"
 
 CheckDocuments = documents_model("CheckQualificationDocuments", API, DOCUMENTS)
 QueryDocuments = documents_model("QueryQualificationDocuments", API, DOCUMENTS)
@@ -128,6 +143,30 @@ class ItemRelationship(TmfModel):
     relationship_type: str = Field(min_length=1)
 
 
+class PromotionRef(TmfModel):
+    """TMF679 PromotionRef: a promotion of another system (BSS has no promotion catalog), kept
+    as sent."""
+
+    id: str = Field(min_length=1)
+    href: str | None = Field(default=None, min_length=1)
+    name: str | None = Field(default=None, min_length=1)
+    at_referred_type: Literal["Promotion"] | None = Field(default=None, alias="@referredType")
+
+
+class ItemNote(TmfModel):
+    id: str | None = Field(default=None, min_length=1)
+    author: str | None = Field(default=None, min_length=1)
+    date: AwareDatetime | None = None
+    text: str = Field(min_length=1)
+
+
+class TerminationErrorIn(TmfModel):
+    """The server's (`_termination_errors`): when sent, it must be what the server answers."""
+
+    id: str | None = None
+    value: str | None = None
+
+
 class CheckItemIn(TmfModel):
     id: str | None = Field(default=None, min_length=1)
     action: Literal["add", "modify", "delete", "noChange"] = "add"
@@ -135,6 +174,42 @@ class CheckItemIn(TmfModel):
     product: QualificationProduct | None = None
     qualification_item_relationship: list[ItemRelationship] | None = None
     expected_activation_date: AwareDatetime | None = None
+    category: CategoryRef | None = None
+    promotion: PromotionRef | None = None
+    note: list[ItemNote] | None = Field(default=None, min_length=1)
+    termination_error: list[TerminationErrorIn] | None = None
+    # a bundle's members: the order's nested items
+    check_product_offering_qualification_item: list["CheckItemIn"] | None = Field(
+        default=None, alias=NESTED, min_length=1
+    )
+
+
+CheckItemIn.model_rebuild()
+
+
+@dataclass(frozen=True)
+class FlatItem:
+    """A check item with its id (sent or numbered), its parent's and its path in the body."""
+
+    item: CheckItemIn
+    item_id: str
+    parent: str | None
+    path: str
+
+
+def _flatten(
+    items: list[CheckItemIn], parent: str | None = None, path: str = CHECK_ITEMS
+) -> Iterator[FlatItem]:
+    """Every item, nested ones after their parent (as the order engine lists them). An item
+    without an id is numbered: 1, 2, ... at the top, <parent>.1, <parent>.2, ... below."""
+    for index, item in enumerate(items):
+        number = str(index + 1)
+        item_id = item.id or (number if parent is None else f"{parent}.{number}")
+        where = f"{path}.{index}"
+        yield FlatItem(item, item_id, parent, where)
+        yield from _flatten(
+            item.check_product_offering_qualification_item or [], item_id, f"{where}.{NESTED}"
+        )
 
 
 class CheckCreate(CheckDocuments):  # type: ignore[misc,valid-type]
@@ -152,6 +227,10 @@ class SearchCriteria(TmfModel):
     id: str | None = Field(default=None, min_length=1)
     product_offering: ProductOfferingRef | None = None
     product: QualificationProduct
+    category: CategoryRef | None = None
+    promotion: PromotionRef | None = None
+    # the criteria are one item, so a relationship names no other item: kept as sent
+    qualification_item_relationship: list[ItemRelationship] | None = None
 
 
 class QueryCreate(QueryDocuments):  # type: ignore[misc,valid-type]
@@ -230,6 +309,8 @@ def _order_item(
     product: QualificationProduct | None,
     documents: dict[str, Any],
     path: str,
+    *,
+    parent: str | None = None,
 ) -> ItemRequest:
     """The order item a qualification item stands for, checked as POST productOrder checks
     one (the same 4xx for the same mistakes)."""
@@ -242,7 +323,7 @@ def _order_item(
         billing_account=None if product is None else product.billing_account,
         product_order_item=None,
     )
-    return item_request(order_item, None, documents, path)
+    return item_request(order_item, parent, documents, path)
 
 
 def _verdict(
@@ -273,38 +354,201 @@ def _start(items: list[CheckItemIn]) -> Any:
     return days.pop() if days else None
 
 
+def _relationships(relationships: list[ItemRelationship]) -> list[dict[str, Any]]:
+    return [
+        {
+            "id": r.id,
+            "relationshipType": r.relationship_type,
+            "@type": "ProductOfferingQualificationItemRelationship",
+        }
+        for r in relationships
+    ]
+
+
+def _promotion_body(promotion: PromotionRef) -> dict[str, Any]:
+    return promotion.model_dump(by_alias=True, exclude_none=True, mode="json") | {
+        "@type": "PromotionRef"
+    }
+
+
+def _category(conn: psycopg.Connection, reference: CategoryRef, where: str) -> Row:
+    category = classification.get(conn, "category", reference.id)
+    if category is None:
+        raise unprocessable(f"{where}.category: category {reference.id} does not exist")
+    return category
+
+
+def _termination_errors(reasons: list[Problem]) -> list[dict[str, Any]]:
+    """The reasons that only say an input is missing: the qualification could not finish
+    for the item ("incomplete information provided", as TMF679 puts it)."""
+    missing = [p for p in reasons if p.code in engine.NEEDS_INPUT]
+    return [
+        {"id": str(index), "value": p.reason, "@type": "TerminationError"}
+        for index, p in enumerate(missing, 1)
+    ]
+
+
 def _item_body(
     conn: psycopg.Connection,
-    item_id: str,
-    item: CheckItemIn,
-    reasons: list[Any],
+    flat: FlatItem,
+    reasons: list[Problem],
     *,
     with_reasons: bool,
+    alternates: list[UUID],
+    children: list[dict[str, Any]],
 ) -> dict[str, Any]:
-    body: dict[str, Any] = {"id": item_id, "action": item.action}
+    item = flat.item
+    body: dict[str, Any] = {"id": flat.item_id, "action": item.action}
     if item.product_offering is not None:
         body["productOffering"] = _offering_ref(conn, item.product_offering.id)
     if item.product is not None:
         body["product"] = _product_body(conn, item.product)
-    if item.qualification_item_relationship:
-        body["qualificationItemRelationship"] = [
-            {
-                "id": r.id,
-                "relationshipType": r.relationship_type,
-                "@type": "ProductOfferingQualificationItemRelationship",
-            }
-            for r in item.qualification_item_relationship
+    if item.category is not None:
+        body["category"] = category_ref(_category(conn, item.category, flat.path))
+    if item.promotion is not None:
+        body["promotion"] = _promotion_body(item.promotion)
+    if item.note:
+        body["note"] = [
+            n.model_dump(by_alias=True, exclude_none=True, mode="json")
+            | ({"date": utc(n.date)} if n.date else {})
+            | {"@type": "Note"}
+            for n in item.note
         ]
+    if item.qualification_item_relationship:
+        body["qualificationItemRelationship"] = _relationships(item.qualification_item_relationship)
     if item.expected_activation_date is not None:
         body["expectedActivationDate"] = utc(item.expected_activation_date)
     body["qualificationItemResult"] = "unqualified" if reasons else "qualified"
-    body["state"] = "done"
+    errors = _termination_errors(reasons)
+    # every reason only an input missing: the check could not finish for the item
+    body["state"] = "terminatedWithError" if reasons and len(errors) == len(reasons) else "done"
+    if errors:
+        body["terminationError"] = errors
     if reasons and with_reasons:
         body["eligibilityResultReason"] = [
             {"code": p.code, "label": p.reason, "@type": "EligibilityResultReason"} for p in reasons
         ]
+    if alternates:
+        body["alternateProductOfferingProposal"] = [
+            {
+                "id": str(index),
+                "alternateProductOffering": _offering_ref(conn, offering_id),
+                "@type": "AlternateProductOfferingProposal",
+            }
+            for index, offering_id in enumerate(alternates, 1)
+        ]
+    if children:
+        body[NESTED] = children
     body["@type"] = "CheckProductOfferingQualificationItem"
+    if item.termination_error is not None:
+        sent = [e.model_dump(by_alias=True, exclude_none=True) for e in item.termination_error]
+        if not same(sent, errors):
+            raise unprocessable(
+                f"{flat.path}.terminationError is set by the server: send its current value or"
+                " omit it"
+            )
     return body
+
+
+def _category_problems(conn: psycopg.Connection, flats: list[FlatItem]) -> list[Problem]:
+    """An item that names a category and an offering outside it: the one qualification
+    rule the order does not have (an order item names no category)."""
+    problems = []
+    for flat in flats:
+        item = flat.item
+        if item.category is None:
+            continue
+        category = _category(conn, item.category, flat.path)
+        if item.product_offering is not None and not repo.in_category(
+            conn, category["id"], item.product_offering.id
+        ):
+            offering = catalog.get_product_offering(conn, item.product_offering.id)
+            name = offering["name"] if offering else item.product_offering.id
+            problems.append(
+                Problem(
+                    flat.item_id,
+                    NOT_IN_CATEGORY,
+                    f"productOffering {name} is not in category {category['name']}",
+                )
+            )
+    return problems
+
+
+def _alternates(
+    conn: psycopg.Connection,
+    order: OrderRequest,
+    flat: FlatItem,
+    now: datetime,
+    today: Any,
+) -> list[UUID]:
+    """Offerings the same order would accept in place of an unqualified add item: the
+    Active, sellable offerings of the item's category (else of its offering's categories),
+    each placed in its stead by a dry run. A bundle or a member is never replaced (its
+    members would no longer match), nor anything but an add item."""
+    item = flat.item
+    if (
+        item.action != "add"
+        or item.product_offering is None
+        or flat.parent is not None
+        or item.check_product_offering_qualification_item
+    ):
+        return []
+    requested = item.product_offering.id
+    categories = [item.category.id] if item.category else repo.offering_categories(conn, requested)
+    if not categories:
+        return []  # the catalog says nothing about what could replace it
+    found: list[UUID] = []
+    for offering_id in repo.sellable_in_categories(conn, categories, MAX_CANDIDATES + 1):
+        if offering_id == requested:
+            continue
+        offering = catalog.get_product_offering(conn, offering_id)
+        if offering is None or bundles.is_bundle(offering["details"]):
+            continue
+        items = tuple(
+            replace(i, product_offering_id=offering_id) if i.item_id == flat.item_id else i
+            for i in order.items
+        )
+        if not _verdict(conn, replace(order, items=items), now, today).of(flat.item_id):
+            found.append(offering_id)
+            if len(found) == MAX_ALTERNATES:
+                break
+    return found
+
+
+def _bundle_relationships(
+    conn: psycopg.Connection, offerings: list[UUID]
+) -> dict[int, list[dict[str, Any]]]:
+    """A query's listed items (numbered from 1, as `offerings`) related as a bundle and its
+    members, where both are listed: the bundle `bundles` the member, the member is
+    `bundledBy` the bundle (TMF622's names for the order's nested items)."""
+    number = {offering_id: index for index, offering_id in enumerate(offerings, 1)}
+    related: dict[int, list[dict[str, Any]]] = {index: [] for index in number.values()}
+
+    def link(index: int, other: int, kind: str) -> None:
+        related[index].append(
+            {
+                "id": str(other),
+                "relationshipType": kind,
+                "@type": "ProductOfferingQualificationItemRelationship",
+            }
+        )
+
+    for offering_id, index in number.items():
+        offering = catalog.get_product_offering(conn, offering_id)
+        if offering is None or not bundles.is_bundle(offering["details"]):
+            continue
+        members, problem = bundles.members_of(conn, offering)
+        for member in [] if problem else members:
+            other = number.get(member.offering["id"])
+            if other is not None:
+                link(index, other, "bundles")
+                link(other, index, "bundledBy")
+    return related
+
+
+def _nest(flats: list[FlatItem], bodies: dict[str, dict[str, Any]], parent: str | None) -> list:
+    """The answered items in the body's shape: each one's items under it."""
+    return [bodies[f.item_id] for f in flats if f.parent == parent and f.item_id in bodies]
 
 
 def _details(data: TmfModel, documents: dict[str, Any], names: tuple[str, ...]) -> dict[str, Any]:
@@ -413,10 +657,13 @@ def create_qualification_check(
     server_set = take_server_set(body, SERVER_SET)
     data, documents = parse_documented(CheckCreate, body, DOCUMENTS, API, f"{TYPES[CHECK]}_FVO")
     items: list[CheckItemIn] = data.check_product_offering_qualification_item
-    ids = [item.id or str(index + 1) for index, item in enumerate(items)]
+    flats = list(_flatten(items))
+    ids = [flat.item_id for flat in flats]
     if len(set(ids)) != len(ids):
         raise unprocessable(f"{CHECK_ITEMS} ids must be unique within the qualification")
-    if not any(i.product and (i.product.billing_account or i.product.id) for i in items):
+    if not any(
+        f.item.product and (f.item.product.billing_account or f.item.product.id) for f in flats
+    ):
         raise unprocessable(
             "a qualification needs a billing account: product.billingAccount on an item, or"
             " the product of a modify, delete or noChange item"
@@ -425,44 +672,51 @@ def create_qualification_check(
         billing_account_id=None,
         items=tuple(
             _order_item(
-                item_id,
-                item.action,
-                item.product_offering,
-                item.product,
+                flat.item_id,
+                flat.item.action,
+                flat.item.product_offering,
+                flat.item.product,
                 {
                     "productOrderItemRelationship": [
                         {"id": r.id, "relationshipType": r.relationship_type}
-                        for r in item.qualification_item_relationship
+                        for r in flat.item.qualification_item_relationship
                     ]
                 }
-                if item.qualification_item_relationship
+                if flat.item.qualification_item_relationship
                 else {},
-                f"{CHECK_ITEMS}.{index}",
+                flat.path,
+                parent=flat.parent,
             )
-            for index, (item_id, item) in enumerate(zip(ids, items, strict=True))
+            for flat in flats
         ),
-        requested_start=_start(items),
+        requested_start=_start([f.item for f in flats]),
         assign_pool_numbers=True,
     )
     now, today = clock.now(), clock.today()
     with tx() as conn:
         claim_id(conn, repo.TABLE, uid)
-        for item in items:
-            check_rated(conn, item.product.billing_account if item.product else None)
+        for flat in flats:
+            check_rated(conn, flat.item.product.billing_account if flat.item.product else None)
         verdict = _verdict(conn, order, now, today)
-        answers = [
-            _item_body(
+        problems = (*verdict.problems, *_category_problems(conn, flats))
+        verdict = engine.Verdict(verdict.account_id, problems)
+        bodies: dict[str, dict[str, Any]] = {}
+        for flat in reversed(flats):  # children first: each body nests its own
+            reasons = verdict.of(flat.item_id)
+            answer = _item_body(
                 conn,
-                item_id,
-                item,
-                verdict.of(item_id),
+                flat,
+                reasons,
                 with_reasons=data.provide_result_reason is not False,
+                alternates=_alternates(conn, order, flat, now, today)
+                if reasons and data.provide_alternative
+                else [],
+                children=_nest(flats, bodies, flat.item_id),
             )
-            for item_id, item in zip(ids, items, strict=True)
-        ]
+            if not data.provide_only_available or not reasons:
+                bodies[flat.item_id] = answer
+        answers = _nest(flats, bodies, None)
         result = "qualified" if not verdict.problems else "unqualified"
-        if data.provide_only_available:
-            answers = [a for a in answers if a["qualificationItemResult"] == "qualified"]
         row = repo.insert(
             conn,
             uid=uid,
@@ -531,8 +785,19 @@ def create_qualification_query(
         check_rated(conn, account_ref_sent)
         if parties.get_billing_account(conn, account_ref_sent.id) is None:
             raise unprocessable(f"billingAccount {account_ref_sent.id} does not exist")
+        category = (
+            None
+            if criteria.category is None
+            else _category(conn, criteria.category, "searchCriteria")
+        )
         if criteria.product_offering is not None:
             candidates = [criteria.product_offering.id]
+            if category is not None and not repo.in_category(
+                conn, category["id"], criteria.product_offering.id
+            ):
+                candidates = []
+        elif category is not None:
+            candidates = repo.sellable_in_categories(conn, [category["id"]], MAX_CANDIDATES + 1)
         else:
             candidates = repo.sellable_offerings(conn, MAX_CANDIDATES + 1)
             if len(candidates) > MAX_CANDIDATES:
@@ -555,18 +820,31 @@ def create_qualification_query(
             )
             if all(p.code in engine.NEEDS_INPUT for p in verdict.problems):
                 qualified.append(offering_id)
+        product = _product_body(conn, criteria.product)
+        context: dict[str, Any] = {"product": product}
+        if category is not None:
+            context["category"] = category_ref(category)
+        if criteria.promotion is not None:
+            context["promotion"] = _promotion_body(criteria.promotion)
+        related = _bundle_relationships(conn, qualified)
         answers = [
             {
                 "id": str(index),
                 "productOffering": _offering_ref(conn, offering_id),
+                **context,
+                **({"qualificationItemRelationship": related[index]} if related[index] else {}),
                 "@type": "QueryProductOfferingQualificationItem",
             }
             for index, offering_id in enumerate(qualified, 1)
         ]
         search = criteria.model_dump(by_alias=True, exclude_none=True, mode="json")
-        search["product"] = _product_body(conn, criteria.product)
+        search |= context
         if criteria.product_offering is not None:
             search["productOffering"] = _offering_ref(conn, criteria.product_offering.id)
+        if criteria.qualification_item_relationship:
+            search["qualificationItemRelationship"] = _relationships(
+                criteria.qualification_item_relationship
+            )
         search["@type"] = "QueryProductOfferingQualificationItem"
         row = repo.insert(
             conn,

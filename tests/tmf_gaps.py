@@ -468,7 +468,10 @@ def _care(api: Any, cust: dict[str, Any], acc: dict[str, Any]) -> None:
 
 
 def _qualification(api: Any, acc: dict[str, Any]) -> None:
-    """A check of two related items of one offering and a query of it (TMF679 reads)."""
+    """TMF679 reads: a check of two related items of one offering, and one of an offering
+    not for sale (with its category's alternates), a bundle with its member nested and an
+    offering whose commitment term is missing (a termination error); a
+    query of one offering, and one of a category listing a bundle and its member."""
     (offering, *_) = api.get(f"{BASES['TMF620']}/productOffering?limit=1").json()
     product = {"@type": "Product", "billingAccount": {"id": acc["id"]}}
     item = {
@@ -491,15 +494,92 @@ def _qualification(api: Any, acc: dict[str, Any]) -> None:
             ],
         },
     )
+    # valid today, so that a query (which has no date) qualifies them: made before midnight
+    now, midnight = api.clock.now(), timeline.midnight(api.clock.today())
+    api.clock.set(midnight - timedelta(hours=1))
+    start = timeline.iso(midnight)
+    member = _versioned_offering(api, start=start)
+    bundle = _versioned_offering(
+        api,
+        start=start,
+        isBundle=True,
+        bundledProductOffering=[{"id": member["id"], "@type": "BundledProductOffering"}],
+    )
+    retired = _versioned_offering(api, start=start, isSellable=False)
+    terms = [
+        {
+            "name": f"{n} months",
+            "duration": {"amount": n, "units": "months"},
+            "@type": "ProductOfferingTerm",
+        }
+        for n in (12, 24)
+    ]
+    termed = _versioned_offering(api, start=start, productOfferingTerm=terms)  # termRequired
+    api.clock.set(now)
+    category = _created(
+        api,
+        f"{apidata.CATALOG}/category",
+        {
+            "@type": "Category",
+            "name": "Probe",
+            "lifecycleStatus": "Active",
+            "productOffering": [
+                {"id": o["id"], "@type": "ProductOfferingRef"} for o in (member, bundle, retired)
+            ],
+        },
+    )
+    promotion = {"id": "probe-promotion", "name": "Probe", "@type": "PromotionRef"}
     _created(
         api,
-        f"{BASES['TMF679']}/queryProductOfferingQualification",
+        f"{BASES['TMF679']}/checkProductOfferingQualification",
+        {
+            "description": "Probe alternates",
+            "provideAlternative": True,
+            "checkProductOfferingQualificationItem": [
+                {
+                    "id": "1",
+                    "productOffering": {"id": retired["id"]},
+                    "product": product,
+                    "category": {"id": category["id"]},
+                    "promotion": promotion,
+                    "note": [{"text": "Probe"}],
+                },
+                {
+                    "id": "2",
+                    "productOffering": {"id": bundle["id"]},
+                    "product": product,
+                    "CheckProductOfferingQualificationItem": [
+                        {"id": "2.1", "productOffering": {"id": member["id"]}}
+                    ],
+                },
+                {"id": "3", "productOffering": {"id": termed["id"]}, "product": product},
+            ],
+        },
+    )
+    query = f"{BASES['TMF679']}/queryProductOfferingQualification"
+    _created(
+        api,
+        query,
         {
             "description": "Probe query",
             "searchCriteria": {
                 "id": "1",
                 "productOffering": {"id": offering["id"]},
                 "product": product,
+            },
+        },
+    )
+    _created(
+        api,
+        query,
+        {
+            "description": "Probe category query",
+            "searchCriteria": {
+                "id": "1",
+                "product": product,
+                "category": {"id": category["id"]},
+                "promotion": promotion,
+                "qualificationItemRelationship": [{"id": "1", "relationshipType": "with"}],
             },
         },
     )
@@ -596,7 +676,7 @@ def _funded_allowance(api: Any, cust: dict[str, Any]) -> str:
     return acc["id"]
 
 
-def _versioned_offering(api: Any, *, start: str = apidata.START) -> dict[str, Any]:
+def _versioned_offering(api: Any, *, start: str = apidata.START, **extra: Any) -> dict[str, Any]:
     """An offering whose references carry what the seed's never do: versions, a target
     product schema, a price's unit of measure."""
     spec = _created(
@@ -638,6 +718,7 @@ def _versioned_offering(api: Any, *, start: str = apidata.START) -> dict[str, An
             "validFor": {"startDateTime": start},
             "productSpecification": {"id": spec["id"], "@type": "ProductSpecificationRef"},
             "productOfferingPrice": [{"id": price["id"], "@type": "ProductOfferingPriceRef"}],
+            **extra,
         },
     )
 

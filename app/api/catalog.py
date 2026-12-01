@@ -283,6 +283,13 @@ def offering_ref(offering: Row) -> dict[str, Any]:
     )  # fmt: skip
 
 
+def category_ref(category: Row) -> dict[str, Any]:
+    return versioned(
+        ref("Category", _href("category", category["id"]), category["id"], category["name"]),
+        category,
+    )
+
+
 def versioned(body: dict[str, Any], row: Row) -> dict[str, Any]:
     """A reference body with the referred entry's version, when it has one."""
     version = version_of(row)
@@ -1060,10 +1067,7 @@ def _offering_body(
                 )  # fmt: skip
                 for price in prices
             ],
-            "category": [
-                versioned(ref("Category", _href("category", c["id"]), c["id"], c["name"]), c)
-                for c in categories
-            ],
+            "category": [category_ref(c) for c in categories],
             "lastUpdate": utc(row["updated_at"]),
         }
     )

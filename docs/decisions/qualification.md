@@ -66,12 +66,57 @@ the order's `productOrderErrorMessage` rows and rolls the savepoint back. Each e
   All-or-nothing, as for orders: a qualified item next to an unqualified one would still be
   cancelled in that order.
 - **Flags.** `provideResultReason: false` leaves the reasons out. `provideOnlyAvailable: true`
-  answers only the qualified items. `provideAlternative` is kept as sent: we propose no
-  alternates, because the catalog has no rule for what replaces what.
+  answers only the qualified items (an unqualified item's nested items go with it).
+  `provideAlternative: true` proposes alternates ([below](#item-metadata-alternates-and-search-criteria-2026-12-01-issue-555)).
 
 A check for an add item that omits a required MSISDN checks the pool without reserving a
 number. The query continues to treat the number as an input. See
 [automatic pool assignment](numbers.md#automatic-pool-assignment-on-add-orders-issue-524).
+
+## Item metadata, alternates and search criteria (2026-12-01, issue #555)
+
+Decided under the standing delegation. Everything here is still the order's dry run: the
+alternates are more dry runs, and the one new rule (an item's category) adds a reason the
+order cannot have, since an order item names no category.
+
+- **Nested items** (`CheckProductOfferingQualificationItem`, capitalized as the spec has it)
+  are the order's nested items: a bundle's members. They are flattened in the order the
+  engine lists them, so a member gets the same reasons a nested order item gets
+  (`bundleOfferingNotIncluded`, ...). An item without an id is numbered `1`, `2`, ... at
+  the top and `<parent>.1`, ... below. Ids are unique across all levels. The answer nests
+  them as sent.
+- **`category`** (CategoryRef) must exist (422). An item whose offering is outside it, or
+  outside all of its subcategories, is unqualified with `offeringNotInCategory`.
+- **`promotion`** (PromotionRef) and **`note`** are kept as sent and answered. BSS has no
+  promotion catalog (TMF671 is not vendored), so a promotion names something in another
+  system. Its id is a string, not a UUID, and it does not change eligibility.
+- **`terminationError`** is the server's: one entry `{id, value}` per reason that only says
+  an input is missing (`NEEDS_INPUT`). The spec's own example is "unable to proceed because
+  incomplete information provided". An item whose every reason is such an input is in state
+  `terminatedWithError` (the check could not finish for it), and any other item is `done`.
+  The reasons stay in `eligibilityResultReason` as well. When a client sends it, it must equal
+  the answer, or the request is a 422 (as with `instantSyncQualification`).
+- **Alternates.** With `provideAlternative`, an unqualified top-level add item gets up to
+  three (`MAX_ALTERNATES`) `alternateProductOfferingProposal`s. These are Active, sellable
+  offerings of the item's `category`, or of its offering's own categories when it names none,
+  in name order. For each candidate, the same order is dry-run with the candidate in the
+  item's place, and the candidate is proposed when nothing then stands against that item or
+  the order. The category is the catalog's only statement of what is alike. An offering in no
+  category gets no alternates. Bundles, members and items with nested items are never
+  replaced or proposed, because their members would no longer match. No alternate date is
+  proposed. Cost: at most `MAX_CANDIDATES` dry runs per unqualified item, and only when asked.
+- **The query.** `searchCriteria.category` must exist and narrows the candidates to that
+  category's tree (a named `productOffering` outside it lists nothing). Each listed item
+  carries the context it was qualified in: `product` (the criteria's, with the account),
+  `category` and `promotion` (the criteria's, when sent). A listed item is related to the
+  other listed items of its bundle (`bundles` on the bundle, `bundledBy` on the member,
+  TMF622's names). Members are sellable by rule, so both appear unless the criteria narrow
+  them out. `searchCriteria.qualificationItemRelationship` is kept as sent: the criteria are
+  one item, so it can name no other.
+
+Tests: `tests/orders/test_qualification_items.py`. The gap probe seeds a check with
+alternates, a nested bundle and a termination error, and a category query that lists a
+bundle and its member (`tests/tmf_gaps.py::_qualification`).
 
 ## Add product (issue #527)
 
@@ -130,6 +175,5 @@ network check through the engine. Folding one into the other would make each wor
 
 ## Deviations (`tests/tmf-gaps.txt`)
 
-Read-only on PATCH: the answer and the question. Not taken on an item: category, promotion,
-note, terminationError, nested items. Never returned: alternates. A query item carries only
-its offering. A check needs its items and a query its searchCriteria.
+Read-only on PATCH: the answer and the question. A check needs its items and a query its
+searchCriteria. The item gaps were closed by #555.

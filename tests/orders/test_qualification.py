@@ -16,14 +16,22 @@ from app.ordering import qualification as engine
 from app.repository import funding
 from tests import apidata, timeline
 from tests.apidata import ORDER
+from tests.builders.orders.qualification import (
+    CHECK,
+    QUERY,
+    account_ref,
+    check,
+    check_item,
+    counts,
+    offered,
+    query,
+    reasons,
+    sellable,
+)
 from tests.builders.prepaid.prepaid_orders import shop
 from tests.builders.resources.api_resource_inventory import number
 from tests.builders.resources.number_orders import refs
 from tests.builders.tmf.events import stored, subscribe
-
-BASE = "/tmf-api/productOfferingQualification/v5"
-CHECK = f"{BASE}/checkProductOfferingQualification"
-QUERY = f"{BASE}/queryProductOfferingQualification"
 
 
 def _imei(tac: str) -> str:
@@ -33,56 +41,6 @@ def _imei(tac: str) -> str:
 
 
 INCOMPATIBLE = _imei("99000001")
-WRITTEN = (
-    "product_order",
-    "product",
-    "number_assignment",
-    "funding_hold",
-    "prepaid_command",
-    "network_command",
-    "event",
-)
-
-
-def sellable(api, **over):
-    """apidata.sellable_offering (valid from START on), then the clock on START: a price
-    cannot start in the past, an order cannot use an offering before it is valid."""
-    api.clock.set(timeline.NOW)
-    made = apidata.sellable_offering(api, **over)
-    api.clock.set(timeline.START + timedelta(hours=9))
-    return made
-
-
-def account_ref(acc):
-    return {"id": acc["id"], "@type": "BillingAccountRef"}
-
-
-def check_item(order_item, acc=None):
-    """A TMF622 order item as a TMF679 check item; `acc` names the billing account."""
-    item = {k: v for k, v in order_item.items() if k not in ("@type", "billingAccount")}
-    item["@type"] = "CheckProductOfferingQualificationItem"
-    if acc is not None:
-        item["product"] = {
-            "@type": "Product",
-            **item.get("product", {}),
-            "billingAccount": account_ref(acc),
-        }
-    return item
-
-
-def check(api, *items, status=201, **over):
-    body = {
-        "@type": "CheckProductOfferingQualification",
-        "checkProductOfferingQualificationItem": list(items),
-        **over,
-    }
-    response = api.post(CHECK, body)
-    assert response.status_code == status, response.text
-    return response.json()
-
-
-def reasons(item):
-    return [r["code"] for r in item.get("eligibilityResultReason", [])]
 
 
 def order_codes(order):
@@ -93,11 +51,6 @@ def check_codes(answer):
     return sorted(
         {code for item in answer["checkProductOfferingQualificationItem"] for code in reasons(item)}
     )
-
-
-def counts(conn):
-    conn.commit()
-    return {t: conn.execute(f"SELECT count(*) FROM {t}").fetchone()[0] for t in WRITTEN}  # noqa: S608
 
 
 def test_a_qualified_check_is_done_stored_and_changes_nothing(api, db_conn):
@@ -269,7 +222,8 @@ def test_the_flags_shape_the_answer_and_are_kept(api):
          "a qualification needs a billing account"),
         (lambda b: b.update(instantSyncQualification=False), 422, "set by the server"),
         (lambda b: b.update(zzProbe=1), 400, "zzProbe"),
-        (lambda b: b["checkProductOfferingQualificationItem"][0].update(note=[]), 400, "note"),
+        (lambda b: b["checkProductOfferingQualificationItem"][0].update(
+            note=[{"text": "x", "zz": 1}]), 400, "note.0.zz"),
         (lambda b: b["checkProductOfferingQualificationItem"].append(
             dict(b["checkProductOfferingQualificationItem"][0])), 422, "unique"),
     ],
@@ -326,24 +280,6 @@ def test_patch_changes_only_what_describes_it_and_delete_removes_it(api, db_conn
         "CheckProductOfferingQualificationAttributeValueChangeEvent",
         "CheckProductOfferingQualificationDeleteEvent",
     ]
-
-
-def query(api, acc, status=201, **criteria):
-    body = {
-        "@type": "QueryProductOfferingQualification",
-        "searchCriteria": {
-            "@type": "QueryProductOfferingQualificationItem",
-            "product": {"@type": "Product", "billingAccount": account_ref(acc)},
-            **criteria,
-        },
-    }
-    response = api.post(QUERY, body)
-    assert response.status_code == status, response.text
-    return response.json()
-
-
-def offered(answer):
-    return [i["productOffering"]["name"] for i in answer["qualifiedProductOfferingItem"]]
 
 
 def test_a_query_lists_the_offerings_the_account_can_get(api, db_conn):
