@@ -254,7 +254,7 @@ def test_items_are_one_order_with_one_start_date(api):
     assert response.status_code == 422 and "one date" in response.text
 
 
-def test_patch_changes_only_what_describes_it_and_delete_removes_it(api, db_conn):
+def test_patch_of_what_describes_it_keeps_the_answer_and_delete_removes_it(api, db_conn):
     offering = sellable(api)
     acc = apidata.account(api)
     subscribe(api, "TMF679")
@@ -267,9 +267,9 @@ def test_patch_changes_only_what_describes_it_and_delete_removes_it(api, db_conn
     assert patched.json()["description"] == "after"
     assert patched.json()["checkProductOfferingQualificationItem"] == answer[
         "checkProductOfferingQualificationItem"]  # fmt: skip
-    for name, value in (("qualificationResult", "unqualified"), ("provideResultReason", False)):
-        refused = api.patch(answer["href"], {name: value})
-        assert refused.status_code == 400 and "read-only" in refused.text
+    # the answer is the server's (#556: the question can change, test_qualification_lifecycle)
+    refused = api.patch(answer["href"], {"qualificationResult": "unqualified"})
+    assert refused.status_code == 422 and "set by the server" in refused.text
 
     assert api.delete(answer["href"]).status_code == 204
     assert api.get(answer["href"]).status_code == 404

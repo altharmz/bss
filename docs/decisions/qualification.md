@@ -149,21 +149,66 @@ terms; [catalog.md](catalog.md#commitment-terms-2026-11-28-issue-430)) (`NEEDS_I
 
 ## Sync only, storage and retention
 
-- **Sync only.** Every qualification is answered in the POST: `state` is `done` and
-  `instantSyncQualification` true (a false is a 422, "set by the server"). `StateChange`
-  events are never sent. Nothing in the engine is slow enough to need the asynchronous
-  form.
-- **Stored as answered** in `product_offering_qualification` (migration 0092), one table for
-  both kinds. The answer items are jsonb as answered; `details` holds what the client sent
-  that has no behaviour (description, channel, note, relatedParty,
-  requestedQualificationCompletionDate, the flags, a query's searchCriteria). PATCH changes
-  only what describes it. The question and the answer are read-only. DELETE removes it.
+- **Sync only.** Every question is answered in the request that asks it: `state` is `done`
+  and `instantSyncQualification` true (a false is a 422, "set by the server"). Nothing in
+  the engine is slow enough to need the asynchronous form. The one other state is
+  `acknowledged`, a qualification with no question yet ([below](#creation-without-a-question-and-patch-2026-12-01-issue-556)).
+- **Stored as answered** in `product_offering_qualification` (migrations 0092, 0102), one
+  table for both kinds. The answer items are jsonb as answered; `details` holds what the
+  client sent: description, channel, note, relatedParty,
+  requestedQualificationCompletionDate, the flags, the question as sent (`question`) and a
+  query's searchCriteria as answered. DELETE removes it.
 - **No foreign key on the billing account:** a qualification is short-lived, so it never
   blocks deleting an account created by mistake ([tmf-api.md](tmf-api.md#deleting-parties-customers-and-accounts-2026-10-17)).
 - **Expiry and retention.** `expirationDate` is the end of the qualification's day
   (BILLING_TZ), because prices, balances and free numbers move after it. A qualification is
   an answer, not a reservation. The worker's housekeeping deletes a row 30 days after
   creation (`app/repository/housekeeping.py`, [data-model.md](data-model.md#retention-2026-11-11-282)).
+
+## Creation without a question and PATCH (2026-12-01, issue #556)
+
+Decided under the standing delegation; the data-model change (migration 0102) was approved
+by the human. TMF679 requires neither a check's items nor a query's searchCriteria, and its
+`_MVO` lets a PATCH send the question, the flags and the answer.
+
+- **No question: `acknowledged`.** A check posted without items, or a query without
+  searchCriteria, is stored in state `acknowledged`: no account, no `qualificationResult`, no
+  items, no `effectiveQualificationDate` (nothing was answered). Nothing is qualified, and a
+  query without criteria searches nothing (no account to qualify for, and never every
+  offering for nobody). Its flags and documents are kept. `expirationDate` is the end of its
+  creation day, like any other, and housekeeping removes it after 30 days. *Why not a 422:*
+  the spec allows it, and a client can build the question in two steps (POST, then PATCH).
+  *Why not `done` with an empty answer:* "qualified" for no items would be an answer
+  nobody asked for.
+- **A PATCH that sends the question answers it again.** A check's items (replaced whole, a
+  merge patch's array) or provide* flags, or a query's searchCriteria (a merge patch of the
+  criteria sent before), are a new question. The same dry run as a POST answers it, with the
+  same 4xx for the same mistakes. The answer, account, result, items, `qualificationDate`,
+  `effectiveQualificationDate` and `expectedQualificationCompletionDate` (`answered_at`, the
+  time of this answer) and `expirationDate` (the end of this day) are replaced, and the
+  state is `done`. An acknowledged qualification so becomes `done`: a StateChange event,
+  together with the AttributeValueChange. The flags alone re-answer the stored question. The
+  question is stored as sent, not as answered, so an item hidden by `provideOnlyAvailable` is
+  asked about again when the flag is removed. Flags alone on an acknowledged check are
+  kept, with nothing to answer. A PATCH of only what describes it (description, ...) keeps
+  the answer and its dates.
+- **The question cannot be removed:** a null for the items or the searchCriteria is a 422.
+  Post a new qualification instead.
+- **The answer stays the server's.** `state`, `qualificationResult`, the three dates,
+  `instantSyncQualification`, a query's `qualifiedProductOfferingItem`, and an item's
+  `qualificationItemResult`, `state`, `eligibilityResultReason`,
+  `alternateProductOfferingProposal` and `terminationError` may be sent, as the `_MVO`
+  lists them. They must equal the answer the PATCH ends with, else the whole PATCH is a 422
+  ("set by the server") and nothing changes. So `{"state": "inProgress"}` is refused, and so
+  are items with a `qualificationResult` that contradicts their answer.
+- **Nothing else changes.** A re-answer is the same dry run, rolled back:
+  `tests/orders/test_qualification_lifecycle.py` checks that orders, products, number
+  claims, holds, prepaid and network commands, payments and balance actions are untouched,
+  and so is the account balance.
+- **Rows from before 0102** kept only their answer, which may have lost items to
+  `provideOnlyAvailable`. A PATCH that would re-answer their stored question (flags alone, a
+  criteria merge) is a 422 asking for a new qualification. New items, or what describes
+  them, are still taken. Such rows are gone within 30 days.
 
 ## The device check stays
 
@@ -175,5 +220,5 @@ network check through the engine. Folding one into the other would make each wor
 
 ## Deviations (`tests/tmf-gaps.txt`)
 
-Read-only on PATCH: the answer and the question. A check needs its items and a query its
-searchCriteria. The item gaps were closed by #555.
+None. The item gaps were closed by #555. The PATCH read-only and the POST `requires` lines
+were closed by #556.

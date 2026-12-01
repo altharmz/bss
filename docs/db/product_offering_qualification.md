@@ -12,31 +12,34 @@ A TMF679 product offering qualification as answered: a check (can this account g
 |---|---|---|---|---|
 | `id` | `uuid` | no |  |  |
 | `kind` | `text` | no |  | check (checkProductOfferingQualification) or query (queryProductOfferingQualification). |
-| `billing_account_id` | `uuid` | no |  | The billing account qualified (from the items or the search criteria). No foreign key: it never blocks deleting the account. |
-| `state` | `text` | no |  | TMF679 TaskStateType; always done: every qualification is answered synchronously. |
-| `qualification_result` | `text` | yes |  | A check: qualified when every item is, else unqualified. NULL for a query. |
-| `qualification_date` | `date` | no |  | The BILLING_TZ day the items were qualified for (an order placed that day). |
+| `billing_account_id` | `uuid` | yes |  | The billing account qualified (from the items or the search criteria); NULL while acknowledged. No foreign key: it never blocks deleting the account. |
+| `state` | `text` | no |  | TMF679 TaskStateType: acknowledged (posted without items or searchCriteria: nothing to answer yet) or done (answered synchronously). |
+| `qualification_result` | `text` | yes |  | An answered check: qualified when every item is, else unqualified. NULL for a query and while acknowledged. |
+| `qualification_date` | `date` | yes |  | The BILLING_TZ day the items were qualified for (an order placed that day); NULL while acknowledged. |
 | `created_at` | `timestamp with time zone` | no |  |  |
-| `expires_at` | `timestamp with time zone` | no |  | expirationDate: the end of the qualification day; prices, funds and numbers move after it. |
+| `expires_at` | `timestamp with time zone` | no |  | expirationDate: the end of the day of the answer (or of the creation, while acknowledged); prices, funds and numbers move after it. |
 | `updated_at` | `timestamp with time zone` | no |  |  |
-| `items` | `jsonb` | no |  | checkProductOfferingQualificationItem or qualifiedProductOfferingItem, as answered. |
-| `details` | `jsonb` | no | `'{}'::jsonb` | What the client sent that has no behaviour, as sent: description, channel, note, relatedParty, requestedQualificationCompletionDate, the provide* flags and a query's searchCriteria. |
+| `items` | `jsonb` | no |  | checkProductOfferingQualificationItem or qualifiedProductOfferingItem, as answered; empty while acknowledged. |
+| `details` | `jsonb` | no | `'{}'::jsonb` | What the client sent that has no behaviour, as sent: description, channel, note, relatedParty, requestedQualificationCompletionDate, the provide* flags, the question as sent (question: the items or the searchCriteria, which a PATCH answers again) and a query's searchCriteria as answered. |
 | `base_type` | `text` | yes |  |  |
 | `schema_location` | `text` | yes |  |  |
+| `answered_at` | `timestamp with time zone` | yes |  | When the current answer was given (effectiveQualificationDate): the POST, or the last PATCH that sent the question. NULL while acknowledged. |
 
 ## Constraints
 
 | Name | Kind | Definition |
 |---|---|---|
+| `product_offering_qualification_answer_check` | check | `CHECK ((num_nonnulls(billing_account_id, qualification_date, answered_at) = CASE state     WHEN 'done'::text THEN 3     ELSE 0 END))` |
 | `product_offering_qualification_base_type_check` | check | `CHECK ((base_type <> ''::text))` |
-| `product_offering_qualification_check` | check | `CHECK (((kind = 'check'::text) = (qualification_result IS NOT NULL)))` |
 | `product_offering_qualification_check1` | check | `CHECK ((expires_at > created_at))` |
 | `product_offering_qualification_details_check` | check | `CHECK ((jsonb_typeof(details) = 'object'::text))` |
 | `product_offering_qualification_items_check` | check | `CHECK ((jsonb_typeof(items) = 'array'::text))` |
 | `product_offering_qualification_kind_check` | check | `CHECK ((kind = ANY (ARRAY['check'::text, 'query'::text])))` |
 | `product_offering_qualification_qualification_result_check` | check | `CHECK ((qualification_result = ANY (ARRAY['qualified'::text, 'unqualified'::text])))` |
+| `product_offering_qualification_result_check` | check | `CHECK ((((kind = 'check'::text) AND (state = 'done'::text)) = (qualification_result IS NOT NULL)))` |
 | `product_offering_qualification_schema_location_check` | check | `CHECK ((schema_location <> ''::text))` |
-| `product_offering_qualification_state_check` | check | `CHECK ((state = 'done'::text))` |
+| `product_offering_qualification_state_check` | check | `CHECK ((state = ANY (ARRAY['acknowledged'::text, 'done'::text])))` |
+| `product_offering_qualification_unanswered_items_check` | check | `CHECK (((state = 'done'::text) OR (items = '[]'::jsonb)))` |
 | `product_offering_qualification_pkey` | primary key | `PRIMARY KEY (id)` |
 
 ## Indexes

@@ -45,6 +45,24 @@ def test_a_listed_test_file_and_other_paths_are_not_refused():
         hook_selection.check_read("frontend/src/api/bss.ts", "tests/test_other.py", ROOT)
 
 
+def test_reads_while_a_report_is_handled_are_not_the_tests(request):
+    """testmon opens the sources a test ran when its report comes in (#556): those reads
+    are the plugin's, so a DATA file among them is no read of the test's."""
+    (plugin,) = [
+        p
+        for p in request.config.pluginmanager.get_plugins()
+        if getattr(p, "_reader", [None])[0] == ME
+    ]
+    key = next(key for key in sorted(hook_selection.DATA) if not key.endswith("/"))
+    report = plugin.pytest_runtest_logreport(None)
+    next(report)  # the other plugins handle the report here
+    Path(key).read_bytes()
+    with pytest.raises(StopIteration):
+        report.send(None)
+    with pytest.raises(UnlistedDataRead):  # the test's own reads are checked again
+        Path(key).read_bytes()
+
+
 def test_a_read_of_what_runs_no_backend_test_is_refused():
     """A commit of only the harness, the docs, the UI or CI plans no backend test (#369),
     so no test may read such a path unless the map names the test for it."""

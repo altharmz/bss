@@ -143,6 +143,18 @@ def pytest_runtest_logfinish(nodeid, location) -> None:
     _reader[0] = None
 
 
+@pytest.hookimpl(wrapper=True)
+def pytest_runtest_logreport(report):
+    """A report is handled between logstart and logfinish, but its reads are the plugins',
+    not the test's: testmon opens the sources the test ran to fingerprint them (#556: a
+    DATA file it ran, scripts/ui_mcp_parity.py, was refused as a read of the test)."""
+    reader, _reader[0] = _reader[0], None
+    try:
+        return (yield)
+    finally:
+        _reader[0] = reader
+
+
 # --- the tests make test leaves out (#424, docs/decisions/harness.md) ---
 # `migration_history` and `slow` run in the hook when their paths change
 # (scripts/hook_selection.py, MARKED), in the nightly run and in make test-all. A test that
