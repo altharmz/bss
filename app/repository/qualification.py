@@ -103,3 +103,49 @@ def sellable_offerings(conn: psycopg.Connection, limit: int) -> list[UUID]:
         (limit,),
     )
     return [row["id"] for row in rows]
+
+
+# An offering is in a category when it is a member of it or of one of its subcategories:
+# `tree` is the category tree below (and including) each category of a uuid[].
+_IN_TREE = """
+    WITH RECURSIVE tree AS (
+        SELECT id FROM category WHERE id = ANY(%s)
+        UNION SELECT c.id FROM category c JOIN tree t ON c.parent_id = t.id
+    )
+    SELECT 1 FROM offering_category m JOIN tree t ON t.id = m.category_id
+    WHERE m.offering_id = %s LIMIT 1
+"""
+_SELLABLE_IN_TREE = """
+    WITH RECURSIVE tree AS (
+        SELECT id FROM category WHERE id = ANY(%s)
+        UNION SELECT c.id FROM category c JOIN tree t ON c.parent_id = t.id
+    )
+    SELECT o.id FROM product_offering o
+    WHERE o.is_sellable AND o.lifecycle_status = 'Active' AND EXISTS (
+        SELECT 1 FROM offering_category m JOIN tree t ON t.id = m.category_id
+        WHERE m.offering_id = o.id)
+    ORDER BY o.name, o.id LIMIT %s
+"""
+
+
+def in_category(conn: psycopg.Connection, category_id: UUID, offering_id: UUID) -> bool:
+    """Whether the offering is in the category or one of its subcategories."""
+    return bool(fetch_all(conn, _IN_TREE, ([category_id], offering_id)))
+
+
+def offering_categories(conn: psycopg.Connection, offering_id: UUID) -> list[UUID]:
+    """The categories the offering is a direct member of."""
+    rows = fetch_all(
+        conn,
+        "SELECT category_id FROM offering_category WHERE offering_id = %s ORDER BY category_id",
+        (offering_id,),
+    )
+    return [row["category_id"] for row in rows]
+
+
+def sellable_in_categories(
+    conn: psycopg.Connection, category_ids: list[UUID], limit: int
+) -> list[UUID]:
+    """`sellable_offerings` limited to the categories' trees, by name. At most `limit`."""
+    rows = fetch_all(conn, _SELLABLE_IN_TREE, (category_ids, limit))
+    return [row["id"] for row in rows]
