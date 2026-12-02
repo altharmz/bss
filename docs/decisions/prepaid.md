@@ -88,7 +88,8 @@ For a **plan** D is the end of the latest funded interval when it is not after t
 **pay-as-you-go** line D is `balance_zero_since` + `payg_zero_balance_days`; the worker keeps
 `billing_account.balance_zero_since` (the first business date of the current run of a zero
 spendable balance, cleared when the balance is above zero). Add-ons are not lifecycle subjects:
-they end with their plan.
+they end with their plan. Nor are a prepaid bundle's members: the bundle's transitions reach
+them by the bundle cascade (#544, [catalog.md](catalog.md#prepaid-bundles-2026-12-02-issue-544)).
 
 **Settings** (`prepaid_lifecycle_setting`, one row; `GET`/`PUT /internal/v1/lifecycle/settings`,
 each field optional on PUT): `graceDays` 3 (0..365), `suspensionDays` 30 (0..3650),
@@ -334,8 +335,9 @@ another period than the plan's recurring price, a tier on an add-on or pay-as-yo
 **Line count:** the account's plan products live on the quote's start date: `start_date` on or
 before it, no `termination_date` on or before it, not cancelled or aborted, in any offering.
 Grantless products (add-ons and pay-as-you-go lines) do not count; suspended lines do (they
-hold a number). A purchase counts the lines of its own order too, which do not exist yet when
-it is quoted, so the first-charge preview, the hold and the posted charge agree; one order of two
+hold a number). A prepaid bundle counts once and its members not (#544,
+[catalog.md](catalog.md#prepaid-bundles-2026-12-02-issue-544)). A purchase counts the lines
+of its own order too, which do not exist yet when it is quoted, so the first-charge preview, the hold and the posted charge agree; one order of two
 lines prices both at the 2-line tier. The tier is the valid one (at the start date's midnight,
 in the account's currency, for the plan's period) with the largest N <= the count, on the
 plan's own offering (`app/billing/multi_line.py`).

@@ -45,6 +45,7 @@ def page(
 def _request_products(request: dict[str, Any]) -> set[str]:
     ids = set(request.get("products", [])) | set(request.get("terminations", []))
     ids |= {q["product_id"] for q in request.get("intervals", [])}
+    ids |= set(request.get("members", []))
     ids |= {c["product_id"] for c in request.get("status_changes", [])}
     ids |= {q["product_id"] for q in request.get("offering_changes", [])}
     ids |= {c["product_id"] for c in request.get("charges", [])}

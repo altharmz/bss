@@ -120,6 +120,7 @@ _UNTOLD = (
     " || coalesce((" + _LAST_CREDIT.format(a="a.id") + "), 'start')))"
     " OR EXISTS (SELECT FROM product p LEFT JOIN LATERAL (" + entitlement.LATEST_GRANT + ") g"
     " ON true WHERE p.billing_account_id = a.id AND p.parent_product_id IS NULL"
+    " AND p.bundle_product_id IS NULL"
     " AND p.status NOT IN ('terminated', 'cancelled', 'aborted') AND p.termination_date IS NULL"
     " AND NOT coalesce(p.lifecycle_suspended, false) AND NOT coalesce(p.manually_suspended, false)"
     " AND CASE WHEN p.grantless"
@@ -199,6 +200,7 @@ def _grace(
     rows = fetch_all(
         conn,
         "SELECT p.* FROM product p WHERE p.billing_account_id = %s AND p.parent_product_id IS NULL"
+        " AND p.bundle_product_id IS NULL"
         " AND p.status NOT IN ('terminated', 'cancelled', 'aborted')"
         " AND p.termination_date IS NULL ORDER BY p.id",
         (account["id"],),
