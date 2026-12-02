@@ -170,10 +170,10 @@ exact. A 4xx/5xx from the app is a tool error (`isError`), not an MCP error.
 
 ## Client setup
 
-The server URL is **`https://bss2811.duckdns.org/mcp`** (locally
-`http://localhost:8090/mcp`) - the standard port: claude.ai's connector service did not
-reach `https://vpn2811.duckdns.org:8445/mcp` (2026-10-12, a 502 from its proxy), and the
-OAuth metadata names only the new URL, so OAuth clients must use it. Clients that support MCP's OAuth need nothing else: they
+Connect to **`https://mnvo-bss.duckdns.org/mcp`** or
+**`https://bss2811.duckdns.org/mcp`** (locally `http://localhost:8090/mcp`).
+Both public endpoints use the OAuth issuer at `https://bss2811.duckdns.org`.
+Clients that support MCP OAuth
 discover the rest, register themselves and open the login page, where you choose **Read
 only** or **Read and write**. Clients that cannot do OAuth with an https or localhost
 redirect use a static token instead. Menu names below are as of 2026-10 and move often;
@@ -322,7 +322,8 @@ See [ops/monitoring/README.md](../ops/monitoring/README.md).
   read-only root, `restart: unless-stopped` (back after the 03:00 reboot - the identity
   check waits up to 60 s for the app, then the restart policy retries). Publishes nothing;
   on `shared` as **`bss-mcp:8080`**. `BSS_API_URL=http://bss:8080`,
-  `MCP_PUBLIC_URL=https://bss2811.duckdns.org` (every OAuth URL is built from it),
+  `MCP_PUBLIC_URL=https://bss2811.duckdns.org` for the issuer and primary resource,
+  `MCP_PUBLIC_ALIAS=https://mnvo-bss.duckdns.org` for the second resource, and
   `MCP_TRUST_FORWARDED=true`. Its store
   is the volume `mcp-data` (`/data/mcp.db`).
 - The OAuth login needs at least one active app user with role `mcp`.

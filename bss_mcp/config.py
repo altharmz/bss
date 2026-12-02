@@ -1,4 +1,4 @@
-from pydantic import Field
+from pydantic import AnyHttpUrl, Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -21,6 +21,8 @@ class Settings(BaseSettings):
     # How clients reach this service (no trailing slash); the OAuth issuer and the
     # protected resource (`<url>/mcp`) are built from it.
     mcp_public_url: str = "http://localhost:8090"
+    # Optional second public origin for the same MCP service and OAuth issuer.
+    mcp_public_alias: AnyHttpUrl | None = None
     mcp_store: str = "/data/mcp.db"
     # per principal, on /mcp
     mcp_rate_per_min: int = Field(default=60, ge=1)

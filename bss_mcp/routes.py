@@ -1,6 +1,7 @@
 """The OAuth and discovery routes, and the per-IP limit on the auth endpoints."""
 
 import math
+from urllib.parse import urlsplit
 
 from mcp.server.auth.handlers.metadata import MetadataHandler
 from mcp.server.auth.routes import (
@@ -11,6 +12,7 @@ from mcp.server.auth.routes import (
 )
 from mcp.server.auth.settings import ClientRegistrationOptions, RevocationOptions
 from pydantic import AnyHttpUrl
+from starlette.datastructures import URL
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 from starlette.routing import Route
@@ -29,6 +31,19 @@ AUTH_METADATA = "/.well-known/oauth-authorization-server"
 # but does not list the method
 AUTH_METHODS = ["none", "client_secret_post", "client_secret_basic"]
 LIMITED = ("/login", "/token", "/register")
+
+
+class PublicAlias:
+    """Dispatch only the configured public hostname to the alias endpoint."""
+
+    def __init__(self, primary: ASGIApp, alias: ASGIApp, resource: str) -> None:
+        self.primary = primary
+        self.alias = alias
+        self.hostname = urlsplit(resource).hostname
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        endpoint = self.alias if URL(scope=scope).hostname == self.hostname else self.primary
+        await endpoint(scope, receive, send)
 
 
 def oauth_routes(provider: Provider, login: Login) -> list[Route]:
@@ -61,15 +76,27 @@ def oauth_routes(provider: Provider, login: Login) -> list[Route]:
             methods=["GET", "OPTIONS"],
         )
     )
+
     # RFC 9728: <host>/.well-known/oauth-protected-resource/mcp for the resource /mcp; the
     # root form too, for clients that probe it first
-    [resource] = create_protected_resource_routes(
-        resource_url=AnyHttpUrl(provider.resource),
-        authorization_servers=[provider.issuer],  # type: ignore[list-item] - as above
-        scopes_supported=SCOPES,
-        resource_name="bss (demo)",
-    )
-    routes += [resource, Route("/.well-known/oauth-protected-resource", resource.endpoint)]
+    def resource_metadata(url: str) -> Route:
+        [route] = create_protected_resource_routes(
+            resource_url=AnyHttpUrl(url),
+            authorization_servers=[provider.issuer],  # type: ignore[list-item] - as above
+            scopes_supported=SCOPES,
+            resource_name="bss (demo)",
+        )
+        return route
+
+    resource = resource_metadata(provider.resource)
+    endpoint = resource.endpoint
+    if provider.alias_resource is not None:
+        alias = resource_metadata(provider.alias_resource)
+        endpoint = PublicAlias(endpoint, alias.endpoint, provider.alias_resource)
+    routes += [
+        Route(resource.path, endpoint, methods=resource.methods),
+        Route("/.well-known/oauth-protected-resource", endpoint),
+    ]
 
     async def no_openid(request: Request) -> JSONResponse:
         return JSONResponse({"error": "not_found", "error_description": "no OpenID Connect"}, 404)
