@@ -184,17 +184,24 @@ def test_a_move_to_a_wifi_plan_without_any_address_is_refused(api, db_conn, worl
 
 def test_a_change_on_a_wifi_line_waits_for_the_network(api, db_conn, wifi, stub):
     product = activated(api, db_conn, wifi, HOME)
+    service_url = f"/tmf-api/serviceInventory/v5/service/{product}"
+    before = api.get(service_url).json()
+    api.clock.set(api.clock.now() + timedelta(seconds=1))
     response = change(api, wifi, product, OFFICE)
     assert response.status_code == 201, response.text
     order = response.json()
     assert order["state"] == "inProgress", errors(order)
     assert stored(db_conn, product) == HOME_STORED  # not before the network confirms
+    assert api.get(service_url).json() == before
     tick(db_conn, api.clock.now())
     assert api.get(order["href"]).json()["state"] == "completed"
     kind, request = last_sent(stub)
     assert kind == "update_e911" and request["e911Address"] == OFFICE_STORED
     assert request["serviceOrderItem"]["action"] == "modify"
     assert stored(db_conn, product) == OFFICE_STORED
+    service = api.get(service_url).json()
+    values = {entry["name"]: entry["value"] for entry in service["serviceCharacteristic"]}
+    assert values["e911Address"] == OFFICE_STORED
     (entry,) = audit(api, action="e911_changed")
     assert entry["outcome"] == "done" and entry["product"]["id"] == product
 

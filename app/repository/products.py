@@ -11,6 +11,10 @@ from psycopg import sql
 
 from app.repository._sql import Row, conditions, fetch_all, fetch_one, jsonb, returning
 
+_SERVICE_EXISTS = sql.SQL(
+    "EXISTS (SELECT FROM network_command n WHERE n.product_id = product.id) AS has_network_service"
+)
+
 
 @dataclass(frozen=True)
 class NewProduct:
@@ -232,7 +236,7 @@ def list_products(
     clause = sql.SQL(" WHERE ") + sql.SQL(" AND ").join(conditions)
     rows = fetch_all(
         conn,
-        sql.SQL("SELECT * FROM product")
+        sql.SQL("SELECT product.*, {} FROM product").format(_SERVICE_EXISTS)
         + clause
         + sql.SQL(" ORDER BY created_at, id OFFSET %s LIMIT %s"),
         [*params, offset, limit + 1],
@@ -839,10 +843,10 @@ def _page_with_inventory(
         + clause
         + sql.SQL(
             " ORDER BY created_at, id OFFSET %s LIMIT %s)"
-            " SELECT page.id AS page_id, page.inventory AS page_inventory, product.*"
+            " SELECT page.id AS page_id, page.inventory AS page_inventory, product.*, {}"
             " FROM page LEFT JOIN product ON NOT page.inventory AND product.id = page.id"
             " ORDER BY page.created_at, page.id"
-        ),
+        ).format(_SERVICE_EXISTS),
         [*params, *params, offset, limit + 1],
     )
     more = len(page) > limit

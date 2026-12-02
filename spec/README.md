@@ -41,11 +41,11 @@ Three checks, which prove different things:
 
 ## Subscriber-number and prepaid contracts
 
-Additional contracts vendored for subscriber numbers and prepaid (N1). Their
-operations remain unimplemented; contract fixtures do not imply runtime coverage.
+Additional contracts for mobile services, subscriber numbers and prepaid.
 
 | File | API | Version | Source repo | Upstream commit |
 |------|-----|---------|-------------|-----------------|
+| `TMF638-Service_Inventory_Management-v5.0.0.oas.yaml` | Service Inventory | 5.0.0 | [TMF638_ServiceInventory](https://github.com/tmforum-apis/TMF638_ServiceInventory/blob/50fc82942e423c81896362d1ab9847f7c918cf7f/TMF638-Service_Inventory_Management-v5.0.0.oas.yaml) | `50fc82942e423c81896362d1ab9847f7c918cf7f` |
 | `TMF639-Resource_Inventory_Management-v5.0.0.oas.yaml` | Resource Inventory | 5.0.0 | [TMF639_ResourceInventory](https://github.com/tmforum-apis/TMF639_ResourceInventory/blob/2693a854940de3c6e15b1aade24f981d94b75d3a/TMF639-Resource_Inventory_Management-v5.0.0.oas.yaml) | `2693a854940de3c6e15b1aade24f981d94b75d3a` |
 | `TMF654-PrepayBalance-v4.0.0.swagger.json` | Prepay Balance | 4.0.0 | [TMF654_PrepayBalanceManagement](https://github.com/tmforum-apis/TMF654_PrepayBalanceManagement/blob/562e655d14d796b8380b4e244a5b601f69d60b64/TMF654-PrepayBalance-v4.0.0.swagger.json) | `562e655d14d796b8380b4e244a5b601f69d60b64` |
 
@@ -67,6 +67,7 @@ run `make spec-verify-upstream`.
 | `TMF632-Party_Management-v5.0.0.oas.yaml` | `72ae9fdab3f19beadb995f24dccf84e1b62fb784` |
 | `TMF635-Product_Usage_Management-v5.0.0.oas.yaml` | `6186bd90b5c9f2dcf2199a2f21fcf2a3a7aee71f` |
 | `TMF637-ProductInventory-v5.0.0.oas.yaml` | `637ee2e7e156adf8e640102d9bd951d229ab24e9` |
+| `TMF638-Service_Inventory_Management-v5.0.0.oas.yaml` | `f51a857aefd3426319a16b70b9be671924b62954` |
 | `TMF639-Resource_Inventory_Management-v5.0.0.oas.yaml` | `2c34d9772bb937e4aebb59ae71d1a6825df39737` |
 | `TMF654-PrepayBalance-v4.0.0.swagger.json` | `60378955ca383e0f2e6427d57d9d9d5ed1ddb349` |
 | `TMF681-Communication-v4.0.0.swagger.json` | `16f56e0ce2476cc5e3f756d5b9b98d11bb26a0af` |

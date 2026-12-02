@@ -1,0 +1,14 @@
+The mobile-line service inventory is read-only. Each service represents the network
+side of a TMF637 product and uses the same ID. The product links to the service via
+`realizingService`.
+
+- Both reads support `fields`. The collection supports `offset`, `limit`,
+  paging headers, and equality filters `id`, `state`, `relatedParty.id` and
+  `supportingResource.id`.
+- Confirmed network commands supply the state, characteristics and confirmation dates.
+  The latest effective request supplies identifiers, including the target SIM on a swap.
+  `supportingResource` links those identifiers to the line's TMF639 resources.
+- Service writes return 405. Product orders drive the network changes. Events and
+  subscriptions are deferred.
+
+Tests `tests/resources/test_service_inventory.py` and `tests/tmf/test_tmf_gaps.py`.

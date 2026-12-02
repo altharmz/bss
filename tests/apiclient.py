@@ -98,6 +98,7 @@ for _base, (_spec, _resources) in APIS.items():
     _resources["hub"] = "EventSubscription" if _spec in ("TMF676", "TMF654", "TMF670") else "Hub"
 # APIs whose responses are checked but that have no /hub (and so no generic hub tests)
 NO_HUB = {
+    "/tmf-api/serviceInventory/v5": ("TMF638", {"service": "Service"}),
     "/tmf-api/productUsageManagement/v5": ("TMF635", {"productUsage": "ProductUsage"}),
     "/tmf-api/usageConsumption/v5": (
         "TMF677",

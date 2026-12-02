@@ -513,7 +513,7 @@ def world(api, db_conn) -> dict[str, Any]:
         db_conn,
         order_id=order_id,
         order_item_id=item_id,
-        product_id=None,
+        product_id=UUID(world["product"]["id"]),
         kind="activate",
         due_date=date(2026, 12, 3),
         profile={"voiceMinutes": 100},
@@ -584,6 +584,8 @@ def get_arguments(world: dict[str, Any]) -> dict[str, dict[str, Any]]:
     acc, offering = world["account"]["id"], world["offering"]["id"]
     by_id = {
         "get_resource": {"resource_id": world["number"]["id"]},
+        "get_service": {"service_id": world["product"]["id"]},
+        "list_services": {"filters": {"id": world["product"]["id"], "state": "designed"}},
         "get_bucket": {"bucket_id": str(world["bucket"]["id"])},
         "get_topup_balance": {"topup_id": world["topup"]["id"]},
         "get_adjust_balance": {"adjust_id": world["adjust"]["id"]},
@@ -702,6 +704,8 @@ def test_every_get_tool_answers_against_the_app(api, mcp, world, db_conn):
     is_error, payments = mcp.result(reader, "list_payments", arguments["list_payments"])
     assert payments["resultCount"] == 1 and payments["hasMore"] is False
     assert payments["body"][0]["id"] == world["payment"]["id"]
+    _, services = mcp.result(reader, "list_services", arguments["list_services"])
+    assert [service["id"] for service in services["body"]] == [world["product"]["id"]]
 
 
 def test_every_write_tool_reaches_the_app(api, mcp, world, monkeypatch, db_conn):

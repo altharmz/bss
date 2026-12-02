@@ -7,6 +7,8 @@
 create_product: orders alone create products
 patch_product: orders alone change products
 delete_product: orders alone end products
+list_services: the admin UI reads subscriber lines from the product inventory
+get_service: the subscriber detail uses product and network command reads
 
 # Reads whose data the UI already has from the list or from a screen's own call.
 get_bill: the Bills screens read the list rows and a bill's rates; no separate bill detail read
