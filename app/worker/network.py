@@ -316,11 +316,45 @@ def waiting_for_profile(conn: psycopg.Connection, product_id: UUID) -> bool:
             "SELECT 1 FROM network_command n WHERE n.product_id = %s AND n.kind = 'change_profile'"
             " AND n.state IN ('pending', 'exhausted', 'refused') AND EXISTS ("
             "SELECT FROM prepaid_command c WHERE c.id = n.product_order_id"
-            " AND c.state <> 'completed') LIMIT 1",
-            (product_id,),
+            " AND c.state <> 'completed')"
+            " UNION ALL SELECT 1 FROM product_offering_change ch"
+            " JOIN product_order_item i ON i.id = ch.changed_by_item_id"
+            " JOIN prepaid_command c ON c.id = i.product_order_id"
+            " WHERE ch.product_id = %s AND ch.effect_announced_at IS NULL"
+            " AND c.request->>'bundle_membership' = 'renewal' AND c.state <> 'completed' LIMIT 1",
+            (product_id, product_id),
         )
         is not None
     )
+
+
+def post_bundle_membership(conn, command_id, *, now, tz):
+    """Complete a standalone edit, or permit the funded renewal to apply the tree."""
+    from app.billing.prepaid import reserve_bundle_renewal
+    from app.ordering import bundle_changes
+
+    if not holds_ownership(conn):
+        raise ValueError("prepaid posting requires billing ownership")
+    today = now.astimezone(tz).date()
+    with conn.transaction():
+        cmd = commands.ready(conn, command_id, now=now, today=today)
+        if cmd["state"] == "completed":
+            return cmd["result"]
+        order_id = UUID(cmd["request"]["order_id"])
+        orders.lock_order(conn, order_id)
+        order = orders.get_order(conn, order_id)
+        if order is None or order["state"] != "inProgress":
+            raise ValueError("membership command must match its pending order")
+        if cmd["request"]["bundle_membership"] == "standalone":
+            bundle_changes.finish(conn, order, now, today)
+            outcome = "membersChanged"
+        else:
+            if not commands.has_bundle_quote(conn, cmd["id"]):
+                reserve_bundle_renewal(conn, order, cmd, now, today, tz)
+            if gate(conn, cmd)[0] == "wait":
+                return {"outcome": "awaitingBundleNetwork"}
+            outcome = "readyForRenewal"
+        return commands.complete(conn, command_id, {"outcome": outcome}, now=now)["result"]
 
 
 def post_profile_change(
@@ -442,7 +476,13 @@ def refuse_order(
     locked = products.lock_products(conn, [i["product_id"] for i in items if i["product_id"]])
     numbers = number_orders.lock(conn, list(locked))
     old_numbers = number_orders.before(conn, numbers, today)
-    if "terminations" in request:
+    if "bundle_membership" in request:
+        from app.ordering import bundle_changes
+
+        _release_hold(conn, cmd, now)
+        number_orders.cancel(conn, items, now)
+        bundle_changes.undo(conn, items, now, today, failed=True)
+    elif "terminations" in request:
         number_orders.cancel(conn, items, now)
         for item in items:
             started = locked[item["product_id"]]["start_date"] <= today

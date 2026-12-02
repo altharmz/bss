@@ -374,6 +374,46 @@ def quote_total(quotes):
     return sum((q.gross for q in quotes), Decimal(0))
 
 
+def accept_bundle_change(conn, order, request, rows, start, today, now, command_id, quoted):
+    from app.ordering import bundle_changes
+
+    root = request.items[0]
+    bundle_changes.stage(conn, order, request, rows, start, now, today)
+    payload = {"order_id": str(order["id"]), "bundle_membership": "standalone"}
+    if root.product_offering_id is not None:
+        products.change_offering(
+            conn,
+            root.product_id,
+            change_date=start,
+            product_offering_id=root.product_offering_id,
+            changed_by_item_id=rows[root.item_id]["id"],
+        )
+        numbers.execute(conn, root, root.product_id, rows[root.item_id]["id"], start, now)
+        e911.execute(conn, root, root.product_id)
+        payload["bundle_membership"] = "renewal"
+        payload["product_id"] = str(root.product_id)
+    if quoted:
+        funding.reserve_for_command(
+            conn,
+            order["billing_account_id"],
+            quote_total(quoted),
+            command_id=command_id,
+            held_at=now,
+        )
+        payload["bundle_membership"] = "midPeriod"
+        payload.pop("product_id")
+        payload["offering_changes"] = [q.model_dump(mode="json") for q in quoted]
+    commands.enqueue(
+        conn,
+        command_id,
+        order["billing_account_id"],
+        kind="order",
+        due_date=start,
+        request=payload,
+        now=now,
+    )
+
+
 def change_offerings(
     conn, order, request, rows, start, today, now, command_id, quoted=None, gated=False
 ):

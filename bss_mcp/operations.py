@@ -643,10 +643,12 @@ OPERATIONS: dict[str, Op] = {
         " 4xx and stores nothing. An offering with several commitment terms"
         " (productOfferingTerm) needs one named in the add item's itemTerm [{name}]; ending"
         " a product before its commitment ends charges the penalty on the next bill. A bundle"
-        " offering (isBundle) takes its members as add items nested in its add item's"
-        " productOrderItem, within each bundledProductOfferingOption's limits; members not sent"
-        " get their default count. Members are billed through the bundle and are suspended,"
-        " resumed and ended with it (postpaid only).",
+        " takes nested member add items within its offering and choice-group limits."
+        " On creation, the catalog can supply default members. To edit a live bundle,"
+        " use modify with the bundle product and nested member add or delete items."
+        " Include productOffering on the modify item to change the bundle's offering."
+        " On postpaid and prepaid accounts, the root bundle pays for its members and"
+        " its lifecycle applies to them.",
         body=OrderIn,
         idempotent=True,
         account_pin=True,

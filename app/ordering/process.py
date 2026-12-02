@@ -44,7 +44,7 @@ from app.billing.funding import InsufficientFunds
 from app.config import settings
 from app.events import emit
 from app.network import kind as offering_kind
-from app.ordering import bundles, terms
+from app.ordering import bundle_changes, bundles, terms
 from app.ordering import devices as device_orders
 from app.ordering import e911 as e911_orders
 from app.ordering import network as network_orders
@@ -300,15 +300,21 @@ def _process(
         renewals = prepaid_orders.lock_renewals(
             conn, [i.product_id for i in request.items if i.product_status == "active"]
         )
-    account = parties.get_billing_account(conn, account_id, "update" if is_prepaid else "key share")
+    # Membership validation reads the live tree before the expanded items can be locked.
+    # Serialize it with orders that can add members, or cascade changes to them.
+    changes_products = any(i.action != "add" for i in request.items)
+    account = parties.get_billing_account(
+        conn, account_id, "update" if is_prepaid or changes_products else "key share"
+    )
     if account is None:
         raise OrderRefused(f"billingAccount {account_id} does not exist")
     if probe["rating_type"] != account["rating_type"]:
         raise OrderRefused("billing account mode changed; retry the order")
     # A bundle's members: the items the client sent for them, plus those it left out
     # (app/ordering/bundles.py). A rejected order shows the members it would have made.
+    start = request.requested_start or today
     expanded, bundle_problems = bundles.expand(
-        conn, request.items, prepaid=account["rating_type"] == "prepaid"
+        conn, request.items, prepaid=is_prepaid, start=start, today=today
     )
     request = replace(request, items=expanded)
     for item in request.items:
@@ -328,7 +334,6 @@ def _process(
         if item.action in ON_PRODUCT and item.product_id not in locked:
             raise OrderRefused(f"item {item.item_id}: product {item.product_id} does not exist")
 
-    start = request.requested_start or today
     # Validate before anything is inserted: a rejected delete item must never be stored in
     # an open state, or it would collide with the open delete it is rejected for.
     quotes: dict[str, Row] = {}
@@ -366,19 +371,31 @@ def _process(
         problems += [Problem(*p) for p in prepaid_orders.sim_swap_problems(conn, request, start)]
     prepared = None
     purchase = all(i.action == "add" for i in request.items)
+    bundle_edit = prepaid and bundles.prepaid_edit(request.items)
     if prepaid and not problems:
-        problems += [
-            Problem(*p) for p in prepaid_orders.problems(conn, request, account, start, today)
-        ]
+        prepaid_problems = (
+            bundle_changes.problems(conn, request, account, start, today)
+            if bundle_edit
+            else prepaid_orders.problems(conn, request, account, start, today)
+        )
+        problems += [Problem(*p) for p in prepaid_problems]
         change = all(i.action == "modify" and i.product_offering_id for i in request.items)
-        if (purchase or change) and not problems:
+        bundle_offering_change = bundle_edit and request.items[0].product_offering_id is not None
+        if (purchase or change or bundle_offering_change) and not problems:
             try:
                 prepared = (
                     prepaid_orders.prepare(
                         conn, request, account, quotes, start, now, future=start > today
                     )
                     if purchase
-                    else prepaid_orders.prepare_changes(conn, request, account, quotes, start, now)
+                    else prepaid_orders.prepare_changes(
+                        conn,
+                        replace(request, items=request.items[:1]) if bundle_edit else request,
+                        account,
+                        quotes,
+                        start,
+                        now,
+                    )
                 )
             except InsufficientFunds as exc:
                 problems.append(Problem(None, "insufficientFunds", str(exc)))
@@ -424,6 +441,10 @@ def _process(
         swap = bool(lines) and all(line.kind == "swap_sim" for line in lines)
         if prepaid and purchase:
             prepaid_orders.accept(conn, order, request, rows, prepared, command_id, start, now)
+        elif bundle_edit:
+            prepaid_orders.accept_bundle_change(
+                conn, order, request, rows, start, today, now, command_id, prepared
+            )
         elif prepaid and all(i.action == "delete" for i in request.items):
             prepaid_orders.terminate(conn, order, request, rows, command_id, start, today, now)
         elif prepaid and all(i.product_offering_id is not None for i in request.items):
@@ -503,11 +524,14 @@ def _item_problems(
         item.action == "delete"
         or (item.action == "modify" and item.product_status is not None)
         or (item.action == "modify" and item.product_offering_id is not None)
+        or bundles.membership_only(item)
     ):
         if problem := bundles.member_problem(item, locked[item.product_id]):
             return [problem]
     if item.action == "modify" and item.product_status is not None:
         return _status_problems(conn, item, account, start, locked)
+    if bundles.membership_only(item):
+        return _membership_problems(conn, item, account, start, today, locked)
     if device_orders.device_only(item) or e911_orders.address_only(item):
         return _device_problems(item, account, start, locked)
     if item.action == "modify":
@@ -553,6 +577,23 @@ def _unchanged_problems(
         return [("productOfOtherAccount", "the product belongs to another billing account")]
     if product["status"] in ENDED:
         return [("productAlreadyEnded", f"the product is already {product['status']}")]
+    return []
+
+
+def _membership_problems(conn, item, account, start, today, locked):
+    if problems := _unchanged_problems(item, account, locked):
+        return problems
+    product = locked[item.product_id]
+    if product["termination_date"] is not None:
+        return [("productAlreadyEnded", "the bundle already has a termination date")]
+    if start < product["start_date"]:
+        return [("productNotStarted", "the bundle has not started on the requested date")]
+    if product["manually_suspended"] or products.pending_status_change(conn, item.product_id):
+        return [("openModifyItem", "the bundle is suspended or has a pending status change")]
+    if products.pending_change(conn, item.product_id, today) or (
+        account["rating_type"] == "prepaid" and prepaid_orders.waiting_change(conn, item.product_id)
+    ):
+        return [("openModifyItem", "the bundle has a pending offering change")]
     return []
 
 
@@ -639,8 +680,6 @@ def _modify_problems(
         return [("openModifyItem", f"another order already changes its offering on {day}")]
     if products.offering_on(conn, product["id"], start) == item.product_offering_id:
         return [("offeringUnchanged", f"the product is on this offering on {start} already")]
-    if problem := bundles.offering_change_problem(conn, item, product):
-        return [problem]
     if number_orders.requirements(
         conn, item.product_offering_id
     ) != number_orders.product_requirements(product):
@@ -904,7 +943,7 @@ def _execute(
     state = order_transition(order["state"], "inProgress")
     orders.set_order_state(conn, order["id"], state)
     currency = parties.get_billing_account(conn, order["billing_account_id"])["currency"]
-    created: dict[str, UUID] = {}  # add item id -> its product (a bundle before its members)
+    resolved = {item.item_id: item.product_id for item in request.items if item.product_id}
     for item in request.items:
         row = rows[item.item_id]
         progress = item_transition(row["state"], "inProgress")
@@ -923,16 +962,16 @@ def _execute(
                 # billing is driven by the dates, not by this status
                 status="active" if start <= today else "created",
                 new=new_product,
-                bundle_product_id=created[item.parent_item_id] if item.bundled else None,
+                bundle_product_id=resolved[item.parent_item_id] if item.bundled else None,
             )
-            created[item.item_id] = product["id"]
+            resolved[item.item_id] = product["id"]
             orders.set_order_item_product(conn, row["id"], product["id"])
             _create_term(conn, item, product, currency)
             number_orders.execute(conn, item, product["id"], row["id"], start, now)
             device_orders.execute(conn, item, product["id"], row["id"], now)
             e911_orders.execute(conn, item, product["id"])
             emit.product(conn, product["id"], "Create", at=now, today=today)
-        elif item.action == "noChange":
+        elif item.action == "noChange" or bundles.membership_only(item):
             pass  # nothing to do: the product stays as it is
         elif item.action == "modify" and item.product_status is not None:
             products.change_status(

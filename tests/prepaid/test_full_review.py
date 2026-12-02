@@ -43,9 +43,12 @@ def test_the_sql_status_is_the_effective_state(db_conn):
     query = (
         "SELECT " + entitlement.EFFECTIVE_STATUS + " FROM (SELECT %(status)s::text AS status,"  # noqa: S608 - fixed SQL
         " %(termination)s::date AS termination_date, %(manual)s::bool AS manually_suspended,"
-        " %(grantless)s::bool AS grantless) p, (SELECT %(state)s::text AS state) a,"
+        " %(grantless)s::bool AS grantless, %(bundle)s::uuid AS bundle_product_id,"
+        " %(start)s::date AS start_date) p, (SELECT %(state)s::text AS state) a,"
         " (SELECT %(period)s::daterange AS period) g"
     )
+    bundle_id = "00000000-0000-0000-0000-000000000001"
+    bundles = ((None, TODAY), (bundle_id, TODAY), (bundle_id, TODAY + DAY))
     combinations = itertools.product(
         ("created", "pendingActive", "active", "suspended", "pendingTerminate"),
         (None, TODAY - DAY, TODAY, TODAY + DAY),
@@ -53,15 +56,18 @@ def test_the_sql_status_is_the_effective_state(db_conn):
         (False, True, None),
         ("Active", "Suspended", "Closed"),
         GRANTS,
+        bundles,
     )
     checked = 0
-    for status, termination, manual, grantless, state, grant in combinations:
+    for status, termination, manual, grantless, state, grant, (bundle, start) in combinations:
         product = {
             "status": status,
             "termination_date": termination,
             "manually_suspended": manual,
             "lifecycle_suspended": False,
             "grantless": grantless,
+            "bundle_product_id": bundle,
+            "start_date": start,
         }
         period = None if grant is None else Range(*grant, "[)")
         expected = entitlement.effective_state(
@@ -72,13 +78,15 @@ def test_the_sql_status_is_the_effective_state(db_conn):
             "termination": termination,
             "manual": manual,
             "grantless": grantless,
+            "bundle": bundle,
+            "start": start,
             "state": state,
             "period": period,
             "today": TODAY,
         }
         assert db_conn.execute(query, params).fetchone()[0] == expected, params
         checked += 1
-    assert checked == 5 * 4 * 2 * 3 * 3 * len(GRANTS)
+    assert checked == 5 * 4 * 2 * 3 * 3 * len(GRANTS) * len(bundles)
 
 
 def account_locks(api, db_conn, monkeypatch, day) -> list[int]:

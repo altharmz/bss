@@ -169,6 +169,12 @@ def due(conn: psycopg.Connection, today: date, now: datetime) -> list[Row]:
         conn,
         "SELECT * FROM network_command WHERE state = 'pending' AND due_date <= %s"
         " AND (next_attempt_at IS NULL OR next_attempt_at <= %s)"
+        " AND NOT EXISTS (SELECT FROM prepaid_command c JOIN billing_account a"
+        " ON a.id = c.billing_account_id"
+        " LEFT JOIN bundle_renewal_quote q ON q.command_id = c.id"
+        " WHERE c.id = network_command.product_order_id"
+        " AND c.request->>'bundle_membership' = 'renewal'"
+        " AND (q.command_id IS NULL OR a.state <> 'Active'))"
         # an activation waits while its line's number is a port-in the carrier has not completed
         " AND NOT (kind = 'activate' AND product_id IS NOT NULL AND EXISTS ("
         "SELECT FROM number_assignment a JOIN subscriber_number n ON n.id = a.subscriber_number_id"

@@ -32,11 +32,12 @@ exists). Test: `tests/tmf/test_api_document_attributes.py`.
 
 The bundles slice of #430. Plan approved by the human on the issue (2026-11-30, "go").
 Migration `0095`. Code: `app/ordering/bundles.py`, `app/ordering/process.py`,
-`app/api/inventory.py` (`_with_bundle`). Tests: `tests/orders/test_bundles.py`. The cases
-refused below are follow-up #579, except prepaid bundles: those are #544
-([Prepaid bundles](#prepaid-bundles-2026-12-02-issue-544)).
+`app/api/inventory.py` (`_with_bundle`). Tests: `tests/orders/test_bundles.py`.
+See [Prepaid bundles](#prepaid-bundles-2026-12-02-issue-544) and
+[Bundle membership and offering changes](#bundle-membership-and-offering-changes-issue-579).
 
-- **A bundle offering** has `isBundle: true` and a non-empty `bundledProductOffering[]`. Each
+- **A bundle offering** has `isBundle: true` and members in `bundledProductOffering[]` or
+  `bundledGroupProductOffering[]`. Each direct
   entry's `bundledProductOfferingOption` gives how many members of that offering a bundle has:
   `numberRelOfferLowerLimit`, `numberRelOfferDefault`, `numberRelOfferUpperLimit`. A missing
   value falls back to the default, a missing default to the lower limit, then 1, so an entry
@@ -54,9 +55,9 @@ refused below are follow-up #579, except prepaid bundles: those are #544
   <= upper`, upper 0, a non-integer value, or an offering listed twice), `bundleOfferingUnknown`
   (a bundled offering that does not exist, is not a UUID, or is not sellable and Active),
   `bundleOfferingNotIncluded` (a nested add item whose offering is not bundled),
-  `bundleCardinality` (the members sent for an offering are outside its limits), `bundleNested`
-  (a bundled offering that is a bundle), `bundleGroupsUnsupported`
-  (`bundledGroupProductOffering`). A member's `itemTerm` is `termUnknown`: the commitment is the
+  `bundleCardinality` (the members for an offering are outside its limits),
+  `bundleGroupCardinality` (a group's total is outside its limits) and `bundleCycle`
+  (a bundle is its own descendant). A member's `itemTerm` is `termUnknown`: the commitment is the
   bundle's.
 - **A member needs no price of its own:** `noRecurringPrice` and `priceEnds` do not apply to it.
   The bundle's own checks stay as they are.
@@ -74,10 +75,9 @@ refused below are follow-up #579, except prepaid bundles: those are #544
   `terminated_by_item_id` stays unique, the order records every change, and cancelProductOrder
   undoes the tree together (it cancels an order's items as one). A future date is applied per
   product by the worker, as before.
-- **A member changes only with its bundle:** a delete, a status change or an offering change of a
-  member that is not nested under the same change of its bundle is `bundleMember`. An offering
-  change of a bundle, or to a bundle offering, is `bundleOfferingChange`. Number, device and E911
-  changes of a member stay its own (they concern one line).
+- **A member changes only with its bundle.** Place member adds and deletes under a
+  bundle's item. A standalone delete, status change, or offering change of a member is
+  `bundleMember`. Number, device and E911 changes concern the individual line.
 - **Dunning** suspends and resumes top-level products only (`active_products`,
   `suspended_products`); their members follow by the cascade.
 - **TMF637:** a bundle's `productRelationship` lists `{relationshipType: bundles, id, href,
@@ -103,8 +103,8 @@ bundle offering changes, choice groups and nested bundles moved to #579. No migr
 
 - **A member's paid period is its bundle's.** On a prepaid account only the bundle is bought,
   held for and renewed; a member has no funded interval of its own. Its entitlement follows its
-  bundle's latest grant (`entitlement.grant_of`, and `LATEST_GRANT` matches
-  `COALESCE(p.bundle_product_id, p.id)`), after its own manual or lifecycle suspension and its
+  root bundle's latest grant (`entitlement.grant_of` and `LATEST_GRANT`), after its own
+  manual or lifecycle suspension and its
   termination date. So a member is `active` while the bundle is paid, `suspended`/`funding`
   when it is not, and TMF637 `paidThrough` and the internal products view show the bundle's
   date. I chose this over marking members `grantless` (active without funding), which would
@@ -128,9 +128,40 @@ bundle offering changes, choice groups and nested bundles moved to #579. No migr
 - **Add-ons** go on a member line: the "paid today" check and the add-on's end use the bundle's
   grant. An add-on naming a bundle that is no network line is `addOnParentNotPlan`.
 - **Multi-line tiers** count a bundle once and its members not: its price already covers them.
-- **Not changed:** offering changes of a bundle or member (`bundleOfferingChange`,
-  `bundleMember`) wait for #579. Reports and wholesale reconciliation still count a prepaid
-  bundle and its member lines each as a line.
+- Reports and wholesale reconciliation count a prepaid bundle and its member lines each as a line.
+
+### Bundle membership and offering changes (issue #579)
+
+- A TMF622 `modify` with `product.id` and nested member items changes a live bundle.
+  Supply `add` for new members and `delete` with the product ID for members leaving.
+  A nested membership `modify` targets a child bundle. A `noChange` item can identify a
+  retained member. Validation counts the members left after the edit, adds included.
+  Membership-only edits never fill defaults. The billing account lock serializes changes
+  to the tree. Before its effective date a pending change can be cancelled as a unit.
+- TMF620 choice groups can contain offerings and other groups. Counts from child groups
+  contribute to the parent limit. Each offering can appear once per bundle definition so
+  TMF622 can identify its group by offering ID. With no per-offering option, a group entry
+  is an optional choice with a maximum of one. When creating a bundle, unused groups may
+  supply their configured defaults. Group limits always apply to the resulting selection.
+  A selected bundle creates another inventory product with its own immediate parent.
+  Only the root bills and grants entitlement. Delete, suspend and resume traverse the tree.
+- A bundle offering change keeps the root product ID and the existing subscriber-number
+  requirement. A change to a plain offering removes all members. A change to another
+  bundle keeps compatible members and validates the target definition, with defaults for
+  missing entries. Submit deletes for members the target excludes. The order and its
+  member changes share one effective date.
+- A prepaid membership edit uses one tree per order. A standalone edit applies during a
+  paid period, with no grant or credit of its own. A mid-period offering change holds the
+  new root price and credits the unused part of the old grant. At renewal, the order holds
+  the target quote before sending network commands. Only the funded renewal applies the
+  pending membership. Insufficient funds leave the order pending, with current membership
+  intact. Cancellation before provisioning and funding of an overdue renewal removes the
+  staged members and the pending change. Network refusal releases the hold and withdraws
+  the staged changes. New member numbers are reserved at acceptance and removed member
+  numbers are released when the change applies.
+- Migration `0106` allows membership-only modify items and retains the renewal quote
+  between funding and network confirmation. Coverage is in `tests/orders/test_bundles.py`
+  and `tests/prepaid/test_prepaid_bundles.py`.
 
 ### Usage prices (2026-11-06, issue #191)
 
@@ -268,8 +299,8 @@ POST and PATCH and returned (`fields=` included). TMF620 has no gap lines left.
   and billing ignore a price's `isBundle`/`bundledPopRelationship`, and its `percentage` and
   `popRelationship` except a percentage discount's percentage and its `relyOn`/`discountedBy`
   links (#532, [Percentage discounts](#percentage-discounts-2026-12-02-issue-532)). An offering's `isBundle` and `bundledProductOffering`
-  are ordered as bundles since #531 ([Bundles](#bundles-2026-11-30-issue-531));
-  `bundledGroupProductOffering` is refused at ordering (#579).
+  are ordered as bundles since #531 ([Bundles](#bundles-2026-11-30-issue-531)).
+  TMF622 checks `bundledGroupProductOffering` selection limits since #579.
   An offering's `productOfferingTerm` with a duration is a commitment since #430
   ([Commitment terms](#commitment-terms-2026-11-28-issue-430)).
   **`tax` is applied by billing since slice 7** and is part of a price's charge below

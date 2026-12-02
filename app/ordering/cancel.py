@@ -74,7 +74,7 @@ class CancelRequest:
 def _item_problem(
     conn: psycopg.Connection, item: Row, product: Row, today: date, cycle_day: int
 ) -> str | None:
-    if item["action"] == "noChange":
+    if item["action"] == "noChange" or item["details"].get("bundleMembership"):
         return None  # it changed nothing, so there is nothing to undo
     if item["action"] == "modify" and item["product_status"] is not None:
         return _status_problem(conn, item, product, today)
@@ -116,6 +116,8 @@ def _item_problem(
         if ends <= today:
             return f"the termination took effect on {ends}"
         day = ends
+    if product.get("bundle_product_id") is not None:
+        return None  # a member never incurs a billable period
     period = billing.product_period(conn, product, day, cycle_day)
     if products.charged_from(conn, product["id"], period.start):
         return f"billing already charged its product for the period from {period.start}"
@@ -351,7 +353,7 @@ def _cancel_prepaid(conn, order, command, request, now, today):
         return _cancel_status(conn, order, command, request, now)
     if "terminations" in command["request"]:
         raise CancelRefused("a prepaid termination cannot be cancelled once accepted")
-    if "offering_changes" in command["request"]:
+    if "offering_changes" in command["request"] or "bundle_membership" in command["request"]:
         return _cancel_offering_change(conn, order, command, request, now, today)
     if order["state"] != "inProgress" or command["state"] == "completed":
         raise CancelRefused("prepaid order cannot be cancelled after its first grant")
@@ -390,7 +392,10 @@ def _cancel_offering_change(conn, order, command, request, now, today):
         raise CancelRefused(
             f"productOrder {order['id']} is {order['state']}: it cannot be cancelled"
         )
-    if command["due_date"] <= today:
+    waiting_for_funds = command["request"].get(
+        "bundle_membership"
+    ) == "renewal" and not commands.has_bundle_quote(conn, command["id"])
+    if command["due_date"] <= today and not waiting_for_funds:
         raise CancelRefused(
             f"the offering change takes effect on {command['due_date']}: change the offering"
             " again with a new order"
@@ -416,9 +421,14 @@ def _cancel_offering_change(conn, order, command, request, now, today):
             command_id=command["id"],
         )
     for item in items:
-        products.undo_change(conn, item["id"])
-        emit.product(conn, item["product_id"], "AttributeValueChange", at=now, today=today)
+        if "bundle_membership" not in command["request"]:
+            products.undo_change(conn, item["id"])
+            emit.product(conn, item["product_id"], "AttributeValueChange", at=now, today=today)
         orders.set_order_item_state(conn, item["id"], item_transition(item["state"], "cancelled"))
+    if "bundle_membership" in command["request"]:
+        from app.ordering import bundle_changes
+
+        bundle_changes.undo(conn, items, now, today)
     number_orders.changed(conn, number_rows, old_numbers, now, today)
     commands.complete(conn, command["id"], {"outcome": "cancelled"}, now=now)
     return _cancelled(conn, order, request, now)

@@ -12,6 +12,7 @@ Any failure rolls everything back; the hold and the pending tree stay for a retr
 
 from datetime import datetime
 from decimal import Decimal
+from typing import Literal
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
@@ -33,6 +34,7 @@ class OfferingChangeRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     order_id: UUID
     offering_changes: list[IntervalQuote] = Field(min_length=1)
+    bundle_membership: Literal["midPeriod"] | None = None
 
     @model_validator(mode="after")
     def unique_products(self):
@@ -71,11 +73,11 @@ def post_offering_change(
             or order is None
             or order["billing_account_id"] != account.id
             or order["state"] != "inProgress"
+            or any(i["state"] != "inProgress" for i in items.values())
             or any(
-                i["action"] != "modify"
-                or i["state"] != "inProgress"
-                or i["product_offering_id"] is None
+                i["action"] != "modify" or i["product_offering_id"] is None
                 for i in items.values()
+                if request.bundle_membership is None or i["parent_id"] is None
             )
             or not set(quoted) <= {i["product_id"] for i in items.values()}
         ):
@@ -151,7 +153,18 @@ def post_offering_change(
             command_id=command_id,
             converted_at=now,
         )
-        _complete(conn, order, state, quoted, now, today)
+        if request.bundle_membership:
+            from app.ordering import bundle_changes
+
+            for product_id in quoted:
+                conn.execute(
+                    "UPDATE product_offering_change SET effect_announced_at = %s"
+                    " WHERE product_id = %s AND change_date = %s",
+                    (now, product_id, day),
+                )
+            bundle_changes.finish(conn, order, now, today)
+        else:
+            _complete(conn, order, state, quoted, now, today)
         conn.execute(
             "UPDATE billing_run SET status = 'completed', finished_at = %s, heartbeat_at = %s"
             " WHERE id = %s",

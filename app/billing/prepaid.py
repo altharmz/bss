@@ -17,7 +17,7 @@ import psycopg
 from psycopg.types.range import Range
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from app.billing import engine_tax, multi_line, settlement
+from app.billing import engine_tax, entitlement, multi_line, settlement
 from app.billing.core import discount_at, discounted, midnight, price_at, tax_of
 from app.billing.engine_tax import quote_taxes
 from app.billing.model import AppliedTax, DateRange, Price, Product
@@ -229,6 +229,41 @@ def _renewal_quote(conn, cmd, account, today, tz):
     )
 
 
+def reserve_bundle_renewal(conn, order, command, now, today, tz):
+    """Pin renewal pricing and funding before any network commands for the member tree."""
+    root = next(item for item in order["items"] if item["parent_id"] is None)
+    grant = entitlement.latest_grant(conn, root["product_id"])
+    account = billing.load_account(conn, order["billing_account_id"])
+    quote = _renewal_quote(
+        conn,
+        {"request": {"previous_interval_id": grant["id"]}, "due_date": grant["period"].upper},
+        account,
+        today,
+        tz,
+    )
+    funding.reserve_for_command(
+        conn, account.id, quote.gross, command_id=command["id"], held_at=now
+    )
+    conn.execute(
+        "INSERT INTO bundle_renewal_quote (command_id, quote) VALUES (%s, %s)",
+        (command["id"], jsonb(quote.model_dump(mode="json"))),
+    )
+
+
+def _bundle_renewal(conn, cmd, today):
+    return fetch_one(
+        conn,
+        "SELECT c.id, c.state, c.result, q.quote FROM funded_interval f"
+        " JOIN product_offering_change ch ON ch.product_id = f.product_id"
+        " JOIN product_order_item i ON i.id = ch.changed_by_item_id"
+        " JOIN prepaid_command c ON c.id = i.product_order_id"
+        " LEFT JOIN bundle_renewal_quote q ON q.command_id = c.id"
+        " WHERE f.id = %s::uuid AND ch.change_date <= %s AND ch.effect_announced_at IS NULL"
+        " AND c.request->>'bundle_membership' = 'renewal'",
+        (cmd["request"]["previous_interval_id"], today),
+    )
+
+
 class FutureOrder(BaseModel):
     model_config = ConfigDict(extra="forbid")
     order_id: UUID
@@ -354,9 +389,22 @@ def post_interval(
         if state["rating_type"] != "prepaid" or state["state"] != "Active":
             raise ValueError("authorization requires an active prepaid account")
         renewal = cmd["kind"] == "renewal" and "previous_interval_id" in cmd["request"]
+        bundle_renewal = _bundle_renewal(conn, cmd, today) if renewal else None
+        hold_owner = bundle_renewal["id"] if bundle_renewal else command_id
         if future:
             parsed = _future_quotes(conn, future_request, account, today, tz, cmd["due_date"])
             originals = [q.model_dump(mode="json") for q in parsed]
+        elif bundle_renewal:
+            if (
+                bundle_renewal["state"] != "completed"
+                or bundle_renewal["result"].get("outcome") != "readyForRenewal"
+            ):
+                raise ValueError("the bundle's member changes are not ready for renewal")
+            quote = IntervalQuote.model_validate(bundle_renewal["quote"])
+            if quote.period().start != today:
+                quote = quote.model_copy(update={"anchor": today, "index": 0})
+            parsed = [quote]
+            originals = [bundle_renewal["quote"]]
         elif renewal:
             parsed = [_renewal_quote(conn, cmd, account, today, tz)]
             originals = [parsed[0].model_dump(mode="json")]
@@ -414,13 +462,13 @@ def post_interval(
             ):
                 raise ValueError("purchase command must match its entire pending order")
         total = sum((q[2] for q in accepted), Decimal(0))
-        if renewal or future:
+        if (renewal and not bundle_renewal) or future:
             funding.reserve_for_command(conn, account.id, total, command_id=command_id, held_at=now)
         hold = fetch_one(
             conn,
             "SELECT h.* FROM funding_command_hold c JOIN funding_hold h ON h.id = c.hold_id"
             " WHERE c.command_id = %s AND c.billing_account_id = %s",
-            (command_id, account.id),
+            (hold_owner, account.id),
         )
         if hold is None or hold["released_at"] is not None or hold["amount"] != total:
             raise ValueError("posting requires the exact outstanding command hold")
@@ -443,12 +491,18 @@ def post_interval(
         else:
             result = purchases[0]
             funding.convert_for_command(
-                conn, account.id, UUID(result["bill_id"]), command_id=command_id, converted_at=now
+                conn, account.id, UUID(result["bill_id"]), command_id=hold_owner, converted_at=now
             )
         if order is not None:
             _complete_order(conn, order, now, today)
         if renewal:
-            _apply_changes(conn, parsed[0].product_id, now, today)
+            _apply_changes(
+                conn,
+                parsed[0].product_id,
+                now,
+                today,
+                order_id=bundle_renewal["id"] if bundle_renewal else None,
+            )
         conn.execute(
             "UPDATE billing_run SET status = 'completed', finished_at = %s, heartbeat_at = %s"
             " WHERE id = %s",
@@ -593,14 +647,21 @@ def _post_purchase(
     }
 
 
-def _apply_changes(conn, product_id, now, today):
+def _apply_changes(conn, product_id, now, today, *, order_id=None):
     """A funded renewal applies the offering change retained for it."""
     applied = conn.execute(
         "UPDATE product_offering_change SET effect_announced_at = %s"
         " WHERE product_id = %s AND change_date <= %s AND effect_announced_at IS NULL",
         (now, product_id, today),
     ).rowcount
-    if applied:
+    if order_id is not None:
+        from app.ordering import bundle_changes
+
+        orders.lock_order(conn, order_id)
+        bundle_changes.finish(
+            conn, orders.get_order(conn, order_id), now, today, applied_date=today
+        )
+    elif applied:
         emit.product(conn, product_id, "AttributeValueChange", at=now, today=today)
 
 

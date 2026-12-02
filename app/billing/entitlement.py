@@ -10,6 +10,10 @@ def effective_state(product, account, grant, today):
         return "terminated", None
     if product["manually_suspended"]:
         return "suspended", "lifecycle" if product.get("lifecycle_suspended") else "manual"
+    if product.get("bundle_product_id") and (
+        product["start_date"] > today or product["status"] in {"created", "pendingActive"}
+    ):
+        return "pendingActive", None
     if account["state"] != "Active":
         return "suspended", "account"
     if product.get("grantless"):
@@ -34,6 +38,8 @@ EFFECTIVE_STATUS = (
     "CASE WHEN p.termination_date IS NOT NULL AND p.termination_date <= %(today)s"
     " THEN 'terminated'"
     " WHEN p.manually_suspended THEN 'suspended'"
+    " WHEN p.bundle_product_id IS NOT NULL AND"
+    " (p.start_date > %(today)s OR p.status IN ('created', 'pendingActive')) THEN 'pendingActive'"
     " WHEN a.state IS DISTINCT FROM 'Active' THEN 'suspended'"
     " WHEN p.grantless THEN CASE WHEN p.status::text IN ('created', 'pendingActive')"
     " THEN 'pendingActive' ELSE 'active' END"
@@ -46,7 +52,13 @@ EFFECTIVE_STATUS = (
 # The latest grant of the product `p` (`grant_of`: a bundle member's is its bundle's), as
 # `LEFT JOIN LATERAL (...) g ON true`.
 LATEST_GRANT = (
-    "SELECT period FROM funded_interval WHERE product_id = COALESCE(p.bundle_product_id, p.id)"
+    "SELECT period FROM funded_interval WHERE product_id = CASE"
+    " WHEN p.bundle_product_id IS NULL THEN p.id ELSE ("
+    " WITH RECURSIVE tree AS ("
+    " SELECT id, bundle_product_id FROM product WHERE id = p.bundle_product_id"
+    " UNION ALL SELECT parent.id, parent.bundle_product_id FROM product parent"
+    " JOIN tree t ON parent.id = t.bundle_product_id)"
+    " SELECT id FROM tree WHERE bundle_product_id IS NULL) END"
     " ORDER BY lower(period) DESC, authorized_at DESC,"
     " supersedes_interval_id IS NULL, id DESC LIMIT 1"
 )
@@ -61,7 +73,28 @@ def grant_of(conn, product):
     """The grant the product's entitlement follows: its latest grant, or for a member of a
     prepaid bundle its bundle's (a member has no funded interval of its own: catalog.md
     bundles, #544)."""
-    return latest_grant(conn, product.get("bundle_product_id") or product["id"])
+    root = (
+        root_ids(conn, [product["id"]])[product["id"]]
+        if product.get("bundle_product_id")
+        else product["id"]
+    )
+    return latest_grant(conn, root)
+
+
+def root_ids(conn, product_ids):
+    """Map each product to the root that owns its funded intervals, in one query."""
+    if not product_ids:
+        return {}
+    rows = fetch_all(
+        conn,
+        "WITH RECURSIVE tree AS ("
+        " SELECT id AS member_id, id, bundle_product_id FROM product WHERE id = ANY(%s)"
+        " UNION ALL SELECT t.member_id, p.id, p.bundle_product_id FROM tree t"
+        " JOIN product p ON p.id = t.bundle_product_id)"
+        " SELECT member_id, id FROM tree WHERE bundle_product_id IS NULL",
+        (list(product_ids),),
+    )
+    return {row["member_id"]: row["id"] for row in rows}
 
 
 def latest_grant(conn, product_id):

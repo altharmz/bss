@@ -29,6 +29,7 @@ items:
   - {id: db.funding_hold_source, area: db, stage: 5, table: funding_hold_source, title: "Pinned hold sources and combined usage bounds"}
   - {id: db.funding_command_hold, area: db, stage: 5, table: funding_command_hold, title: "Retained command ownership and hold retry identity"}
   - {id: db.prepaid_command, area: db, stage: 5, table: prepaid_command, title: "Durable prepaid command requests, results and retry state"}
+  - {id: db.bundle_renewal_quote, area: db, stage: 5, table: bundle_renewal_quote, title: "Retained bundle renewal price and tax held for member provisioning"}
   - {id: db.network_command, area: db, stage: 5, table: network_command, title: "Durable network provisioning commands of prepaid order items"}
   - {id: db.prepaid_lifecycle_setting, area: db, stage: 5, table: prepaid_lifecycle_setting, title: "The prepaid lifecycle durations: grace, suspension, number aging and the pay-as-you-go zero-balance trigger"}
   - {id: db.account_review, area: db, stage: 5, table: account_review, title: "Prepaid accounts whose money or products changed since the worker last evaluated them (trigger-written)"}
