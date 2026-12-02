@@ -8,7 +8,7 @@ const api = process.env.API_URL ?? 'http://app:8080';
 // index.html's bss-build marker; deploy.sh sets the commit.
 process.env.VITE_BSS_BUILD ??= 'dev';
 // The headers the shared Caddy sends with the UI and its APIs in production
-// (docs/vps-infra-change-request.md; scripts/web-smoke.sh checks them live). The preview
+// (docs/decisions/infra.md, Security headers; scripts/web-smoke.sh checks them live). The preview
 // sends them too, so make web-e2e runs the built UI under the production CSP.
 const securityHeaders = JSON.parse(
   readFileSync(new URL('./security-headers.json', import.meta.url), 'utf8'),

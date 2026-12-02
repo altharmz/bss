@@ -396,15 +396,31 @@ The Caddy side is vps-infra's. What bss relies on (applied; vps-infra owns the c
 ## Security headers (2026-12-02, #587)
 
 A passive check of the public site found no browser security headers. The UI and its
-APIs now get five, from Caddy (vps-infra owns the config):
+APIs now get five, from Caddy (vps-infra owns the config).
+
+**Applied** in vps-infra 402c791 and verified live on 2026-12-02 with build `bb49e13` (#589).
+The block is the first line inside the final `handle { route { … } }` of the `:8445` site:
+
+<!-- security-headers:begin (scripts/test_web_smoke.py checks this against frontend/security-headers.json; a change here is also a vps-infra change) -->
+```caddy
+header {
+	Strict-Transport-Security "max-age=31536000"
+	Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+	X-Content-Type-Options "nosniff"
+	Referrer-Policy "no-referrer"
+	Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=(), usb=()"
+}
+```
+<!-- security-headers:end -->
 
 - **One source:** `frontend/security-headers.json`. The `vite preview` server sends it,
   so `make web-e2e` runs the built UI under the production CSP. `e2e/csp.spec.ts` opens
   every sidebar screen and fails on any `securitypolicyviolation`. `scripts/web-smoke.sh`
   compares the live headers of `/` and `/internal/v1/context` with the file, value for
-  value, so a deploy fails while Caddy lacks them or sends other values. The Caddy
-  directives are in [vps-infra-change-request.md](../vps-infra-change-request.md), and
-  `scripts/test_web_smoke.py` checks that they equal the file.
+  value, so a deploy fails while Caddy lacks them or sends other values.
+  `scripts/test_web_smoke.py` checks that the Caddy block above equals the file. A change to
+  the file is therefore also a vps-infra change, which the human applies before the deploy
+  (the order below).
 - **The values:**
   - HSTS for one year, without `includeSubDomains` or `preload`, because these are
     shared duckdns names.
@@ -422,7 +438,8 @@ APIs now get five, from Caddy (vps-infra owns the config):
   routes and the `@mcp` routes are left out. `bss-mcp`'s login page sends its own CSP, and
   a second one would also be enforced.
 - **Rollout order:** first the Caddy change, then the deploy. The web smoke rolls back a
-  deploy that comes first.
+  deploy that comes first. Before the first rollout, nothing on these hostnames served plain
+  HTTP to browsers on another port. HSTS covers every port of a hostname.
 
 ## Running commit record (2026-10-20)
 
