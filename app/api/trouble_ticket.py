@@ -11,7 +11,6 @@ change and every note added leave an entry in the account audit log.
 """
 
 from typing import Any
-from uuid import UUID
 
 import psycopg
 from fastapi import APIRouter, Request
@@ -269,30 +268,6 @@ def _links(
     ]
 
 
-def _check_ticket_relationships(
-    conn: psycopg.Connection,
-    customer_id: UUID,
-    ticket_id: UUID | None,
-    relationships: list[dict[str, Any]],
-) -> None:
-    targets = {}
-    for index, relationship in enumerate(relationships):
-        path = f"troubleTicketRelationship.{index}"
-        try:
-            target = UUID(relationship.get("id", ""))
-        except ValueError:
-            raise unprocessable(f"{path}.id must identify a trouble ticket by UUID") from None
-        if target == ticket_id:
-            raise unprocessable(f"{path}.id cannot refer to this ticket")
-        if relationship.get("@referredType", "TroubleTicket") != "TroubleTicket":
-            raise unprocessable(f"{path}.@referredType must be TroubleTicket")
-        targets.setdefault(target, path)
-    rows = rows_by_id(conn, KIND.table, list(targets))
-    for target, path in targets.items():
-        if target not in rows or rows[target]["customer_id"] != customer_id:
-            raise unprocessable(f"{path}.id must refer to a ticket of the same customer")
-
-
 @router.get(f"/{RESOURCE}")
 def list_trouble_tickets(request: Request, tx: Tx) -> TmfJSONResponse:
     query = listing.parse_list_query(request, filters=FILTERS, attributes=ATTRIBUTES)
@@ -331,8 +306,15 @@ def create_trouble_ticket(
         claim_id(conn, KIND.table, uid)
         customer = care.customer_of(conn, data.related_party)
         links = _links(conn, customer["id"], data.related_entity)
-        _check_ticket_relationships(
-            conn, customer["id"], uid, documents.get("troubleTicketRelationship") or []
+        care.check_relationships(
+            conn,
+            KIND,
+            customer["id"],
+            uid,
+            documents,
+            "troubleTicketRelationship",
+            "TroubleTicket",
+            "ticket",
         )
         row = repo.insert_ticket(
             conn,
@@ -444,8 +426,15 @@ def patch_trouble_ticket(
             customer = care.customer_of(conn, data.related_party)
             if customer["id"] != row["customer_id"]:
                 raise unprocessable("relatedParty must name the ticket's current customer")
-        _check_ticket_relationships(
-            conn, row["customer_id"], uid, documents.get("troubleTicketRelationship") or []
+        care.check_relationships(
+            conn,
+            KIND,
+            row["customer_id"],
+            uid,
+            documents,
+            "troubleTicketRelationship",
+            "TroubleTicket",
+            "ticket",
         )
         old = emit.before(conn, API, RESOURCE, lambda: before, kind="StatusChange")
         changes: dict[str, Any] = {

@@ -32,6 +32,7 @@ ACCESS_CHARACTERISTIC = {
 AUDIT = "/internal/v1/security/audit"
 JSON_PATCH = "application/json-patch+json"
 OPERATOR = "i.petrova"
+RELATION = {"@type": "InteractionRelationship"}
 
 
 def advance(api, minutes: int) -> None:
@@ -277,7 +278,13 @@ def test_an_interaction_is_a_record(api, line, db_conn):
         ({"note": [{"text": "x", "id": "n1"}]}, 422),
         ({"attachment": [{"name": "x"}]}, 422),
         ({"interactionRelationship": [{"id": "1"}]}, 422),
-        ({"externalIdentifier": [{"id": "1"}]}, 422),
+        ({"interactionRelationship": [{"id": "1", "relationshipType": "parent", **RELATION}]}, 422),
+        (
+            {"interactionRelationship": [{"id": apidata.NIL, "relationshipType": "x", **RELATION}]},
+            422,
+        ),
+        ({"externalIdentifier": [{"owner": "CRM"}]}, 422),
+        ({"externalIdentifier": [{"@type": "ExternalIdentifier", "id": "1", "zz": 1}]}, 400),
         ({"lastUpdate": "2020-01-01T00:00:00Z"}, 422),
         ({"id": "not-a-uuid"}, 422),
         ({"@type": "Other"}, 400),
@@ -349,7 +356,7 @@ def test_a_patch_cannot_change_what_was_recorded(api, line):
         {"status": "done"},
         {"status": None},
         {"reason": None},
-        {"attachment": []},
+        {"attachment": [{"name": "x"}]},
         {"lastUpdate": "2020-01-01T00:00:00Z"},
     ):
         assert api.patch(opened["href"], change).status_code == 422, change
@@ -398,7 +405,7 @@ def test_the_interaction_list_filters_pages_and_selects_fields(api, line):
         "reason",
         "note",
     }
-    assert api.get(f"{first['href']}?fields=attachment").status_code == 400
+    assert api.get(f"{first['href']}?fields=nonsense").status_code == 400
     assert api.get(f"{INTERACTION}/{apidata.NIL}").status_code == 404
     assert api.get(f"{INTERACTION}/nope").status_code == 404
 
@@ -420,6 +427,122 @@ def test_a_client_may_choose_the_id_and_the_meta_is_kept(api, line):
         assert api.post(url, body | {"id": uid}).status_code == 409
         cleared = api.patch(f"{url}/{uid}", {"@baseType": None}).json()
         assert "@baseType" not in cleared and cleared["@schemaLocation"] == "https://x.test/s"
+
+
+@pytest.mark.parametrize(
+    ("field", "created", "replacement"),
+    [
+        (
+            "attachment",
+            [
+                {
+                    "@type": "Attachment",
+                    "attachmentType": "recording",
+                    "mimeType": "audio/mpeg",
+                    "content": "SGVsbG8=",
+                    "size": {"amount": 2.5, "units": "MB"},
+                    "validFor": {"startDateTime": "2026-07-01T00:00:00Z"},
+                }
+            ],
+            [
+                {
+                    "@type": "AttachmentRef",
+                    "id": "call-7",
+                    "url": "https://example.com/recordings/7",
+                    "@referredType": "Attachment",
+                }
+            ],
+        ),
+        (
+            "externalIdentifier",
+            [{"@type": "ExternalIdentifier", "id": "CALL-123", "owner": "Telephony"}],
+            [{"@type": "ExternalIdentifier", "id": "789", "externalIdentifierType": "Chat"}],
+        ),
+        (
+            "interactionRelationship",
+            [{"@type": "InteractionRelationship", "relationshipType": "parent"}],
+            [{"@type": "InteractionRelationship", "relationshipType": "handover"}],
+        ),
+    ],
+)
+def test_interaction_attributes_round_trip(api, db_conn, field, created, replacement):
+    customer = apidata.customer(api)
+    if field == "interactionRelationship":
+        first, second = interaction(api, customer), interaction(api, customer)
+        created = [created[0] | {"id": first["id"], "@referredType": "PartyInteraction"}]
+        replacement = [replacement[0] | {"id": second["id"]}]
+    subscribe(api, "TMF683", "PartyInteractionAttributeValueChangeEvent")
+    logged = interaction(api, customer, status="open", **{field: created})
+    url = logged["href"]
+    assert logged[field] == created
+    assert api.get(f"{url}?fields={field}").json()[field] == created
+    page = api.get(f"{INTERACTION}?id={logged['id']}&fields={field}").json()
+    assert [item[field] for item in page] == [created]
+
+    advance(api, 1)
+    patched = api.patch(url, {field: replacement})
+    assert patched.status_code == 200, patched.text
+    assert patched.json()[field] == replacement
+    assert patched.json()["lastUpdate"] == now_z(api)
+    assert api.get(url).json()[field] == replacement
+    ((_, event),) = stored(db_conn, "TMF683")
+    assert event["event"]["partyInteraction"][field] == replacement
+
+    emptied = api.patch(url, {field: []})
+    assert emptied.status_code == 200, emptied.text
+    assert emptied.json()[field] == []
+    removed = api.patch(url, {field: None})
+    assert removed.status_code == 200, removed.text
+    assert field not in removed.json() and field not in api.get(url).json()
+
+
+def test_interaction_relationships_stay_with_the_customer(api, line):
+    customer, _, _ = line
+    stranger = apidata.customer(api, name="Petr Petrov")
+    theirs = interaction(api, stranger)
+    mine = interaction(api, customer, status="open")
+
+    def related(uid: str, **over) -> dict:
+        relationship = {"@type": "InteractionRelationship", "id": uid, "relationshipType": "parent"}
+        return {"interactionRelationship": [relationship | over]}
+
+    refused = api.post(INTERACTION, interaction_body(customer, **related(theirs["id"])))
+    assert refused.status_code == 422, refused.text
+    assert "same customer" in refused.json()["message"]
+    uid = "7a1f5c2e-0000-4000-8000-00000000c0de"
+    itself = interaction_body(customer, id=uid, **related(uid))
+    assert api.post(INTERACTION, itself).status_code == 422
+    assert api.get(f"{INTERACTION}/{uid}").status_code == 404
+    ticket_ref = related(mine["id"], **{"@referredType": "TroubleTicket"})
+    assert api.post(INTERACTION, interaction_body(customer, **ticket_ref)).status_code == 422
+    for change in (
+        related(theirs["id"]),
+        related(mine["id"]),
+        related(apidata.NIL),
+        related("nope"),
+    ):
+        assert api.patch(mine["href"], change).status_code == 422, change
+    unknown = related(theirs["id"], zz=1)
+    assert api.patch(mine["href"], unknown).status_code == 400
+    assert api.get(mine["href"]).json() == mine
+
+
+def test_a_completed_interaction_keeps_its_details(api, line):
+    customer, _, _ = line
+    identifiers = [{"@type": "ExternalIdentifier", "id": "CALL-1", "owner": "Telephony"}]
+    done = interaction(api, customer, externalIdentifier=identifiers)
+    assert done["status"] == "completed"
+    for change in (
+        {"externalIdentifier": []},
+        {"externalIdentifier": None},
+        {"attachment": [{"@type": "AttachmentRef", "id": "call-1"}]},
+    ):
+        assert api.patch(done["href"], change).status_code == 409, change
+    same = api.patch(done["href"], {"externalIdentifier": identifiers})
+    assert same.status_code == 200, same.text
+    added = [{"op": "add", "path": "/note/-", "value": {"text": "called back"}}]
+    assert api.patch(done["href"], added, JSON_PATCH).status_code == 200
+    assert api.get(done["href"]).json()["externalIdentifier"] == identifiers
 
 
 # --- cases (TMF621) ---

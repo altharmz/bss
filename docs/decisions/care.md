@@ -40,7 +40,16 @@ Both: `GET` list and by id, `POST`, `PATCH` (the four PATCH formats), `/hub` (TM
 - PATCH adds notes and may change `status`, `description` and `reason`; a `completed`
   interaction only takes notes (409). `relatedParty`, `relatedChannel`, `interactionItem`
   and `interactionDate` are read-only on PATCH (400): they record the contact that happened.
-- Not implemented (422): `attachment`, `interactionRelationship`, `externalIdentifier`.
+- `attachment`, `externalIdentifier` and `interactionRelationship` (#557), as for ticket
+  details below: checked against `PartyInteraction_FVO` on POST and `PartyInteraction_MVO`
+  on PATCH, stored as sent in `party_interaction.details` (migration 0103) and returned on
+  reads, lists, write responses and events. Attachments take the value and reference forms
+  and are not fetched; there is no attachment resource to check a reference against. An
+  `interactionRelationship` names another existing interaction of the same customer by UUID
+  (`@referredType`, if sent, `PartyInteraction`), never the interaction itself, else 422.
+  A PATCH replaces each array sent whole, `[]` keeps an empty array, null removes it, and
+  one left out is kept. They are part of the record: a `completed` interaction refuses a
+  change to them (409), and sending the stored value again is no change.
 - Filters: `id`, `relatedParty.id`, `product.id`, `billingAccount.id` (through the items),
   `status`, `direction`; newest first.
 
