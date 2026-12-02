@@ -52,7 +52,7 @@ security_headers() {
   while IFS=$'\t' read -r name value; do
     got="$(header "${name}" || true)"  # grep finds nothing: set -e must not end the smoke
     [[ "${got}" == "${value}" ]] \
-      || fail "$1 has ${name}: '${got}', expected '${value}' (Caddy security headers, docs/vps-infra-change-request.md)"
+      || fail "$1 has ${name}: '${got}', expected '${value}' (Caddy security headers, docs/decisions/infra.md#security-headers-2026-12-02-587)"
   done < <(python3 -c 'import json,sys
 for k, v in json.load(open(sys.argv[1])).items(): print(f"{k}\t{v}")' "${SECURITY_HEADERS}")
 }

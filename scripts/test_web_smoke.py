@@ -2,7 +2,7 @@
 
 The real smoke runs against a local fake of the public site (Caddy + app as a browser sees
 them), which sends the headers of frontend/security-headers.json or leaves some out. The
-change request's Caddy directives are checked against the same file.
+Caddy directives in infra.md are checked against the same file.
 """
 
 import json
@@ -19,7 +19,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 SMOKE = ROOT / "scripts/web-smoke.sh"
 HEADERS = json.loads((ROOT / "frontend/security-headers.json").read_text())
-CHANGE_REQUEST = ROOT / "docs/vps-infra-change-request.md"
+CADDY_BLOCK_DOC = ROOT / "docs/decisions/infra.md"
 BUILD = "abc1234"
 SECRET = "test-smoke-secret"  # noqa: S105 - a fake for the local fake site
 INDEX = (
@@ -123,11 +123,11 @@ class WebSmokeSecurityHeaders(unittest.TestCase):
         self.assertIn("Content-Security-Policy: 'default-src *'", result.stderr)
 
 
-class ChangeRequestMatchesTheFile(unittest.TestCase):
+class CaddyBlockMatchesTheFile(unittest.TestCase):
     def test_the_caddy_directives_send_exactly_the_file_headers(self):
-        text = CHANGE_REQUEST.read_text()
+        text = CADDY_BLOCK_DOC.read_text()
         block = re.search(r"security-headers:begin.*?```caddy\n(.*?)```", text, re.S)
-        self.assertIsNotNone(block, "no security-headers block in the change request")
+        self.assertIsNotNone(block, "no security-headers block in infra.md")
         lines = [line.strip() for line in block.group(1).splitlines()]
         self.assertEqual((lines[0], lines[-1]), ("header {", "}"))
         directives = {}
