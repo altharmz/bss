@@ -32,14 +32,42 @@ Both: `GET` list and by id, `POST`, `PATCH` (the four PATCH formats), `/hub` (TM
   `BillingAccount`, a `TroubleTicket` or an `AuditEntry` (by `entity.@referredType`). Each
   must exist and belong to the same customer (an audit entry may name none), else 422. An
   item keeps `id` (the client's, else its number), `reason`, `resolution` and
-  `interactionItemType`; its own dates, channels, parties, notes, attachments and
-  relationships are refused (the interaction has them).
+  `interactionItemType`.
+- **An item's own attributes** (#558, migration 0104, columns and `details` of
+  `party_interaction_item`): `itemDate` (half-open, as `interactionDate`); `relatedChannel`
+  (any number, each one of our channels by id, its role as sent); `relatedParty` (the
+  interaction's customer, as a `PartyRoleRef`, in any role, e.g. `caller`: another party is
+  a 422, we have no other party to name); `note` (append-only as the interaction's notes:
+  the server sets `id`, `author`, `date`); `attachment` (as sent, checked against
+  `InteractionItem_FVO` / `_MVO`); `interactionItemRelationship` (`id` names another item of
+  the same interaction, never the item itself, else 422).
+- **Lifecycle dates of an item** are the server's: `creationDate` is when the item was
+  first recorded and stays while a PATCH keeps its `id`; `lastUpdate` is `creationDate`
+  until the item changes (any attribute, an added note included), then the time of that
+  change. Sending them is allowed only with the item's current values (now for a new item),
+  else 422, so a JSON Patch that sends the whole array back works. Items logged before
+  #558 got the interaction's `creationDate` for both.
 - **Notes are append-only.** `author` is the operator and `date` the clock; a client sending
   them on a new note gets a 422. A PATCH `note` adds the entries that do not name an existing
   note; an entry naming one must repeat it unchanged (a JSON Patch sends the whole array).
-- PATCH adds notes and may change `status`, `description` and `reason`; a `completed`
-  interaction only takes notes (409). `relatedParty`, `relatedChannel`, `interactionItem`
-  and `interactionDate` are read-only on PATCH (400): they record the contact that happened.
+- PATCH adds notes and, until the interaction is `completed`, may change `status`,
+  `description`, `reason`, and correct the record (#558): `interactionDate` (null removes
+  it), `relatedChannel` (still exactly one) and `interactionItem`. A `completed`
+  interaction only takes notes, to itself or to its items (409 for anything else); sending
+  what is stored is no change. `relatedParty` may be sent but must name the interaction's
+  customer (422 otherwise, as for tickets): an interaction never moves to another customer.
+  `direction` is not in `PartyInteraction_MVO` (400).
+- **A PATCH `interactionItem` replaces the list** (null or `[]`: no items). An item sent
+  with the `id` of a stored item is that item: it keeps its `creationDate` and its notes
+  (notes it leaves out stay; one it sends must repeat the stored note unchanged); a stored
+  item not sent is removed with its notes. Every item is checked again (same customer,
+  channels, relationships), so a refused list changes nothing.
+- **Permissions and audit of a correction.** Every role that may write care work may correct
+  an open interaction (no extra role: users.md, Q2). A correction writes no audit entry of its
+  own: it is the `AttributeValueChange` event (the full interaction before and after goes
+  to the hubs) and the moved `lastUpdate`; as for tickets, the audit log keeps the actions
+  that matter to the customer's history. Each note added to an item writes a
+  `care_note_added` entry, its `detail` naming the interaction, the item `id` and the note.
 - `attachment`, `externalIdentifier` and `interactionRelationship` (#557), as for ticket
   details below: checked against `PartyInteraction_FVO` on POST and `PartyInteraction_MVO`
   on PATCH, stored as sent in `party_interaction.details` (migration 0103) and returned on

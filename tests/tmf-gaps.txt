@@ -27,27 +27,3 @@ TMF654 GET /bucket/{id} missing requestedDate
 # its url; neither has an href or a validity period.
 TMF678 GET /customerBill/{id} missing billDocument.href
 TMF678 GET /customerBill/{id} missing billDocument.validFor
-# TMF683 interactions (docs/decisions/care.md): an interaction records a contact that
-# happened: its customer, channel, items and date do not change on PATCH. An item is a link
-# (id, reason, resolution, type, item); its own dates, channels, parties, notes, attachments
-# and relationships are not kept - the interaction has them.
-TMF683 GET /partyInteraction/{id} missing interactionItem.attachment
-TMF683 GET /partyInteraction/{id} missing interactionItem.creationDate
-TMF683 GET /partyInteraction/{id} missing interactionItem.interactionItemRelationship
-TMF683 GET /partyInteraction/{id} missing interactionItem.itemDate
-TMF683 GET /partyInteraction/{id} missing interactionItem.lastUpdate
-TMF683 GET /partyInteraction/{id} missing interactionItem.note
-TMF683 GET /partyInteraction/{id} missing interactionItem.relatedChannel
-TMF683 GET /partyInteraction/{id} missing interactionItem.relatedParty
-TMF683 PATCH /partyInteraction/{id} read-only interactionDate
-TMF683 PATCH /partyInteraction/{id} read-only interactionItem
-TMF683 PATCH /partyInteraction/{id} read-only relatedChannel
-TMF683 PATCH /partyInteraction/{id} read-only relatedParty
-TMF683 POST /partyInteraction refused interactionItem.attachment
-TMF683 POST /partyInteraction refused interactionItem.creationDate
-TMF683 POST /partyInteraction refused interactionItem.interactionItemRelationship
-TMF683 POST /partyInteraction refused interactionItem.itemDate
-TMF683 POST /partyInteraction refused interactionItem.lastUpdate
-TMF683 POST /partyInteraction refused interactionItem.note
-TMF683 POST /partyInteraction refused interactionItem.relatedChannel
-TMF683 POST /partyInteraction refused interactionItem.relatedParty

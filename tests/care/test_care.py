@@ -33,6 +33,7 @@ AUDIT = "/internal/v1/security/audit"
 JSON_PATCH = "application/json-patch+json"
 OPERATOR = "i.petrova"
 RELATION = {"@type": "InteractionRelationship"}
+ITEM_RELATION = {"@type": "InteractionItemRelationship", "relationshipType": "parent"}
 
 
 def advance(api, minutes: int) -> None:
@@ -339,17 +340,15 @@ def test_an_item_must_belong_to_the_customer(api, line):
     )
 
 
-def test_a_patch_cannot_change_what_was_recorded(api, line):
+def test_a_patch_refuses_what_cannot_change(api, line):
     customer, _, product = line
+    stranger = apidata.customer(api, name="Petr Petrov")
     opened = interaction(api, customer, status="open")
     for change in (
-        {"relatedParty": party(customer)},
-        {"relatedChannel": [{"role": "x", "channel": channel("chat")}]},
-        {"interactionItem": [{"item": entity("Product", product["id"])}]},
-        {"interactionDate": {"startDateTime": "2026-01-01T00:00:00Z"}},
         {"direction": "outbound"},
         {"id": opened["id"]},
         {"@type": "Other"},
+        {"interactionItem": [{"item": entity("Product", product["id"]), "zz": 1}]},
     ):
         assert api.patch(opened["href"], change).status_code == 400, change
     for change in (
@@ -358,11 +357,293 @@ def test_a_patch_cannot_change_what_was_recorded(api, line):
         {"reason": None},
         {"attachment": [{"name": "x"}]},
         {"lastUpdate": "2020-01-01T00:00:00Z"},
+        # the customer is who the contact was with: it stays
+        {"relatedParty": party(stranger)},
+        {"relatedParty": None},
+        {"relatedParty": party(customer) + party(customer)},
+        {"relatedChannel": None},
+        {"relatedChannel": []},
+        {"relatedChannel": [{"role": "x", "channel": channel("fax")}]},
+        {"relatedChannel": [{"role": "x", "channel": channel()}] * 2},
+        {"interactionDate": {"endDateTime": "2026-01-01T00:00:00Z"}},
+        {
+            "interactionDate": {
+                "startDateTime": "2026-01-02T00:00:00Z",
+                "endDateTime": "2026-01-01T00:00:00Z",
+            }
+        },
     ):
         assert api.patch(opened["href"], change).status_code == 422, change
     assert api.patch(opened["href"], {"lastUpdate": opened["lastUpdate"]}).status_code == 200
+    same_customer = api.patch(opened["href"], {"relatedParty": party(customer)})
+    assert same_customer.status_code == 200 and same_customer.json() == opened
     assert api.patch(f"{INTERACTION}/{apidata.NIL}", {"reason": "x"}).status_code == 404
     assert api.get(opened["href"]).json() == opened
+
+
+def test_a_patch_corrects_the_date_channel_and_items_of_an_open_interaction(api, db_conn, line):
+    customer, account, product = line
+    subscribe(api, "TMF683", "PartyInteractionAttributeValueChangeEvent")
+    opened = interaction(
+        api,
+        customer,
+        status="open",
+        interactionItem=[{"id": "line", "item": entity("Product", product["id"])}],
+    )
+    advance(api, 1)
+    corrected = api.patch(
+        opened["href"],
+        {
+            "interactionDate": {"startDateTime": "2026-01-10T10:00:00+03:00"},
+            "relatedChannel": [{"role": "follow-up", "channel": channel("email")}],
+            "interactionItem": [
+                {"id": "bill", "item": entity("BillingAccount", account["id"], role="billing")}
+            ],
+        },
+    )
+    assert corrected.status_code == 200, corrected.text
+    body = corrected.json()
+    assert body["interactionDate"] == {"startDateTime": "2026-01-10T07:00:00Z"}
+    assert body["relatedChannel"][0]["role"] == "follow-up"
+    assert body["relatedChannel"][0]["channel"]["id"] == "email"
+    (item,) = body["interactionItem"]  # the line is removed, the account added
+    assert item["id"] == "bill" and item["creationDate"] == item["lastUpdate"] == now_z(api)
+    assert body["lastUpdate"] == now_z(api) and body["status"] == "open"
+    assert api.get(opened["href"]).json() == body
+    assert api.get(f"{INTERACTION}?product.id={product['id']}").json() == []
+    assert len(api.get(f"{INTERACTION}?billingAccount.id={account['id']}").json()) == 1
+    ((_, event),) = stored(db_conn, "TMF683")
+    assert event["event"]["partyInteraction"] == body
+    db_conn.rollback()
+
+    cleared = api.patch(opened["href"], {"interactionDate": None, "interactionItem": None})
+    assert cleared.status_code == 200, cleared.text
+    assert "interactionDate" not in cleared.json() and cleared.json()["interactionItem"] == []
+    assert api.get(f"{INTERACTION}?billingAccount.id={account['id']}").json() == []
+    # an item of another customer is refused and nothing changes
+    stranger = apidata.customer(api, name="Petr Petrov")
+    theirs = apidata.account(api, stranger)
+    refused = api.patch(
+        opened["href"], {"interactionItem": [{"item": entity("BillingAccount", theirs["id"])}]}
+    )
+    assert refused.status_code == 422 and "another customer" in refused.json()["message"]
+    assert api.get(opened["href"]).json() == cleared.json()
+    # a completed interaction keeps what was recorded
+    api.patch(opened["href"], {"status": "completed"})
+    done = api.get(opened["href"]).json()
+    for change in (
+        {"interactionDate": {"startDateTime": "2026-01-01T00:00:00Z"}},
+        {"relatedChannel": [{"role": "x", "channel": channel()}]},
+        {"interactionItem": [{"item": entity("Product", product["id"])}]},
+    ):
+        assert api.patch(opened["href"], change).status_code == 409, change
+    unchanged = {"relatedChannel": done["relatedChannel"], "interactionItem": []}
+    same = api.patch(opened["href"], unchanged)
+    assert same.status_code == 200 and same.json() == done
+
+
+def item_with_everything(customer: dict, product: dict) -> list[dict]:
+    return [
+        {
+            "id": "line",
+            "item": entity("Product", product["id"]),
+            "itemDate": {
+                "startDateTime": "2026-01-10T10:00:00+03:00",
+                "endDateTime": "2026-01-10T10:05:00+03:00",
+            },
+            "relatedChannel": [{"role": "transfer", "channel": channel("chat")}],
+            "relatedParty": [
+                {
+                    "role": "caller",
+                    "partyOrPartyRole": party(customer)[0]["partyOrPartyRole"],
+                    "@type": "RelatedPartyRefOrPartyRoleRef",
+                }
+            ],
+            "note": [{"text": "line checked"}],
+            "attachment": [{"@type": "AttachmentRef", "id": "screenshot-1"}],
+        },
+        {
+            "id": "case",
+            "item": entity("Product", product["id"], role="followed"),
+            "interactionItemRelationship": [
+                {"@type": "InteractionItemRelationship", "id": "line", "relationshipType": "parent"}
+            ],
+        },
+    ]
+
+
+def test_interaction_items_keep_their_dates_channels_parties_notes_and_documents(api, line):
+    customer, _, product = line
+    advance(api, 3)
+    logged = interaction(api, customer, interactionItem=item_with_everything(customer, product))
+    now = now_z(api)
+    first, second = logged["interactionItem"]
+    assert first["creationDate"] == first["lastUpdate"] == now
+    assert second["creationDate"] == second["lastUpdate"] == now
+    assert first["itemDate"] == {
+        "startDateTime": "2026-01-10T07:00:00Z",
+        "endDateTime": "2026-01-10T07:05:00Z",
+    }
+    assert first["relatedChannel"] == [
+        {
+            "role": "transfer",
+            "channel": {"id": "chat", "name": "chat", "@type": "ChannelRef"},
+            "@type": "RelatedChannel",
+        }
+    ]
+    (caller,) = first["relatedParty"]
+    assert caller["role"] == "caller" and caller["@type"] == "RelatedPartyRefOrPartyRoleRef"
+    assert caller["partyOrPartyRole"]["id"] == customer["id"]
+    assert caller["partyOrPartyRole"]["href"].endswith(customer["id"])
+    (note,) = first["note"]
+    assert note["text"] == "line checked" and note["author"] == OPERATOR and note["date"] == now
+    UUID(note["id"])
+    assert first["attachment"] == [{"@type": "AttachmentRef", "id": "screenshot-1"}]
+    assert second["interactionItemRelationship"] == [
+        {"@type": "InteractionItemRelationship", "id": "line", "relationshipType": "parent"}
+    ]
+    assert "note" not in second and "itemDate" not in second
+    assert api.get(logged["href"]).json() == logged
+    selected = api.get(f"{logged['href']}?fields=interactionItem").json()
+    assert selected["interactionItem"] == logged["interactionItem"]
+    (listed,) = api.get(f"{INTERACTION}?id={logged['id']}&fields=interactionItem").json()
+    assert listed["interactionItem"] == logged["interactionItem"]
+    # the item's dates may be sent when they are the server's: now, for a new item
+    sent = item_with_everything(customer, product)
+    sent[0] |= {"creationDate": now, "lastUpdate": now}
+    assert (
+        api.post(INTERACTION, interaction_body(customer, interactionItem=sent)).status_code == 201
+    )
+    sent[0]["lastUpdate"] = "2020-01-01T00:00:00Z"
+    refused = api.post(INTERACTION, interaction_body(customer, interactionItem=sent))
+    assert refused.status_code == 422 and "set by the server" in refused.json()["message"]
+
+
+def test_an_item_keeps_its_creation_date_and_moves_its_last_update_when_it_changes(api, line):
+    customer, account, product = line
+    opened = interaction(
+        api, customer, status="open", interactionItem=item_with_everything(customer, product)
+    )
+    created = opened["lastUpdate"]
+    advance(api, 1)
+    # a JSON Patch sends the whole array back, server-set dates and notes included
+    patched = api.patch(
+        opened["href"],
+        [{"op": "add", "path": "/interactionItem/1/reason", "value": "escalated"}],
+        JSON_PATCH,
+    )
+    assert patched.status_code == 200, patched.text
+    first, second = patched.json()["interactionItem"]
+    assert first == opened["interactionItem"][0]  # untouched: same dates
+    assert second["reason"] == "escalated"
+    assert second["creationDate"] == created and second["lastUpdate"] == now_z(api)
+    advance(api, 1)
+    added = patched.json()["interactionItem"] + [
+        {"id": "bill", "item": entity("BillingAccount", account["id"])}
+    ]
+    grown = api.patch(opened["href"], {"interactionItem": added}).json()["interactionItem"]
+    assert grown[:2] == patched.json()["interactionItem"]
+    assert grown[2]["creationDate"] == grown[2]["lastUpdate"] == now_z(api)
+    for name, value in (("creationDate", now_z(api)), ("lastUpdate", "2020-01-01T00:00:00Z")):
+        wrong = [grown[0] | {name: value}, *grown[1:]]
+        refused = api.patch(opened["href"], {"interactionItem": wrong})
+        assert refused.status_code == 422, name
+        assert f"interactionItem.0.{name} is set by the server" in refused.json()["message"]
+    # an item sent again without changes is no change at all
+    assert api.patch(opened["href"], {"interactionItem": grown}).json()["interactionItem"] == grown
+
+
+def test_item_notes_are_append_only_and_audited(api, line):
+    customer, _, product = line
+    items = item_with_everything(customer, product)
+    done = interaction(api, customer, interactionItem=items)  # completed
+    (note,) = done["interactionItem"][0]["note"]
+    advance(api, 1)
+    # a completed interaction still takes notes, on its items too; the others are kept
+    noted = [
+        done["interactionItem"][0] | {"note": [{"text": "called back"}]},
+        done["interactionItem"][1],
+    ]
+    response = api.patch(done["href"], {"interactionItem": noted})
+    assert response.status_code == 200, response.text
+    first = response.json()["interactionItem"][0]
+    assert [n["text"] for n in first["note"]] == ["line checked", "called back"]
+    assert first["note"][0] == note and first["note"][1]["author"] == OPERATOR
+    assert first["lastUpdate"] == now_z(api) == response.json()["lastUpdate"]
+    (entry,) = audit(api, action="care_note_added")
+    assert entry["detail"] == {
+        "interaction": done["id"],
+        "item": "line",
+        "note": first["note"][1]["id"],
+    }
+    assert entry["product"]["id"] == product["id"]
+    current = response.json()["interactionItem"]
+    for change in (
+        [current[0] | {"note": [note | {"text": "rewritten"}]}, current[1]],
+        [current[0] | {"note": [note | {"author": "someone"}]}, current[1]],
+        [current[0] | {"note": [{"text": "x", "author": "me"}]}, current[1]],
+    ):
+        assert api.patch(done["href"], {"interactionItem": change}).status_code == 422
+    # completed: an item may not change otherwise, nor go
+    for change in (
+        [current[0] | {"reason": "other"}, current[1]],
+        [current[0]],
+    ):
+        assert api.patch(done["href"], {"interactionItem": change}).status_code == 409
+    assert api.get(done["href"]).json() == response.json()
+
+
+@pytest.mark.parametrize(
+    ("change", "message"),
+    [
+        ({"interactionItemRelationship": [ITEM_RELATION | {"id": "nope"}]}, "another"),
+        ({"interactionItemRelationship": [ITEM_RELATION | {"id": "line"}]}, "itself"),
+        (
+            {"interactionItemRelationship": [{"@type": "InteractionItemRelationship", "id": "x"}]},
+            "relationshipType",
+        ),
+        ({"relatedChannel": [{"role": "x", "channel": channel("fax")}]}, "channel.id"),
+        ({"relatedChannel": [{"channel": channel()}]}, "role"),
+        ({"itemDate": {"endDateTime": "2026-01-01T00:00:00Z"}}, "itemDate.startDateTime"),
+        ({"attachment": [{"@type": "AttachmentRef"}]}, "attachment.0.id"),
+        ({"attachment": "x"}, "attachment"),
+        ({"note": [{"text": "x", "date": "2026-01-01T00:00:00Z"}]}, "set by the server"),
+        ({"creationDate": "2020-01-01T00:00:00Z"}, "set by the server"),
+    ],
+)
+def test_a_bad_item_is_refused(api, db_conn, line, change, message):
+    customer, _, product = line
+    item = {"id": "line", "item": entity("Product", product["id"])} | change
+    response = api.post(INTERACTION, interaction_body(customer, interactionItem=[item]))
+    assert response.status_code == 422, response.text
+    assert message in response.json()["message"]
+    assert db_conn.execute("SELECT count(*) FROM party_interaction").fetchone() == (0,)
+
+
+def test_an_item_party_is_the_interactions_customer(api, line):
+    customer, _, product = line
+    stranger = apidata.customer(api, name="Petr Petrov")
+    opened = interaction(api, customer, status="open")
+
+    def item(who: dict) -> dict:
+        return {
+            "item": entity("Product", product["id"]),
+            "relatedParty": [
+                {"role": "caller", "partyOrPartyRole": party(who)[0]["partyOrPartyRole"]}
+            ],
+        }
+
+    refused = api.post(INTERACTION, interaction_body(customer, interactionItem=[item(stranger)]))
+    assert refused.status_code == 422 and "customer" in refused.json()["message"]
+    patched = api.patch(opened["href"], {"interactionItem": [item(stranger)]})
+    assert patched.status_code == 422
+    individual = item(customer)
+    individual["relatedParty"][0]["partyOrPartyRole"]["@referredType"] = "Individual"
+    assert api.patch(opened["href"], {"interactionItem": [individual]}).status_code == 422
+    assert api.get(opened["href"]).json() == opened
+    taken = api.patch(opened["href"], {"interactionItem": [item(customer)]})
+    assert taken.status_code == 200, taken.text
+    assert taken.json()["interactionItem"][0]["relatedParty"][0]["role"] == "caller"
 
 
 def test_the_interaction_list_filters_pages_and_selects_fields(api, line):
