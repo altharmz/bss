@@ -8,6 +8,7 @@ import re
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
+from pydantic import AnyHttpUrl
 
 from bss_mcp.operations import OPERATIONS
 from tests.apiclient import total
@@ -34,6 +35,56 @@ def oauth(db_conn, mcp):
     for name, password in USERS.items():
         add_user(db_conn, name, password)
     return mcp
+
+
+@pytest.fixture
+def oauth_with_alias(mcp_settings, request):
+    mcp_settings.mcp_public_alias = AnyHttpUrl("https://mcp-alias.test")
+    return request.getfixturevalue("oauth")
+
+
+def test_alias_discovery_and_tokens_use_the_matching_resource(oauth_with_alias):
+    mcp = oauth_with_alias
+    alias = "https://mcp-alias.test"
+    resource = f"{alias}/mcp"
+    metadata_path = "/.well-known/oauth-protected-resource"
+    headers = {"Host": "mcp-alias.test"}
+    request = {"jsonrpc": "2.0", "id": 1, "method": "tools/list"}
+
+    challenge = mcp.post(request, **headers)
+    assert challenge.status_code == 401
+    assert (
+        f'resource_metadata="{alias}{metadata_path}/mcp"' in (challenge.headers["www-authenticate"])
+    )
+    metadata = mcp.client.get(f"{metadata_path}/mcp", headers=headers).json()
+    assert metadata == mcp.client.get(metadata_path, headers=headers).json()
+    assert metadata["resource"] == resource
+    assert metadata["authorization_servers"] == ["https://mcp.test"]
+    assert mcp.client.get(metadata_path, headers={"Host": "other.test"}).json()["resource"] == (
+        "https://mcp.test/mcp"
+    )
+
+    cid = client_id(mcp)
+    for origin in ("https://mcp.test", alias):
+        bound_resource = f"{origin}/mcp"
+        verifier, pkce_challenge = pkce()
+        request_id = login_link(mcp, cid, pkce_challenge, resource=bound_resource)
+        code = code_from(login(mcp, request_id))
+        response = token(
+            mcp,
+            cid,
+            grant_type="authorization_code",
+            code=code,
+            code_verifier=verifier,
+            redirect_uri=REDIRECT,
+            resource=bound_resource,
+        )
+        assert response.status_code == 200, response.text
+        access = response.json()["access_token"]
+        primary_reply = mcp.post(request, access)
+        alias_reply = mcp.post(request, access, **headers)
+        assert primary_reply.status_code == (200 if origin != alias else 401)
+        assert alias_reply.status_code == (200 if origin == alias else 401)
 
 
 # --- the whole flow, as a client runs it ---

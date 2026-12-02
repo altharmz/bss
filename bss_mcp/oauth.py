@@ -67,6 +67,11 @@ class Provider:
         self.settings = settings
         self.issuer = settings.mcp_public_url.rstrip("/")
         self.resource = f"{self.issuer}/mcp"
+        self.alias_resource = (
+            f"{str(settings.mcp_public_alias).rstrip('/')}/mcp"
+            if settings.mcp_public_alias
+            else None
+        )
 
     # --- clients ---
 
@@ -102,8 +107,11 @@ class Provider:
         self, client: OAuthClientInformationFull, params: AuthorizationParams
     ) -> str:
         """Park the request and send the browser to the login page."""
-        if params.resource is not None and params.resource.rstrip("/") != self.resource:
-            raise AuthorizeError("invalid_request", f"resource must be {self.resource}")
+        if params.resource is not None and params.resource.rstrip("/") not in (
+            self.resource,
+            self.alias_resource,
+        ):
+            raise AuthorizeError("invalid_request", "unknown MCP resource")
         request_id = secrets.token_urlsafe(32)
         self.store.save_pending(
             request_id, client.client_id, params.model_dump_json(), self.settings.mcp_login_ttl

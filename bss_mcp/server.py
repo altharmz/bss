@@ -53,7 +53,7 @@ from bss_mcp.config import Settings
 from bss_mcp.login import Login
 from bss_mcp.oauth import Provider
 from bss_mcp.ratelimit import RateLimit
-from bss_mcp.routes import AuthIpLimit, oauth_routes
+from bss_mcp.routes import AuthIpLimit, PublicAlias, oauth_routes
 from bss_mcp.store import Store
 from bss_mcp.tools import Tool, generate, result_text
 
@@ -142,17 +142,30 @@ class Guard:
         limit: RateLimit,
         clock: Clock,
         tools: dict[str, Tool],
+        resource: str,
         resource_metadata_url: str,
     ) -> None:
         self.app = app
         self.limit = limit
         self.clock = clock
         self.tools = tools
+        self.resource = resource
         self.resource_metadata_url = resource_metadata_url
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         token = caller(scope)
         assert token is not None  # RequireAuthMiddleware runs first
+        if token.resource is not None and token.resource.rstrip("/") != self.resource:
+            await _send_json(
+                send,
+                401,
+                {"error": "invalid_token", "error_description": "token is for another resource"},
+                {
+                    "WWW-Authenticate": 'Bearer error="invalid_token",'
+                    f' resource_metadata="{self.resource_metadata_url}"'
+                },
+            )
+            return
         principal = token.subject
         wait = self.limit.take(f"principal:{principal}")
         if wait is not None:
@@ -267,8 +280,6 @@ def build_app(
         transport,
         service_secret=settings.bss_service_secret,
     )
-    public = settings.mcp_public_url.rstrip("/")
-    resource_metadata_url = f"{public}/.well-known/oauth-protected-resource/mcp"
 
     async def list_tools(
         ctx: Any, params: types.PaginatedRequestParams | None
@@ -356,17 +367,30 @@ def build_app(
         stateless=True,
         max_request_body_size=settings.mcp_max_body,
     )
-    mcp_endpoint = RequireAuthMiddleware(
-        Guard(
-            StreamableHTTPASGIApp(manager),
-            limit=RateLimit(clock, settings.mcp_rate_per_min),
-            clock=clock,
-            tools=tools,
-            resource_metadata_url=resource_metadata_url,
-        ),
-        required_scopes=[],
-        resource_metadata_url=resource_metadata_url,
-    )
+    provider = Provider(store, clock, settings)
+    mcp_limit = RateLimit(clock, settings.mcp_rate_per_min)
+
+    def mcp_route(resource: str) -> ASGIApp:
+        origin = resource.removesuffix("/mcp")
+        metadata_url = f"{origin}/.well-known/oauth-protected-resource/mcp"
+        return RequireAuthMiddleware(
+            Guard(
+                StreamableHTTPASGIApp(manager),
+                limit=mcp_limit,
+                clock=clock,
+                tools=tools,
+                resource=resource,
+                resource_metadata_url=metadata_url,
+            ),
+            required_scopes=[],
+            resource_metadata_url=metadata_url,
+        )
+
+    mcp_endpoint = mcp_route(provider.resource)
+    if provider.alias_resource is not None:
+        mcp_endpoint = PublicAlias(
+            mcp_endpoint, mcp_route(provider.alias_resource), provider.alias_resource
+        )
 
     async def healthz(request: Request) -> JSONResponse:
         """Cheap: the store answers. The app's health is the app's own /healthz."""
@@ -403,7 +427,6 @@ def build_app(
             tasks.cancel_scope.cancel()
         await bss.aclose()
 
-    provider = Provider(store, clock, settings)
     auth_limit = RateLimit(clock, settings.mcp_auth_rate_per_min)
     login = Login(provider, bss, clock, settings, user_limit=auth_limit)
 
