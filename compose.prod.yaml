@@ -150,7 +150,7 @@ services:
       BSS_API_URL: http://bss:8080
       # The issuer remains on bss2811. Each public hostname advertises its own MCP resource.
       MCP_PUBLIC_URL: https://bss2811.duckdns.org
-      MCP_PUBLIC_ALIAS: https://mnvo-bss.duckdns.org
+      MCP_PUBLIC_ALIAS: https://mvno-bss.duckdns.org
       MCP_STORE: /data/mcp.db
       # behind Caddy: the client IP is the last X-Forwarded-For entry (Caddy sets it)
       MCP_TRUST_FORWARDED: "true"

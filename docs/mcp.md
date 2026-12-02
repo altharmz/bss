@@ -170,7 +170,7 @@ exact. A 4xx/5xx from the app is a tool error (`isError`), not an MCP error.
 
 ## Client setup
 
-Connect to **`https://mnvo-bss.duckdns.org/mcp`** or
+Connect to **`https://mvno-bss.duckdns.org/mcp`** or
 **`https://bss2811.duckdns.org/mcp`** (locally `http://localhost:8090/mcp`).
 Both public endpoints use the OAuth issuer at `https://bss2811.duckdns.org`.
 Clients that support MCP OAuth
@@ -323,7 +323,7 @@ See [ops/monitoring/README.md](../ops/monitoring/README.md).
   check waits up to 60 s for the app, then the restart policy retries). Publishes nothing;
   on `shared` as **`bss-mcp:8080`**. `BSS_API_URL=http://bss:8080`,
   `MCP_PUBLIC_URL=https://bss2811.duckdns.org` for the issuer and primary resource,
-  `MCP_PUBLIC_ALIAS=https://mnvo-bss.duckdns.org` for the second resource, and
+  `MCP_PUBLIC_ALIAS=https://mvno-bss.duckdns.org` for the second resource, and
   `MCP_TRUST_FORWARDED=true`. Its store
   is the volume `mcp-data` (`/data/mcp.db`).
 - The OAuth login needs at least one active app user with role `mcp`.
