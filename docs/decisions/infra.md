@@ -383,7 +383,8 @@ The Caddy side is vps-infra's. What bss relies on (applied; vps-infra owns the c
   **`/internal/v1/context` 401 JSON from the app without them** (not the index.html
   fallback), and with the secret 200 JSON with `operator` = `smoke`; a `/tmf-api` list
   as JSON with `X-Result-Count` (no `X-Total-Count` since #312); `POST` with the secret -> 403 from the app; `/healthz`
-  open. A failure there leaves the app deployed and healthy; fix the Caddy side and
+  open; since #587 the security headers of `frontend/security-headers.json` on `/` and on
+  `/internal/v1/context` ([Security headers](#security-headers-2026-12-02-587)). A failure there leaves the app deployed and healthy; fix the Caddy side and
   re-run `make deploy`.
 - **`make web-e2e`**: Playwright (official image, pinned by digest, same version as
   `@playwright/test`) against the **built** UI served by `vite preview` (`web-preview`
@@ -391,6 +392,37 @@ The Caddy side is vps-infra's. What bss relies on (applied; vps-infra owns the c
   and data-tolerant (it picks any offering priced today: the local catalog is also edited
   in manual reviews); fails on any console error, page error or 5xx. Part of `make verify`
   - the gate for API changes that break the UI.
+
+## Security headers (2026-12-02, #587)
+
+A passive check of the public site found no browser security headers. The UI and its
+APIs now get five, from Caddy (vps-infra owns the config):
+
+- **One source:** `frontend/security-headers.json`. The `vite preview` server sends it,
+  so `make web-e2e` runs the built UI under the production CSP. `e2e/csp.spec.ts` opens
+  every sidebar screen and fails on any `securitypolicyviolation`. `scripts/web-smoke.sh`
+  compares the live headers of `/` and `/internal/v1/context` with the file, value for
+  value, so a deploy fails while Caddy lacks them or sends other values. The Caddy
+  directives are in [vps-infra-change-request.md](../vps-infra-change-request.md), and
+  `scripts/test_web_smoke.py` checks that they equal the file.
+- **The values:**
+  - HSTS for one year, without `includeSubDomains` or `preload`, because these are
+    shared duckdns names.
+  - A CSP of `'self'` only. `font-src` adds `data:` for the font files Vite inlines,
+    and `object-src` and `base-uri` are `'none'`, `frame-ancestors 'none'`. The UI sets
+    styles through React's `style` property, which a CSP does not block, so no
+    `'unsafe-inline'` is needed.
+  - `nosniff`, `Referrer-Policy: no-referrer`, and a `Permissions-Policy` that turns off
+    camera, microphone, geolocation, payment and USB.
+- **No inline scripts in the UI:** the pre-paint theme script is `public/theme-init.js`.
+  A new inline script or `<style>` element fails `make web-e2e`.
+  `public/care/stub-gateway.html`, a leftover of the self-care web app removed in #525,
+  was deleted.
+- **Scope in Caddy:** the final `handle` (UI, `/tmf-api/*`, `/internal/*`). The monitoring
+  routes and the `@mcp` routes are left out. `bss-mcp`'s login page sends its own CSP, and
+  a second one would also be enforced.
+- **Rollout order:** first the Caddy change, then the deploy. The web smoke rolls back a
+  deploy that comes first.
 
 ## Running commit record (2026-10-20)
 

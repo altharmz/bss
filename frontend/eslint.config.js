@@ -13,6 +13,8 @@ export default tseslint.config(
     plugins: { 'react-hooks': reactHooks },
     rules: reactHooks.configs.recommended.rules,
   },
+  // plain scripts served as they are (public/theme-init.js)
+  { files: ['public/**/*.js'], languageOptions: { globals: globals.browser } },
   {
     files: [
       'scripts/**/*.mjs',
