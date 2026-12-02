@@ -288,7 +288,8 @@ def _billable_bodies(
             "SELECT DISTINCT ON (product_id) * FROM funded_interval WHERE product_id = ANY(%s)"
             " ORDER BY product_id, lower(period) DESC, authorized_at DESC,"
             " supersedes_interval_id IS NULL, id DESC",
-            (ids,),
+            # a prepaid bundle member's entitlement follows its bundle's grant (#544)
+            (sorted({*ids, *(r["bundle_product_id"] for r in rows if r["bundle_product_id"])}),),
         )
     }
     item_ids = {}
@@ -340,7 +341,7 @@ def _billable_bodies(
             price_rows,
             current_devices.get(row["id"]),
             numbers[row["id"]],
-            grants.get(row["id"]),
+            grants.get(row["bundle_product_id"] or row["id"]),
             terms.get(row["id"]),
             members.get(row["id"], []),
         )

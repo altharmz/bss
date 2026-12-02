@@ -149,7 +149,14 @@ def _add_on_problems(conn, item, account, today, start):
         return [("addOnParentUnknown", "the plan product is not one of this account's")]
     if parent["grantless"]:
         return [("addOnParentNotPlan", "an add-on is bought for a plan product")]
-    grant = entitlement.latest_grant(conn, parent_id)
+    if bundle_not_line(conn, parent):
+        return [
+            (
+                "addOnParentNotPlan",
+                "an add-on is bought for a line: name a member line of the bundle",
+            )
+        ]
+    grant = entitlement.grant_of(conn, parent)
     status = entitlement.view(conn, parent, account, today)["status"]
     if (
         grant is None
@@ -166,6 +173,14 @@ def _add_on_problems(conn, item, account, today, start):
     ):
         found.append(("noOneTimePrice", f"no one-time price in {account['currency']} on {start}"))
     return found
+
+
+def bundle_not_line(conn, product) -> bool:
+    """A bundle whose own offering is not a network line: its add-ons go on a member line
+    (catalog.md bundles, #544)."""
+    return bool(products.bundle_members(conn, [product["id"]])) and (
+        network.offering_profile(conn, product["product_offering_id"]) is None
+    )
 
 
 def _address_problems(request, account, kinds=None):
@@ -240,8 +255,8 @@ def _not_started(conn, request):
             "the prepaid product has no funded grant yet: cancel its order instead",
         )
         for item in request.items
-        if entitlement.latest_grant(conn, item.product_id) is None
-        and not products.get_product(conn, item.product_id)["grantless"]
+        if not (product := products.get_product(conn, item.product_id))["grantless"]
+        and entitlement.grant_of(conn, product) is None
     ]
 
 
@@ -618,10 +633,13 @@ def prepare(conn, request, account, quotes, start, now, *, future=False):
         for p in billing.load_recurring_prices(conn, [i.product_offering_id for i in request.items])
     }
     accepted = {}
+    # a bundle's members are bought with it: the bundle's interval is quoted and held, the
+    # members have none of their own and their offerings' fees are not charged (#544)
+    priced = [item for item in request.items if not item.bundled]
     for item in request.items:
         new = item.new_product or products.NewProduct(details=(item.details or {}).get("product"))
         new = replace(new, id=new.id or uuid4())
-        if future:
+        if future or item.bundled:
             accepted[item.item_id] = (new, None)
             continue
         price = prices[quotes[item.item_id]["id"]]
@@ -634,7 +652,7 @@ def prepare(conn, request, account, quotes, start, now, *, future=False):
             price,
             start,
             tz,
-            extra_lines=len(request.items),
+            extra_lines=len(priced),
         )
         taxes, tax_quote_id = _taxes(conn, core, price, start, tz, net)
         quote = IntervalQuote(
@@ -656,7 +674,7 @@ def prepare(conn, request, account, quotes, start, now, *, future=False):
         accepted[item.item_id] = (new, quote)
     if future:
         return accepted, None
-    total = sum((q.gross for _, q in accepted.values()), Decimal(0))
+    total = sum((q.gross for _, q in accepted.values() if q is not None), Decimal(0))
     balance_actions.release_expired(conn, account["id"], now)
     funding.plan(conn, account["id"], total)
     return accepted, total
@@ -666,8 +684,9 @@ def add_on_end(conn, parent_id, offering_details, start):
     """The exclusive end of an add-on bought on `start` for the plan `parent_id`: its plan's
     paid period (or the plan's termination, if earlier), and for a pass of passDays `start`
     plus them if that is earlier still (#200). The order and the firstCharge quote use it."""
-    ends = entitlement.latest_grant(conn, parent_id)["period"].upper
-    terminating = products.get_product(conn, parent_id)["termination_date"]
+    parent = products.get_product(conn, parent_id)
+    ends = entitlement.grant_of(conn, parent)["period"].upper
+    terminating = parent["termination_date"]
     ends = ends if terminating is None else min(ends, terminating)
     days = offering_kind.pass_days(offering_details)
     return ends if days is None else min(ends, start + timedelta(days=days))
@@ -730,6 +749,7 @@ def accept(conn, order, request, rows, prepared, command_id, start, now):
             start_date=start,
             status="pendingActive",
             new=new,
+            bundle_product_id=accepted[item.parent_item_id][0].id if item.bundled else None,
         )
         orders.set_order_item_product(conn, row["id"], product["id"])
         numbers.execute(conn, item, product["id"], row["id"], start, now)
@@ -748,7 +768,16 @@ def accept(conn, order, request, rows, prepared, command_id, start, now):
                 {"products": [str(new.id) for new, _ in accepted.values()]}
                 if total is None
                 else {
-                    "intervals": [quote.model_dump(mode="json") for _, quote in accepted.values()]
+                    "intervals": [
+                        quote.model_dump(mode="json")
+                        for _, quote in accepted.values()
+                        if quote is not None
+                    ],
+                    **(
+                        {"members": [str(new.id) for new, q in accepted.values() if q is None]}
+                        if any(q is None for _, q in accepted.values())
+                        else {}
+                    ),
                 }
             ),
         },

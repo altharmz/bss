@@ -26,8 +26,9 @@ export const ORDER_ERRORS: Record<string, string> = {
   bundleEmpty: 'This bundle offering names no member offerings. Fix it in the catalog.',
   bundleGroupsUnsupported: 'Bundles with choice groups cannot be ordered yet.',
   bundleMember: 'This product is part of a bundle. Suspend, resume or end the bundle instead.',
+  bundleMemberKind:
+    'On a prepaid account a bundle and its members must be plans, not add-ons or pay-as-you-go lines. Fix the offering in the catalog.',
   bundleNested: 'A bundle cannot contain another bundle. Fix the offering in the catalog.',
-  bundleNotOnPrepaid: 'Bundles are for postpaid accounts.',
   bundleOfferingChange: "A bundle's offering cannot be changed, and no product can change to one.",
   bundleOfferingNotIncluded: 'That member offering is not part of this bundle.',
   bundleOfferingUnknown: 'A member offering of this bundle is not for sale. Fix it in the catalog.',

@@ -30,7 +30,7 @@ from app.internal.context import no_query
 from app.network import e911, profile
 from app.network import kind as offering_kind
 from app.ordering.cancel import undoable_status_change
-from app.ordering.prepaid import add_on_end
+from app.ordering.prepaid import add_on_end, bundle_not_line
 from app.repository import billing, catalog, funding, parties, products
 from app.repository import lifecycle as lifecycle_repo
 from app.repository import payment_methods as payment_methods
@@ -165,9 +165,10 @@ def _add_on_quote(
     parent = products.get_product(conn, parent_id)
     if parent is None or parent["billing_account_id"] != row["id"]:
         raise unprocessable(f"product {parent_id} does not belong to this billing account")
-    grant = entitlement.latest_grant(conn, parent_id)
+    grant = entitlement.grant_of(conn, parent)  # a bundle member's is its bundle's (#544)
     if (
         parent["grantless"]
+        or bundle_not_line(conn, parent)
         or grant is None
         or not grant["period"].lower <= start < grant["period"].upper
     ):

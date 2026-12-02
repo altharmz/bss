@@ -25,7 +25,7 @@ from app.billing.multi_line import DiscountQuote
 from app.events import emit
 from app.repository import balance_actions, billing, funding, orders, presentation, products
 from app.repository import prepaid_commands as commands
-from app.repository._sql import fetch_one, jsonb, returning
+from app.repository._sql import fetch_all, fetch_one, jsonb, returning
 from app.worker.db import holds_ownership
 
 Cents = Annotated[Decimal, Field(ge=0, max_digits=18, decimal_places=2)]
@@ -128,10 +128,13 @@ class OrderQuote(BaseModel):
     model_config = ConfigDict(extra="forbid")
     intervals: list[IntervalQuote] = Field(min_length=1)
     order_id: UUID | None = None
+    # a prepaid bundle's members: bought with it, no interval of their own (#544)
+    members: list[UUID] = Field(default_factory=list)
 
     @model_validator(mode="after")
     def unique_products(self):
-        if len({q.product_id for q in self.intervals}) != len(self.intervals):
+        ids = [q.product_id for q in self.intervals] + self.members
+        if len(set(ids)) != len(ids):
             raise ValueError("duplicate product in order quote")
         return self
 
@@ -274,6 +277,8 @@ def _future_quotes(conn, request, account, today, tz, due_date):
         prod = fetch_one(conn, "SELECT * FROM product WHERE id = %s FOR UPDATE", (product_id,))
         if prod is None or prod["billing_account_id"] != account.id:
             raise ValueError("future product does not belong to account")
+        if prod["bundle_product_id"] is not None:
+            continue  # a bundle's member: the bundle's interval is its paid period (#544)
         price = price_at(
             Product(
                 prod["id"],
@@ -362,6 +367,7 @@ def post_interval(
             parsed = [IntervalQuote.model_validate(cmd["request"])]
             originals = [cmd["request"]]
         quotes = sorted(zip(parsed, originals, strict=True), key=lambda q: q[0].product_id)
+        members = _members(conn, cmd["request"], account, future) if batch else set()
         accepted = []
         for quote, original_quote in quotes:
             period = quote.period()
@@ -403,7 +409,8 @@ def post_interval(
                 or order["billing_account_id"] != account.id
                 or order["state"] != "inProgress"
                 or any(i["action"] != "add" or i["state"] != "inProgress" for i in order["items"])
-                or {i["product_id"] for i in order["items"]} != {q[0].product_id for q in accepted}
+                or {i["product_id"] for i in order["items"]}
+                != {q[0].product_id for q in accepted} | members
             ):
                 raise ValueError("purchase command must match its entire pending order")
         total = sum((q[2] for q in accepted), Decimal(0))
@@ -448,6 +455,28 @@ def post_interval(
             (now, now, run["id"]),
         )
         return commands.complete(conn, command_id, result, now=now)["result"]
+
+
+def _members(conn, request: dict, account, future: bool) -> set[UUID]:
+    """The bundle members an order command buys with their bundles: each one of the
+    account's products, a member of a bundle the command buys (#544)."""
+    if future:
+        ids = [UUID(str(i)) for i in request["products"]]
+    else:
+        ids = [UUID(str(i)) for i in request.get("members", [])]
+    if not ids:
+        return set()
+    rows = fetch_all(conn, "SELECT * FROM product WHERE id = ANY(%s)", (ids,))
+    bought = set(ids) | {UUID(str(q["product_id"])) for q in request.get("intervals", [])}
+    found = {r["id"] for r in rows if r["bundle_product_id"] is not None}
+    for row in rows:
+        if row["id"] in found and (
+            row["billing_account_id"] != account.id or row["bundle_product_id"] not in bought
+        ):
+            raise ValueError("a bundle member is bought with its bundle")
+    if not future and found != set(ids):
+        raise ValueError("an order command's members are bundle members")
+    return found
 
 
 def post_fees(conn, account, run, product_id, offering_id, fees, now, today) -> list[UUID]:

@@ -101,6 +101,8 @@ def view(
     """The lifecycle of a line as the internal API shows it, or None if it has none."""
     if account["rating_type"] != "prepaid" or (product["grantless"] and not is_payg(product)):
         return None
+    if product.get("bundle_product_id") is not None:
+        return None  # a bundle's member: its bundle's lifecycle applies to it (#544)
     if product["status"] in ENDED or product["termination_date"] is not None:
         return None
     if product["manually_suspended"] and not product["lifecycle_suspended"]:

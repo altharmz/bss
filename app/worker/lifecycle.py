@@ -53,6 +53,7 @@ DUE = (
     " AND EXISTS (SELECT FROM product p"  # noqa: S608 - LATEST_GRANT is code
     " LEFT JOIN LATERAL (" + entitlement.LATEST_GRANT + ") g ON true"
     " WHERE p.billing_account_id = a.id AND p.parent_product_id IS NULL"
+    " AND p.bundle_product_id IS NULL"
     " AND p.status NOT IN ('terminated', 'cancelled', 'aborted') AND p.termination_date IS NULL"
     " AND NOT (coalesce(p.manually_suspended, false)"
     " AND NOT coalesce(p.lifecycle_suspended, false))"
@@ -136,7 +137,9 @@ def _account(
     account_id = account["id"]
     rows = fetch_all(
         conn,
+        # a bundle's members follow its suspension and deactivation (bundles.py cascade)
         "SELECT * FROM product WHERE billing_account_id = %s AND parent_product_id IS NULL"
+        " AND bundle_product_id IS NULL"
         " AND status NOT IN ('terminated', 'cancelled', 'aborted') AND termination_date IS NULL"
         " ORDER BY id FOR UPDATE",
         (account_id,),

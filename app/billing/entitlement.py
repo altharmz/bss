@@ -43,9 +43,10 @@ EFFECTIVE_STATUS = (
     " ELSE 'suspended' END"
 )
 
-# The latest grant of the product `p` (`latest_grant`), as `LEFT JOIN LATERAL (...) g ON true`.
+# The latest grant of the product `p` (`grant_of`: a bundle member's is its bundle's), as
+# `LEFT JOIN LATERAL (...) g ON true`.
 LATEST_GRANT = (
-    "SELECT period FROM funded_interval WHERE product_id = p.id"
+    "SELECT period FROM funded_interval WHERE product_id = COALESCE(p.bundle_product_id, p.id)"
     " ORDER BY lower(period) DESC, authorized_at DESC,"
     " supersedes_interval_id IS NULL, id DESC LIMIT 1"
 )
@@ -53,7 +54,14 @@ LATEST_GRANT = (
 
 def status(conn, product, account, today):
     """The product's effective status alone: `view(...)["status"]` without its other reads."""
-    return effective_state(product, account, latest_grant(conn, product["id"]), today)[0]
+    return effective_state(product, account, grant_of(conn, product), today)[0]
+
+
+def grant_of(conn, product):
+    """The grant the product's entitlement follows: its latest grant, or for a member of a
+    prepaid bundle its bundle's (a member has no funded interval of its own: catalog.md
+    bundles, #544)."""
+    return latest_grant(conn, product.get("bundle_product_id") or product["id"])
 
 
 def latest_grant(conn, product_id):
@@ -105,7 +113,7 @@ def paid_through(product, grant):
 
 
 def view(conn, product, account, today):
-    grant = latest_grant(conn, product["id"])
+    grant = grant_of(conn, product)
     status, cause = effective_state(product, account, grant, today)
     shortfall = fetch_one(
         conn,
@@ -113,12 +121,14 @@ def view(conn, product, account, today):
         " WHERE c.state = 'pending' AND c.billing_account_id = %s AND ("
         " c.request->>'product_id' = %s OR c.request->>'previous_interval_id' = %s"
         " OR EXISTS (SELECT FROM jsonb_array_elements(COALESCE(c.request->'intervals', '[]')) q"
-        " WHERE q->>'product_id' = %s) OR c.request->'products' ? %s)"
+        " WHERE q->>'product_id' = %s) OR c.request->'products' ? %s"
+        " OR c.request->'members' ? %s)"
         " ORDER BY s.observed_at DESC LIMIT 1",
         (
             account["id"],
             str(product["id"]),
             str(grant["id"]) if grant else "",
+            str(product["id"]),
             str(product["id"]),
             str(product["id"]),
         ),

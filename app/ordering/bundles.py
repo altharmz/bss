@@ -4,12 +4,15 @@ productRelationship `bundles`).
 docs/decisions/catalog.md#bundles-2026-11-30-issue-531. A bundle offering has `isBundle:
 true` and a non-empty `bundledProductOffering[]`; each entry's `bundledProductOfferingOption`
 says how many members of that offering a bundle has (lower limit, default, upper limit;
-without an option exactly one). Postpaid only.
+without an option exactly one).
 
 An order names a bundle's members as `add` items nested under the bundle's add item (a
 family plan sends each line's number there); for each bundled offering the client sends
 none of, the server adds that offering's default count. The members are products of their
-own (`product.bundle_product_id`), never billed: the bundle's prices are.
+own (`product.bundle_product_id`), never billed: the bundle's prices are. On a prepaid
+account (#544) only the bundle is bought and renewed; a member has no funded interval and
+its entitlement follows its bundle's grant (app/billing/entitlement.py `grant_of`), and the
+bundle and its members are plans (offeringKind), never add-ons or pay-as-you-go lines.
 
 A member changes only with its bundle: a delete or a status change (suspend, resume) of a
 bundle gets one nested item of the same action for each live member the client did not
@@ -24,6 +27,7 @@ from uuid import UUID
 
 import psycopg
 
+from app.network import kind as offering_kind
 from app.repository import catalog, products
 from app.repository._sql import Row
 
@@ -115,6 +119,19 @@ def members_of(
     return out, None
 
 
+def _kind_problem(offering: Row, bundled: list[Bundled]) -> tuple[str, str] | None:
+    """On prepaid a bundle and its members are plans: the bundle is renewed, its members
+    are lines that live on its paid period (#544)."""
+    for found in [offering, *(b.offering for b in bundled)]:
+        if (kind := offering_kind.kind_of(found["details"])) != offering_kind.PLAN:
+            return (
+                "bundleMemberKind",
+                f"productOffering {found['name']} is a {kind} offering: a prepaid bundle"
+                " and its members are plans",
+            )
+    return None
+
+
 def _flatten(roots: list[Any], children: dict[str | None, list[Any]]) -> list[Any]:
     out = []
     for item in roots:
@@ -148,12 +165,9 @@ def expand(
             offering = catalog.get_product_offering(conn, item.product_offering_id)
             if offering is None or not is_bundle(offering["details"]):
                 continue  # an unknown offering is refused by processing
-            if prepaid:
-                problems.append(
-                    (item.item_id, "bundleNotOnPrepaid", "a bundle is for postpaid accounts")
-                )
-                continue
             bundled, problem = members_of(conn, offering)
+            if problem is None and prepaid:
+                problem = _kind_problem(offering, bundled)
             if problem is not None:
                 problems.append((item.item_id, *problem))
                 continue
@@ -251,7 +265,7 @@ def member_problem(item: _Item, product: Row) -> tuple[str, str] | None:
 def offering_change_problem(
     conn: psycopg.Connection, item: _Item, product: Row
 ) -> tuple[str, str] | None:
-    """An offering change of a bundle, or to a bundle offering (#544)."""
+    """An offering change of a bundle, or to a bundle offering (follow-up #579)."""
     target = catalog.get_product_offering(conn, item.product_offering_id)
     if products.bundle_members(conn, [product["id"]]) or (
         target is not None and is_bundle(target["details"])

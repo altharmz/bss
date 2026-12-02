@@ -53,11 +53,12 @@ def lines_of(unit_of_measure: Any) -> int | None:
 
 def live_plan_lines(conn: psycopg.Connection, account_id: UUID, day: date) -> int:
     """The account's live plan lines on `day`: started, not ended, not cancelled; add-ons and
-    pay-as-you-go lines (grantless) do not count, suspended lines do (they hold a number)."""
+    pay-as-you-go lines (grantless) do not count, suspended lines do (they hold a number). A
+    bundle counts once and its members not: its price already covers them (#544)."""
     row = fetch_one(
         conn,
         "SELECT count(*) AS n FROM product WHERE billing_account_id = %s AND NOT grantless"
-        " AND parent_product_id IS NULL AND start_date <= %s"
+        " AND parent_product_id IS NULL AND bundle_product_id IS NULL AND start_date <= %s"
         " AND (termination_date IS NULL OR termination_date > %s)"
         " AND status NOT IN ('cancelled', 'aborted')",
         (account_id, day, day),

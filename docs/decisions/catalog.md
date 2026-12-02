@@ -33,7 +33,8 @@ exists). Test: `tests/tmf/test_api_document_attributes.py`.
 The bundles slice of #430. Plan approved by the human on the issue (2026-11-30, "go").
 Migration `0095`. Code: `app/ordering/bundles.py`, `app/ordering/process.py`,
 `app/api/inventory.py` (`_with_bundle`). Tests: `tests/orders/test_bundles.py`. The cases
-refused below are follow-up #544.
+refused below are follow-up #579, except prepaid bundles: those are #544
+([Prepaid bundles](#prepaid-bundles-2026-12-02-issue-544)).
 
 - **A bundle offering** has `isBundle: true` and a non-empty `bundledProductOffering[]`. Each
   entry's `bundledProductOfferingOption` gives how many members of that offering a bundle has:
@@ -49,7 +50,7 @@ refused below are follow-up #544.
   `<parent>.2`, ..., skipping ids the order uses). A member line without a number gets one from
   the pool (#539). A rejected order shows the member items it would have made.
 - **Refusals** (TMF622 error codes on the order; a TMF679 check gives the same, being a dry
-  run): `bundleNotOnPrepaid`, `bundleEmpty`, `bundleOptionInvalid` (not `0 <= lower <= default
+  run): `bundleMemberKind` (prepaid, #544), `bundleEmpty`, `bundleOptionInvalid` (not `0 <= lower <= default
   <= upper`, upper 0, a non-integer value, or an offering listed twice), `bundleOfferingUnknown`
   (a bundled offering that does not exist, is not a UUID, or is not sellable and Active),
   `bundleOfferingNotIncluded` (a nested add item whose offering is not bundled),
@@ -92,6 +93,44 @@ refused below are follow-up #544.
   **Deviation from the approved plan:** Add product has no number field per member line; lines
   take pool numbers, and an operator who needs a given number places the order through the API
   or changes the line's number afterwards.
+
+### Prepaid bundles (2026-12-02, issue #544)
+
+Follow-up of #531. Plan approved by the human on the issue (2026-12-02, "go"); member changes,
+bundle offering changes, choice groups and nested bundles moved to #579. No migration. Code:
+`app/billing/entitlement.py` (`grant_of`), `app/ordering/bundles.py`, `app/ordering/prepaid.py`,
+`app/billing/prepaid.py` (`_members`). Tests: `tests/prepaid/test_prepaid_bundles.py`.
+
+- **A member's paid period is its bundle's.** On a prepaid account only the bundle is bought,
+  held for and renewed; a member has no funded interval of its own. Its entitlement follows its
+  bundle's latest grant (`entitlement.grant_of`, and `LATEST_GRANT` matches
+  `COALESCE(p.bundle_product_id, p.id)`), after its own manual or lifecycle suspension and its
+  termination date. So a member is `active` while the bundle is paid, `suspended`/`funding`
+  when it is not, and TMF637 `paidThrough` and the internal products view show the bundle's
+  date. I chose this over marking members `grantless` (active without funding), which would
+  keep service on an unpaid bundle.
+- **Kinds:** the bundle offering and its member offerings are plans (`offeringKind`); an add-on
+  or pay-as-you-go one is `bundleMemberKind` (a TMF679 check answers the same).
+- **Purchase:** the bundle's item is quoted like any plan (recurring price, percentage discount,
+  multi-line tier, tax) with the bundle offering's one-time fees; members get no quote and their
+  offerings' fees are not charged (postpaid's rule: only the bundle's prices are billed). The
+  `order` command carries `intervals` for the bundle and `members` (their product ids); posting
+  checks each member belongs to a bundle the command buys and completes every item together. A
+  future-dated purchase quotes the bundle alone at posting.
+- **Network:** each member line gets its own `activate` (and later `suspend`, `restore`,
+  `deactivate`) with its offering's profile; a bundle offering that is no line sends nothing.
+- **Renewal and lifecycle** concern the bundle only: members have no interval for the renewal
+  producer, and the lifecycle pass and the grace notices skip them. The bundle's suspension,
+  resumption and deactivation reach the members through the #531 cascade (`lifecycle` kept), so
+  each line is suspended, restored or deactivated on the network and its number ages. The
+  internal products view shows no `lifecycle` on a member.
+- **Termination** credits the bundle's grant only; members have none.
+- **Add-ons** go on a member line: the "paid today" check and the add-on's end use the bundle's
+  grant. An add-on naming a bundle that is no network line is `addOnParentNotPlan`.
+- **Multi-line tiers** count a bundle once and its members not: its price already covers them.
+- **Not changed:** offering changes of a bundle or member (`bundleOfferingChange`,
+  `bundleMember`) wait for #579. Reports and wholesale reconciliation still count a prepaid
+  bundle and its member lines each as a line.
 
 ### Usage prices (2026-11-06, issue #191)
 
@@ -230,7 +269,7 @@ POST and PATCH and returned (`fields=` included). TMF620 has no gap lines left.
   `popRelationship` except a percentage discount's percentage and its `relyOn`/`discountedBy`
   links (#532, [Percentage discounts](#percentage-discounts-2026-12-02-issue-532)). An offering's `isBundle` and `bundledProductOffering`
   are ordered as bundles since #531 ([Bundles](#bundles-2026-11-30-issue-531));
-  `bundledGroupProductOffering` is refused at ordering (#544).
+  `bundledGroupProductOffering` is refused at ordering (#579).
   An offering's `productOfferingTerm` with a duration is a commitment since #430
   ([Commitment terms](#commitment-terms-2026-11-28-issue-430)).
   **`tax` is applied by billing since slice 7** and is part of a price's charge below

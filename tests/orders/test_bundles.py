@@ -2,7 +2,8 @@
 add item creates the bundle and one member product per bundled offering (its default count,
 or the nested add items sent for it), linked by TMF637 productRelationship bundles /
 bundledBy. Billing charges the bundle's prices only; suspending, resuming and ending the
-bundle does the same to its members in the same order. Postpaid only.
+bundle does the same to its members in the same order. Prepaid bundles (#544) are
+tests/prepaid/test_prepaid_bundles.py.
 
 The bundle costs 900 a month, a line 100 and a TV box 50 when sold alone; the account's
 cycle day is 1. Clock: the API's FixedClock and dated billing runs."""
@@ -238,8 +239,13 @@ def test_an_offering_that_cannot_be_ordered_as_a_bundle(api, shop, db_conn):
         "UPDATE billing_account SET rating_type = 'prepaid' WHERE id = %s", (prepaid["id"],)
     )
     db_conn.commit()
-    bundle = shop[0]
-    assert codes(place(api, prepaid, apidata.add_item(bundle))) == ["bundleNotOnPrepaid"]
+    # a prepaid bundle and its members are plans (#544; prepaid bundles are
+    # tests/prepaid/test_prepaid_bundles.py)
+    api.clock.set(timeline.NOW)
+    pack = prepaid_plans.offering(api, "Pack", [], kind="addOn")
+    api.clock.set(at(OCT2))
+    with_pack = make_bundle(api, bundled(pack))
+    assert codes(place(api, prepaid, apidata.add_item(with_pack))) == ["bundleMemberKind"]
 
 
 def test_a_member_takes_no_term_and_needs_no_price(api, shop):
