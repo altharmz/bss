@@ -201,15 +201,16 @@ def insert_interaction(
     status: str,
     start: datetime | None,
     end: datetime | None,
+    details: dict[str, Any],
     operator: str,
     now: datetime,
 ) -> Row:
     return returning(
         conn,
         "INSERT INTO party_interaction (id, customer_id, direction, reason, description, channel,"
-        " channel_role, status, status_change_date, interaction_start, interaction_end,"
+        " channel_role, status, status_change_date, interaction_start, interaction_end, details,"
         " created_by, created_at, updated_at)"
-        " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) RETURNING *",
+        " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) RETURNING *",
         (
             uid or uuid4(),
             customer_id,
@@ -222,6 +223,7 @@ def insert_interaction(
             now,
             start,
             end,
+            jsonb(details),
             operator,
             now,
             now,

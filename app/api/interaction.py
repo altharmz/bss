@@ -4,12 +4,14 @@ A party interaction is one recorded contact with a customer (a call, a chat, an 
 store visit): who, through which channel, why, what it was about (`interactionItem`: a
 product, a billing account, a trouble ticket or an audit log entry) and the agent's notes.
 GET list and retrieve, POST, PATCH and `/hub`. An interaction is a record: DELETE is 405, its
-notes are append-only, and once `completed` it only takes more notes. `attachment`,
-`interactionRelationship` and `externalIdentifier` are not supported (422). Every interaction
-logged and every note added leaves an entry in the account audit log.
+notes are append-only, and once `completed` it only takes more notes. `attachment` and
+`externalIdentifier` are kept as sent; `interactionRelationship` names other interactions of
+the same customer. Every interaction logged and every note added leaves an entry in the
+account audit log.
 """
 
 from typing import Any
+from uuid import UUID
 
 import psycopg
 from fastapi import APIRouter, Request
@@ -23,10 +25,12 @@ from app.api.common import (
     check_type,
     claim_id,
     created,
+    documents_model,
+    merge_documents,
     meta_body,
     meta_columns,
     not_null,
-    parse,
+    parse_documented,
     parse_id,
     take_id,
     take_server_set,
@@ -35,13 +39,13 @@ from app.api.common import (
     without_nulls,
 )
 from app.api.deps import ClockDep, JsonBody, MergePatchBody, Tx
-from app.api.errors import conflict, not_found, unprocessable
+from app.api.errors import bad_request, conflict, not_found, unprocessable
 from app.api.guards import actor_of
-from app.api.tmfjson import TmfJSONResponse
+from app.api.tmfjson import TmfJSONResponse, equal
 from app.events import emit
 from app.events.types import BASES
 from app.repository import care as repo
-from app.repository._sql import Row, rows_by_id
+from app.repository._sql import Row, jsonb, rows_by_id
 
 API = "TMF683"
 BASE = BASES[API]
@@ -49,6 +53,8 @@ RESOURCE = "partyInteraction"
 KIND = repo.INTERACTION
 router = APIRouter(prefix=BASE)
 
+DOCUMENTS = ("attachment", "externalIdentifier", "interactionRelationship")
+InteractionDocuments = documents_model("InteractionDocuments", API, DOCUMENTS)
 ATTRIBUTES = (
     "relatedChannel",
     "direction",
@@ -62,8 +68,8 @@ ATTRIBUTES = (
     "relatedParty",
     "note",
     "interactionItem",
+    *DOCUMENTS,
 )
-UNSUPPORTED = ("attachment", "interaction_relationship", "external_identifier")
 # what a PATCH cannot change: an interaction is a record of a contact that happened
 PATCH_READ_ONLY = ("relatedChannel", "relatedParty", "interactionItem", "interactionDate")
 # attributes that only follow the status: alone they make no AttributeValueChange event
@@ -83,7 +89,7 @@ class InteractionItemIn(TmfModel):
     item: care.RelatedEntityIn
 
 
-class InteractionCreate(TmfModel):
+class InteractionCreate(InteractionDocuments):
     direction: str
     reason: str = Field(min_length=1)
     related_channel: list[RelatedChannelIn] = Field(min_length=1, max_length=1)
@@ -93,19 +99,13 @@ class InteractionCreate(TmfModel):
     interaction_date: TimePeriod | None = None
     interaction_item: list[InteractionItemIn] | None = None
     note: list[care.NoteIn] | None = None
-    attachment: Any = None
-    interaction_relationship: Any = None
-    external_identifier: Any = None
 
 
-class InteractionPatch(TmfModel):
+class InteractionPatch(InteractionDocuments):
     reason: str | None = Field(default=None, min_length=1)
     description: str | None = None
     status: str | None = None
     note: list[care.NoteIn] | None = None
-    attachment: Any = None
-    interaction_relationship: Any = None
-    external_identifier: Any = None
 
 
 def _item_body(row: Row) -> dict[str, Any]:
@@ -131,7 +131,7 @@ def _body(row: Row, customer: Row, items: list[Row], notes: list[Row]) -> dict[s
         period = {"startDateTime": utc(row["interaction_start"])}
         if row["interaction_end"] is not None:
             period["endDateTime"] = utc(row["interaction_end"])
-    return without_nulls(
+    body = without_nulls(
         {
             "id": str(row["id"]),
             "href": care.interaction_href(row["id"]),
@@ -155,7 +155,23 @@ def _body(row: Row, customer: Row, items: list[Row], notes: list[Row]) -> dict[s
             "interactionItem": [_item_body(item) for item in items],
             "note": [care.note_body(note) for note in notes],
         }
-    ) | meta_body(row)
+    )
+    return body | row["details"] | meta_body(row)
+
+
+def _check_relationships(
+    conn: psycopg.Connection, customer_id: UUID, uid: UUID | None, documents: dict[str, Any]
+) -> None:
+    care.check_relationships(
+        conn,
+        KIND,
+        customer_id,
+        uid,
+        documents,
+        "interactionRelationship",
+        "PartyInteraction",
+        "interaction",
+    )
 
 
 def interaction_bodies(conn: psycopg.Connection, rows: list[Row]) -> list[dict[str, Any]]:
@@ -211,8 +227,9 @@ def create_party_interaction(
     check_type(body, "PartyInteraction")
     uid = take_id(body)
     server_set = take_server_set(body, ("lastUpdate",))
-    data = parse(InteractionCreate, body)
-    care.refuse_unsupported(data, UNSUPPORTED)
+    data, documents = parse_documented(
+        InteractionCreate, body, DOCUMENTS, API, "PartyInteraction_FVO"
+    )
     care.choice("direction", data.direction, repo.DIRECTIONS)
     care.choice("status", data.status, repo.INTERACTION_STATUSES)
     related = data.related_channel[0]
@@ -226,6 +243,7 @@ def create_party_interaction(
     with tx() as conn:
         claim_id(conn, KIND.table, uid)
         customer = care.customer_of(conn, data.related_party)
+        _check_relationships(conn, customer["id"], uid, documents)
         links = []
         seen: set[str] = set()
         for index, item in enumerate(data.interaction_item or []):
@@ -258,6 +276,7 @@ def create_party_interaction(
             status=data.status,
             start=None if period is None else period.lower,
             end=None if period is None else period.upper,
+            details=without_nulls(documents),
             operator=actor.operator,
             now=now,
         )
@@ -293,8 +312,12 @@ def patch_party_interaction(
     fields = listing.retrieve_fields(request, ATTRIBUTES)
     check_type(body, "PartyInteraction")
     server_set = take_server_set(body, ("lastUpdate",))
-    data = parse(InteractionPatch, body, read_only=PATCH_READ_ONLY)
-    care.refuse_unsupported(data, UNSUPPORTED)
+    for name in PATCH_READ_ONLY:
+        if name in body:
+            raise bad_request(f"{name} is read-only")
+    data, documents = parse_documented(
+        InteractionPatch, body, DOCUMENTS, API, "PartyInteraction_MVO"
+    )
     not_null(data, "reason", "status", "note")
     if data.status is not None:
         care.choice("status", data.status, repo.INTERACTION_STATUSES)
@@ -313,6 +336,11 @@ def patch_party_interaction(
             for name in ("reason", "description")
             if name in data.model_fields_set and getattr(data, name) != row[name]
         }
+        if documents:
+            _check_relationships(conn, row["customer_id"], uid, documents)
+            details = merge_documents(row["details"], documents)
+            if not equal(details, row["details"]):
+                changes["details"] = jsonb(details)
         if data.status is not None and data.status != row["status"]:
             changes |= {"status": data.status, "status_change_date": now}
         changes |= meta_columns(data)

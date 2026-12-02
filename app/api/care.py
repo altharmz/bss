@@ -18,7 +18,7 @@ from app.api.inventory import product_href
 from app.events.types import BASES
 from app.repository import care as repo
 from app.repository import security
-from app.repository._sql import Row, fetch_one
+from app.repository._sql import Row, fetch_one, rows_by_id
 from app.security import guard
 
 CUSTOMER_ROLE = "customer"
@@ -111,12 +111,34 @@ def channel_of(name: str, channel: ChannelRefIn) -> str:
     return choice(f"{name}.id", channel.id, repo.CHANNELS)
 
 
-def refuse_unsupported(data: TmfModel, names: tuple[str, ...]) -> None:
-    """Attributes the spec defines and this service does not build (422, never dropped)."""
-    for name in names:
-        if getattr(data, name) is not None:
-            alias = type(data).model_fields[name].alias or name
-            raise unprocessable(f"{alias} is not supported")
+def check_relationships(
+    conn: psycopg.Connection,
+    kind: repo.Kind,
+    customer_id: UUID,
+    own_id: UUID | None,
+    documents: dict[str, Any],
+    attribute: str,
+    referred: str,
+    noun: str,
+) -> None:
+    """A relationship (troubleTicketRelationship, interactionRelationship) names another
+    resource of the same kind and customer by UUID, never the resource itself."""
+    targets: dict[UUID, str] = {}
+    for index, relationship in enumerate(documents.get(attribute) or []):
+        path = f"{attribute}.{index}"
+        try:
+            target = UUID(relationship.get("id", ""))
+        except ValueError:
+            raise unprocessable(f"{path}.id must identify a {noun} by UUID") from None
+        if target == own_id:
+            raise unprocessable(f"{path}.id cannot refer to this {noun}")
+        if relationship.get("@referredType", referred) != referred:
+            raise unprocessable(f"{path}.@referredType must be {referred}")
+        targets.setdefault(target, path)
+    rows = rows_by_id(conn, kind.table, list(targets))
+    for target, path in targets.items():
+        if target not in rows or rows[target]["customer_id"] != customer_id:
+            raise unprocessable(f"{path}.id must refer to a {noun} of the same customer")
 
 
 def customer_of(conn: psycopg.Connection, related: list[RelatedPartyIn] | None) -> Row:

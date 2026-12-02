@@ -26,6 +26,7 @@ One recorded contact with a customer (TMF683 PartyInteraction): a call, chat, em
 | `updated_at` | `timestamp with time zone` | no |  |  |
 | `base_type` | `text` | yes |  |  |
 | `schema_location` | `text` | yes |  |  |
+| `details` | `jsonb` | no | `'{}'::jsonb` | TMF683 attachment, externalIdentifier and interactionRelationship. |
 
 ## Foreign keys
 
