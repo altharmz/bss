@@ -17,6 +17,7 @@ import {
   offeringEditFields,
   patchOffering,
   patchPrice,
+  percentText,
   priceChanges,
   type OfferingDetail,
   type OfferingEditFields,
@@ -319,8 +320,19 @@ function PriceBody({
   const [form, setForm] = useState<PriceEditFields>({
     name: price.name,
     description: price.description ?? '',
-    amount: price.cents === null ? '' : (price.cents / 100).toFixed(2),
+    amount:
+      price.percentage !== null
+        ? price.percentage.toFixed(2)
+        : price.cents === null
+          ? ''
+          : (price.cents / 100).toFixed(2),
   });
+  // a percentage discount (docs/decisions/catalog.md, "Percentage discounts"): its field is
+  // the percentage, and the price it alters is shown beside it
+  const percentage = price.percentage !== null;
+  const altered = useResource(`altered:${price.id}:${price.relyOn.join(',')}`, (signal) =>
+    Promise.all(price.relyOn.map((id) => loadPriceDetail(id, signal))),
+  );
   const [endDay, setEndDay] = useState(tomorrow);
   const [ending, setEnding] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -331,11 +343,15 @@ function PriceBody({
     setForm((f) => ({ ...f, [key]: value }));
 
   const parsed = form.amount.trim() ? parseAmount(form.amount) : null;
-  const amount = parsed !== null && parsed !== '0.00' ? parsed : null;
+  const amount =
+    parsed !== null && parsed !== '0.00' && (!percentage || Number(parsed) <= 100) ? parsed : null;
   const change = priceChanges(price, form, amount);
   let error: string | null = null;
   if (form.name.trim() === '') error = 'Name is required';
-  else if (form.amount.trim() && amount === null) error = 'Price must be a positive number';
+  else if (form.amount.trim() && amount === null)
+    error = percentage
+      ? 'Percentage must be more than 0 and at most 100, with at most 2 decimals'
+      : 'Price must be a positive number';
   const ready = error === null && change !== null;
   const endError = endDay < tomorrow ? `The price can end ${tomorrow} at the earliest` : null;
 
@@ -356,11 +372,14 @@ function PriceBody({
   }
 
   const save = () =>
-    run(async () => {
-      if (change === null) throw new Error('nothing changed');
-      await patchPrice(price.id, change);
-      return `Price ${form.name.trim()} saved`;
-    }, change?.amount != null);
+    run(
+      async () => {
+        if (change === null) throw new Error('nothing changed');
+        await patchPrice(price.id, change);
+        return `Price ${form.name.trim()} saved`;
+      },
+      change?.amount != null || change?.body.percentage !== undefined,
+    );
   const end = () =>
     run(async () => {
       await endPrice(price, endDay, context.timeZone);
@@ -388,7 +407,10 @@ function PriceBody({
           {message !== null && (
             <Note tone="negative" className="footer-push">
               {message}
-              {hint && ' Use Change price in the offering to replace the price of a live offering.'}
+              {hint &&
+                (percentage
+                  ? ' This discount has priced a charge: end it and add a new discount.'
+                  : ' Use Change price in the offering to replace the price of a live offering.')}
             </Note>
           )}
           {deleting ? (
@@ -425,15 +447,47 @@ function PriceBody({
     >
       <div className="bss-modal-body bss-form">
         <dl className="bss-details">
-          <dt>Charge</dt>
-          <dd className="num">
-            {tier ? '−' : ''}
-            {price.cents === null ? '—' : formatCents(price.cents)} {price.currency ?? ''}
-            {tier ? ' per line' : ''} /{' '}
-            {price.priceType === 'usage'
-              ? `${price.unitOfMeasure?.amount ?? 1} ${price.unitOfMeasure?.units ?? ''}`
-              : price.interval}
-          </dd>
+          {percentage && (
+            <>
+              <dt>Discount</dt>
+              <dd className="num" data-ui="ui.catalog.percentageDiscounts.percentage">
+                {percentText(price.percentage ?? 0)}% off
+              </dd>
+              <dt>Discounted price</dt>
+              <dd className="num" data-ui="ui.catalog.percentageDiscounts.alters">
+                {altered.status === 'loading' && <span className="bss-secondary">Loading…</span>}
+                {altered.status === 'error' && <Note tone="negative">{altered.error.message}</Note>}
+                {altered.status === 'ok' && altered.data.length === 0 && (
+                  <span className="bss-secondary">named by a recurring price (discountedBy)</span>
+                )}
+                {altered.status === 'ok' &&
+                  altered.data.map((r) => (
+                    <div key={r.id}>
+                      {r.name} · {r.cents === null ? '—' : formatCents(r.cents)} {r.currency ?? ''}{' '}
+                      / {r.interval}
+                    </div>
+                  ))}
+              </dd>
+              <dt>Changes</dt>
+              <dd data-ui="ui.catalog.percentageDiscounts.frozen">
+                Frozen once it has priced a charge: the server then refuses a change of its
+                percentage or link (409). End it and add a new discount.
+              </dd>
+            </>
+          )}
+          {!percentage && (
+            <>
+              <dt>Charge</dt>
+              <dd className="num">
+                {tier ? '−' : ''}
+                {price.cents === null ? '—' : formatCents(price.cents)} {price.currency ?? ''}
+                {tier ? ' per line' : ''} /{' '}
+                {price.priceType === 'usage'
+                  ? `${price.unitOfMeasure?.amount ?? 1} ${price.unitOfMeasure?.units ?? ''}`
+                  : price.interval}
+              </dd>
+            </>
+          )}
           {tier && (
             <>
               <dt>Minimum lines</dt>
@@ -475,21 +529,26 @@ function PriceBody({
           />
         </label>
         <label>
-          {price.priceType === 'usage'
-            ? 'Price per block'
-            : tier
-              ? 'Price (amount off per line)'
-              : 'Price'}
-          , {price.currency ?? ''}
+          {percentage
+            ? 'Percentage off, %'
+            : `${
+                price.priceType === 'usage'
+                  ? 'Price per block'
+                  : tier
+                    ? 'Price (amount off per line)'
+                    : 'Price'
+              }, ${price.currency ?? ''}`}
           <TextInput
             mono
             inputMode="decimal"
             value={form.amount}
             onChange={(e) => set('amount')(e.target.value)}
           />
-          <span className="bss-secondary">
-            The server refuses a charge change once the offering was ordered.
-          </span>
+          {!percentage && (
+            <span className="bss-secondary">
+              The server refuses a charge change once the offering was ordered.
+            </span>
+          )}
         </label>
         {price.validTo === null &&
           (ending ? (

@@ -10,7 +10,8 @@ import {
   loadCategories,
   KIND_LABEL,
   loadOfferingDetail,
-  loadMultiLineTiers,
+  loadDiscountPrices,
+  percentText,
   loadOneTimePrices,
   loadUsagePrices,
   hasOpenPrice,
@@ -28,6 +29,7 @@ import {
   validUsageBlock,
   type Catalog,
   type CatalogOffering,
+  type CatalogPrice,
   type Lifecycle,
   type OfferingDetail,
   type Specification,
@@ -458,8 +460,9 @@ export function OfferingModal({
   const [editing, setEditing] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [price, setPrice] = useState<string | null>(null);
-  // 'discount' = New tier: the dialog opens on a multi-line discount
-  const [addingPrice, setAddingPrice] = useState<null | 'price' | 'discount'>(null);
+  // 'discount' = New tier: the dialog opens on a multi-line discount; 'percentage' = New
+  // percentage discount
+  const [addingPrice, setAddingPrice] = useState<null | 'price' | 'discount' | 'percentage'>(null);
   const detail = useResource(`offering:${offering.id}`, (signal) =>
     loadOfferingDetail(offering.id, signal),
   );
@@ -739,10 +742,12 @@ export function OfferingModal({
             <UsagePrices detail={detail.data} onOpen={setPrice} />
           )}
           {detail.status === 'ok' && detail.data.kind === 'plan' && (
-            <MultiLineTiers
+            <Discounts
               detail={detail.data}
+              recurring={offering.prices}
               onOpen={setPrice}
-              onNew={() => setAddingPrice('discount')}
+              onNewTier={() => setAddingPrice('discount')}
+              onNewPercentage={() => setAddingPrice('percentage')}
             />
           )}
           {detail.status === 'ok' && (
@@ -767,7 +772,8 @@ export function OfferingModal({
         <AddPriceModal
           detail={detail.data}
           planPeriod={planPeriod(offering, context.currency)}
-          initialType={addingPrice === 'discount' ? 'discount' : 'oneTime'}
+          recurring={offering.prices}
+          initialType={addingPrice === 'price' ? 'oneTime' : addingPrice}
           onClose={() => setAddingPrice(null)}
           onChanged={onChanged}
         />
@@ -811,58 +817,122 @@ function planPeriod(offering: CatalogOffering, currency: string): string {
   return open?.periodType ?? 'monthly';
 }
 
-/** The plan's multi-line discount tiers (docs/decisions/prepaid.md, "Multi-line discounts"):
- * N or more live plan lines on the account take the amount off each line's period. A tier
- * opens in the price dialog; New tier opens Add price on a multi-line discount. */
-function MultiLineTiers({
+/** A recurring price as a discount names it: "30.00 USD / month". */
+function recurringLabel(price: CatalogPrice): string {
+  return `${formatCents(price.cents)} ${price.currency} / ${price.interval ?? 'month'}`;
+}
+
+/** The plan's discounts, from one read of its discount prices: the multi-line tiers
+ * (docs/decisions/prepaid.md, "Multi-line discounts": N or more live plan lines on the
+ * account take the amount off each line's period) and the percentage discounts
+ * (docs/decisions/catalog.md, "Percentage discounts": a percentage off the recurring price
+ * it relies on). Each opens in the price dialog; New tier and New percentage discount open
+ * Add price on that kind. */
+function Discounts({
   detail,
+  recurring,
   onOpen,
-  onNew,
+  onNewTier,
+  onNewPercentage,
 }: {
   detail: OfferingDetail;
+  /** the offering's recurring prices, which a percentage discount alters */
+  recurring: CatalogPrice[];
   onOpen: (id: string) => void;
-  onNew: () => void;
+  onNewTier: () => void;
+  onNewPercentage: () => void;
 }) {
   const context = useSystemContext();
   const ids = detail.priceRefs.map((p) => p.id);
-  const tiers = useResource(`tiers:${detail.id}:${ids.join(',')}`, (signal) =>
-    loadMultiLineTiers(ids, signal),
+  const discounts = useResource(`discounts:${detail.id}:${ids.join(',')}`, (signal) =>
+    loadDiscountPrices(ids, signal),
   );
+  const loading = discounts.status === 'loading' && <span className="bss-secondary">Loading…</span>;
+  const failed = discounts.status === 'error' && (
+    <Note tone="negative">{discounts.error.message}</Note>
+  );
+  // either side of the link: the discount's relyOn or the recurring price's discountedBy
+  const altered = (id: string, relyOn: string[]) =>
+    recurring.filter((r) => relyOn.includes(r.id) || (r.discountedBy ?? []).includes(id));
   return (
-    <dl className="bss-details" data-ui="ui.catalog.multiLineTiers">
-      <dt>Multi-line discounts</dt>
-      <dd>
-        {tiers.status === 'loading' && <span className="bss-secondary">Loading…</span>}
-        {tiers.status === 'error' && <Note tone="negative">{tiers.error.message}</Note>}
-        {tiers.status === 'ok' && tiers.data.length === 0 && (
-          <span className="bss-dash">no tiers</span>
-        )}
-        {tiers.status === 'ok' &&
-          tiers.data.map((p) => {
-            const lines = p.unitOfMeasure?.amount ?? 0;
-            return (
-              <div key={p.id} className="num">
-                <button
-                  type="button"
-                  className="bss-link"
-                  aria-label={`Open tier ${lines}+ lines`}
-                  onClick={() => onOpen(p.id)}
-                >
-                  {lines}+ lines
-                </button>{' '}
-                · −{formatCents(p.cents)} {p.currency} per line / {p.interval ?? 'month'} · from{' '}
-                {businessDate(p.from, context.timeZone)}
-                {p.to === null ? '' : ` to ${lastValidDay(p.to, context.timeZone)}`}
-              </div>
-            );
-          })}
-        <div>
-          <Button small data-ui="ui.catalog.multiLineTiers.new" onClick={onNew}>
-            New tier…
-          </Button>
-        </div>
-      </dd>
-    </dl>
+    <>
+      <dl className="bss-details" data-ui="ui.catalog.multiLineTiers">
+        <dt>Multi-line discounts</dt>
+        <dd>
+          {loading}
+          {failed}
+          {discounts.status === 'ok' && discounts.data.tiers.length === 0 && (
+            <span className="bss-dash">no tiers</span>
+          )}
+          {discounts.status === 'ok' &&
+            discounts.data.tiers.map((p) => {
+              const lines = p.unitOfMeasure?.amount ?? 0;
+              return (
+                <div key={p.id} className="num">
+                  <button
+                    type="button"
+                    className="bss-link"
+                    aria-label={`Open tier ${lines}+ lines`}
+                    onClick={() => onOpen(p.id)}
+                  >
+                    {lines}+ lines
+                  </button>{' '}
+                  · −{formatCents(p.cents)} {p.currency} per line / {p.interval ?? 'month'} · from{' '}
+                  {businessDate(p.from, context.timeZone)}
+                  {p.to === null ? '' : ` to ${lastValidDay(p.to, context.timeZone)}`}
+                </div>
+              );
+            })}
+          <div>
+            <Button small data-ui="ui.catalog.multiLineTiers.new" onClick={onNewTier}>
+              New tier…
+            </Button>
+          </div>
+        </dd>
+      </dl>
+      <dl className="bss-details" data-ui="ui.catalog.percentageDiscounts">
+        <dt>Percentage discounts</dt>
+        <dd>
+          {loading}
+          {failed}
+          {discounts.status === 'ok' && discounts.data.percentages.length === 0 && (
+            <span className="bss-dash">no percentage discounts</span>
+          )}
+          {discounts.status === 'ok' &&
+            discounts.data.percentages.map((p) => {
+              const prices = altered(p.id, p.relyOn);
+              return (
+                <div key={p.id} className="num">
+                  <button
+                    type="button"
+                    className="bss-link"
+                    aria-label={`Open discount ${percentText(p.percentage)}%`}
+                    onClick={() => onOpen(p.id)}
+                  >
+                    {percentText(p.percentage)}% off
+                  </button>{' '}
+                  ·{' '}
+                  {prices.length === 0
+                    ? 'a recurring price'
+                    : prices.map((r) => recurringLabel(r)).join(', ')}{' '}
+                  · from {businessDate(p.from, context.timeZone)}
+                  {p.to === null ? '' : ` to ${lastValidDay(p.to, context.timeZone)}`}
+                </div>
+              );
+            })}
+          <div>
+            <Button
+              small
+              data-ui="ui.catalog.percentageDiscounts.new"
+              disabled={recurring.length === 0}
+              onClick={onNewPercentage}
+            >
+              New percentage discount…
+            </Button>
+          </div>
+        </dd>
+      </dl>
+    </>
   );
 }
 
@@ -897,11 +967,13 @@ function UsagePrices({ detail, onOpen }: { detail: OfferingDetail; onOpen: (id: 
   );
 }
 
-type AddedPriceType = 'oneTime' | 'recurring' | 'usage' | 'discount';
+// 'discount' is a multi-line tier; 'percentage' a percentage discount (also priceType discount)
+type AddedPriceType = 'oneTime' | 'recurring' | 'usage' | 'discount' | 'percentage';
 
 function AddPriceModal({
   detail,
   planPeriod,
+  recurring,
   initialType,
   onClose,
   onChanged,
@@ -909,6 +981,8 @@ function AddPriceModal({
   detail: OfferingDetail;
   /** the plan's recurringChargePeriodType, which a multi-line tier takes */
   planPeriod: string;
+  /** the offering's recurring prices: what a percentage discount can rely on */
+  recurring: CatalogPrice[];
   initialType: AddedPriceType;
   onClose: () => void;
   onChanged: (message: string) => void;
@@ -918,6 +992,17 @@ function AddPriceModal({
   const [priceType, setPriceType] = useState<AddedPriceType>(initialType);
   const [minLines, setMinLines] = useState('2');
   const [amount, setAmount] = useState('');
+  const [percentage, setPercentage] = useState('');
+  // a discount can alter a price that has not ended: the open one in the UI currency first
+  const todayStarts = Date.parse(midnightOf(today, context.timeZone));
+  const alterable = recurring
+    .filter((r) => r.to === null || Date.parse(r.to) > todayStarts)
+    .sort(
+      (a, b) =>
+        Number(b.currency === context.currency) - Number(a.currency === context.currency) ||
+        Number(b.to === null) - Number(a.to === null),
+    );
+  const [relyOn, setRelyOn] = useState(alterable[0]?.id ?? '');
   const [usageUnit, setUsageUnit] = useState<(typeof USAGE_UNITS)[number]>('MB');
   const [blockAmount, setBlockAmount] = useState('1');
   const [zone, setZone] = useState<UsageZone>('domestic');
@@ -930,6 +1015,12 @@ function AddPriceModal({
   );
   const parsed = amount.trim() ? parseAmount(amount) : null;
   const canonical = parsed !== null && parsed !== '0.00' ? parsed : null;
+  // a percentage discount: 0 < p <= 100, at most 2 decimals (docs/decisions/catalog.md)
+  const percentParsed = percentage.trim() ? parseAmount(percentage) : null;
+  const percent =
+    percentParsed !== null && Number(percentParsed) > 0 && Number(percentParsed) <= 100
+      ? percentParsed
+      : null;
   const block = Number(blockAmount);
   const startsAt = validFrom === '' ? null : midnightOf(validFrom, context.timeZone);
   const conflict =
@@ -957,14 +1048,18 @@ function AddPriceModal({
     error = 'Minimum lines must be a whole number';
   else if (priceType === 'discount' && Number(minLines) < 2)
     error = 'Minimum lines must be 2 or more';
+  else if (priceType === 'percentage' && percentage.trim() && percent === null)
+    error = 'Percentage must be more than 0 and at most 100, with at most 2 decimals';
+  else if (priceType === 'percentage' && relyOn === '')
+    error = 'The offering has no recurring price to discount';
   const ready =
     error === null &&
-    canonical !== null &&
+    (priceType === 'percentage' ? percent !== null && relyOn !== '' : canonical !== null) &&
     validFrom !== '' &&
     (priceType !== 'usage' || existingUsage.status === 'ok');
 
   async function submit() {
-    if (!ready || canonical === null) return;
+    if (!ready) return;
     setBusy(true);
     setProblem(null);
     try {
@@ -972,8 +1067,8 @@ function AddPriceModal({
         {
           offeringId: detail.id,
           offeringName: detail.name,
-          priceType,
-          amount: canonical,
+          priceType: priceType === 'percentage' ? 'discount' : priceType,
+          amount: canonical ?? '',
           currency: context.currency,
           validFrom,
           existingPriceIds: ids,
@@ -983,10 +1078,17 @@ function AddPriceModal({
           ...(priceType === 'discount'
             ? { tier: { lines: Number(minLines), periodType: planPeriod } }
             : {}),
+          ...(priceType === 'percentage' && percent !== null
+            ? { percentage: { value: percent, relyOn }, today }
+            : {}),
         },
         context.timeZone,
       );
-      onChanged(`Price added to ${detail.name}`);
+      onChanged(
+        priceType === 'percentage'
+          ? `${percentText(percent ?? '0')}% discount added to ${detail.name}`
+          : `Price added to ${detail.name}`,
+      );
     } catch (failure) {
       setProblem(explain(failure));
     } finally {
@@ -1028,6 +1130,9 @@ function AddPriceModal({
           <option value="oneTime">One time</option>
           {detail.kind === 'plan' && <option value="recurring">Monthly recurring</option>}
           {detail.kind === 'plan' && <option value="discount">Multi-line discount</option>}
+          {detail.kind === 'plan' && recurring.length > 0 && (
+            <option value="percentage">Percentage discount</option>
+          )}
           {detail.kind === 'payAsYouGo' && <option value="usage">Usage</option>}
         </SelectField>
         {priceType === 'usage' && (
@@ -1093,21 +1198,56 @@ function AddPriceModal({
             </span>
           </>
         )}
-        <label htmlFor="add-price-amount">
-          {priceType === 'usage'
-            ? 'Price per block'
-            : priceType === 'discount'
-              ? 'Amount off per line'
-              : 'Amount'}
-          , {context.currency}
-        </label>
-        <TextInput
-          id="add-price-amount"
-          mono
-          inputMode="decimal"
-          value={amount}
-          onChange={(event) => setAmount(event.target.value)}
-        />
+        {priceType === 'percentage' && (
+          <>
+            <label htmlFor="add-price-percentage">Percentage off</label>
+            <TextInput
+              id="add-price-percentage"
+              mono
+              inputMode="decimal"
+              value={percentage}
+              onChange={(event) => setPercentage(event.target.value)}
+            />
+            <label htmlFor="add-price-rely-on">Discounted price</label>
+            <SelectField
+              id="add-price-rely-on"
+              data-ui="ui.catalog.percentageDiscounts.relyOn"
+              value={relyOn}
+              onChange={(event) => setRelyOn(event.target.value)}
+            >
+              {alterable.map((r) => (
+                <option key={r.id} value={r.id}>
+                  {recurringLabel(r)} · from {businessDate(r.from, context.timeZone)}
+                  {r.to === null ? '' : ` to ${lastValidDay(r.to, context.timeZone)}`}
+                </option>
+              ))}
+            </SelectField>
+            <span className="bss-secondary">
+              Takes the percentage off each charge of this price first billable on a day the
+              discount is valid, from the next period; the largest valid discount applies. Once it
+              has priced a charge it cannot change: end it and add a new one.
+            </span>
+          </>
+        )}
+        {priceType !== 'percentage' && (
+          <>
+            <label htmlFor="add-price-amount">
+              {priceType === 'usage'
+                ? 'Price per block'
+                : priceType === 'discount'
+                  ? 'Amount off per line'
+                  : 'Amount'}
+              , {context.currency}
+            </label>
+            <TextInput
+              id="add-price-amount"
+              mono
+              inputMode="decimal"
+              value={amount}
+              onChange={(event) => setAmount(event.target.value)}
+            />
+          </>
+        )}
         <label htmlFor="add-price-from">Valid from</label>
         <DateField
           id="add-price-from"

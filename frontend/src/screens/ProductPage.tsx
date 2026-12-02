@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from 'react';
+import { PriceAlterations, percentageAlterations } from './PriceAlteration';
 import {
   loadAccount,
   loadProducts,
@@ -374,7 +375,11 @@ function Overview({
       ) : (
         <>
           <Amount cents={toCents(line.price.value)} currency={line.price.unit} />{' '}
-          <span className="bss-secondary">/ {line.recurringChargePeriod ?? 'mo'}</span>
+          <span className="bss-secondary">/ {line.recurringChargePeriod ?? 'mo'}</span>{' '}
+          <PriceAlterations
+            alterations={percentageAlterations(product.productPrice?.[0])}
+            ui="ui.product.priceAlteration"
+          />
         </>
       ),
     ],

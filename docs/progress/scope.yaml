@@ -498,6 +498,7 @@ items:
   - {id: ui.product, area: ui, stage: 5, title: "Product page: one product's overview, charges, usage and history (replaces the detail dialog)"}
   - {id: ui.product.header, area: ui, stage: 5, title: "Product page header: number, status, dates, billing account link"}
   - {id: ui.product.overview, area: ui, stage: 5, title: "Product page overview: price today, specification, number and SIM, device"}
+  - {id: ui.product.priceAlteration, area: ui, stage: 5, title: "Percentage discount of the price today on the product page (TMF637 productPrice priceAlteration, issue 577)"}
   - {id: ui.product.commitment, area: ui, stage: 5, title: "Product page: commitment term, its last day and the early-termination charge today"}
   - {id: ui.product.related, area: ui, stage: 5, title: "Product page: the plan of an add-on or the add-on packs of a plan"}
   - {id: ui.product.pendingChange, area: ui, stage: 5, title: "Product page: pending status, offering and E911 changes"}
@@ -572,6 +573,7 @@ items:
   - {id: ui.subscriber.planFacts, area: ui, stage: 5, title: "Prepaid product row: offering kind, how it renews, an add-on's plan and end date"}
   - {id: ui.subscriber.renewalHistory, area: ui, stage: 5, title: "Renewal history of a prepaid product: period, amount, tax, funding and bill"}
   - {id: ui.subscriber.multiLineDiscount, area: ui, stage: 5, title: "Multi-line discount of a plan line on its renewal history and first-charge quote (issue 380)"}
+  - {id: ui.subscriber.percentageDiscount, area: ui, stage: 5, title: "Percentage discount on the first-charge quote (firstCharge.percentageDiscount, issue 577)"}
   - {id: ui.subscriber.dataPool, area: ui, stage: 5, title: "Data pool panel of a pooled account: pool used and included, left, members and period (issue 380)"}
   - {id: ui.subscriber.usage, area: ui, stage: 5, title: "Usage tab of a prepaid subscriber: period allowance bars per kind (used, included, remaining, 80% and 100% marks), throttled and barred badges, pay-as-you-go balance and unrated count, paged TMF635 records with rating status, applied usage price, roaming and throttled flags"}
   - {id: ui.subscriber.messages, area: ui, stage: 5, title: "Messages tab of a subscriber: the customer's TMF681 messages paged newest first (time, channel, event, receiver, state with its reason, last error), loaded only when opened"}
@@ -699,6 +701,12 @@ items:
   - {id: ui.catalog.multiLineTiers, area: ui, stage: 5, title: "Multi-line discounts group of a plan offering: tiers by minimum lines, amount off per line and validity (issue 380)"}
   - {id: ui.catalog.multiLineTiers.new, area: ui, stage: 5, title: "New multi-line tier: Add price on a discount with Minimum lines and the plan period (issue 380)"}
   - {id: ui.catalog.multiLineTiers.lines, area: ui, stage: 5, title: "Minimum lines of a multi-line tier in the price dialog (issue 380)"}
+  - {id: ui.catalog.percentageDiscounts, area: ui, stage: 5, title: "Percentage discounts group of a plan offering: percentage, the recurring price it alters and validity (issue 577)"}
+  - {id: ui.catalog.percentageDiscounts.new, area: ui, stage: 5, title: "New percentage discount: Add price on a percentage discount relying on a recurring price (issue 577)"}
+  - {id: ui.catalog.percentageDiscounts.relyOn, area: ui, stage: 5, title: "Discounted price picker of a new percentage discount (issue 577)"}
+  - {id: ui.catalog.percentageDiscounts.percentage, area: ui, stage: 5, title: "Percentage of a percentage discount in the price dialog (issue 577)"}
+  - {id: ui.catalog.percentageDiscounts.alters, area: ui, stage: 5, title: "The recurring price a percentage discount alters, in the price dialog (issue 577)"}
+  - {id: ui.catalog.percentageDiscounts.frozen, area: ui, stage: 5, title: "A percentage discount is frozen once it has priced a charge, in the price dialog (issue 577)"}
   - {id: ui.catalog.usageUnit, area: ui, stage: 5, title: "Fixed rounding unit in a usage-price detail"}
   - {id: ui.catalog.offeringKind, area: ui, stage: 5, title: "Set the offering kind: plan, add-on or pay as you go"}
   - {id: ui.catalog.passDays, area: ui, stage: 5, title: "Pass length (days) of an add-on offering in its edit and detail (issue 383)"}
@@ -791,6 +799,8 @@ items:
   - {id: ui.orders.subscriberSearch, area: ui, stage: 5, title: "Orders: subscriber search sets the account filter"}
   - {id: ui.orders.detail, area: ui, stage: 5, title: "Order dialog"}
   - {id: ui.orders.items, area: ui, stage: 5, title: "Order dialog items table"}
+  - {id: ui.orders.priceAlteration, area: ui, stage: 5, title: "Percentage discounts of the order items' prices (TMF622 itemPrice priceAlteration, issue 577)"}
+  - {id: ui.orders.priceAlteration.item, area: ui, stage: 5, title: "One item's percentage discount in the order dialog (issue 577)"}
   - {id: ui.orders.cancellations, area: ui, stage: 5, title: "Order dialog cancellations"}
   - {id: ui.network.commands, area: ui, stage: 5, title: "Network step of an order or product: commands, state, attempts, last error (issue 205)"}
   - {id: ui.network.command, area: ui, stage: 5, title: "One network command"}

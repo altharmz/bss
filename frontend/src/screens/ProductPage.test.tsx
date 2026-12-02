@@ -120,6 +120,44 @@ describe('product page', () => {
     expect(within(expectUi('ui.product')).queryByText(/Balance/)).toBeNull();
   });
 
+  it('shows the percentage discount of the price today (TMF637 productPrice, #577)', async () => {
+    backend(
+      {},
+      {
+        ...inventory,
+        productPrice: [
+          {
+            priceType: 'recurring',
+            recurringChargePeriod: 'month',
+            price: { dutyFreeAmount: usd(12.9) },
+            priceAlteration: [
+              {
+                name: 'Basic 10 10% discount',
+                priceType: 'discount',
+                priority: 1,
+                recurringChargePeriod: 'month',
+                productOfferingPrice: { id: 'pct10' },
+                price: { percentage: 10, dutyFreeAmount: usd(1.29) },
+              },
+            ],
+          },
+        ],
+      },
+    );
+    open(`/products/${P1}`);
+    const discount = await waitFor(() => expectUi('ui.product.priceAlteration'));
+    expect(discount.textContent).toBe('10% discount −1.29 USD / month (Basic 10 10% discount)');
+    expect(expectUi('ui.product.overview').contains(discount)).toBe(true);
+  });
+
+  it('shows no discount without a price alteration', async () => {
+    backend();
+    open(`/products/${P1}`);
+    const overview = await waitFor(() => expectUi('ui.product.overview'));
+    await within(overview).findByText('Mobile Voice & Data');
+    expect(document.querySelector('[data-ui="ui.product.priceAlteration"]')).toBeNull();
+  });
+
   it('shows the commitment term and what ending it today costs, from the server', async () => {
     const commitment = {
       name: '12 months',

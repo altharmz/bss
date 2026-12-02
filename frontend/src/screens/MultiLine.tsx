@@ -13,6 +13,14 @@ export function multiLineLabel(amount: { value: number; unit: string }): string 
   return `Multi-line −${symbol === undefined ? `${off} ${amount.unit}` : `${symbol}${off}`}`;
 }
 
+/** "10% −$3.00": a percentage discount on a charge (firstCharge.percentageDiscount). */
+export function percentageLabel(percentage: number, amount: { value: number; unit: string }) {
+  const symbol = SYMBOLS[amount.unit];
+  const off = formatCents(toCents(amount.value));
+  const pct = String(Number(percentage));
+  return `${pct}% −${symbol === undefined ? `${off} ${amount.unit}` : `${symbol}${off}`}`;
+}
+
 /** The discount a TMF678 rate's description states ("… multi-line discount −$5.00
  * (productOfferingPrice <id>)"), as "Multi-line −$5.00"; null without one. */
 export function rateDiscount(description: string | undefined | null): string | null {

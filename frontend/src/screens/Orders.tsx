@@ -1,4 +1,5 @@
 import { orderRefusal } from '../api/orderErrors';
+import { PriceAlterations, percentageAlterations } from './PriceAlteration';
 import { Footer } from './FinancialForms';
 import { submitDialogPrimary, IconButton } from '../ui/kit';
 import { statusPresentation } from '../ui/status';
@@ -414,6 +415,26 @@ function PriceCell({ item }: { item: OrderItem }) {
     '—'
   ) : (
     <Amount cents={toCents(price.value)} {...(price.unit ? { currency: price.unit } : {})} />
+  );
+}
+
+/** The percentage discounts of the items' recurring prices (TMF622 itemPrice
+ * priceAlteration): the discount valid on the order's requested start date. */
+function ItemDiscounts({ items }: { items: OrderItem[] }) {
+  const discounted = items.flatMap((item, i) => {
+    const alterations = percentageAlterations(item.itemPrice?.[0] ?? item.itemTotalPrice?.[0]);
+    return alterations.length === 0 ? [] : [{ key: item.id ?? String(i), item, alterations }];
+  });
+  if (discounted.length === 0) return null;
+  return (
+    <div className="bss-caption" data-ui="ui.orders.priceAlteration">
+      {discounted.map(({ key, item, alterations }) => (
+        <div key={key}>
+          Discount{item.productOffering?.name ? ` on ${item.productOffering.name}` : ''}:{' '}
+          <PriceAlterations alterations={alterations} ui="ui.orders.priceAlteration.item" />
+        </div>
+      ))}
+    </div>
   );
 }
 
@@ -901,6 +922,7 @@ export function OrderModal({
             />
           ))}
         </div>
+        <ItemDiscounts items={order.productOrderItem ?? []} />
         {orderId !== '' && <NetworkCommands owner={{ orderId }} />}
         <h3 className="bss-subhead">Cancellations</h3>
         {cancellations.status === 'loading' && <div className="bss-caption">Loading…</div>}

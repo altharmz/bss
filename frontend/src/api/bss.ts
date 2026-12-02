@@ -1097,7 +1097,21 @@ function toCatalogPrice(price: PriceBody): CatalogPrice {
     zone: usageZoneOf(price),
     from: need(price.validFor?.startDateTime, 'price validFor.startDateTime'),
     to: price.validFor?.endDateTime ?? null,
+    ...discountedByOf(price),
   };
+}
+
+/** The ids a price's popRelationship names with `type` (docs/decisions/catalog.md,
+ * "Percentage discounts": a discount relies on a recurring price, which is discountedBy it). */
+function relatedPrices(price: Pick<PriceBody, 'popRelationship'>, type: string): string[] {
+  return (price.popRelationship ?? [])
+    .filter((r) => r.relationshipType === type && r.id !== undefined)
+    .map((r) => r.id as string);
+}
+
+function discountedByOf(price: PriceBody): { discountedBy?: string[] } {
+  const ids = relatedPrices(price, 'discountedBy');
+  return ids.length === 0 ? {} : { discountedBy: ids };
 }
 
 /** The offering code: the externalIdentifier entry of type offeringCode. */
@@ -1176,6 +1190,8 @@ export interface CatalogPrice {
   zone?: UsageZone;
   from: string; // instant
   to: string | null; // instant, exclusive; null = open-ended
+  /** the percentage discounts a recurring price names as discountedBy (absent without one) */
+  discountedBy?: string[];
 }
 
 export interface CatalogOffering {
@@ -1354,9 +1370,20 @@ export interface NewPrice {
   /** A multi-line tier (priceType discount): the minimum number of live plan lines and the
    * plan's recurringChargePeriodType (docs/decisions/prepaid.md, "Multi-line discounts"). */
   tier?: { lines: number; periodType: string };
+  /** A percentage discount (priceType discount, docs/decisions/catalog.md "Percentage
+   * discounts"): the canonical percentage ("10.00") and the recurring price it relies on. */
+  percentage?: { value: string; relyOn: string };
+  /** the business date: a percentage discount valid from it starts now (no validFor) */
+  today?: string;
+}
+
+/** "10", "12.5", "12.25": a percentage without trailing zeros. */
+export function percentText(value: number | string): string {
+  return String(Number(value));
 }
 
 export async function addPrice(form: NewPrice, timeZone: string): Promise<void> {
+  if (form.percentage !== undefined) return addPercentageDiscount(form, form.percentage, timeZone);
   const usage = form.priceType === 'usage' ? need(form.unitOfMeasure, 'usage unit') : undefined;
   const tier = form.priceType === 'discount' ? need(form.tier, 'tier') : undefined;
   const suffix =
@@ -1389,6 +1416,45 @@ export async function addPrice(form: NewPrice, timeZone: string): Promise<void> 
         validFor: { startDateTime: midnightOf(form.validFrom, timeZone) },
       },
       form.amount,
+    ),
+  );
+  await patchJson(`${PATHS.offerings}/${form.offeringId}`, {
+    productOfferingPrice: [...form.existingPriceIds, need(price.id, 'price id')].map((id) => ({
+      id,
+      '@type': 'ProductOfferingPriceRef',
+    })),
+  });
+}
+
+/** A percentage discount: no price of its own, no period (it follows the price it alters),
+ * linked by TMF620's own relyOn; the offering PATCH that attaches it checks the link. */
+async function addPercentageDiscount(
+  form: NewPrice,
+  percentage: { value: string; relyOn: string },
+  timeZone: string,
+): Promise<void> {
+  const price = await postJson<PriceBody>(
+    PATHS.prices,
+    jsonWithAmount(
+      {
+        '@type': 'ProductOfferingPrice',
+        name: `${form.offeringName} ${percentText(percentage.value)}% discount`,
+        lifecycleStatus: 'Active',
+        priceType: 'discount',
+        percentage: AMOUNT,
+        popRelationship: [
+          {
+            id: percentage.relyOn,
+            relationshipType: 'relyOn',
+            '@type': 'ProductOfferingPriceRelationship',
+          },
+        ],
+        // a price takes effect from now on: one valid from today starts now (no validFor)
+        ...(form.validFrom === form.today
+          ? {}
+          : { validFor: { startDateTime: midnightOf(form.validFrom, timeZone) } }),
+      },
+      percentage.value,
     ),
   );
   await patchJson(`${PATHS.offerings}/${form.offeringId}`, {
@@ -1510,7 +1576,7 @@ export function declaredProfile(spec: Specification | undefined): Record<string,
 
 async function loadAttachedPrices(
   priceIds: string[],
-  priceType: 'oneTime' | 'usage' | 'discount',
+  priceType: 'oneTime' | 'usage',
   signal: AbortSignal,
 ): Promise<CatalogPrice[]> {
   if (priceIds.length === 0) return [];
@@ -1533,19 +1599,60 @@ export function isMultiLineTier(price: Pick<CatalogPrice, 'unitOfMeasure'>): boo
   return price.unitOfMeasure?.units === 'lines';
 }
 
-/** The multi-line tiers among a plan's attached prices, by minimum lines then start. */
-export async function loadMultiLineTiers(
+/** A percentage discount among an offering's prices: the recurring prices it relies on. */
+export interface PercentageDiscount {
+  id: string;
+  name: string;
+  percentage: number;
+  relyOn: string[];
+  from: string; // instant
+  to: string | null; // instant, exclusive
+}
+
+export interface DiscountPrices {
+  /** multi-line tiers, by minimum lines then start */
+  tiers: CatalogPrice[];
+  /** percentage discounts, by start */
+  percentages: PercentageDiscount[];
+}
+
+/** The discount prices among an offering's attached prices: its multi-line tiers and its
+ * percentage discounts (one read). A percentage discount has no amount of its own. */
+export async function loadDiscountPrices(
   priceIds: string[],
   signal: AbortSignal,
-): Promise<CatalogPrice[]> {
-  const prices = await loadAttachedPrices(priceIds, 'discount', signal);
-  return prices
-    .filter(isMultiLineTier)
+): Promise<DiscountPrices> {
+  if (priceIds.length === 0) return { tiers: [], percentages: [] };
+  const all = await getAll<PriceBody>(`${PATHS.prices}?priceType=discount`, signal);
+  const prices = all.filter((p) => p.id !== undefined && priceIds.includes(p.id));
+  const tiers = prices
+    .filter((p) => p.unitOfMeasure?.units === 'lines')
+    .map(toCatalogPrice)
     .sort(
       (a, b) =>
         (a.unitOfMeasure?.amount ?? 0) - (b.unitOfMeasure?.amount ?? 0) ||
         a.from.localeCompare(b.from),
     );
+  const percentages = prices
+    .filter((p) => p.percentage !== undefined && p.unitOfMeasure?.units !== 'lines')
+    .map((p) => ({
+      id: need(p.id, 'price id'),
+      name: p.name ?? need(p.id, 'price id'),
+      percentage: need(p.percentage, 'percentage'),
+      relyOn: relatedPrices(p, 'relyOn'),
+      from: need(p.validFor?.startDateTime, 'price validFor.startDateTime'),
+      to: p.validFor?.endDateTime ?? null,
+    }))
+    .sort((a, b) => a.from.localeCompare(b.from));
+  return { tiers, percentages };
+}
+
+/** The multi-line tiers among a plan's attached prices, by minimum lines then start. */
+export async function loadMultiLineTiers(
+  priceIds: string[],
+  signal: AbortSignal,
+): Promise<CatalogPrice[]> {
+  return (await loadDiscountPrices(priceIds, signal)).tiers;
 }
 
 export interface CategoryChoice {
@@ -1703,6 +1810,10 @@ export interface PriceDetail {
   zone: UsageZone; // a usage price's zone; domestic for any other
   validFrom: string | null; // instant
   validTo: string | null; // instant, exclusive
+  /** a percentage discount's percentage (priceType discount); null for any other price */
+  percentage: number | null;
+  /** the recurring prices a percentage discount relies on (popRelationship relyOn) */
+  relyOn: string[];
 }
 
 export async function loadPriceDetail(id: string, signal: AbortSignal): Promise<PriceDetail> {
@@ -1719,6 +1830,8 @@ export async function loadPriceDetail(id: string, signal: AbortSignal): Promise<
     zone: usageZoneOf(p),
     validFrom: p.validFor?.startDateTime ?? null,
     validTo: p.validFor?.endDateTime ?? null,
+    percentage: p.priceType === 'discount' && p.percentage !== undefined ? p.percentage : null,
+    relyOn: relatedPrices(p, 'relyOn'),
   };
 }
 
@@ -1743,9 +1856,15 @@ export function priceChanges(
   if (form.name.trim() !== before.name) body.name = form.name.trim();
   if (form.description.trim() !== (before.description ?? ''))
     body.description = form.description.trim() === '' ? null : form.description.trim();
+  // a percentage discount's field is its percentage (frozen once it priced a charge: 409)
   const changedAmount =
-    amount !== null && before.currency !== null && Number(amount.replace('.', '')) !== before.cents;
-  if (changedAmount) body.price = { unit: before.currency, value: AMOUNT };
+    before.percentage !== null
+      ? amount !== null && Number(amount) !== before.percentage
+      : amount !== null &&
+        before.currency !== null &&
+        Number(amount.replace('.', '')) !== before.cents;
+  if (changedAmount && before.percentage !== null) body.percentage = AMOUNT;
+  else if (changedAmount) body.price = { unit: before.currency, value: AMOUNT };
   return Object.keys(body).length === 0 ? null : { body, amount: changedAmount ? amount : null };
 }
 

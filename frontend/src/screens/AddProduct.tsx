@@ -1,4 +1,4 @@
-import { MultiLineDiscount, multiLineLabel } from './MultiLine';
+import { MultiLineDiscount, multiLineLabel, percentageLabel } from './MultiLine';
 import { Footer } from './FinancialForms';
 import { submitDialogPrimary } from '../ui/kit';
 import { Note } from '../ui/Note';
@@ -876,6 +876,18 @@ function AddProductPreview({
             <MultiLineDiscount key="discount" text={multiLineLabel(p.discount.amount)} />,
           ],
         ] as Parameters<typeof KeyValue>[0]['items'])),
+    ...(p.percentageDiscount === undefined
+      ? []
+      : ([
+          [
+            'Percentage discount',
+            <MultiLineDiscount
+              key="percentage"
+              ui="ui.subscriber.percentageDiscount"
+              text={percentageLabel(p.percentageDiscount.percentage, p.percentageDiscount.amount)}
+            />,
+          ],
+        ] as Parameters<typeof KeyValue>[0]['items'])),
     [
       'Period',
       <>
@@ -1116,6 +1128,20 @@ function PrepaidPreview({
               <dt>Discount</dt>
               <dd>
                 <MultiLineDiscount text={multiLineLabel(p.discount.amount)} />
+              </dd>
+            </>
+          )}
+          {p.percentageDiscount !== undefined && (
+            <>
+              <dt>Percentage discount</dt>
+              <dd>
+                <MultiLineDiscount
+                  ui="ui.subscriber.percentageDiscount"
+                  text={percentageLabel(
+                    p.percentageDiscount.percentage,
+                    p.percentageDiscount.amount,
+                  )}
+                />
               </dd>
             </>
           )}
