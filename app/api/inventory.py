@@ -56,6 +56,7 @@ from app.api.common import (
 from app.api.deps import ClockDep, JsonBody, MergePatchBody, Tx
 from app.api.errors import bad_request, conflict, not_found, problems_error, unprocessable
 from app.api.prices import alterations, monthly_price, tax_on, total_rate
+from app.api.service_inventory import service_ref
 from app.api.tmfjson import TmfJSONResponse
 from app.billing import entitlement
 from app.billing.core import cycle_period, product_charge_period
@@ -67,7 +68,7 @@ from app.ordering import bundles
 from app.ordering import numbers as number_orders
 from app.ordering.network import offering_profile
 from app.ordering.process import ItemRequest, OrderRefused, OrderRequest, place_order
-from app.repository import billing, catalog, orders, parties, products
+from app.repository import billing, catalog, orders, parties, products, services
 from app.repository._sql import Row, fetch_all, rows_by_id, rows_grouped_by
 
 API = "TMF637"
@@ -249,6 +250,8 @@ def _billable_bodies(
     if not rows:
         return []
     ids = [row["id"] for row in rows]
+    unchecked = [row["id"] for row in rows if "has_network_service" not in row]
+    network_lines = services.product_ids(conn, unchecked) if unchecked else set()
     accounts = rows_by_id(conn, "billing_account", [r["billing_account_id"] for r in rows])
     offering_items = rows_grouped_by(
         conn, "product_offering_change", "product_id", ids, "change_date"
@@ -336,6 +339,7 @@ def _billable_bodies(
             grants.get(roots.get(row["id"], row["id"])),
             terms.get(row["id"]),
             members.get(row["id"], []),
+            has_service=row.get("has_network_service", row["id"] in network_lines),
         )
         for row in rows
     ]
@@ -437,6 +441,8 @@ def _product_body(
     grant,
     term=None,
     members=(),
+    *,
+    has_service=False,
 ):
     paid = None
     if account["rating_type"] == "prepaid":
@@ -516,6 +522,8 @@ def _product_body(
                 )
             ]
     details = _with_paid_through(_with_device(dict(row["details"]), current_device), paid)
+    if has_service:
+        details["realizingService"] = [service_ref(row["id"])]
     if term is not None:
         # the commitment is the term the order took, never what was sent
         details["productTerm"] = [term_body(term)]

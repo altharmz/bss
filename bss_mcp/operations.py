@@ -134,6 +134,7 @@ CURRENCY_ARG = {"type": "string", "pattern": r"^[A-Z]{3}$", "description": "ISO 
 
 # path prefix -> what the API is, at the head of each description
 FAMILIES = {
+    "/tmf-api/serviceInventory/v5": "TMF638 Mobile Service Inventory",
     "/tmf-api/resourceInventory/v5": "TMF639 Subscriber Number Inventory",
     "/tmf-api/productCatalogManagement/v5": "TMF620 Product Catalog",
     "/tmf-api/partyManagement/v5": "TMF632 Party",
@@ -175,6 +176,12 @@ class Op:
 
 
 OPERATIONS: dict[str, Op] = {
+    "list_services": Op(
+        "Mobile-line service inventory. Filter by id, state, relatedParty.id or"
+        " supportingResource.id.",
+        query=LIST,
+    ),
+    "get_service": Op("One mobile-line service with its confirmed network state.", query=FIELDS),
     "list_resources": Op(
         "Subscriber numbers and SIMs (IMSI); filter by value, administrativeState, usageState,"
         " allocationStatus, or for SIMs simState, simType and batchNumber.",

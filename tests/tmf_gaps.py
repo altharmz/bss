@@ -40,7 +40,7 @@ from fastapi.testclient import TestClient
 from app.api import common
 from app.config import settings
 from tests import apidata, contract, factories, timeline
-from tests.apiclient import APIS, MERGE_PATCH
+from tests.apiclient import APIS, MERGE_PATCH, NO_HUB
 from tests.builders.billing.settlement_db import make_payment
 from tests.builders.prepaid.api_transfer import party
 from tests.builders.prepaid.api_transfer import post as transfer
@@ -52,13 +52,14 @@ from tests.seed import seed, settle_prepaid
 
 CONTROL = "zzProbe"
 # The specs' base paths are ours, per API (tests/apiclient.py)
-BASES = {spec: base for base, (spec, _) in APIS.items()}
+BASES = {spec: base for base, (spec, _) in (APIS | NO_HUB).items()}
 SPECS = (
     "TMF620",
     "TMF622",
     "TMF629",
     "TMF632",
     "TMF637",
+    "TMF638",
     "TMF639",
     "TMF654",
     "TMF666",
@@ -71,7 +72,8 @@ SPECS = (
 # Resources (first path segment) whose operations are not implemented yet: each is one
 # "endpoint absent" line, and the attribute probes skip it. Remove a resource here when
 # its routes land, which enables those probes.
-PENDING: dict[str, frozenset[str]] = {}
+PENDING = {"TMF638": frozenset({"hub"})}
+READ_ONLY = {"TMF638": frozenset({"service"})}
 NESTED = "nested"
 PARTS = (*SPECS, NESTED)
 # probe_nested_reads' lines: one level into a response attribute
@@ -185,7 +187,11 @@ def write_operations() -> Iterator[tuple[str, str, str, dict[str, Any]]]:
     """(api, method, spec path, request schema) of every POST and PATCH."""
     for api in SPECS:
         for path, item in contract.spec(api)["paths"].items():
-            if path.startswith("/listener/") or is_pending(api, path):
+            if (
+                path.startswith("/listener/")
+                or is_pending(api, path)
+                or path.split("/")[1] in READ_ONLY.get(api, ())
+            ):
                 continue
             for method in ("post", "patch"):
                 if method in item:
@@ -196,6 +202,19 @@ def write_operations() -> Iterator[tuple[str, str, str, dict[str, Any]]]:
 
 def _url(api: str, path: str) -> str:
     return BASES[api] + path.replace("{id}", str(uuid.uuid4()))
+
+
+def probe_read_only(client: TestClient, api: str) -> list[str]:
+    lines = []
+    for path, operations in contract.spec(api)["paths"].items():
+        if path.split("/")[1] not in READ_ONLY.get(api, ()):
+            continue
+        for method in ("post", "patch", "delete"):
+            if method in operations:
+                status, _ = _send(client, method.upper(), _url(api, path), {})
+                assert status == 405, (api, method, path, status)
+                lines.append(f"{api} {method.upper()} {path} read-only endpoint (405)")
+    return lines
 
 
 def _send(client: TestClient, method: str, url: str, body: dict[str, Any]) -> tuple[int, str]:
@@ -295,7 +314,7 @@ def probe_reads(client: TestClient, spec: str | None = None) -> list[str]:
     for api in SPECS:
         if spec is not None and api != spec:
             continue
-        for resource, schema_name in APIS[BASES[api]][1].items():
+        for resource, schema_name in (APIS | NO_HUB)[BASES[api]][1].items():
             url = f"{BASES[api]}/{resource}/{uuid.uuid4()}"
             label = f"{api} GET /{resource}/{{id}}"
             status, message = _send_get(client, f"{url}?fields={CONTROL}")
@@ -755,7 +774,7 @@ def probe_nested_reads(
     for api in SPECS:
         doc = contract.spec(api)
         schemas = doc.get("components", {}).get("schemas") or doc["definitions"]
-        for resource, schema_name in APIS[BASES[api]][1].items():
+        for resource, schema_name in (APIS | NO_HUB)[BASES[api]][1].items():
             if resource == "hub" or (only is not None and resource not in only):
                 continue
             items = _every(client, f"{BASES[api]}/{resource}")
@@ -862,4 +881,6 @@ def gaps(api: Any, part: str) -> list[str]:
     found = probe_writes(client, only=_operations(part))
     found += probe_reads(client, part) + probe_patch_formats(client, part)
     found += probe_pending_operations(client, part) + probe_base_paths(part)
+    if part in READ_ONLY:
+        found += probe_read_only(client, part)
     return sorted(set(found))

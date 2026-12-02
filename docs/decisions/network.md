@@ -237,6 +237,30 @@ network as fields on each member's profile commands. Migration `0089`.
   inside a period, so each size is told once, and an unsent older size is cancelled when a
   newer one is made.
 
+## Mobile-line service inventory (issue #432)
+
+TMF638 v5 derives one customer-facing `mobileLine` service per product with retained
+network commands. A pack that changes its parent line's profile uses the parent's
+service. The product UUID is the service ID. TMF637 derives a `realizingService`
+reference for those products, including pending and historical lines.
+
+The latest confirmed command is chosen by effective date, then confirmation time,
+creation time and ID. Activate, restore, profile change, SIM swap and E911 update map
+to `active`, suspend maps to `suspended`, and deactivate maps to `terminated`. A
+line starts as `designed`. A refused activation leaves an aborted product and a
+`terminated` service. `startDate` and `endDate` come from activation and deactivation
+confirmations respectively.
+
+The latest confirmed request supplies the profile, MSISDN, IMSI, ICCID, E911 address
+and data pool fields it carried. For a confirmed SIM swap the target IMSI and ICCID
+take precedence. The line's assignment history resolves those identifiers to
+TMF639 resource references, including after deactivation. The billing account
+identifies the related customer. The fixed `mobileLine` specification is a reference
+without a catalog URI.
+
+The view uses existing data and needs no migration. Service writes return 405.
+Product orders and their resulting network confirmations drive the lifecycle.
+
 ## Not in this slice
 
 The admin UI (network profile editor, network step and state on order and product, Retry

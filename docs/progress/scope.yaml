@@ -122,6 +122,8 @@ items:
   - {id: db.funding_source, area: db, stage: 5, table: funding_source, title: "Adjustment, received-transfer and reversal funding sources"}
   - {id: db.funding_consumption, area: db, stage: 5, table: funding_consumption, title: "Source consumption by debits, transfers and reversals"}
   - {id: db.subscriber_number, area: db, stage: 5, table: subscriber_number, title: "Subscriber-number inventory (TMF639)"}
+  - {id: api.tmf638.service.list, area: api, stage: 5, method: GET, path: "/tmf-api/serviceInventory/v5/service", title: "TMF638 GET /service"}
+  - {id: api.tmf638.service.get, area: api, stage: 5, method: GET, path: "/tmf-api/serviceInventory/v5/service/{service_id}", title: "TMF638 GET /service/{id}"}
   - {id: db.number_assignment, area: db, stage: 5, table: number_assignment, title: "Effective-dated number assignment history"}
   - {id: api.tmf639.hub.create, area: api, stage: 5, method: POST, path: "/tmf-api/resourceInventory/v5/hub", title: "TMF639 POST /hub"}
   - {id: api.tmf639.hub.get, area: api, stage: 5, method: GET, path: "/tmf-api/resourceInventory/v5/hub/{hub_id}", title: "TMF639 GET /hub/{id}"}

@@ -19,6 +19,37 @@
 
 # accepted deviations: gaps kept on purpose, each with its reason (docs/decisions/tmf-api.md,
 # "The last gaps"). The probe still finds them; the lock is exact.
+# TMF638 derives mobile-line services from confirmed network commands and product orders.
+# Writes are refused. Subscriptions are a follow-up. Unavailable lifecycle metadata,
+# associations, and specification catalog links have no source in the derived view.
+TMF638 DELETE /hub/{id} endpoint absent
+TMF638 DELETE /service/{id} read-only endpoint (405)
+TMF638 GET /service/{id} missing description
+TMF638 GET /service/{id} missing externalIdentifier
+TMF638 GET /service/{id} missing feature
+TMF638 GET /service/{id} missing hasStarted
+TMF638 GET /service/{id} missing intent
+TMF638 GET /service/{id} missing isBundle
+TMF638 GET /service/{id} missing isServiceEnabled
+TMF638 GET /service/{id} missing isStateful
+TMF638 GET /service/{id} missing name
+TMF638 GET /service/{id} missing note
+TMF638 GET /service/{id} missing operatingStatus
+TMF638 GET /service/{id} missing place
+TMF638 GET /service/{id} missing relatedEntity
+TMF638 GET /service/{id} missing serviceCharacteristic.characteristicRelationship
+TMF638 GET /service/{id} missing serviceCharacteristic.id
+TMF638 GET /service/{id} missing serviceDate
+TMF638 GET /service/{id} missing serviceOrderItem
+TMF638 GET /service/{id} missing serviceRelationship
+TMF638 GET /service/{id} missing serviceSpecification.href
+TMF638 GET /service/{id} missing serviceSpecification.version
+TMF638 GET /service/{id} missing startMode
+TMF638 GET /service/{id} missing supportingResource.name
+TMF638 GET /service/{id} missing supportingService
+TMF638 PATCH /service/{id} read-only endpoint (405)
+TMF638 POST /hub endpoint absent
+TMF638 POST /service read-only endpoint (405)
 # TMF654 bucket: monetary credit and funded allowances are aggregates. The schema dates
 # a specific deduction, whose timestamps belong to the action. See prepaid.md (P4c).
 TMF654 GET /bucket/{id} missing confirmationDate

@@ -2,6 +2,7 @@
 # ruff: noqa: F811
 
 import importlib.util
+from datetime import timedelta
 from pathlib import Path
 
 import psycopg
@@ -315,6 +316,11 @@ def test_swap_sends_swap_sim_and_on_confirmation_retires_the_old_sim(
     stock(api, "E1", "esim", 1, start=20)
     activate_line(api, db_conn, line_world, "79991234500", "physical")
     product = live_product(db_conn)
+    service_url = f"/tmf-api/serviceInventory/v5/service/{product}"
+    old = by_imsi(api, sim(1)["imsi"])
+    before = api.get(service_url).json()
+    assert old["id"] in {ref["id"] for ref in before["supportingResource"]}
+    api.clock.set(api.clock.now() + timedelta(seconds=1))
     new = by_imsi(api, sim(20)["imsi"])
     response = swap_order(api, db_conn, line_world, product, new["id"])
     assert response.status_code == 201, response.text
@@ -324,6 +330,7 @@ def test_swap_sends_swap_sim_and_on_confirmation_retires_the_old_sim(
     assert sim_row(db_conn, sim(1)["imsi"])[0] == "active"
     assert sim_row(db_conn, sim(20)["imsi"])[0] == "reserved"
     assert claims(db_conn, product) == [(sim(1)["imsi"],)]
+    assert api.get(service_url).json() == before
     assert commands_of(db_conn, order) == [("swap_sim", "pending", 0)]
     tick(db_conn, api.clock.now())
     assert state(api, order) == "completed"
@@ -335,6 +342,11 @@ def test_swap_sends_swap_sim_and_on_confirmation_retires_the_old_sim(
     assert sim_row(db_conn, sim(1)["imsi"])[0] == "retired"
     assert sim_row(db_conn, sim(20)["imsi"])[0] == "active"
     assert claims(db_conn, product) == [(sim(20)["imsi"],)]
+    service = api.get(service_url).json()
+    values = {entry["name"]: entry["value"] for entry in service["serviceCharacteristic"]}
+    assert (values["imsi"], values["iccid"]) == (sim(20)["imsi"], sim(20)["iccid"])
+    resource_ids = {ref["id"] for ref in service["supportingResource"]}
+    assert new["id"] in resource_ids and old["id"] not in resource_ids
     assert characteristic(by_imsi(api, sim(20)["imsi"]), "activationCode") is not None
     # the retired SIM is not picked again
     assert len(resources(api, simState="retired")) == 1

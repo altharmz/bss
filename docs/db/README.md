@@ -143,7 +143,7 @@ flowchart LR
     cancel_product_order[cancel_product_order]
     product_offering_qualification[product_offering_qualification]
   end
-  subgraph area_inventory["Inventory (TMF637, TMF639)"]
+  subgraph area_inventory["Inventory (TMF637, TMF638, TMF639)"]
     product[product]
     inventory_product[inventory_product]
     product_offering_change[product_offering_change]
@@ -772,7 +772,7 @@ erDiagram
 
 Tables from other areas are shown with their key only: [`billing_account`](billing_account.md), [`product`](product.md), [`product_offering`](product_offering.md), [`product_offering_price`](product_offering_price.md).
 
-## Inventory (TMF637, TMF639)
+## Inventory (TMF637, TMF638, TMF639)
 
 ```mermaid
 erDiagram

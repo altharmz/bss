@@ -21,7 +21,7 @@ from tests.builders.tmf.api_hub import CALLBACK, hub
 APIS = sorted(BASES)
 
 
-NO_HUB = ("TMF635", "TMF677", "TMF681")  # these slices expose no event subscriptions
+NO_HUB = ("TMF635", "TMF638", "TMF677", "TMF681")  # no event subscriptions in these slices
 
 
 def spec_events() -> dict[str, set[str]]:

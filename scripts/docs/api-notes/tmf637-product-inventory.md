@@ -7,6 +7,10 @@
   assignments before counts/paging. Products without the requirement retain unchecked
   resource documents. Number-change items appear with role `modification`.
 
+- **Mobile-line services:** products with retained network commands derive a
+  `realizingService` reference to the TMF638 service with the same ID. Other products
+  can store descriptive service references.
+
 - **Review update (2026-10-19):** a future product accepts an exclusive
   `terminationDate` after its start, including on POST. It remains `created` until
   start, then `pendingTerminate`, then `terminated`; catching up past both dates
