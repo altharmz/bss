@@ -296,6 +296,7 @@ AREAS = {
         "funding_hold_source",
         "funding_command_hold",
         "prepaid_command",
+        "bundle_renewal_quote",
         "network_command",
         "prepaid_lifecycle_setting",
         "prepaid_lifecycle_event",

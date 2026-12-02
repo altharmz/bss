@@ -222,6 +222,7 @@ _LATEST_SHORTFALL = (
 # adjustment credit, an incoming transfer, a debit's reversal), #340.
 _SIGNALLED = (
     "coalesce(s.observed_at IS NULL OR c.attempted_at > s.observed_at"
+    " OR EXISTS (SELECT FROM bundle_renewal_quote q WHERE q.command_id = c.id)"
     " OR p.termination_date <= %(today)s"
     " OR EXISTS (SELECT FROM payment y WHERE y.billing_account_id = c.billing_account_id"
     " AND y.status = 'done' AND y.received_at > s.observed_at)"
@@ -231,6 +232,15 @@ _SIGNALLED = (
     " WHERE fs.billing_account_id = c.billing_account_id AND fs.available_at > s.observed_at),"
     " false)"
 )
+
+
+def has_bundle_quote(conn: psycopg.Connection, command_id: UUID) -> bool:
+    return (
+        fetch_one(conn, "SELECT 1 FROM bundle_renewal_quote WHERE command_id = %s", (command_id,))
+        is not None
+    )
+
+
 _EARLIER_DATE = "(s.observed_at AT TIME ZONE %(tz)s)::date < %(today)s"
 _DUE = (
     " FROM prepaid_command c LEFT JOIN funded_interval f"

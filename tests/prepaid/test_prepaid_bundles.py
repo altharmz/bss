@@ -21,7 +21,9 @@ from app.integrations.network import adapter as network
 from tests import apidata, timeline
 from tests.apidata import ORDER
 from tests.builders.billing.settlement_db import make_payment
+from tests.builders.orders.api_order_cancel import CANCEL, cancel_body
 from tests.builders.orders.api_suspension import status_item
+from tests.builders.orders.bundles import modify_bundle
 from tests.builders.prepaid.prepaid_lifecycle import go, top_up
 from tests.builders.prepaid.prepaid_plans import (
     ADDON_PROFILE,
@@ -203,6 +205,124 @@ def test_a_prepaid_bundle_and_its_members_are_plans(api, db_conn, family):
     refused = apidata.order(api, family.acc, apidata.add_item(with_pack))
     assert refused["state"] == "rejected" and codes(refused) == ["bundleMemberKind"]
     assert balance(db_conn, family.acc) == D("30.00")
+
+
+def test_prepaid_membership_does_not_buy_or_refund_a_grant(api, db_conn, family):
+    world = bought(api, db_conn, family)
+    change = apidata.order(
+        api,
+        family.acc,
+        modify_bundle(
+            world.bundle,
+            apidata.delete_item(str(world.members[0]), "remove"),
+            apidata.add_item(family.line, "new"),
+        ),
+    )
+    assert change["state"] == "inProgress", change
+    (removed, added) = change["productOrderItem"][0]["productOrderItem"]
+    new = UUID(added["product"]["id"])
+    assert statuses(db_conn, [world.members[0], new]) == ["active", "pendingActive"]
+    for _ in range(3):
+        tick(db_conn, api.clock.now())
+    assert api.get(change["href"]).json()["state"] == "completed"
+    assert statuses(db_conn, [UUID(removed["product"]["id"]), new]) == ["terminated", "active"]
+    assert paid_through(api, new) == paid_through(api, world.bundle)
+    assert balance(db_conn, family.acc) == D("0.00")
+    assert kinds() == ["activate", "activate", "activate", "deactivate"]
+
+
+@pytest.mark.parametrize("at_renewal", [False, True])
+def test_prepaid_offering_change_to_plain_applies_members_with_funding(
+    api, db_conn, family, at_renewal
+):
+    now = api.clock.now()
+    api.clock.set(timeline.NOW)
+    plain = offering(api, "Plain", [price(api, "recurring", 10, "Monthly", "monthly", 1)])
+    api.clock.set(now)
+    world = bought(api, db_conn, family)
+    if not at_renewal:
+        top_up(api, db_conn, family.acc, "12", now.date())
+    day = world.due if at_renewal else now.date() + timedelta(days=3)
+    change = apidata.order(
+        api,
+        family.acc,
+        modify_bundle(world.bundle, offering=plain),
+        requestedStartDate=timeline.iso(timeline.midnight(day)),
+    )
+    assert change["state"] == "inProgress", change
+    assert statuses(db_conn, world.members) == ["active", "active"]
+    go(api, db_conn, day)
+    if at_renewal:
+        assert api.get(change["href"]).json()["state"] == "inProgress"
+        assert "terminated" not in statuses(db_conn, world.members)
+        assert kinds() == ["activate", "activate"]
+        top_up(api, db_conn, family.acc, "12", day)
+    for _ in range(3):
+        tick(db_conn, api.clock.now())
+    assert api.get(change["href"]).json()["state"] == "completed"
+    assert statuses(db_conn, world.members) == ["terminated", "terminated"]
+    root = api.get(f"{apidata.PRODUCT}/{world.bundle}").json()
+    assert root["productOffering"]["id"] == plain["id"] and not root.get("isBundle")
+    assert db_conn.execute(
+        "SELECT product_id FROM funded_interval WHERE billing_account_id = %s ORDER BY period",
+        (family.acc["id"],),
+    ).fetchall() == [(world.bundle,), (world.bundle,)]
+
+
+def test_prepaid_change_to_bundle_can_cancel_and_recreate_its_members(api, db_conn, family):
+    now = api.clock.now()
+    api.clock.set(timeline.NOW)
+    plain = offering(api, "Plain", [price(api, "recurring", 10, "Monthly", "monthly", 1)])
+    api.clock.set(now)
+    placed = apidata.order(api, family.acc, apidata.add_item(plain))
+    tick(db_conn, now)
+    root = placed["productOrderItem"][0]["product"]["id"]
+    top_up(api, db_conn, family.acc, "20", now.date())
+    day = now.date() + timedelta(days=3)
+
+    def change():
+        return apidata.order(
+            api,
+            family.acc,
+            modify_bundle(root, offering=family.bundle),
+            requestedStartDate=timeline.iso(timeline.midnight(day)),
+        )
+
+    first = change()
+    assert first["state"] == "inProgress", first
+    assert api.post(CANCEL, cancel_body(first)).status_code == 201
+    second = change()
+    assert second["state"] == "inProgress", second
+    go(api, db_conn, day)
+    for _ in range(3):
+        tick(db_conn, api.clock.now())
+    assert api.get(second["href"]).json()["state"] == "completed"
+    product = api.get(f"{apidata.PRODUCT}/{root}").json()
+    assert product["isBundle"]
+    members = [
+        r["id"] for r in product["productRelationship"] if r["relationshipType"] == "bundles"
+    ]
+    assert len(members) == 2
+    assert {paid_through(api, member) for member in members} == {paid_through(api, root)}
+
+
+def test_prepaid_nested_members_follow_the_root_grant(api, db_conn, family):
+    now = api.clock.now()
+    api.clock.set(timeline.NOW)
+    parent = make_bundle(
+        api,
+        "Household",
+        [price(api, "recurring", 20, "Household", "monthly", 1)],
+        bundled(family.bundle),
+    )
+    api.clock.set(now)
+    world = bought(api, db_conn, SimpleNamespace(bundle=parent, acc=family.acc))
+    [child] = world.members
+    leaf = db_conn.execute(
+        "SELECT id FROM product WHERE bundle_product_id = %s", (child,)
+    ).fetchall()
+    assert len(leaf) == 2
+    assert {paid_through(api, uid) for [uid] in leaf} == {paid_through(api, world.bundle)}
 
 
 def test_a_future_dated_bundle_is_quoted_and_bought_on_its_date(api, db_conn, family):

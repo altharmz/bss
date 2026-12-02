@@ -46,4 +46,4 @@ Retained internal command-to-hold retry identity; no public API or worker caller
 
 ## Referenced by
 
-[`balance_action`](balance_action.md), [`funding_hold_conversion`](funding_hold_conversion.md)
+[`balance_action`](balance_action.md), [`bundle_renewal_quote`](bundle_renewal_quote.md), [`funding_hold_conversion`](funding_hold_conversion.md)

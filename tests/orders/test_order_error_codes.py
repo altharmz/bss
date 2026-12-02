@@ -9,7 +9,17 @@ from pathlib import Path
 def test_order_refusal_codes_have_operator_explanations():
     root = Path(__file__).resolve().parents[2]
     codes = set()
-    for name in ("process", "numbers", "prepaid", "cancel", "devices", "e911", "terms", "bundles"):
+    for name in (
+        "process",
+        "numbers",
+        "prepaid",
+        "cancel",
+        "devices",
+        "e911",
+        "terms",
+        "bundles",
+        "bundle_changes",
+    ):
         tree = ast.parse((root / "app" / "ordering" / f"{name}.py").read_text())
         for node in ast.walk(tree):
             # Problem(item_id, code, reason), or (code, reason) / (item_id, code, reason).
@@ -20,6 +30,13 @@ def test_order_refusal_codes_have_operator_explanations():
                 and len(node.args) > 1
             ):
                 value = node.args[1]
+            elif (
+                isinstance(node, ast.Call)
+                and isinstance(node.func, ast.Name)
+                and node.func.id == "InvalidBundle"
+                and len(node.args) == 2
+            ):
+                value = node.args[0]
             elif isinstance(node, ast.Tuple) and len(node.elts) in (2, 3):
                 # Ignore action-membership tuples: problem tuples always have a reason
                 # that is a string, formatted string, concatenation or reason variable.

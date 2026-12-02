@@ -22,6 +22,7 @@ from tests.builders.billing.billing_db import at, bill
 from tests.builders.orders.api_order_cancel import CANCEL, cancel_body, order_of
 from tests.builders.orders.api_product_writes import product_body
 from tests.builders.orders.api_suspension import status_item
+from tests.builders.orders.bundles import modify_bundle
 from tests.builders.prepaid import prepaid_plans
 from tests.timeline import iso, midnight
 
@@ -182,6 +183,8 @@ def test_members_sent_as_nested_items_count_within_the_limits(api, shop):
 def test_an_offering_that_cannot_be_ordered_as_a_bundle(api, shop, db_conn):
     _, line, _, account = shop
     nested = make_bundle(api, bundled(line))
+    cycle = make_bundle(api, bundled(nested))
+    assert api.patch(cycle["href"], {"bundledProductOffering": [bundled(cycle)]}).status_code == 200
     retired = offer(api, name="Retired")
     assert api.patch(retired["href"], {"lifecycleStatus": "Retired"}).status_code == 200
     cases = {
@@ -190,8 +193,8 @@ def test_an_offering_that_cannot_be_ordered_as_a_bundle(api, shop, db_conn):
             api, bundled(line, numberRelOfferLowerLimit=3, numberRelOfferUpperLimit=2)
         ),
         "bundleOfferingUnknown": make_bundle(api, bundled(retired)),
-        "bundleNested": make_bundle(api, bundled(nested)),
-        "bundleGroupsUnsupported": make_bundle(
+        "bundleCycle": cycle,
+        "duplicate_group_member": make_bundle(
             api,
             bundled(line),
             bundledGroupProductOffering=[
@@ -204,7 +207,8 @@ def test_an_offering_that_cannot_be_ordered_as_a_bundle(api, shop, db_conn):
         ),
     }
     for code, offering in cases.items():
-        assert codes(place(api, account, apidata.add_item(offering))) == [code], code
+        expected = "bundleOptionInvalid" if code == "duplicate_group_member" else code
+        assert codes(place(api, account, apidata.add_item(offering))) == [expected], code
     unknown = make_bundle(api, {"id": "15", "@type": "BundledProductOffering"})
     assert codes(place(api, account, apidata.add_item(unknown))) == ["bundleOfferingUnknown"]
 
@@ -391,29 +395,123 @@ def test_suspending_and_resuming_the_bundle_takes_its_members_along(api, shop):
     }
 
 
-def test_a_bundle_s_offering_does_not_change(api, shop):
+def test_offering_changes_preserve_the_root_product(api, shop):
     bundle, line, _, account = shop
     _, product = ordered(api, shop)
     plain = offer(api, name="Plain")
     api.clock.set(at(NOV1))
 
-    def change(target, item_product):
-        return place(
-            api,
-            account,
-            {
-                "@type": "ProductOrderItem",
-                "id": "1",
-                "action": "modify",
-                "product": {"id": item_product["id"], "@type": "ProductRef"},
-                "productOffering": {"id": target["id"], "@type": "ProductOfferingRef"},
-            },
-        )
+    kids = members(api, product)
+    assert codes(place(api, account, modify_bundle(kids[0]["id"], offering=plain))) == [
+        "bundleMember"
+    ]
+    changed = place(api, account, modify_bundle(product["id"], offering=plain))
+    assert changed["state"] == "completed", changed
+    after = api.get(product["href"]).json()
+    assert after["productOffering"]["id"] == plain["id"]
+    assert not after.get("isBundle") and not members(api, after)
+    assert all(api.get(kid["href"]).json()["status"] == "terminated" for kid in kids)
 
-    assert codes(change(plain, product)) == ["bundleOfferingChange"]
-    assert codes(change(plain, members(api, product)[0])) == ["bundleMember"]
     single = place(api, account, apidata.add_item(line))
-    assert codes(change(bundle, apidata.product_of(api, single))) == ["bundleOfferingChange"]
+    root = apidata.product_of(api, single)
+    changed = place(api, account, modify_bundle(root["id"], offering=bundle))
+    assert changed["state"] == "completed", changed
+    assert len(members(api, api.get(root["href"]).json())) == 3
+
+
+def test_live_members_can_change_within_limits_and_cancel_before_their_date(api, shop):
+    _, line, tv, account = shop
+    _, product = ordered(api, shop)
+    member_ids = {kid["productOffering"]["id"]: kid["id"] for kid in members(api, product)}
+    rejected = place(
+        api,
+        account,
+        modify_bundle(product["id"], apidata.delete_item(member_ids[tv["id"]], "remove")),
+    )
+    assert codes(rejected) == ["bundleCardinality"]
+    day = OCT2 + timedelta(days=2)
+    change = place(
+        api,
+        account,
+        modify_bundle(
+            product["id"],
+            apidata.delete_item(member_ids[line["id"]], "remove"),
+            apidata.add_item(line, "new"),
+        ),
+        requestedStartDate=iso(midnight(day)),
+    )
+    assert change["state"] == "completed", change
+    assert "bundleMembership" not in change["productOrderItem"][0]
+    assert api.post(CANCEL, cancel_body(change)).status_code == 201
+    assert len(members(api, api.get(product["href"]).json())) == 3
+    applied = place(
+        api,
+        account,
+        modify_bundle(
+            product["id"],
+            apidata.delete_item(member_ids[line["id"]], "remove"),
+            apidata.add_item(line, "new"),
+        ),
+    )
+    assert applied["state"] == "completed", applied
+    visible = {member["id"] for member in members(api, api.get(product["href"]).json())}
+    assert len(visible) == 3
+    assert member_ids[line["id"]] not in visible
+    assert applied["productOrderItem"][0]["productOrderItem"][1]["product"]["id"] in visible
+
+
+def test_group_limits_and_nested_bundle_lifecycle(api, shop):
+    _, line, tv, account = shop
+    nested = make_bundle(api, bundled(line))
+    group = {
+        "@type": "BundledGroupProductOffering",
+        "name": "Pick one",
+        "bundledProductOffering": [bundled(tv)],
+        "bundledGroupProductOffering": [
+            {
+                "@type": "BundledGroupProductOffering",
+                "name": "Nested choice",
+                "bundledProductOffering": [bundled(nested)],
+            },
+        ],
+        "bundledGroupProductOfferingOption": {
+            "@type": "BundledGroupProductOfferingOption",
+            "numberRelOfferLowerLimit": 1,
+            "numberRelOfferUpperLimit": 1,
+        },
+    }
+    bundle = make_bundle(api, bundledGroupProductOffering=[group])
+    assert codes(place(api, account, apidata.add_item(bundle))) == ["bundleGroupCardinality"]
+    too_many = place(
+        api,
+        account,
+        apidata.add_item(
+            bundle,
+            productOrderItem=[
+                apidata.add_item(nested, "nested"),
+                apidata.add_item(tv, "tv"),
+            ],
+        ),
+    )
+    assert codes(too_many) == ["bundleGroupCardinality"]
+    placed = place(
+        api,
+        account,
+        apidata.add_item(
+            bundle,
+            productOrderItem=[
+                apidata.add_item(nested, "nested"),
+            ],
+        ),
+    )
+    assert placed["state"] == "completed", placed
+    root, intermediate, leaf = [item["product"]["id"] for item in items_of(placed)]
+    ended = place(api, account, apidata.delete_item(root))
+    assert [item["product"]["id"] for item in items_of(ended)] == [root, intermediate, leaf]
+    assert all(
+        api.get(f"{PRODUCT}/{uid}").json()["status"] == "terminated"
+        for uid in (root, intermediate, leaf)
+    )
 
 
 def test_dunning_suspends_the_bundle_not_its_members(api, shop, db_conn):

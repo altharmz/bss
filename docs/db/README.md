@@ -2,7 +2,7 @@
 
 # Database reference
 
-PostgreSQL schema at Alembic head **0105**, read from `pg_catalog` of a throwaway database migrated to head (`tests/docs_collect.py`). Descriptions are the tables' and columns' `COMMENT`s (migration `alembic/versions/0005_schema_comments.py`). Migrations live in [`alembic/versions/`](../../alembic/versions/); the schema rules behind them are explained in [domain.md](../domain.md).
+PostgreSQL schema at Alembic head **0106**, read from `pg_catalog` of a throwaway database migrated to head (`tests/docs_collect.py`). Descriptions are the tables' and columns' `COMMENT`s (migration `alembic/versions/0005_schema_comments.py`). Migrations live in [`alembic/versions/`](../../alembic/versions/); the schema rules behind them are explained in [domain.md](../domain.md).
 
 | Table | Area | Description |
 |---|---|---|
@@ -57,6 +57,7 @@ PostgreSQL schema at Alembic head **0105**, read from `pg_catalog` of a throwawa
 | [`funding_hold_source`](funding_hold_source.md) | billing | Internal source-pinned funding hold foundation; no public API. |
 | [`funding_command_hold`](funding_command_hold.md) | billing | Retained internal command-to-hold retry identity; no public API or worker caller. |
 | [`prepaid_command`](prepaid_command.md) | billing | Durable internal prepaid command journal; no runtime dispatcher or public API yet. Request and completed result are retained. |
+| [`bundle_renewal_quote`](bundle_renewal_quote.md) | billing | Price and tax locked by the bundle order before member provisioning at renewal. |
 | [`network_command`](network_command.md) | billing | Durable outbound provisioning command of one prepaid order item; sent by the billing worker through the network adapter, the item completes only when it is confirmed. |
 | [`prepaid_lifecycle_setting`](prepaid_lifecycle_setting.md) | billing | The prepaid lifecycle durations (one row). Transitions are derived from them on every worker tick, so a change applies to every transition not yet taken. |
 | [`prepaid_lifecycle_event`](prepaid_lifecycle_event.md) | billing | A lifecycle transition the worker took or tried for a product on a business date (one per product, action and date): the order it placed and whether the order engine accepted it. |
@@ -177,6 +178,7 @@ flowchart LR
     funding_hold_source[funding_hold_source]
     funding_command_hold[funding_command_hold]
     prepaid_command[prepaid_command]
+    bundle_renewal_quote[bundle_renewal_quote]
     network_command[network_command]
     prepaid_lifecycle_setting[prepaid_lifecycle_setting]
     prepaid_lifecycle_event[prepaid_lifecycle_event]
@@ -280,6 +282,7 @@ flowchart LR
   billing_run_account -->|"billing_account_id"| billing_account
   billing_run_account -->|"run_id"| billing_run
   billing_run_account -->|"waits_for_run_id"| billing_run
+  bundle_renewal_quote -->|"command_id"| funding_command_hold
   cancel_product_order -->|"product_order_id"| product_order
   catalog_category -->|"catalog_id"| product_catalog
   catalog_category -->|"category_id"| category
@@ -1241,6 +1244,10 @@ erDiagram
     jsonb result
     text error
   }
+  bundle_renewal_quote {
+    uuid command_id PK,FK
+    jsonb quote
+  }
   network_command {
     uuid id PK
     uuid product_order_id FK
@@ -1578,6 +1585,7 @@ erDiagram
   customer_bill ||--o{ funding_conversion_bill : "customer_bill_id, billing_account_id"
   funded_interval |o--o{ funded_interval : "supersedes_interval_id, product_id"
   funding_command_hold |o--o{ balance_action : "command_id, hold_id"
+  funding_command_hold ||--o{ bundle_renewal_quote : "command_id"
   funding_command_hold ||--o{ funding_hold_conversion : "hold_id"
   funding_consumption |o--o{ funding_source : "consumption_id, billing_account_id"
   funding_hold |o--o{ balance_action : "hold_id, billing_account_id"

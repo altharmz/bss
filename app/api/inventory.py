@@ -57,6 +57,7 @@ from app.api.deps import ClockDep, JsonBody, MergePatchBody, Tx
 from app.api.errors import bad_request, conflict, not_found, problems_error, unprocessable
 from app.api.prices import alterations, monthly_price, tax_on, total_rate
 from app.api.tmfjson import TmfJSONResponse
+from app.billing import entitlement
 from app.billing.core import cycle_period, product_charge_period
 from app.billing.model import MissingPrice, OfferingChange
 from app.config import settings
@@ -281,17 +282,8 @@ def _billable_bodies(
             (ids,),
         )
     }
-    grants = {
-        r["product_id"]: r
-        for r in fetch_all(
-            conn,
-            "SELECT DISTINCT ON (product_id) * FROM funded_interval WHERE product_id = ANY(%s)"
-            " ORDER BY product_id, lower(period) DESC, authorized_at DESC,"
-            " supersedes_interval_id IS NULL, id DESC",
-            # a prepaid bundle member's entitlement follows its bundle's grant (#544)
-            (sorted({*ids, *(r["bundle_product_id"] for r in rows if r["bundle_product_id"])}),),
-        )
-    }
+    roots = entitlement.root_ids(conn, [r["id"] for r in rows if r["bundle_product_id"]])
+    grants = entitlement.latest_grants(conn, [roots.get(uid, uid) for uid in ids])
     item_ids = {}
     for row in rows:
         uid = row["id"]
@@ -341,7 +333,7 @@ def _billable_bodies(
             price_rows,
             current_devices.get(row["id"]),
             numbers[row["id"]],
-            grants.get(row["bundle_product_id"] or row["id"]),
+            grants.get(roots.get(row["id"], row["id"])),
             terms.get(row["id"]),
             members.get(row["id"], []),
         )
@@ -527,7 +519,23 @@ def _product_body(
     if term is not None:
         # the commitment is the term the order took, never what was sent
         details["productTerm"] = [term_body(term)]
-    _with_bundle(details, row, offering, members)
+    _with_bundle(
+        details,
+        row,
+        offering,
+        [
+            member
+            for member in members
+            if member["status"] not in {"cancelled", "aborted"}
+            and (member["status"] != "pendingActive" or row["status"] == "pendingActive")
+            and member["start_date"] <= max(today, row["start_date"])
+            and (
+                member["termination_date"] is None
+                or member["termination_date"] > today
+                or member["termination_date"] == row["termination_date"]
+            )
+        ],
+    )
     if row.get("e911_address") is not None or (
         specification is not None and profile.is_line(specification["details"])
     ):

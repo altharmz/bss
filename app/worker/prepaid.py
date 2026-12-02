@@ -232,7 +232,15 @@ def process_commands(
                         continue
                 if current["kind"] == "order":
                     verdict, refused = network.gate(conn, current)
-                    if verdict == "wait":
+                    awaiting_bundle_funds = current["request"].get(
+                        "bundle_membership"
+                    ) == "renewal" and not commands.has_bundle_quote(conn, current["id"])
+                    if (
+                        awaiting_bundle_funds
+                        and billing.load_account_row(conn, account_id)["state"] != "Active"
+                    ):
+                        continue
+                    if verdict == "wait" and not awaiting_bundle_funds:
                         continue
                     if refused is not None:
                         network.refuse_order(
@@ -253,6 +261,8 @@ def process_commands(
                     if "terminations" in current["request"]
                     else post_offering_change
                     if "offering_changes" in current["request"]
+                    else network.post_bundle_membership
+                    if "bundle_membership" in current["request"]
                     else post_status_change
                     if "status_changes" in current["request"]
                     else post_interval

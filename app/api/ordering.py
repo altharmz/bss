@@ -383,6 +383,17 @@ def _check_place(item: OrderItemIn, index: str) -> None:
 def item_request(
     item: OrderItemIn, parent: str | None, documents: dict[str, Any], path: str = "productOrderItem"
 ) -> ItemRequest:
+    membership = (
+        item.action == "modify"
+        and item.product is not None
+        and item.product.id is not None
+        and item.product_offering is None
+        and item.product.status is None
+        and item.product.realizing_resource is None
+        and item.product.product_characteristic is None
+        and item.product.place is None
+        and bool(item.product_order_item)
+    )
     if item.action == "add":
         if item.product_offering is None:
             raise unprocessable(f"item {item.id}: an add item needs productOffering")
@@ -404,7 +415,7 @@ def item_request(
             )
         if item.product.realizing_resource is not None:
             raise unprocessable("realizingResource is writable only on add or modify items")
-    elif _is_device_change(item) or _is_address_change(item):
+    elif membership or _is_device_change(item) or _is_address_change(item):
         if item.product.id is None:
             raise unprocessable(f"item {item.id}: a modify item needs product")
     elif (
@@ -459,7 +470,7 @@ def item_request(
         product_id=item.product.id if item.product else None,
         billing_account_id=item.billing_account.id if item.billing_account else None,
         parent_item_id=parent,
-        details=documents or None,
+        details=(documents | {"bundleMembership": True} if membership else documents) or None,
         product_status=item.product.status if item.product else None,
     )
 
@@ -640,6 +651,7 @@ def _item_body(
         if row["product_status"] is not None:
             body["product"]["status"] = row["product_status"]
     extra = dict(row["details"])
+    extra.pop("bundleMembership", None)
     if "product" in extra:
         body["product"] = {
             **extra.pop("product"),
