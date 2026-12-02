@@ -240,18 +240,26 @@ def new_notes(notes: list[NoteIn] | None, existing: list[Row]) -> list[str]:
     """The texts to append. Notes are append-only: an entry naming an existing note (a JSON
     Patch sends the whole array) must repeat it unchanged; any other entry is a new note,
     whose id, author and date the server sets (422 if sent)."""
-    known = {str(row["id"]): note_body(row) for row in existing}
+    return new_note_texts(notes, [note_body(row) for row in existing], "note")
+
+
+def new_note_texts(
+    notes: list[NoteIn] | None, existing: list[dict[str, Any]], path: str
+) -> list[str]:
+    """`new_notes` against note bodies (an interaction item keeps its notes as bodies),
+    problems reported under `path`."""
+    known = {note["id"]: note for note in existing}
     texts = []
     for index, note in enumerate(notes or []):
         if note.id is not None and note.id in known:
             sent = note.model_dump(by_alias=True, exclude_none=True, mode="json")
             sent.pop("@type", None)
             if not same(sent, known[note.id]):
-                raise unprocessable(f"note.{index}: a note cannot change (notes are append-only)")
+                raise unprocessable(f"{path}.{index}: a note cannot change (notes are append-only)")
             continue
         for name in ("id", "author", "date"):
             if getattr(note, name) is not None:
-                raise unprocessable(f"note.{index}.{name} is set by the server")
+                raise unprocessable(f"{path}.{index}.{name} is set by the server")
         texts.append(note.text)
     return texts
 

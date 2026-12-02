@@ -23,6 +23,11 @@ What a contact was about (TMF683 interactionItem): a product (the line), a billi
 | `billing_account_id` | `uuid` | yes |  |  |
 | `trouble_ticket_id` | `uuid` | yes |  |  |
 | `audit_id` | `uuid` | yes |  | An account_audit entry; no foreign key (the log outlives what it describes). |
+| `item_start` | `timestamp with time zone` | yes |  | itemDate.startDateTime, as sent. |
+| `item_end` | `timestamp with time zone` | yes |  | itemDate.endDateTime, as sent (exclusive). |
+| `created_at` | `timestamp with time zone` | no |  | creationDate: when the item was first recorded (kept while its id stays). |
+| `updated_at` | `timestamp with time zone` | no |  | lastUpdate: when the item last changed. |
+| `details` | `jsonb` | no | `'{}'::jsonb` | TMF683 item relatedChannel (role, channel id), relatedParty (roles of the customer), note (append-only), attachment and interactionItemRelationship. |
 
 ## Foreign keys
 
@@ -42,10 +47,13 @@ What a contact was about (TMF683 interactionItem): a product (the line), a billi
 | `party_interaction_item_check2` | check | `CHECK (((entity_type = 'BillingAccount'::text) = (billing_account_id IS NOT NULL)))` |
 | `party_interaction_item_check3` | check | `CHECK (((entity_type = 'TroubleTicket'::text) = (trouble_ticket_id IS NOT NULL)))` |
 | `party_interaction_item_check4` | check | `CHECK (((entity_type = 'AuditEntry'::text) = (audit_id IS NOT NULL)))` |
+| `party_interaction_item_end_after_start` | check | `CHECK (((item_end IS NULL) OR (item_end > item_start)))` |
+| `party_interaction_item_end_needs_start` | check | `CHECK (((item_end IS NULL) OR (item_start IS NOT NULL)))` |
 | `party_interaction_item_entity_type_check` | check | `CHECK ((entity_type = ANY (ARRAY['Product'::text, 'BillingAccount'::text, 'TroubleTicket'::text, 'AuditEntry'::text])))` |
 | `party_interaction_item_item_id_check` | check | `CHECK ((item_id <> ''::text))` |
 | `party_interaction_item_position_check` | check | `CHECK (("position" >= 0))` |
 | `party_interaction_item_role_check` | check | `CHECK ((role <> ''::text))` |
+| `party_interaction_item_updated_after_created` | check | `CHECK ((updated_at >= created_at))` |
 | `party_interaction_item_pkey` | primary key | `PRIMARY KEY (id)` |
 | `party_interaction_item_interaction_id_item_id_key` | unique | `UNIQUE (interaction_id, item_id)` |
 | `party_interaction_item_interaction_id_position_key` | unique | `UNIQUE (interaction_id, "position")` |

@@ -6,7 +6,7 @@ account, the other care resource, an audit entry) and append-only notes; a ticke
 every status it had. `Kind` names the tables of one resource so the functions serve both.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
 from uuid import UUID, uuid4
@@ -91,6 +91,11 @@ class Link:
     reason: str | None = None
     resolution: str | None = None
     item_type: str | None = None
+    item_start: datetime | None = None
+    item_end: datetime | None = None
+    created_at: datetime | None = None
+    updated_at: datetime | None = None
+    details: dict[str, Any] = field(default_factory=dict)
 
 
 def get(conn: psycopg.Connection, kind: Kind, uid: UUID, *, lock: bool = False) -> Row | None:
@@ -152,13 +157,15 @@ def add_notes(
 
 
 def insert_interaction_items(conn: psycopg.Connection, uid: UUID, links: list[Link]) -> None:
+    """The items of an interaction, in order; each link carries its own dates."""
     for position, link in enumerate(links):
         column = LINK_COLUMNS[link.entity_type]
         conn.execute(
             sql.SQL(
                 "INSERT INTO party_interaction_item (id, interaction_id, position, item_id,"
-                " reason, resolution, item_type, role, entity_type, {})"
-                " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)"
+                " reason, resolution, item_type, role, entity_type, {}, item_start, item_end,"
+                " created_at, updated_at, details)"
+                " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)"
             ).format(sql.Identifier(column)),
             (
                 uuid4(),
@@ -171,8 +178,18 @@ def insert_interaction_items(conn: psycopg.Connection, uid: UUID, links: list[Li
                 link.role,
                 link.entity_type,
                 link.entity_id,
+                link.item_start,
+                link.item_end,
+                link.created_at,
+                link.updated_at,
+                jsonb(link.details),
             ),
         )
+
+
+def replace_interaction_items(conn: psycopg.Connection, uid: UUID, links: list[Link]) -> None:
+    conn.execute("DELETE FROM party_interaction_item WHERE interaction_id = %s", (uid,))
+    insert_interaction_items(conn, uid, links)
 
 
 def replace_ticket_entities(conn: psycopg.Connection, uid: UUID, links: list[Link]) -> None:
