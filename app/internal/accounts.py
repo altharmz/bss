@@ -283,7 +283,7 @@ def _prepaid_first_charge(
     today's funds."""
     tz = ZoneInfo(settings.billing_tz)
     # a new line counts itself (the purchase will); a changing line is already live
-    net, discount = net_of(
+    net, discount, percent = net_of(
         conn, row["id"], account.currency, price, start, tz, extra_lines=0 if changed else 1
     )
     try:
@@ -297,6 +297,7 @@ def _prepaid_first_charge(
         currency=account.currency,
         amount=net,
         discount=discount,
+        percent_discount=percent,
         taxes=taxes,
         tax_quote_id=tax_quote_id,
         anchor=start,
@@ -346,6 +347,17 @@ def _prepaid_first_charge(
                 "discount": {
                     "amount": money(discount.amount, currency),
                     "productOfferingPrice": {"id": str(discount.price_id)},
+                }
+            }
+        ),
+        **(
+            {}
+            if percent is None
+            else {
+                "percentageDiscount": {
+                    "percentage": percent.percentage,
+                    "amount": money(percent.amount, currency),
+                    "productOfferingPrice": {"id": str(percent.price_id)},
                 }
             }
         ),

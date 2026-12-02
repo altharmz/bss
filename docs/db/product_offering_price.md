@@ -29,6 +29,7 @@ SID ProductOfferingPrice (TMF620 productOfferingPrice): a price created on its o
 | `usage_block` | `bigint` | yes |  | For a usage price: the block of the unit of measure in the usage record unit (bytes, seconds, messages); usage is rounded up to whole blocks and each block costs the price. |
 | `alteration_lines` | `integer` | yes |  | For a multi-line discount (priceType discount, unitOfMeasure in lines): the minimum number of live plan lines on the account, 2 or more. The price is the amount off per line and period. |
 | `usage_zone` | `text` | no | `'domestic'::text` | For a usage price: the usage zone it rates (TMF620 prodSpecCharValueUse usageZone): domestic (the default), roaming or international. |
+| `alteration_percentage` | `numeric(5,2)` | yes |  | For a percentage discount (priceType discount, TMF620 percentage): the percent taken off each charge of the recurring prices it is linked to (price_discount). |
 
 ## Foreign keys
 
@@ -43,11 +44,13 @@ SID ProductOfferingPrice (TMF620 productOfferingPrice): a price created on its o
 | `product_offering_price_alteration_lines_check` | check | `CHECK ((alteration_lines >= 2))` |
 | `product_offering_price_amount_check` | check | `CHECK ((amount >= (0)::numeric))` |
 | `product_offering_price_amount_with_currency` | check | `CHECK (((amount IS NULL) = (currency IS NULL)))` |
-| `product_offering_price_attached_has_amount` | check | `CHECK (((product_offering_id IS NULL) OR (amount IS NOT NULL)))` |
+| `product_offering_price_attached_has_amount` | check | `CHECK (((product_offering_id IS NULL) OR (amount IS NOT NULL) OR (alteration_percentage IS NOT NULL)))` |
 | `product_offering_price_base_type_check` | check | `CHECK ((length(base_type) > 0))` |
 | `product_offering_price_currency_check` | check | `CHECK ((currency ~ '^[A-Z]{3}$'::text))` |
 | `product_offering_price_details_check` | check | `CHECK ((jsonb_typeof(details) = 'object'::text))` |
 | `product_offering_price_lines_are_discount` | check | `CHECK (((alteration_lines IS NULL) OR ((price_type)::text = 'discount'::text)))` |
+| `product_offering_price_percentage_is_discount` | check | `CHECK (((alteration_percentage IS NULL) OR (((price_type)::text = 'discount'::text) AND (amount IS NULL) AND (alteration_lines IS NULL))))` |
+| `product_offering_price_percentage_range` | check | `CHECK (((alteration_percentage > (0)::numeric) AND (alteration_percentage <= (100)::numeric)))` |
 | `product_offering_price_recurring_has_period` | check | `CHECK ((((price_type = 'recurring'::price_type) OR (alteration_lines IS NOT NULL)) = (recurring_period IS NOT NULL)))` |
 | `product_offering_price_recurring_period_check` | check | `CHECK ((recurring_period = ANY (ARRAY['daily'::text, 'weekly'::text, 'monthly'::text, 'yearly'::text])))` |
 | `product_offering_price_recurring_period_length_check` | check | `CHECK (((recurring_period_length >= 1) AND (recurring_period_length <= 1000)))` |
@@ -75,4 +78,4 @@ SID ProductOfferingPrice (TMF620 productOfferingPrice): a price created on its o
 
 ## Referenced by
 
-[`applied_customer_billing_rate`](applied_customer_billing_rate.md), [`product_order_item`](product_order_item.md), [`product_term`](product_term.md), [`usage_charge`](usage_charge.md)
+[`applied_customer_billing_rate`](applied_customer_billing_rate.md), [`price_discount`](price_discount.md), [`product_order_item`](product_order_item.md), [`product_term`](product_term.md), [`usage_charge`](usage_charge.md)

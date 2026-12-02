@@ -287,6 +287,70 @@ def count_products_billable_from(
     return row["n"]
 
 
+def set_price_percentage(
+    conn: psycopg.Connection, price_id: UUID, percentage: Decimal | None
+) -> Row:
+    """A percentage discount's percentage (from 0105; written apart from the INSERT, so
+    factories still insert prices on older schemas)."""
+    return returning(
+        conn,
+        "UPDATE product_offering_price SET alteration_percentage = %s WHERE id = %s RETURNING *",
+        (percentage, price_id),
+    )
+
+
+def discount_links(conn: psycopg.Connection, offering_id: UUID) -> set[tuple[UUID, UUID]]:
+    """(discount, recurring price) pairs of the offering's percentage discounts."""
+    rows = fetch_all(
+        conn,
+        "SELECT l.discount_price_id, l.price_id FROM price_discount l"
+        " JOIN product_offering_price d ON d.id = l.discount_price_id"
+        " WHERE d.product_offering_id = %s",
+        (offering_id,),
+    )
+    return {(row["discount_price_id"], row["price_id"]) for row in rows}
+
+
+def replace_discount_links(
+    conn: psycopg.Connection, offering_id: UUID, links: set[tuple[UUID, UUID]]
+) -> None:
+    conn.execute(
+        "DELETE FROM price_discount l USING product_offering_price d"
+        " WHERE d.id = l.discount_price_id AND d.product_offering_id = %s",
+        (offering_id,),
+    )
+    for discount_id, price_id in sorted(links):
+        conn.execute(
+            "INSERT INTO price_discount (discount_price_id, price_id) VALUES (%s, %s)",
+            (discount_id, price_id),
+        )
+
+
+def discounts_that_priced(conn: psycopg.Connection, discount_ids: list[UUID]) -> set[UUID]:
+    """The percentage discounts among these that a charge was priced with."""
+    if not discount_ids:
+        return set()
+    rows = fetch_all(
+        conn,
+        "SELECT DISTINCT percent_discount_price_id AS id FROM applied_customer_billing_rate"
+        " WHERE percent_discount_price_id = ANY(%s)",
+        (discount_ids,),
+    )
+    return {row["id"] for row in rows}
+
+
+def discounts_of_price(conn: psycopg.Connection, price_id: UUID) -> list[UUID]:
+    """The percentage discounts that alter this recurring price."""
+    rows = fetch_all(
+        conn, "SELECT discount_price_id FROM price_discount WHERE price_id = %s", (price_id,)
+    )
+    return [row["discount_price_id"] for row in rows]
+
+
+def unlink_discount(conn: psycopg.Connection, discount_id: UUID) -> None:
+    conn.execute("DELETE FROM price_discount WHERE discount_price_id = %s", (discount_id,))
+
+
 def prices_of_offering(conn: psycopg.Connection, offering_id: UUID) -> list[Row]:
     return fetch_all(
         conn,

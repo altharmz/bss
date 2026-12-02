@@ -138,15 +138,14 @@ def remove_preferences(conn, account_id):
 
 
 def _charge_name(abr: Row) -> str:
-    """The bill document's line name: "Plan X (multi-line discount −$5.00)" when a tier
-    applied."""
+    """The bill document's line name: "Plan X (10% discount −$2.00; multi-line discount
+    −$5.00)" when discounts applied."""
     from app.billing import multi_line
     from app.repository import billing
 
     name = abr["offering_name"] or billing.FEE_NAME
-    if abr.get("discount_price_id") is None:
-        return name
-    return multi_line.label(name, abr["discount_amount"], abr["currency"])
+    notes = multi_line.charge_notes(abr)
+    return f"{name} ({'; '.join(notes)})" if notes else name
 
 
 def snapshot_bill(conn, bill_id, *, now):

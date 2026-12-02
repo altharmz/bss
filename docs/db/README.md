@@ -2,7 +2,7 @@
 
 # Database reference
 
-PostgreSQL schema at Alembic head **0104**, read from `pg_catalog` of a throwaway database migrated to head (`tests/docs_collect.py`). Descriptions are the tables' and columns' `COMMENT`s (migration `alembic/versions/0005_schema_comments.py`). Migrations live in [`alembic/versions/`](../../alembic/versions/); the schema rules behind them are explained in [domain.md](../domain.md).
+PostgreSQL schema at Alembic head **0105**, read from `pg_catalog` of a throwaway database migrated to head (`tests/docs_collect.py`). Descriptions are the tables' and columns' `COMMENT`s (migration `alembic/versions/0005_schema_comments.py`). Migrations live in [`alembic/versions/`](../../alembic/versions/); the schema rules behind them are explained in [domain.md](../domain.md).
 
 | Table | Area | Description |
 |---|---|---|
@@ -14,6 +14,7 @@ PostgreSQL schema at Alembic head **0104**, read from `pg_catalog` of a throwawa
 | [`product_specification`](product_specification.md) | catalog | SID ProductSpecification (TMF620 productSpecification): what a product is, independent of how it is sold. |
 | [`product_offering`](product_offering.md) | catalog | SID ProductOffering (TMF620 productOffering): a sellable offer built on one specification. Lifecycle only moves forward: In Design -> Active -> Retired. |
 | [`product_offering_price`](product_offering_price.md) | catalog | SID ProductOfferingPrice (TMF620 productOfferingPrice): a price created on its own and attached to at most one offering. Never re-priced, never starts in the past, never ended retroactively; prices of one offering, type and currency never overlap. |
+| [`price_discount`](price_discount.md) | catalog | Which recurring prices a percentage discount alters: TMF620 popRelationship, relyOn from the discount or discountedBy from the recurring price, resolved when either price is written. |
 | [`category`](category.md) | catalog | TMF620 catalog organization resource. |
 | [`product_catalog`](product_catalog.md) | catalog | TMF620 catalog organization resource. |
 | [`catalog_category`](catalog_category.md) | catalog | TMF620 many-to-many category membership. |
@@ -127,6 +128,7 @@ flowchart LR
     product_specification[product_specification]
     product_offering[product_offering]
     product_offering_price[product_offering_price]
+    price_discount[price_discount]
     category[category]
     product_catalog[product_catalog]
     catalog_category[catalog_category]
@@ -253,6 +255,7 @@ flowchart LR
   applied_customer_billing_rate -->|"customer_bill_id, billing_account_id"| customer_bill
   applied_customer_billing_rate -->|"discount_price_id"| product_offering_price
   applied_customer_billing_rate -->|"one_time_price_id"| product_offering_price
+  applied_customer_billing_rate -->|"percent_discount_price_id"| product_offering_price
   applied_customer_billing_rate -->|"product_id, billing_account_id"| product
   applied_customer_billing_rate -->|"product_offering_id"| product_offering
   applied_customer_billing_rate -->|"refunds_rate_id, product_id"| applied_customer_billing_rate
@@ -373,6 +376,8 @@ flowchart LR
   prepaid_topup_schedule -->|"action_id"| balance_action
   prepaid_topup_schedule -->|"payment_method_id"| payment_method
   prepaid_voucher -->|"redeemed_action_id"| balance_action
+  price_discount -->|"discount_price_id"| product_offering_price
+  price_discount -->|"price_id"| product_offering_price
   product -->|"billing_account_id"| billing_account
   product -->|"bundle_product_id, billing_account_id"| product
   product -->|"created_by_item_id"| product_order_item
@@ -590,6 +595,11 @@ erDiagram
     bigint usage_block
     integer alteration_lines
     text usage_zone
+    numeric alteration_percentage
+  }
+  price_discount {
+    uuid discount_price_id PK,FK
+    uuid price_id PK,FK
   }
   category {
     uuid id PK
@@ -649,6 +659,8 @@ erDiagram
   product_catalog ||--o{ catalog_category : "catalog_id"
   product_offering |o--o{ product_offering_price : "product_offering_id"
   product_offering ||--o{ offering_category : "offering_id"
+  product_offering_price ||--o{ price_discount : "discount_price_id"
+  product_offering_price ||--o{ price_discount : "price_id"
   product_specification |o--o{ product_offering : "product_specification_id"
 ```
 
@@ -1023,6 +1035,8 @@ erDiagram
     uuid usage_command_id FK
     uuid discount_price_id FK
     numeric discount_amount
+    uuid percent_discount_price_id FK
+    numeric percent_discount_amount
   }
   customer_bill {
     uuid id PK
@@ -1609,6 +1623,7 @@ erDiagram
   product_offering |o--o{ applied_customer_billing_rate : "product_offering_id"
   product_offering_price |o--o{ applied_customer_billing_rate : "discount_price_id"
   product_offering_price |o--o{ applied_customer_billing_rate : "one_time_price_id"
+  product_offering_price |o--o{ applied_customer_billing_rate : "percent_discount_price_id"
   product_offering_price |o--o{ usage_charge : "price_id"
   product_order |o--o{ network_command : "product_order_id"
   product_order |o--o{ prepaid_lifecycle_event : "product_order_id"

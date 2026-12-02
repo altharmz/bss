@@ -424,7 +424,8 @@ reason. What the implementation decided beyond the plan:
   built-in monthly policy every run applies (named specifications are names of it),
   `chargeDate` = `mailingDate` = `creditDate` = the run date, `paymentDueDate` = the due
   date of the bills it issued on its date (else run date + `BILL_PAYMENT_TERM_DAYS`).
-- **Prices in TMF622/637:** `priceAlteration` is always `[]` (billing applies none);
+- **Prices in TMF622/637:** `priceAlteration` is the price's percentage discount (#532,
+  [catalog.md](catalog.md#percentage-discounts-2026-12-02-issue-532)), `[]` without one;
   `unitOfMeasure` is the catalog price's Quantity as text (TMF622/637 type it a string);
   `orderTotalPrice` names the order's account and, when every add item has the same
   price, that price and unit. Every `BillingAccountRef` states the account's `ratingType`.
@@ -528,7 +529,8 @@ states other than done" gap is closed as "not defined by the spec".
 **priceType `discount`, `allowance`, `penalty`** (the human: "decide based on TMF"):
 TMF620 names them only as examples in a free-text description, with no arithmetic, so
 they are accepted on prices as records (stored, served, imported/exported) and never
-billed; billing keeps using `recurring`. Recorded in catalog.md.
+billed; billing keeps using `recurring`. Recorded in catalog.md. (Since then billed: multi-line tiers #196, penalties #430,
+percentage discounts #532.)
 
 **Also:** the gap analysis' "party `status`" item is stale (writable since slice 4) and
 is removed; every behaviour gap of its list ends closed or recorded as not defined by

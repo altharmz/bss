@@ -30,6 +30,7 @@ app/api/classification.py).
 
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
+from decimal import Decimal
 from typing import Any, Literal
 from uuid import UUID
 
@@ -182,8 +183,9 @@ OFFERING_ATTRIBUTES = (
 )
 CODE_TYPE = "offeringCode"
 CODE_OWNER = "bss"
-# A price's percentage and popRelationship are records: billing charges `price`, and
-# adds `tax` on top of it (tax_problems).
+# A price's percentage and popRelationship are records - except a discount's percentage
+# with its relyOn/discountedBy links, a percentage discount (_percentage_of,
+# _sync_discounts) - billing charges `price`, and adds `tax` on top of it (tax_problems).
 PRICE_DOCUMENTS = (
     "bundledPopRelationship",
     "description",
@@ -487,6 +489,77 @@ def _check_charge(
         raise ValueError("price.value must not be negative")
 
 
+RELY_ON = "relyOn"  # a discount's popRelationship to the recurring price it alters
+DISCOUNTED_BY = "discountedBy"  # a recurring price's popRelationship to its discount
+
+
+def _percentage_of(
+    price_type: str, details: dict[str, Any], price: Money | None, lines: int | None
+) -> Decimal | None:
+    """The percentage of a percentage discount (docs/decisions/catalog.md, "Percentage
+    discounts"): a discount's TMF620 `percentage`, 0 < p <= 100 with at most 2 decimals; it
+    has no price of its own and is no multi-line tier (ValueError otherwise). None for any
+    other price, where a percentage stays a record."""
+    raw = details.get("percentage")
+    if price_type != "discount" or raw is None:
+        return None
+    if lines is not None:
+        raise ValueError("a multi-line discount takes an amount off, not a percentage")
+    if price is not None:
+        raise ValueError(
+            "a percentage discount has no price of its own: it takes its percentage off the"
+            " recurring price it relies on"
+        )
+    value = Decimal(str(raw))
+    if not 0 < value <= 100 or value != value.quantize(Decimal("0.01")):
+        raise ValueError("percentage must be more than 0 and at most 100, with at most 2 decimals")
+    return value
+
+
+def _sync_discounts(conn: psycopg.Connection, offering_id: UUID) -> None:
+    """The links of the offering's percentage discounts, from popRelationship: a discount's
+    `relyOn` entry names a recurring price of the offering (422 otherwise), a recurring
+    price's `discountedBy` entry may name one of its percentage discounts; every percentage
+    discount alters at least one price. A link a charge was priced with stays (409)."""
+    prices = catalog.prices_of_offering(conn, offering_id)
+    by_id = {str(p["id"]): p for p in prices}
+    links: set[tuple[UUID, UUID]] = set()
+    for price in prices:
+        relationships = price["details"].get("popRelationship") or []
+        for n, relationship in enumerate(relationships):
+            target = by_id.get(str(relationship.get("id", "")).lower())
+            kind = relationship.get("relationshipType")
+            if price["alteration_percentage"] is not None and kind == RELY_ON:
+                if target is None or target["price_type"] != "recurring":
+                    raise unprocessable(
+                        f"productOfferingPrice {price['id']}: popRelationship.{n}.id must name"
+                        " a recurring price of the same offering (relationshipType relyOn)"
+                    )
+                links.add((price["id"], target["id"]))
+            if (
+                price["price_type"] == "recurring"
+                and kind == DISCOUNTED_BY
+                and target is not None
+                and target["alteration_percentage"] is not None
+            ):
+                links.add((target["id"], price["id"]))
+    stored = catalog.discount_links(conn, offering_id)
+    used = catalog.discounts_that_priced(conn, sorted({d for d, _ in stored - links}))
+    if used:
+        raise conflict(
+            f"productOfferingPrice {sorted(used)[0]}: a percentage discount that priced charges"
+            " keeps the prices it alters: end its validFor and attach a new price"
+        )
+    for price in prices:
+        if price["alteration_percentage"] is not None and all(d != price["id"] for d, _ in links):
+            raise unprocessable(
+                f"productOfferingPrice {price['id']}: a percentage discount alters a recurring"
+                " price of its offering: popRelationship [{id, relationshipType: relyOn}]"
+            )
+    if links != stored:
+        catalog.replace_discount_links(conn, offering_id, links)
+
+
 def tax_problems(tax: list[dict[str, Any]] | None, price: Money | None) -> list[Problem]:
     """A price's tax items, as billing applies them (docs/decisions/billing-core.md#taxes-
     2026-10-18): each names a taxCategory (once) and a taxRate in percent, 0..100; a
@@ -640,6 +713,7 @@ def insert_price(
             _check_charge(
                 data.price_type, data.recurring_charge_period_type, data.price, lines=lines
             )
+        percentage = _percentage_of(data.price_type, documents, data.price, lines)
     except ValueError as error:
         raise unprocessable(str(error)) from None
     valid_for = Range(now, None, "[)") if data.valid_for is None else data.valid_for.to_range()
@@ -665,6 +739,8 @@ def insert_price(
         alteration_lines=lines,
         usage_zone=zone or "domestic",
     )
+    if percentage is not None:
+        row = catalog.set_price_percentage(conn, row["id"], percentage)
     return with_meta(conn, "product_offering_price", row, data)
 
 
@@ -768,6 +844,31 @@ def _charge_changes(
         _check_cadence(conn, offering_id, current | changes)
         _check_pool(conn, offering_id, [current | changes])
     return changes
+
+
+def _percentage_changes(
+    conn: psycopg.Connection, current: Row, changes: dict[str, Any]
+) -> dict[str, Any]:
+    """A PATCH that makes, changes or ends a percentage discount (422 for a bad one). Its
+    percentage is part of its charge: fixed once a charge was priced with it (409)."""
+    after = current | changes
+    price = (
+        None if after["amount"] is None else Money(unit=after["currency"], value=after["amount"])
+    )
+    try:
+        percentage = _percentage_of(
+            after["price_type"], after["details"], price, after["alteration_lines"]
+        )
+    except ValueError as error:
+        raise unprocessable(str(error)) from None
+    if percentage == current["alteration_percentage"]:
+        return {}
+    if catalog.discounts_that_priced(conn, [current["id"]]):
+        raise conflict(
+            "the percentage of a discount that priced charges cannot change: end its validFor"
+            " and attach a new price"
+        )
+    return {"alteration_percentage": percentage}
 
 
 def _lines_guard(current: Row, data: PricePatch, documents: dict[str, Any]) -> None:
@@ -881,6 +982,7 @@ def patch_price(
         changes |= _charge_changes(conn, current, data, documents)
         if documents:
             changes["details"] = merge_documents(current["details"], documents)
+        changes |= _percentage_changes(conn, current, changes)
         if data.valid_for is not None:
             new_range = data.valid_for.to_range()
             if new_range.lower != current["valid_for"].lower:
@@ -906,6 +1008,16 @@ def patch_price(
             raise conflict(
                 "validFor overlaps another price of the same type and currency on the offering"
             ) from None
+        if (
+            row["product_offering_id"] is not None
+            and {
+                "details",
+                "price_type",
+                "alteration_percentage",
+            }
+            & changes.keys()
+        ):
+            _sync_discounts(conn, row["product_offering_id"])
         new = price_body(with_meta(conn, "product_offering_price", row, data))
         emit.changed(
             conn, API, "productOfferingPrice", old, new, at=clock.now(), state="lifecycleStatus"
@@ -1252,7 +1364,7 @@ def _attach_prices(
                 raise conflict(
                     f"productOfferingPrice {entry.id} already belongs to another offering"
                 )
-            if price["amount"] is None:
+            if price["amount"] is None and price["alteration_percentage"] is None:
                 raise conflict(
                     f"productOfferingPrice {entry.id} has no price: it cannot price an offering"
                 )
@@ -1278,6 +1390,8 @@ def _attach_prices(
             ) from None
         if attached is None:  # attached elsewhere between our read and the update
             raise conflict(f"productOfferingPrice {price_id} already belongs to another offering")
+    if entries:
+        _sync_discounts(conn, offering_id)
 
 
 @router.get("/productOffering")
@@ -1547,7 +1661,13 @@ def delete_price(price_id: str, request: Request, tx: Tx, clock: ClockDep) -> Re
             {f"{label} of its offering": n for label, n in counts.items()},
             "a price of an ordered offering stays; end its validFor instead",
         )
+        if altered_by := catalog.discounts_of_price(conn, uid):
+            raise conflict(
+                f"productOfferingPrice {uid}: percentage discount {altered_by[0]} alters it;"
+                " delete the discount first"
+            )
         emit.deleted(conn, API, "productOfferingPrice", price_body(price), at=clock.now())
+        catalog.unlink_discount(conn, uid)
         delete_row(conn, "product_offering_price", uid)
     return Response(status_code=204)
 

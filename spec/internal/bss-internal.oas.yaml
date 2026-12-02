@@ -2253,6 +2253,24 @@ components:
               required: [id]
               properties:
                 id: {type: string, format: uuid}
+        percentageDiscount:
+          description: >-
+            Prepaid accounts only; absent without one (issue 532). The TMF620 percentage
+            discount linked to the recurring price and valid on the start date (the largest,
+            if several): `amount` is what it takes off the price, before the multi-line
+            discount. `required` and `amount` are net of both; `price` stays the full price.
+          type: object
+          additionalProperties: false
+          required: [percentage, amount, productOfferingPrice]
+          properties:
+            percentage: {type: number, exclusiveMinimum: 0, maximum: 100}
+            amount: {$ref: '#/components/schemas/Money'}
+            productOfferingPrice:
+              type: object
+              additionalProperties: false
+              required: [id]
+              properties:
+                id: {type: string, format: uuid}
         fees:
           description: >-
             Prepaid accounts only; absent without fees. The one-time fees charged with the

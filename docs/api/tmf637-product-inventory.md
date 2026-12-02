@@ -83,8 +83,9 @@ Schema names refer to `components/schemas` (or `definitions`) of [`spec/TMF637-P
   the next billing period. Future products use their start date, ended products their
   last billable period, and cancelled/aborted products have no price. The price is not
   the prorated first charge. `tests/tmf/test_api_strict_inputs_and_quotes.py` proves the boundaries.
-  `priceAlteration` is always empty (billing applies no alteration); `unitOfMeasure` is
-  the catalog price's, as text.
+  `priceAlteration` is the price's TMF620 percentage discount valid today (#532: its
+  percentage and what it takes off a full period), else empty; `unitOfMeasure` is the
+  catalog price's, as text.
 - `status` follows dates through the billing worker: a product ordered for a future date
   stays `created` until the run of its start date flips it to `active`; `pendingTerminate`
   becomes `terminated` on its termination date; a suspension or resumption ordered for a

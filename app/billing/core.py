@@ -19,6 +19,12 @@ where the account is exempt from that tax type at midnight of the charge's first
 refund's line is the expected tax minus the charge's line, at the charge's rate - the
 same diff as the net, so the account's state at refund time never changes a past charge.
 
+Percentage discounts (docs/decisions/catalog.md#percentage-discounts-2026-12-02-issue-532): a
+charge of a recurring price is priced net of the largest percentage discount linked to it
+that is valid at midnight of the charge's first day - the discount is the prorated amount x
+percentage / 100, rounded once, half-even - and taxed on the net. A stored charge is checked,
+and refunded, with the discount it was priced with.
+
 Early termination (docs/decisions/catalog.md#commitment-terms-2026-11-28-issue-430): a
 product that ends before its commitment does is charged its penalty price x committed days
 left / committed days, rounded once, with the price's taxes - one `penalty` ABR covering
@@ -32,6 +38,7 @@ those that would be empty. A bill's amount due includes the taxes of its ABRs.
 
 from calendar import monthrange
 from collections import defaultdict
+from dataclasses import replace
 from datetime import date, datetime, time, timedelta
 from decimal import ROUND_HALF_EVEN, Decimal, localcontext
 from uuid import UUID
@@ -44,6 +51,7 @@ from app.billing.model import (
     BillingResult,
     BillingState,
     DateRange,
+    Discount,
     InconsistentState,
     MissingPrice,
     NewAbr,
@@ -158,6 +166,32 @@ def tax_of(amount: Decimal, rate: Decimal) -> Decimal:
     with localcontext(prec=50):
         exact = amount * rate / 100
     return exact.quantize(CENT, rounding=ROUND_HALF_EVEN)
+
+
+def percent_of(amount: Decimal, percentage: Decimal) -> Decimal:
+    """amount x percentage / 100, rounded once, half-even, to cents."""
+    with localcontext(prec=50):
+        exact = amount * percentage / 100
+    return exact.quantize(CENT, rounding=ROUND_HALF_EVEN)
+
+
+def discount_at(price: Price, day: date, tz: ZoneInfo) -> Discount | None:
+    """The percentage discount of a charge of `price` first billable on `day`: of those
+    linked to it and valid at midnight (tz) of `day`, the largest (ties: the lowest id).
+    Discounts never stack."""
+    at = midnight(day, tz)
+    valid = [
+        d for d in price.discounts if d.valid_from <= at and (d.valid_to is None or at < d.valid_to)
+    ]
+    return min(valid, key=lambda d: (-d.percentage, str(d.id)), default=None)
+
+
+def discounted(gross: Decimal, discount: Discount | None) -> tuple[Decimal, Decimal]:
+    """(net, amount off) of a charge of `gross` with `discount`."""
+    if discount is None:
+        return gross, Decimal("0.00")
+    off = percent_of(gross, discount.percentage)
+    return gross - off, off
 
 
 def midnight(day: date, tz: ZoneInfo) -> datetime:
@@ -464,9 +498,13 @@ def _segment_diff(
         if rng.is_empty or rng.start > as_of:
             return None
         price = price_at(product, rng.start, state.prices, account.currency, tz)
-        net = prorate(price.amount, rng.days, period)
+        discount = discount_at(price, rng.start, tz)
+        net, off = discounted(prorate(price.amount, rng.days, period), discount)
         taxes = charge_taxes(net, price, account, rng.start, tz)
-        return _new_abr(product, "recurring", net, account, rng, offering_id, taxes=taxes)
+        abr = _new_abr(product, "recurring", net, account, rng, offering_id, taxes=taxes)
+        if off == 0:
+            return abr
+        return replace(abr, discount_id=discount.id, discount_amount=off)
 
     if charge.offering_id is not None and charge.offering_id != offering_id:
         raise InconsistentState(
@@ -474,7 +512,10 @@ def _segment_diff(
             f" {offering_id} from {start}"
         )
     price = price_at(product, charge.period.start, state.prices, account.currency, tz)
-    if charge.amount != prorate(price.amount, charge.period.days, period):
+    discount = _charge_discount(charge, price)
+    if (charge.amount, charge.discount_amount) != discounted(
+        prorate(price.amount, charge.period.days, period), discount
+    ):
         raise InconsistentState(
             f"charge {charge.id} of {charge.amount} does not match price {price.id}"
         )
@@ -489,7 +530,11 @@ def _segment_diff(
             raise InconsistentState(f"refund {refund.id} does not belong to charge {charge.id}")
         actual += refund.amount
 
-    expected = Decimal("0.00") if rng.is_empty else prorate(price.amount, rng.days, period)
+    expected = (
+        Decimal("0.00")
+        if rng.is_empty
+        else discounted(prorate(price.amount, rng.days, period), discount)[0]
+    )
     diff = expected - actual
     if diff == 0:
         for refund in refunds:
@@ -519,6 +564,19 @@ def _segment_diff(
         offering_id,
         refunds_id=charge.id,
         taxes=refund_taxes(charge.taxes, expected),
+    )
+
+
+def _charge_discount(charge: StoredAbr, price: Price) -> Discount | None:
+    """The percentage discount a stored charge was priced with (a discount that has priced
+    a charge keeps its percentage and its link: docs/decisions/catalog.md)."""
+    if charge.discount_id is None:
+        return None
+    for discount in price.discounts:
+        if discount.id == charge.discount_id:
+            return discount
+    raise InconsistentState(
+        f"charge {charge.id}: discount {charge.discount_id} is not linked to price {price.id}"
     )
 
 

@@ -126,13 +126,36 @@ def discounted(
 SYMBOLS = {"USD": "$", "EUR": "€", "GBP": "£"}
 
 
+def _off(amount: Decimal, currency: str) -> str:
+    symbol = SYMBOLS.get(currency)
+    return f"{symbol}{amount:.2f}" if symbol else f"{amount:.2f} {currency}"
+
+
 def note(amount: Decimal, currency: str) -> str:
     """ "multi-line discount −$5.00"."""
-    symbol = SYMBOLS.get(currency)
-    off = f"{symbol}{amount:.2f}" if symbol else f"{amount:.2f} {currency}"
-    return f"multi-line discount −{off}"
+    return f"multi-line discount −{_off(amount, currency)}"
+
+
+def percent_note(percentage: Decimal, amount: Decimal, currency: str) -> str:
+    """ "10% discount −$2.00": a TMF620 percentage discount (docs/decisions/catalog.md)."""
+    return f"{percentage.normalize():f}% discount −{_off(amount, currency)}"
 
 
 def label(name: str, amount: Decimal, currency: str) -> str:
     """ "Plan X (multi-line discount −$5.00)": a charge line with its discount."""
     return f"{name} ({note(amount, currency)})"
+
+
+def charge_notes(row: dict) -> list[str]:
+    """The discounts of an ABR row, as notes: the percentage discount (with the row's
+    `percent_discount_percentage`), then the multi-line tier."""
+    notes = []
+    if row.get("percent_discount_price_id") is not None:
+        notes.append(
+            percent_note(
+                row["percent_discount_percentage"], row["percent_discount_amount"], row["currency"]
+            )
+        )
+    if row.get("discount_price_id") is not None:
+        notes.append(note(row["discount_amount"], row["currency"]))
+    return notes

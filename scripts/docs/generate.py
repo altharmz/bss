@@ -247,6 +247,7 @@ AREAS = {
         "product_specification",
         "product_offering",
         "product_offering_price",
+        "price_discount",
         "category",
         "product_catalog",
         "catalog_category",

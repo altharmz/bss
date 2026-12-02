@@ -18,7 +18,7 @@ from psycopg.types.range import Range
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.billing import engine_tax, multi_line, settlement
-from app.billing.core import midnight, price_at, tax_of
+from app.billing.core import discount_at, discounted, midnight, price_at, tax_of
 from app.billing.engine_tax import quote_taxes
 from app.billing.model import AppliedTax, DateRange, Price, Product
 from app.billing.multi_line import DiscountQuote
@@ -63,6 +63,16 @@ class FeeQuote(BaseModel):
         return self.amount + sum((t.amount for t in self.taxes), Decimal(0))
 
 
+class PercentDiscountQuote(BaseModel):
+    """The TMF620 percentage discount an interval was quoted with: its price, its percentage
+    and what it took off the recurring price."""
+
+    model_config = ConfigDict(extra="forbid")
+    price_id: UUID
+    percentage: Decimal = Field(gt=0, le=100, max_digits=5, decimal_places=2)
+    amount: Decimal = Field(gt=0, max_digits=18, decimal_places=2)
+
+
 class IntervalQuote(BaseModel):
     model_config = ConfigDict(extra="forbid")
     product_id: UUID
@@ -79,6 +89,8 @@ class IntervalQuote(BaseModel):
     fees: list[FeeQuote] = []  # one-time fees charged with the first interval of a purchase
     # the multi-line tier quoted (docs/decisions/prepaid.md); `amount` is already net of it
     discount: DiscountQuote | None = None
+    # the percentage discount quoted (docs/decisions/catalog.md), before the tier
+    percent_discount: PercentDiscountQuote | None = None
 
     @property
     def gross(self) -> Decimal:
@@ -126,20 +138,29 @@ class OrderQuote(BaseModel):
 
 def net_of(
     conn, account_id: UUID, currency: str, price: Price, day: date, tz: ZoneInfo, extra_lines=0
-) -> tuple[Decimal, DiscountQuote | None]:
-    """The recurring amount an interval of `price` starting on `day` charges, after the
-    multi-line discount of the account's line count then, and that discount."""
-    return multi_line.discounted(
+) -> tuple[Decimal, DiscountQuote | None, PercentDiscountQuote | None]:
+    """The recurring amount an interval of `price` starting on `day` charges: the price less
+    its percentage discount valid then, less the multi-line discount of the account's line
+    count then (at least 0); and those two discounts."""
+    found = discount_at(price, day, tz)
+    after_percent, off = discounted(price.amount, found)
+    percent = (
+        None
+        if found is None or off == 0
+        else PercentDiscountQuote(price_id=found.id, percentage=found.percentage, amount=off)
+    )
+    net, tier = multi_line.discounted(
         conn,
         account_id=account_id,
         offering_id=price.offering_id,
         currency=currency,
         period=price.recurring_period,
-        amount=price.amount,
+        amount=after_percent,
         day=day,
         tz=tz,
         extra_lines=extra_lines,
     )
+    return net, tier, percent
 
 
 class RenewalRequest(BaseModel):
@@ -181,7 +202,7 @@ def _renewal_quote(conn, cmd, account, today, tz):
         account.currency,
         tz,
     )
-    net, discount = net_of(conn, account.id, account.currency, price, today, tz)
+    net, discount, percent = net_of(conn, account.id, account.currency, price, today, tz)
     taxes, tax_quote_id = quote_taxes(conn, account, account.id, price, net, today, tz)
     old = IntervalQuote.model_validate(previous["quote"])
     continuous = today == cmd["due_date"] and (old.unit, old.length) == (
@@ -195,6 +216,7 @@ def _renewal_quote(conn, cmd, account, today, tz):
         currency=account.currency,
         amount=net,
         discount=discount,
+        percent_discount=percent,
         taxes=taxes,
         tax_quote_id=tax_quote_id,
         anchor=previous["anchor_date"] if continuous else today,
@@ -265,7 +287,7 @@ def _future_quotes(conn, request, account, today, tz, due_date):
             account.currency,
             tz,
         )
-        net, discount = net_of(conn, account.id, account.currency, price, today, tz)
+        net, discount, percent = net_of(conn, account.id, account.currency, price, today, tz)
         taxes, tax_quote_id = quote_taxes(conn, account, account.id, price, net, today, tz)
         quotes.append(
             IntervalQuote(
@@ -275,6 +297,7 @@ def _future_quotes(conn, request, account, today, tz, due_date):
                 currency=account.currency,
                 amount=net,
                 discount=discount,
+                percent_discount=percent,
                 taxes=taxes,
                 tax_quote_id=tax_quote_id,
                 anchor=due_date,
@@ -475,6 +498,12 @@ def _post_purchase(
         taxes=tuple(AppliedTax(t.category, t.rate, t.amount, t.jurisdiction) for t in quote.taxes),
         discount_price_id=None if quote.discount is None else quote.discount.price_id,
         discount_amount=Decimal(0) if quote.discount is None else quote.discount.amount,
+        percent_discount_price_id=(
+            None if quote.percent_discount is None else quote.percent_discount.price_id
+        ),
+        percent_discount_amount=(
+            Decimal(0) if quote.percent_discount is None else quote.percent_discount.amount
+        ),
     )
     if quote.tax_quote_id is not None:
         engine_tax.commit(conn, abr, account.id, quote, now=now)

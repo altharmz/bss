@@ -309,6 +309,16 @@ charged (no recurring, refund or penalty ABR), whatever prices their offerings h
 alone; the bundle is charged like any product. The rest is in
 [catalog.md](catalog.md#bundles-2026-11-30-issue-531).
 
+## Percentage discounts (2026-12-02, issue #532)
+
+The rules are in [catalog.md](catalog.md#percentage-discounts-2026-12-02-issue-532). Each
+`Price` the core loads carries its linked `Discount`s (`load_recurring_prices`, attached ones,
+any validity). A new charge takes `discount_at(price, first day)` and is the prorated amount
+less `percent_of` it, taxed on the net, with the discount's id and amount on the ABR. A
+stored charge must equal its price prorated less the discount it names (`_charge_discount`;
+a discount not linked to the price any more is `InconsistentState`), and its expected net
+after a termination or a change uses that same discount, so a refund gives back the net.
+
 ## Open questions
 
 - **Changing `billCycleDay`** is issue #68. PATCH is a 409 today; the billing core assumes

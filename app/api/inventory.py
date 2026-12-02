@@ -55,7 +55,7 @@ from app.api.common import (
 )
 from app.api.deps import ClockDep, JsonBody, MergePatchBody, Tx
 from app.api.errors import bad_request, conflict, not_found, problems_error, unprocessable
-from app.api.prices import monthly_price, tax_on, total_rate
+from app.api.prices import alterations, monthly_price, tax_on, total_rate
 from app.api.tmfjson import TmfJSONResponse
 from app.billing.core import cycle_period, product_charge_period
 from app.billing.model import MissingPrice, OfferingChange
@@ -515,6 +515,11 @@ def _product_body(
                     tax=tax_on(price["amount"], taxes),
                     tax_rate=total_rate(taxes),
                     unit_of_measure=price["details"].get("unitOfMeasure"),
+                    price_alteration=alterations(
+                        next((p for p in recurring if p.id == price["id"]), None),
+                        today,
+                        ZoneInfo(settings.billing_tz),
+                    ),
                 )
             ]
     details = _with_paid_through(_with_device(dict(row["details"]), current_device), paid)

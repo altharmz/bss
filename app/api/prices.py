@@ -1,11 +1,13 @@
 """Read-only TMF recurring price views; the billing engine remains authoritative."""
 
+from datetime import date
 from decimal import Decimal
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from app.api.common import money, ref
-from app.billing.core import tax_of
-from app.billing.model import Tax
+from app.billing.core import discount_at, percent_of, tax_of
+from app.billing.model import Price, Tax
 
 CATALOG_BASE = "/tmf-api/productCatalogManagement/v5"
 
@@ -28,6 +30,51 @@ def unit_text(quantity: dict[str, Any]) -> str:
     return units if amount == 1 else f"{amount} {units}".strip()
 
 
+PERIOD_ONE = {"daily": "day", "weekly": "week", "monthly": "month", "yearly": "year"}
+PERIOD_MANY = {"daily": "days", "weekly": "weeks", "monthly": "months", "yearly": "years"}
+
+
+def period_text(recurring_period: str, recurring_period_length: int) -> str:
+    if recurring_period_length == 1:
+        return PERIOD_ONE[recurring_period]
+    return f"{recurring_period_length} {PERIOD_MANY[recurring_period]}"
+
+
+def alterations(price: Price | None, day: date | None, tz: ZoneInfo) -> list[dict[str, Any]]:
+    """TMF622/637 priceAlteration of a recurring price: its percentage discount valid at
+    midnight of `day` (docs/decisions/catalog.md, "Percentage discounts"), with what it takes
+    off a full period. Empty without one (or without a day, a draft order's item)."""
+    if price is None or day is None:
+        return []
+    discount = discount_at(price, day, tz)
+    if discount is None:
+        return []
+    return [
+        {
+            **({} if discount.name is None else {"name": discount.name}),
+            "priceType": "discount",
+            "priority": 1,
+            "recurringChargePeriod": period_text(
+                price.recurring_period, price.recurring_period_length
+            ),
+            "productOfferingPrice": ref(
+                "ProductOfferingPrice",
+                f"{CATALOG_BASE}/productOfferingPrice/{discount.id}",
+                discount.id,
+                discount.name,
+            ),
+            "price": {
+                "percentage": discount.percentage,
+                "dutyFreeAmount": money(
+                    percent_of(price.amount, discount.percentage), price.currency
+                ),
+                "@type": "Price",
+            },
+            "@type": "PriceAlteration",
+        }
+    ]
+
+
 def monthly_price(
     amount: Decimal,
     currency: str,
@@ -42,34 +89,25 @@ def monthly_price(
     price_name: str | None = None,
     recurring_period: str = "monthly",
     recurring_period_length: int = 1,
+    price_alteration: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """`tax`: the tax on `amount`; `tax_rate`: Price.taxRate in percent (None: omitted -
     a total over items taxed at different rates has no one rate). `price_id`: the
     catalog price it comes from (named `price_name`, default `name`). `unit_of_measure`: the
-    catalog price's, if it has one. `priceAlteration` is always empty: billing applies
-    no alteration (an alteration price is a record, docs/decisions/catalog.md)."""
+    catalog price's, if it has one. `price_alteration`: its percentage discount
+    (`alterations`); the amounts are the price's, before it."""
     body: dict[str, Any] = {
         "name": name,
         "description": "Full monthly recurring fee; actual charges are prorated by billing.",
         "priceType": "recurring",
-        "recurringChargePeriod": {
-            "daily": "day",
-            "weekly": "week",
-            "monthly": "month",
-            "yearly": "year",
-        }[recurring_period]
-        if recurring_period_length == 1
-        else f"{recurring_period_length} "
-        + {"daily": "days", "weekly": "weeks", "monthly": "months", "yearly": "years"}[
-            recurring_period
-        ],
+        "recurringChargePeriod": period_text(recurring_period, recurring_period_length),
         "price": {
             "dutyFreeAmount": money(amount, currency),
             "taxIncludedAmount": money(amount + tax, currency),
             **({} if tax_rate is None else {"taxRate": tax_rate}),
             "@type": "Price",
         },
-        "priceAlteration": [],
+        "priceAlteration": price_alteration or [],
         "@type": resource_type,
     }
     if unit_of_measure is not None:

@@ -1,9 +1,11 @@
 from datetime import date
+from decimal import Decimal
 
 import psycopg
 import pytest
 from alembic.config import Config
 from psycopg import sql
+from psycopg.types.json import Jsonb
 from sqlalchemy.exc import IntegrityError
 
 from alembic import command
@@ -384,7 +386,7 @@ def test_cloned_test_databases_are_at_the_current_head(db_conn):
         " t.schemaname, t.tablename)::regclass WHERE t.schemaname = 'public'"
         " AND NOT c.relispartition"
     ).fetchone()[0]
-    assert tables == 104  # 103 domain tables + alembic_version
+    assert tables == 105  # 104 domain tables + alembic_version
 
 
 @pytest.mark.migration_history
@@ -1373,3 +1375,50 @@ def test_0097_removes_the_built_in_self_care(temp_db_url):
         assert conn.execute("SELECT count(*) FROM customer_login").fetchone() == (0,)
         _audit(conn, "care_add_on", "session")  # the values are allowed again
     command.upgrade(cfg, "head")
+
+
+def test_0105_takes_the_percentage_of_an_unattached_percentage_discount(temp_db_url):
+    """#532: an unattached discount with a percentage and no amount becomes a percentage
+    discount; a percentage beside an amount, on another type or out of range stays a record.
+    Rolling back drops the column again."""
+    cfg = Config("alembic.ini")
+    command.upgrade(cfg, "0104")
+    prices = {}
+    with psycopg.connect(temp_db_url) as conn:
+        for name, price_type, amount, percentage in (
+            ("ten", "discount", None, 10),
+            ("fixed", "discount", 5, 10),
+            ("allowance", "allowance", None, 10),
+            ("huge", "discount", None, 150),
+            ("fine", "discount", None, 12.345),
+        ):
+            prices[name] = conn.execute(
+                "INSERT INTO product_offering_price (name, lifecycle_status, price_type, amount,"
+                " currency, valid_for, details)"
+                " VALUES (%s, 'Active', %s, %s, %s, tstzrange(now(), NULL), %s)"
+                " RETURNING id",
+                (
+                    name,
+                    price_type,
+                    amount,
+                    None if amount is None else "USD",
+                    Jsonb({"percentage": percentage}),
+                ),
+            ).fetchone()[0]
+    command.upgrade(cfg, "0105")
+    with psycopg.connect(temp_db_url) as conn:
+        found = dict(conn.execute("SELECT name, alteration_percentage FROM product_offering_price"))
+    assert found == {
+        "ten": Decimal("10.00"),
+        "fixed": None,
+        "allowance": None,
+        "huge": None,
+        "fine": None,
+    }
+    command.downgrade(cfg, "0104")
+    with psycopg.connect(temp_db_url) as conn:
+        columns = conn.execute(
+            "SELECT count(*) FROM information_schema.columns"
+            " WHERE table_name = 'product_offering_price' AND column_name = 'alteration_percentage'"
+        ).fetchone()
+    assert columns == (0,)
