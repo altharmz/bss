@@ -358,6 +358,11 @@ and are read as such.
 
 **Postpaid** is unchanged: it charges recurring prices only.
 
+**With a percentage discount** (#532, [catalog.md](catalog.md#percentage-discounts-2026-12-02-issue-532)):
+`net_of` takes the percentage discount valid on the start date off the price first, then the
+tier off the result (at least 0). `IntervalQuote.percent_discount` (price, percentage,
+amount) is posted to the ABR's `percent_discount_*` columns.
+
 **Tests:** `tests/prepaid/test_multi_line.py` - purchases and renewals of 1 to 4 lines with tiers 2 -> 5
 and 3 -> 10 (net and tax exact), no repricing of a running period, an ended line stops counting
 and is credited its net, the hold equals the posted charge, one order of two lines, the tax

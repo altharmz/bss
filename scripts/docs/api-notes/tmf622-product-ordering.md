@@ -132,9 +132,10 @@ Everything else that is wrong is a **business rejection: the order is stored wit
   worker's run of the day). Billing does not change. cancelProductOrder undoes it before
   or on its effective day ([suspension](../decisions/tmf-api.md#suspension-2026-10-19),
   `tests/orders/test_api_suspension.py`).
-- **Prices:** `orderTotalPrice` names the order's `billingAccount`; `priceAlteration` is
-  always empty; `productOfferingPrice` and `unitOfMeasure` are given when every add item
-  has the same price.
+- **Prices:** `orderTotalPrice` names the order's `billingAccount`; an item's `itemPrice`
+  carries the price's TMF620 percentage discount valid on the requested start date as its
+  `priceAlteration` (#532; the price stays the full price), the total none;
+  `productOfferingPrice` and `unitOfMeasure` are given when every add item has the same price.
 - **Nested items** are processed like the others and answered nested
   (`::test_nested_items_are_processed_and_kept_nested`).
 - **Bundles** (TMF620 `isBundle` offerings, postpaid): the members are add items nested in

@@ -20,8 +20,10 @@ price is billed when a product ends before its commitment term
 ([Commitment terms](#commitment-terms-2026-11-28-issue-430)). One exception since
 issue #196: a `discount` with `unitOfMeasure {amount: N, units: "lines"}` on a plan offering is
 a multi-line tier and is billed ([prepaid.md](prepaid.md#multi-line-discounts-2026-11-16-issue-196));
-it takes the plan's `recurringChargePeriodType`. Billing charges
-`recurring` prices only, as before; TMF622/637 prices answer `priceAlteration: []`.
+it takes the plan's `recurringChargePeriodType`. A second since #532: a `discount` with
+`percentage` linked to a recurring price is a percentage discount and is billed
+([Percentage discounts](#percentage-discounts-2026-12-02-issue-532)); TMF622/637 prices show
+it as their `priceAlteration` (`[]` without one).
 Like `oneTime`, an alteration has no `recurringChargePeriodType` (422). Migration
 `0028` adds the three values to `price_type` (rolling back refuses while such a price
 exists). Test: `tests/tmf/test_api_document_attributes.py`.
@@ -149,6 +151,60 @@ Tests: `tests/orders/test_commitment_terms.py`.
   (`ui.product.commitment`, from the internal products view's `commitment`). MCP
   `create_order` already takes `itemTerm`; its description says so.
 
+### Percentage discounts (2026-12-02, issue #532)
+
+Split from #430; plan approved by the human on the issue (2026-12-02, "go"). Migration `0105`.
+
+- **A percentage discount** is a price with `priceType: discount` and `percentage` (0 < p <=
+  100, at most 2 decimals): no `price` of its own, no `lines` unit, no
+  `recurringChargePeriodType` (it follows the price it alters). Otherwise a 422; a percentage
+  on another price type stays a record. Column `product_offering_price.alteration_percentage`.
+  The amount CHECK lets it be attached without an amount (`..._attached_has_amount`).
+- **The link is TMF's own example** (the TMF620 `ProductOfferingPrice` example: discount
+  `1741`, `percentage: 10`, `relyOn` the recurring price `2027`, which is `discountedBy` it):
+  the discount's `popRelationship` entry `{id, relationshipType: relyOn}` names a recurring
+  price of the same offering, or a recurring price's entry `{id, relationshipType:
+  discountedBy}` names a percentage discount of its offering. Either side is enough; both
+  stay stored as sent. The issue's wording (`discount`) is not the spec's example, so it is
+  not a link. Links are resolved when a price is attached or a PATCH changes a price of an
+  attached one (`_sync_discounts`), into table `price_discount`. A `relyOn` of a percentage
+  discount that names no recurring price of the offering (another offering's, a oneTime
+  price, an unknown id such as the spec's `1741`), or a percentage discount with no link, is
+  a 422; any other reference stays as sent.
+- **Which discount:** a charge of recurring price P first billable on day D gets the
+  percentage discounts linked to P that are valid at midnight of D (billing tz): the largest
+  (ties: the lowest id). They never stack (`priority` exists only on TMF622/637 alterations).
+  A postpaid segment is priced on its first day, so a discount that starts or ends inside a
+  period takes effect from the next period or segment: no new segment boundaries.
+- **Money:** discount = gross x p / 100 rounded once, half-even; net = gross - discount (p =
+  100 charges 0); taxes on the net. Gross is today's charge: the prorated segment (postpaid),
+  the interval price (prepaid). One net ABR, never a negative discount ABR (as the multi-line
+  tiers): `percent_discount_price_id` and `percent_discount_amount` on the ABR (both or
+  neither; a discount that rounds to 0 is not recorded), separate from the tier's columns.
+  The postpaid core checks and refunds a stored charge with the discount it was priced with,
+  so a later catalog change never touches history. Prepaid: the percentage comes off first,
+  then the multi-line tier off the result (prepaid.md); the hold and the funded interval are
+  the net, so a termination credit refunds the net.
+- **Frozen once used:** the percentage and the links of a discount that priced a charge do
+  not change (409 "end its validFor and attach a new price"); a recurring price a discount
+  alters cannot be deleted before the discount (409). New discounts start now or later, as
+  every price.
+- **Shown:** TMF622 `itemPrice` (the discount valid on the order's requested start date) and
+  TMF637 `productPrice` (valid today) carry `priceAlteration [{name, priceType: discount,
+  priority: 1, recurringChargePeriod, productOfferingPrice, price {percentage,
+  dutyFreeAmount: what it takes off a full period}}]`; the price itself stays the full price.
+  TMF678 rates name it in `description` ("10% discount −$30.00 (productOfferingPrice <id>)"),
+  the bill document's line "Plan X (10% discount −$30.00)". Internal `firstCharge` adds
+  `percentageDiscount {percentage, amount, productOfferingPrice}`.
+- **Not in scope:** the multi-line tiers stay `unitOfMeasure lines` (a line count is not a
+  price relationship); "first N months" promotions (`applicationDuration` is not a POP
+  attribute: use the discount's `validFor`); percentages of oneTime or usage prices;
+  allowances. The UI is a follow-up issue; the MCP price tools take `percentage` and
+  `popRelationship` as documents already.
+- Tests: `tests/billing/test_percentage_discounts.py` (postpaid, catalog rules, TMF622/637),
+  `tests/prepaid/test_percentage_discount.py`, the `0105` data test in
+  `tests/schema/test_migrations.py`.
+
 ### Catalog attributes (2026-10-18)
 
 Slice 6 of "Following TMF" ([tmf-api.md](tmf-api.md#following-tmf-2026-10-17)), the plan
@@ -170,8 +226,9 @@ POST and PATCH and returned (`fields=` included). TMF620 has no gap lines left.
   version, externalIdentifier, unitOfMeasure, isBundle, percentage, popRelationship,
   bundledPopRelationship, prodSpecCharValueUse, productOfferingTerm, place, policy,
   pricingLogicAlgorithm and tax; a catalog's relatedParty. **Records only:** ordering
-  and billing ignore a price's `isBundle`/`bundledPopRelationship`, `percentage` and
-  `popRelationship` (discounts, #532). An offering's `isBundle` and `bundledProductOffering`
+  and billing ignore a price's `isBundle`/`bundledPopRelationship`, and its `percentage` and
+  `popRelationship` except a percentage discount's percentage and its `relyOn`/`discountedBy`
+  links (#532, [Percentage discounts](#percentage-discounts-2026-12-02-issue-532)). An offering's `isBundle` and `bundledProductOffering`
   are ordered as bundles since #531 ([Bundles](#bundles-2026-11-30-issue-531));
   `bundledGroupProductOffering` is refused at ordering (#544).
   An offering's `productOfferingTerm` with a duration is a commitment since #430

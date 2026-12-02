@@ -15,9 +15,11 @@ and nothing is stored, so every stored cancellation is `done`.
 
 import copy
 from dataclasses import dataclass, replace
+from datetime import date
 from decimal import Decimal
 from typing import Any, Literal
 from uuid import UUID
+from zoneinfo import ZoneInfo
 
 import psycopg
 from fastapi import APIRouter, Request, Response
@@ -64,9 +66,10 @@ from app.api.errors import (
 from app.api.guards import actor_of, audit_selfcare_write
 from app.api.inventory import ORDERING_BASE as BASE
 from app.api.inventory import order_href, product_href
-from app.api.prices import monthly_price, tax_on, total_rate
+from app.api.prices import alterations, monthly_price, tax_on, total_rate
 from app.api.tmfjson import TmfJSONResponse
-from app.billing.model import Tax
+from app.billing.model import Price, Tax
+from app.config import settings
 from app.events import emit
 from app.network import device, e911
 from app.ordering import cancel as cancellation
@@ -525,6 +528,9 @@ class OrderPage:
     offerings: dict[Any, Row]
     prices: dict[Any, Row]
     commands: dict[Any, Row]
+    # the recurring prices items were quoted at, with their percentage discounts
+    recurring: dict[Any, Price]
+    starts: dict[Any, date | None]  # each order's requested start date
 
     @classmethod
     def load(cls, conn: psycopg.Connection, rows: list[Row]) -> "OrderPage":
@@ -536,6 +542,9 @@ class OrderPage:
         )
         items = rows_grouped_by(conn, "product_order_item", "product_order_id", ids, "position")
         flat = [item for group in items.values() for item in group]
+        prices = billing.prices_by_id(
+            conn, [item["quoted_price_id"] for item in flat if item["quoted_price_id"] is not None]
+        )
         return cls(
             accounts,
             items,
@@ -555,11 +564,7 @@ class OrderPage:
                     if item["product_offering_id"] is not None
                 ],
             ),
-            rows_by_id(
-                conn,
-                "product_offering_price",
-                [item["quoted_price_id"] for item in flat if item["quoted_price_id"] is not None],
-            ),
+            prices,
             rows_by_id(
                 conn,
                 "prepaid_command",
@@ -569,6 +574,12 @@ class OrderPage:
                     if accounts.get(row["billing_account_id"], {}).get("rating_type") == "prepaid"
                 ],
             ),
+            {
+                uid: billing.price_of(row)
+                for uid, row in prices.items()
+                if row["price_type"] == "recurring"
+            },
+            {row["id"]: row["requested_start_date"] for row in rows},
         )
 
 
@@ -652,6 +663,11 @@ def _item_body(
             tax_rate=total_rate(taxes),
             unit_of_measure=_quoted_unit(page, row),
             billing_account=body.get("billingAccount"),
+            price_alteration=alterations(
+                page.recurring.get(row["quoted_price_id"]),
+                page.starts.get(row["product_order_id"]),
+                ZoneInfo(settings.billing_tz),
+            ),
             **_quoted_period(page, row),
         )
         body["itemPrice"] = [price]

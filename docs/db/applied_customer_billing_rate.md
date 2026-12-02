@@ -32,6 +32,8 @@ SID AppliedCustomerBillingRate, ABR (TMF678 appliedCustomerBillingRate): a recur
 | `usage_command_id` | `uuid` | yes |  | For the charge of rated pay-as-you-go usage (a oneTime rate of a usage price, period = the event day): the rating pass (usage command) that charged it; null for every other rate. |
 | `discount_price_id` | `uuid` | yes |  | The multi-line discount tier this recurring charge was quoted with, if any. |
 | `discount_amount` | `numeric(12,2)` | no | `0` | What the tier took off the recurring price; amount is already net of it (0 without a tier). |
+| `percent_discount_price_id` | `uuid` | yes |  | The percentage discount this recurring charge was priced with, if any. |
+| `percent_discount_amount` | `numeric(12,2)` | no | `0` | What the percentage discount took off the charge; amount is already net of it (0 without one). |
 
 ## Foreign keys
 
@@ -43,6 +45,7 @@ SID AppliedCustomerBillingRate, ABR (TMF678 appliedCustomerBillingRate): a recur
 | `customer_bill_id`, `billing_account_id` | [`customer_bill`](customer_bill.md) (id, billing_account_id) | `applied_customer_billing_rate_customer_bill_id_billing_acc_fkey` |
 | `discount_price_id` | [`product_offering_price`](product_offering_price.md) (id) | `applied_customer_billing_rate_discount_price_id_fkey` |
 | `one_time_price_id` | [`product_offering_price`](product_offering_price.md) (id) | `applied_customer_billing_rate_one_time_price_id_fkey` |
+| `percent_discount_price_id` | [`product_offering_price`](product_offering_price.md) (id) | `applied_customer_billing_rate_percent_discount_price_id_fkey` |
 | `product_id`, `billing_account_id` | [`product`](product.md) (id, billing_account_id) | `applied_customer_billing_rate_product_id_billing_account_i_fkey` |
 | `product_offering_id` | [`product_offering`](product_offering.md) (id) | `applied_customer_billing_rate_product_offering_id_fkey` |
 | `refunds_rate_id`, `product_id` | [`applied_customer_billing_rate`](applied_customer_billing_rate.md) (id, product_id) | `applied_customer_billing_rate_refunds_rate_id_product_id_fkey` |
@@ -57,6 +60,8 @@ SID AppliedCustomerBillingRate, ABR (TMF678 appliedCustomerBillingRate): a recur
 | `abr_fee_name` | check | `CHECK (((one_time_price_id IS NULL) = (charge_name IS NULL)))` |
 | `abr_fee_scope` | check | `CHECK ((((NOT ((charge_type)::text = 'oneTime'::text)) AND (product_id IS NOT NULL) AND (product_offering_id IS NOT NULL) AND (balance_action_id IS NULL) AND (one_time_price_id IS NULL)) OR (((charge_type)::text = 'oneTime'::text) AND (balance_action_id IS NOT NULL) AND (product_id IS NULL) AND (product_offering_id IS NULL) AND (one_time_price_id IS NULL)) OR (((charge_type)::text = 'oneTime'::text) AND (balance_action_id IS NULL) AND (product_id IS NOT NULL) AND (product_offering_id IS NOT NULL) AND (one_time_price_id IS NOT NULL))))` |
 | `abr_penalty_amount` | check | `CHECK (((NOT (charge_type = 'penalty'::charge_type)) OR ((amount > (0)::numeric) AND (refunds_rate_id IS NULL) AND (upper(period) = (lower(period) + 1)))))` |
+| `abr_percent_discount_amount_check` | check | `CHECK ((percent_discount_amount >= (0)::numeric))` |
+| `abr_percent_discount_has_price` | check | `CHECK (((percent_discount_price_id IS NULL) = (percent_discount_amount = (0)::numeric)))` |
 | `abr_recurring_amount` | check | `CHECK (((charge_type <> 'recurring'::charge_type) OR ((amount >= (0)::numeric) AND (refunds_rate_id IS NULL))))` |
 | `abr_refund_amount` | check | `CHECK (((charge_type <> 'refund'::charge_type) OR ((amount < (0)::numeric) AND (refunds_rate_id IS NOT NULL))))` |
 | `applied_customer_billing_rate_applied_tax_check` | check | `CHECK ((jsonb_typeof(applied_tax) = 'array'::text))` |

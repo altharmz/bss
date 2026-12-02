@@ -23,6 +23,7 @@ from app.billing.model import (
     AppliedTax,
     Commitment,
     DateRange,
+    Discount,
     Exemption,
     NewAbr,
     NewBill,
@@ -531,6 +532,8 @@ def insert_abr(
     usage_command_id: UUID | None = None,
     discount_price_id: UUID | None = None,
     discount_amount: Decimal = Decimal(0),
+    percent_discount_price_id: UUID | None = None,
+    percent_discount_amount: Decimal = Decimal(0),
 ) -> Row:
     """Insert an applied customer billing rate; `applied_at` (TMF678 date) is the injected
     clock of the run's attempt. Overlaps are rejected by the database (EXCLUDE
@@ -563,6 +566,9 @@ def insert_abr(
     if discount_price_id is not None:  # a multi-line discount, from 0082
         columns["discount_price_id"] = discount_price_id
         columns["discount_amount"] = money(discount_amount)
+    if percent_discount_price_id is not None:  # a percentage discount, from 0105
+        columns["percent_discount_price_id"] = percent_discount_price_id
+        columns["percent_discount_amount"] = money(percent_discount_amount)
     row = returning(
         conn,
         sql.SQL("INSERT INTO applied_customer_billing_rate ({}) VALUES ({}) RETURNING *").format(
@@ -1102,36 +1108,89 @@ def load_usage_prices(
     }
 
 
+# the percentage discounts linked to each recurring price read (price_discount), attached ones,
+# as JSON: read with the price, in the same query
+DISCOUNTS = sql.SQL("""
+    COALESCE((
+        SELECT json_agg(json_build_object(
+            'id', d.id, 'name', d.name, 'percentage', d.alteration_percentage::text,
+            'from', lower(d.valid_for), 'to', upper(d.valid_for)) ORDER BY d.id)
+        FROM price_discount l JOIN product_offering_price d ON d.id = l.discount_price_id
+        WHERE l.price_id = product_offering_price.id AND d.alteration_percentage IS NOT NULL
+          AND d.product_offering_id IS NOT NULL
+    ), '[]') AS discounts
+""")
+
+
+def _discounts(items: list[dict[str, Any]]) -> tuple[Discount, ...]:
+    return tuple(
+        Discount(
+            id=UUID(item["id"]),
+            name=item["name"],
+            percentage=Decimal(item["percentage"]),
+            valid_from=datetime.fromisoformat(item["from"]),
+            valid_to=None if item["to"] is None else datetime.fromisoformat(item["to"]),
+        )
+        for item in items
+    )
+
+
+def price_of(row: Row) -> Price:
+    """A recurring price row read with DISCOUNTS, as the core's Price."""
+    return Price(
+        id=row["id"],
+        offering_id=row["product_offering_id"],
+        amount=row["amount"],
+        currency=row["currency"],
+        valid_from=row["valid_for"].lower,
+        valid_to=row["valid_for"].upper,
+        taxes=price_taxes(row["details"]),
+        recurring_period=row["recurring_period"],
+        recurring_period_length=row["recurring_period_length"],
+        discounts=_discounts(row["discounts"]),
+    )
+
+
 def load_recurring_prices(conn: psycopg.Connection, offering_ids: list[UUID]) -> tuple[Price, ...]:
-    """Every recurring price attached to these offerings, in any currency. Not
-    filtered by time: a price change only takes effect at or after the moment it was made,
-    and the core looks prices up at midnights <= as_of."""
+    """Every recurring price attached to these offerings, in any currency, with the
+    percentage discounts linked to it. Not filtered by time: a price change only takes
+    effect at or after the moment it was made, and the core looks prices up at midnights
+    <= as_of."""
     rows = fetch_all(
         conn,
         """
         SELECT id, product_offering_id, amount, currency, valid_for, details,
-               recurring_period, recurring_period_length
+               recurring_period, recurring_period_length,
+               COALESCE((
+                   SELECT json_agg(json_build_object(
+                       'id', d.id, 'name', d.name, 'percentage', d.alteration_percentage::text,
+                       'from', lower(d.valid_for), 'to', upper(d.valid_for)) ORDER BY d.id)
+                   FROM price_discount l JOIN product_offering_price d
+                     ON d.id = l.discount_price_id
+                   WHERE l.price_id = product_offering_price.id
+                     AND d.alteration_percentage IS NOT NULL
+                     AND d.product_offering_id IS NOT NULL
+               ), '[]') AS discounts
         FROM product_offering_price
         WHERE product_offering_id = ANY(%s)
           AND price_type = 'recurring'
         ORDER BY id
-        """,
+        """,  # one plain statement, DISCOUNTS written out (the run's price read, #305)
         (sorted(set(offering_ids)),),
     )
-    return tuple(
-        Price(
-            id=row["id"],
-            offering_id=row["product_offering_id"],
-            amount=row["amount"],
-            currency=row["currency"],
-            valid_from=row["valid_for"].lower,
-            valid_to=row["valid_for"].upper,
-            taxes=price_taxes(row["details"]),
-            recurring_period=row["recurring_period"],
-            recurring_period_length=row["recurring_period_length"],
-        )
-        for row in rows
+    return tuple(price_of(row) for row in rows)
+
+
+def prices_by_id(conn: psycopg.Connection, price_ids: list[UUID]) -> dict[UUID, Row]:
+    """These prices' rows by id, each with its `discounts` (DISCOUNTS): one query."""
+    if not price_ids:
+        return {}
+    rows = fetch_all(
+        conn,
+        sql.SQL("SELECT *, {} FROM product_offering_price WHERE id = ANY(%s)").format(DISCOUNTS),
+        (sorted(set(price_ids)),),
     )
+    return {row["id"]: row for row in rows}
 
 
 def product_period(conn: psycopg.Connection, row: Row, day: date, cycle_day: int) -> DateRange:
@@ -1175,6 +1234,8 @@ def load_abrs(conn: psycopg.Connection, account_id: UUID) -> tuple[StoredAbr, ..
             run_date=row["run_date"],
             taxes=applied_taxes(row),
             offering_id=row["product_offering_id"],
+            discount_id=row.get("percent_discount_price_id"),
+            discount_amount=row.get("percent_discount_amount", Decimal("0.00")),
         )
         for row in rows
     )
@@ -1209,6 +1270,8 @@ def write_abr(
         refunds_rate_id=abr.refunds_id,
         taxes=abr.taxes,
         product_offering_id=abr.offering_id,
+        percent_discount_price_id=abr.discount_id,
+        percent_discount_amount=abr.discount_amount,
     )["id"]
 
 
@@ -1532,9 +1595,11 @@ def bill_charges(conn: psycopg.Connection, bill_id: UUID) -> list[Row]:
     return fetch_all(
         conn,
         """
-        SELECT a.*, o.id AS offering_id, coalesce(a.charge_name, o.name) AS offering_name
+        SELECT a.*, o.id AS offering_id, coalesce(a.charge_name, o.name) AS offering_name,
+               d.alteration_percentage AS percent_discount_percentage
         FROM applied_customer_billing_rate a
         LEFT JOIN product_offering o ON o.id = a.product_offering_id
+        LEFT JOIN product_offering_price d ON d.id = a.percent_discount_price_id
         WHERE a.customer_bill_id = %s
         ORDER BY lower(a.period), a.charge_type, a.id
         """,

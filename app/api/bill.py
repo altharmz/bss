@@ -277,6 +277,22 @@ def rate_bodies(conn: psycopg.Connection, rows: list[Row]) -> list[dict[str, Any
         "product_offering",
         [row["product_offering_id"] for row in rows if row["product_offering_id"]],
     )
+    percents = rows_by_id(
+        conn,
+        "product_offering_price",
+        [row["percent_discount_price_id"] for row in rows if row.get("percent_discount_price_id")],
+    )
+    rows = [
+        row
+        | {
+            "percent_discount_percentage": percents[row["percent_discount_price_id"]][
+                "alteration_percentage"
+            ]
+        }
+        if row.get("percent_discount_price_id")
+        else row
+        for row in rows
+    ]
     return [
         _rate_body(
             row,
@@ -297,12 +313,11 @@ def _rate_body(row: Row, account: Row, offering: Row) -> dict[str, Any]:
     description = f"refund of {covered}" if row["charge_type"] == "refund" else covered
     if row["charge_type"] == "penalty":
         description = f"early termination of {name}, ended on {period.lower}"
-    if row.get("discount_price_id") is not None:
-        # TMF678 has no price alteration on a rate: the tier is named in the description
-        description += (
-            f"; {multi_line.note(row['discount_amount'], row['currency'])}"
-            f" (productOfferingPrice {row['discount_price_id']})"
-        )
+    # TMF678 has no price alteration on a rate: the discounts are named in the description
+    notes = multi_line.charge_notes(row)
+    prices = [row.get("percent_discount_price_id"), row.get("discount_price_id")]
+    for text, price_id in zip(notes, [p for p in prices if p is not None], strict=True):
+        description += f"; {text} (productOfferingPrice {price_id})"
     href = f"{BASE}/appliedCustomerBillingRate/{row['id']}"
     return without_nulls(
         {

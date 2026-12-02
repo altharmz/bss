@@ -331,7 +331,7 @@ def prepare_changes(conn, request, account, quotes, start, now):
     for item in items:
         price = prices[quotes[item.item_id]["id"]]
         # the changing line is live on `start`: it counts itself
-        net, discount = net_of(conn, account["id"], account["currency"], price, start, tz)
+        net, discount, percent = net_of(conn, account["id"], account["currency"], price, start, tz)
         taxes, tax_quote_id = _taxes(conn, core, price, start, tz, net)
         out.append(
             IntervalQuote(
@@ -341,6 +341,7 @@ def prepare_changes(conn, request, account, quotes, start, now):
                 currency=account["currency"],
                 amount=net,
                 discount=discount,
+                percent_discount=percent,
                 taxes=taxes,
                 tax_quote_id=tax_quote_id,
                 anchor=start,
@@ -626,7 +627,7 @@ def prepare(conn, request, account, quotes, start, now, *, future=False):
         price = prices[quotes[item.item_id]["id"]]
         tz = ZoneInfo(settings.billing_tz)
         # the lines of this order count with the account's live ones (prepaid.md)
-        net, discount = net_of(
+        net, discount, percent = net_of(
             conn,
             account["id"],
             account["currency"],
@@ -643,6 +644,7 @@ def prepare(conn, request, account, quotes, start, now, *, future=False):
             currency=account["currency"],
             amount=net,
             discount=discount,
+            percent_discount=percent,
             taxes=taxes,
             tax_quote_id=tax_quote_id,
             anchor=start,

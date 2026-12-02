@@ -99,9 +99,23 @@ class AppliedTax:
 
 
 @dataclass(frozen=True)
+class Discount:
+    """A TMF620 percentage discount linked to a recurring price (popRelationship): it takes
+    `percentage` percent off each charge whose first day it is valid on (docs/decisions/
+    catalog.md, "Percentage discounts")."""
+
+    id: UUID
+    name: str | None
+    percentage: Decimal
+    valid_from: datetime
+    valid_to: datetime | None
+
+
+@dataclass(frozen=True)
 class Price:
     """A recurring interval price. `valid_to` is exclusive, None = open-ended.
-    `amount` is before tax; `taxes` are applied on top of it."""
+    `amount` is before tax; `taxes` are applied on top of it; `discounts` are the
+    percentage discounts linked to it, in any validity."""
 
     id: UUID
     offering_id: UUID
@@ -112,6 +126,7 @@ class Price:
     taxes: tuple[Tax, ...] = ()
     recurring_period: str = "monthly"
     recurring_period_length: int = 1
+    discounts: tuple[Discount, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -174,6 +189,8 @@ class StoredAbr:
     run_date: date  # billing_run.run_date of the run that wrote it
     taxes: tuple[AppliedTax, ...] = ()
     offering_id: UUID | None = None  # the offering it bills; None: not checked
+    discount_id: UUID | None = None  # the percentage discount it was priced with
+    discount_amount: Decimal = Decimal("0.00")
 
     @property
     def total(self) -> Decimal:
@@ -212,6 +229,8 @@ class NewAbr:
     refunds_id: UUID | None  # set on refunds: always a stored charge
     taxes: tuple[AppliedTax, ...] = ()
     offering_id: UUID | None = None  # the offering it bills (a refund: its charge's)
+    discount_id: UUID | None = None  # a charge: the percentage discount it is priced with
+    discount_amount: Decimal = Decimal("0.00")
 
     @property
     def total(self) -> Decimal:
