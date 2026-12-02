@@ -1625,11 +1625,36 @@ describe('prepaid first-charge preview in Add product', () => {
     expect(box.textContent).toContain('Discount');
   });
 
+  it('shows the percentage discount of the quote beside the multi-line one (#577)', async () => {
+    stubbed({
+      [urlOf('2026-10-01')]: () =>
+        json(
+          firstCharge({
+            discount: { amount: usd(5), productOfferingPrice: { id: 'tier-2' } },
+            percentageDiscount: {
+              percentage: 12.5,
+              amount: usd(8.13),
+              productOfferingPrice: { id: 'pct' },
+            },
+          }),
+        ),
+    });
+    const dialog = await chooseOffering();
+    await within(dialog).findByTestId('prepaid-required');
+    const box = expectUi('ui.addProduct.prepaidPreview');
+    expect(within(box).getByText('12.5% −$8.13')).toBe(
+      expectUi('ui.subscriber.percentageDiscount'),
+    );
+    expect(within(box).getByText('Multi-line −$5.00')).toBeTruthy();
+    expect(box.textContent).toContain('Percentage discount');
+  });
+
   it('shows no discount on a quote without a tier', async () => {
     stubbed({ [urlOf('2026-10-01')]: () => json(firstCharge()) });
     const dialog = await chooseOffering();
     await within(dialog).findByTestId('prepaid-required');
     expect(document.querySelector('[data-ui="ui.subscriber.multiLineDiscount"]')).toBeNull();
+    expect(document.querySelector('[data-ui="ui.subscriber.percentageDiscount"]')).toBeNull();
   });
 
   it('shows the server preview and makes Top up primary for an immediate shortfall', async () => {

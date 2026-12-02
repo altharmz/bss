@@ -419,6 +419,48 @@ describe('orders list', () => {
     expect(within(dialog).queryByText(/Open its command/)).toBeNull(); // not inProgress
   });
 
+  it('lists the percentage discount of an item price (TMF622 itemPrice, #577)', async () => {
+    const price = {
+      price: { taxIncludedAmount: { unit: 'USD', value: 30 } },
+      priceAlteration: [
+        {
+          name: 'Basic 10 10% discount',
+          priceType: 'discount',
+          priority: 1,
+          recurringChargePeriod: 'month',
+          productOfferingPrice: { id: 'pct10' },
+          price: { percentage: 10, dutyFreeAmount: { unit: 'USD', value: 3 } },
+        },
+      ],
+    };
+    const item = { ...ADD.productOrderItem[0], itemPrice: [price], itemTotalPrice: [price] };
+    backend({
+      [`GET ${ORDERS}?offset=0&limit=50`]: () =>
+        json([{ ...ADD, productOrderItem: [item] }], { total: 1 }),
+      [`GET ${CANCELS}?productOrder.id=${O1}&offset=0&limit=100`]: () => json([], { total: 0 }),
+    });
+    open();
+    fireEvent.click((await screen.findByText('C0000001')).closest('[role="row"]') as HTMLElement);
+    const dialog = await screen.findByRole('dialog');
+    // the item price stays the full price; the discount is listed beside it
+    expect(within(dialog).getByText('30.00')).toBeTruthy();
+    expect(expectUi('ui.orders.priceAlteration').textContent).toBe(
+      'Discount on Basic 10: 10% discount −3.00 USD / month (Basic 10 10% discount)',
+    );
+  });
+
+  it('lists no discount for an item price without one', async () => {
+    backend({
+      [`GET ${ORDERS}?offset=0&limit=50`]: () => json([ADD], { total: 1 }),
+      [`GET ${CANCELS}?productOrder.id=${O1}&offset=0&limit=100`]: () => json([], { total: 0 }),
+    });
+    open();
+    fireEvent.click((await screen.findByText('C0000001')).closest('[role="row"]') as HTMLElement);
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText('12.00')).toBeTruthy();
+    expect(document.querySelector('[data-ui="ui.orders.priceAlteration"]')).toBeNull();
+  });
+
   const NET = '/internal/v1/network/command';
   const netCommand = (id: string, state: string, extra: Record<string, unknown> = {}) => ({
     id,

@@ -552,6 +552,42 @@ Issue #380, the UI of multi-line discounts (#196) and pooled data (#379). Decisi
   pinned in `Catalog.test.tsx` and `Catalog.specifications.test.tsx` and replayed by
   `tests/internal/test_ui_requests.py::test_multi_line_tier_and_data_pool_as_the_ui_sends_them`.
 
+### Percentage discounts (`ui.catalog.percentageDiscounts`, `ui.product.priceAlteration`, `ui.orders.priceAlteration`, `ui.subscriber.percentageDiscount`) - `screens/Catalog.tsx`, `screens/OfferingEdit.tsx`, `screens/PriceAlteration.tsx`
+
+Issue #577, the UI of TMF620 percentage discounts (#532). Decision:
+[frontend.md](decisions/frontend.md#percentage-discounts-ui-2026-12-02-issue-577); rules:
+[catalog.md](decisions/catalog.md#percentage-discounts-2026-12-02-issue-532).
+
+- **Catalog:** a plan's offering detail has a **Percentage discounts** group
+  (`ui.catalog.percentageDiscounts`) beside the multi-line tiers, from the same single read of
+  its `discount` prices: "10% off · 1,290.00 USD / month · from …", naming the recurring price
+  it alters by either side of the link (the discount's `relyOn`, or the recurring price's
+  `discountedBy`). **New percentage discount…** (`ui.catalog.percentageDiscounts.new`) opens
+  Add price on **Percentage discount** (also in its Charge type on a plan with a recurring
+  price): **Percentage off** (0 < p <= 100, at most 2 decimals, checked before sending) and
+  **Discounted price** (`ui.catalog.percentageDiscounts.relyOn`, the offering's recurring prices
+  that have not ended, the UI currency's open one first); no amount. The POST carries
+  `percentage` as an exact number and `popRelationship [{id, relationshipType: relyOn}]`; valid
+  from today it sends no `validFor` (the server starts it now), a later day that day's midnight.
+  The reference PATCH keeps every attached price and is where the server checks the link.
+- **Price dialog:** a percentage discount shows its percentage
+  (`ui.catalog.percentageDiscounts.percentage`), the price it alters
+  (`ui.catalog.percentageDiscounts.alters`, read by its `relyOn` id) and that it is frozen once
+  it has priced a charge (`ui.catalog.percentageDiscounts.frozen`). Its field is **Percentage
+  off, %** (a PATCH of `percentage`); the server's 409 adds "end it and add a new discount".
+- **Product page:** "Price today" adds the discount of TMF637 `productPrice[0].priceAlteration`
+  (`ui.product.priceAlteration`): "10% discount −1.29 USD / month (name)". The price stays the
+  full price.
+- **Order dialog:** under the items, "Discount on Basic 10: 10% discount −3.00 USD / month
+  (name)" for each item whose TMF622 `itemPrice` has one (`ui.orders.priceAlteration`), the
+  discount valid on the requested start date.
+- **Add product:** the first-charge quote shows **Percentage discount** "12.5% −$8.13"
+  (`ui.subscriber.percentageDiscount`, `firstCharge.percentageDiscount`) beside the multi-line
+  **Discount**.
+- No new MCP tool or endpoint: the price and offering writes are the ones Add price already
+  sends. Bodies are pinned in `Catalog.percentageDiscounts.test.tsx` and replayed by
+  `tests/internal/test_ui_requests.py::test_percentage_discount_as_the_ui_sends_it`.
+
 ### Roaming and international passes (`ui.catalog.passDays`, `ui.catalog.usageZone`, `ui.subscriber.buyAddOn.passEnd`, `ui.subscriber.usage.zone`, `ui.subscriber.passes`) - `screens/Catalog.tsx`, `screens/OfferingEdit.tsx`, `screens/PrepaidPlans.tsx`, `screens/UsageTab.tsx`
 
 Issue #383, the UI of roaming and international passes (#200). Decision:

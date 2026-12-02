@@ -1914,6 +1914,52 @@ def test_multi_line_tier_and_data_pool_as_the_ui_sends_them(api):
     assert [c["name"] for c in pooled.json()["productSpecCharacteristic"]] == ["dataPool"]
 
 
+def test_percentage_discount_as_the_ui_sends_it(api):
+    """Catalog.percentageDiscounts.test.tsx (#577): New percentage discount's exact POST (an
+    exact percentage, relyOn the plan's recurring price, no amount; valid from today it sends no
+    validFor, so it starts now), the complete reference
+    PATCH that attaches and links it, the discount list read and a percentage edit
+    (docs/decisions/catalog.md, "Percentage discounts")."""
+    offering = create_offering(api)
+    plan_price = offering["productOfferingPrice"][0]
+    discount = api.post_raw(
+        f"{CATALOG}/productOfferingPrice",
+        '{"@type":"ProductOfferingPrice","name":"Mobile XL 12.5% discount",'
+        '"lifecycleStatus":"Active","priceType":"discount","percentage":12.50,'
+        f'"popRelationship":[{{"id":"{plan_price["id"]}","relationshipType":"relyOn",'
+        '"@type":"ProductOfferingPriceRelationship"}]}',
+    )
+    assert discount.status_code == 201, discount.text
+    refs = [
+        {"id": plan_price["id"], "@type": "ProductOfferingPriceRef"},
+        {"id": discount.json()["id"], "@type": "ProductOfferingPriceRef"},
+    ]
+    attached = api.patch(offering["href"], {"productOfferingPrice": refs})
+    assert attached.status_code == 200, attached.text
+    listed = api.get(f"{CATALOG}/productOfferingPrice?priceType=discount&offset=0&limit=100")
+    assert listed.status_code == 200
+    (stored,) = [p for p in decimals(listed) if p["id"] == discount.json()["id"]]
+    assert stored["percentage"] == Decimal("12.5")
+    assert "price" not in stored and "unitOfMeasure" not in stored
+    assert [(r["id"], r["relationshipType"]) for r in stored["popRelationship"]] == [
+        (plan_price["id"], "relyOn")
+    ]
+    edited = api.patch_raw(discount.json()["href"], '{"percentage":15.00}')
+    assert edited.status_code == 200, edited.text
+    assert decimals(api.get(discount.json()["href"]))["percentage"] == Decimal("15")
+    # a later start: validFor at that midnight
+    later = api.post_raw(
+        f"{CATALOG}/productOfferingPrice",
+        '{"@type":"ProductOfferingPrice","name":"Mobile XL 100% discount",'
+        '"lifecycleStatus":"Active","priceType":"discount","percentage":100.00,'
+        f'"popRelationship":[{{"id":"{plan_price["id"]}","relationshipType":"relyOn",'
+        '"@type":"ProductOfferingPriceRelationship"}],'
+        '"validFor":{"startDateTime":"2026-11-01T00:00:00+03:00"}}',
+    )
+    assert later.status_code == 201, later.text
+    assert later.json()["percentage"] == 100
+
+
 def _add_on_kind():
     """withKind(..., 'addOn') in api/bss.ts."""
     return {

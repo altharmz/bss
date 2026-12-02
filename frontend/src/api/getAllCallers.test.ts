@@ -37,6 +37,7 @@ const ALLOWED: Record<string, string> = {
   'bills.ts:loadBillCycles': 'bill cycles: one per billing date',
   'bss.ts:loadAddOnOfferings': 'the catalog',
   'bss.ts:loadAttachedPrices': 'the catalog',
+  'bss.ts:loadDiscountPrices': 'the catalog',
   'bss.ts:loadCatalog': 'the catalog',
   'bss.ts:loadCategories': 'the catalog',
   'bss.ts:loadSellableOfferings': 'the catalog',

@@ -238,7 +238,7 @@ Split from #430; plan approved by the human on the issue (2026-12-02, "go"). Mig
 - **Not in scope:** the multi-line tiers stay `unitOfMeasure lines` (a line count is not a
   price relationship); "first N months" promotions (`applicationDuration` is not a POP
   attribute: use the discount's `validFor`); percentages of oneTime or usage prices;
-  allowances. The UI is a follow-up issue; the MCP price tools take `percentage` and
+  allowances. The UI is #577 ([frontend.md](frontend.md#percentage-discounts-ui-2026-12-02-issue-577)); the MCP price tools take `percentage` and
   `popRelationship` as documents already.
 - Tests: `tests/billing/test_percentage_discounts.py` (postpaid, catalog rules, TMF622/637),
   `tests/prepaid/test_percentage_discount.py`, the `0105` data test in

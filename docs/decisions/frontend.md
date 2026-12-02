@@ -1374,3 +1374,31 @@ detail dialog.
   `ProductPage.test.tsx` (header, each tab, actions with the pinned suspend body, retry),
   `Products.test.tsx` (the row opens the page; the dialog tests moved, TEST-CHANGE),
   `App.test.tsx` and `nav.test.ts` (the route).
+
+## Percentage discounts UI (2026-12-02, issue #577)
+
+The UI of TMF620 percentage discounts (#532, rules in
+[catalog.md](catalog.md#percentage-discounts-2026-12-02-issue-532)); screens in
+[ui.md](../ui.md#percentage-discounts-uicatalogpercentagediscounts-uiproductpricealteration-uiorderspricealteration-uisubscriberpercentagediscount---screenscatalogtsx-screensofferingedittsx-screenspricealterationtsx).
+
+- **Created through Add price**, like a multi-line tier: Charge type **Percentage discount**
+  replaces the amount with Percentage off and a Discounted price picker. The UI writes only
+  the discount's `relyOn` (TMF's own example); a `discountedBy` sent through the API is shown
+  too.
+- **One read for both discount kinds:** the offering detail reads its `discount` prices once
+  and splits them into tiers (`unitOfMeasure.units = lines`) and percentage discounts (a
+  `percentage`). A percentage discount has no `price`, so it never goes through the tier
+  mapping, which needs one.
+- **Today starts now:** the server refuses a price whose start has passed, and today's
+  midnight has. A percentage discount valid from today is sent without `validFor`, so it
+  starts when it is created. The other price types still send today's midnight (bug #581).
+- **Frozen is a note, not a state:** no read says whether a discount has priced a charge. The
+  price dialog says the rule and maps the server's 409 to "end it and add a new discount".
+- **Alterations are read, never computed:** the product page and order dialog show TMF637
+  `productPrice` / TMF622 `itemPrice` `priceAlteration` as the server sends them. The Add
+  product quote shows `firstCharge.percentageDiscount`. Bill rates are unchanged: their
+  description already names the discount.
+- **Tests:** `Catalog.percentageDiscounts.test.tsx` (list from either side of the link, one
+  read, create with the exact POST and PATCH, a later start, validation, the price dialog with
+  its 409), `Orders.test.tsx`, `ProductPage.test.tsx`, `SubscriberCard.prepaid.test.tsx`, and
+  `test_ui_requests.py::test_percentage_discount_as_the_ui_sends_it`.
