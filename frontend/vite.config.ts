@@ -1,11 +1,18 @@
 /// <reference types="vitest/config" />
 import react from '@vitejs/plugin-react';
+import { readFileSync } from 'node:fs';
 import { defineConfig } from 'vite';
 
 // The app the dev server proxies to: `app` on the compose network (make web-dev).
 const api = process.env.API_URL ?? 'http://app:8080';
 // index.html's bss-build marker; deploy.sh sets the commit.
 process.env.VITE_BSS_BUILD ??= 'dev';
+// The headers the shared Caddy sends with the UI and its APIs in production
+// (docs/vps-infra-change-request.md; scripts/web-smoke.sh checks them live). The preview
+// sends them too, so make web-e2e runs the built UI under the production CSP.
+const securityHeaders = JSON.parse(
+  readFileSync(new URL('./security-headers.json', import.meta.url), 'utf8'),
+) as Record<string, string>;
 
 export default defineConfig({
   plugins: [react()],
@@ -26,7 +33,13 @@ export default defineConfig({
   // make web-e2e reaches the preview as http://web-preview:4173 from the Playwright
   // container; Vite refuses unknown Host headers (DNS-rebinding protection), so allow
   // exactly that name.
-  preview: { host: '0.0.0.0', port: 4173, strictPort: true, allowedHosts: ['web-preview'] },
+  preview: {
+    host: '0.0.0.0',
+    port: 4173,
+    strictPort: true,
+    allowedHosts: ['web-preview'],
+    headers: securityHeaders,
+  },
   build: {
     outDir: 'dist',
     assetsDir: 'assets',

@@ -44,6 +44,18 @@ request = \"${method}\""
 }
 header() { grep -i "^$1:" "${HEADERS}" | head -1 | cut -d: -f2- | tr -d '\r' | sed 's/^ *//'; }
 is_json() { python3 -c 'import json,sys; json.load(open(sys.argv[1]))' "${OUT}" 2>/dev/null; }
+# The security headers Caddy must send (#587): the file the e2e preview sends too.
+SECURITY_HEADERS="$(dirname "$0")/../frontend/security-headers.json"
+# security_headers <what>: every header of the file, with exactly its value, in $HEADERS
+security_headers() {
+  local name value got
+  while IFS=$'\t' read -r name value; do
+    got="$(header "${name}" || true)"  # grep finds nothing: set -e must not end the smoke
+    [[ "${got}" == "${value}" ]] \
+      || fail "$1 has ${name}: '${got}', expected '${value}' (Caddy security headers, docs/vps-infra-change-request.md)"
+  done < <(python3 -c 'import json,sys
+for k, v in json.load(open(sys.argv[1])).items(): print(f"{k}\t{v}")' "${SECURITY_HEADERS}")
+}
 
 # 1. index.html of THIS build is served, without credentials (the UI's sign-in is in it)
 code="$(get anon GET /)"
@@ -52,6 +64,8 @@ code="$(get anon GET /)"
 grep -q "<meta name=\"bss-build\" content=\"${BUILD}\"" "${OUT}" \
   || fail "GET / does not carry build ${BUILD} (an old index.html is live?)"
 ok "GET / -> 200 text/html, bss-build ${BUILD}"
+security_headers "GET /"
+ok "GET / sends the security headers (HSTS, CSP, nosniff, Referrer-Policy, Permissions-Policy)"
 asset="$(grep -oE '/assets/[A-Za-z0-9._-]+\.js' "${OUT}" | head -1)"
 [[ -n "${asset}" ]] || fail "index.html references no /assets/*.js"
 
@@ -71,6 +85,8 @@ code="$(get anon GET /internal/v1/context)"
 [[ "$(header Content-Type)" == application/json* ]] && is_json \
   || fail "GET /internal/v1/context without credentials is not JSON ($(header Content-Type)) - /internal/* not routed to the app?"
 ok "GET /internal/v1/context without credentials -> 401 JSON"
+security_headers "GET /internal/v1/context"
+ok "GET /internal/v1/context sends the security headers"
 
 # 4. with the smoke secret the app names the operator `smoke`
 code="$(get auth GET /internal/v1/context)"
