@@ -423,6 +423,8 @@ items:
   - {id: api.tmf637.product.get, area: api, stage: 2, method: GET, path: "/tmf-api/productInventory/v5/product/{product_id}", title: "Get a product"}
 
   # ---------------- api: TMF678 bills and charges ----------------
+  - {id: api.tmf667.document.list, area: api, stage: 5, method: GET, path: /tmf-api/document/v5/document, title: "List issued bill PDFs and snapshots"}
+  - {id: api.tmf667.document.get, area: api, stage: 5, method: GET, path: "/tmf-api/document/v5/document/{document_id}", title: "Resolve an issued bill document"}
   - {id: api.tmf678.billCycle.list, area: api, stage: 2, method: GET, path: /tmf-api/customerBillManagement/v5/billCycle, title: "List daily billing cycles"}
   - {id: api.tmf678.billCycle.get, area: api, stage: 2, method: GET, path: "/tmf-api/customerBillManagement/v5/billCycle/{cycle_id}", title: "Get a daily billing cycle"}
   - {id: api.tmf678.customerBill.list, area: api, stage: 2, method: GET, path: /tmf-api/customerBillManagement/v5/customerBill, title: "List customer bills"}
@@ -949,6 +951,8 @@ items:
 excluded:
   - {id: api.service.root, area: api, method: GET, path: /, reason: "template status root, not a product feature"}
   - {id: api.tmf678.customerBill.documentPdf, area: api, method: GET, path: "/tmf-api/customerBillManagement/v5/customerBill/{bill_id}/document.pdf", reason: "the binary PDF behind a bill's billDocument url (#202): the connector answers JSON, and get_customer_bill already carries the bill and its JSON document"}
+  - {id: mcp.tmf667.document.list, area: api, method: GET, path: /tmf-api/document/v5/document, reason: "issued bill document discovery for TMF clients; get_customer_bill already includes the snapshot and PDF link"}
+  - {id: mcp.tmf667.document.get, area: api, method: GET, path: "/tmf-api/document/v5/document/{document_id}", reason: "resolves a TMF678 billDocument href; get_customer_bill already includes the snapshot and PDF link"}
   - {id: api.internal.sim.batches, area: api, method: GET, path: /internal/v1/sim/batch, reason: "SIM stock batches are an operator UI view (186b); MCP reads the SIMs through TMF639 list_resources"}
   - {id: api.internal.sim.import, area: api, method: POST, path: /internal/v1/sim/batch, reason: "bulk SIM and CSV import is an operator UI action with up to 5000 rows, not a model tool"}
   - {id: api.internal.sim.generate, area: api, method: POST, path: /internal/v1/sim/esim-generate, reason: "eSIM profile generation is an operator UI action, not a model tool"}

@@ -1204,6 +1204,8 @@ The UI of the bill PDFs and email delivery (#202) and of postpaid dunning (#385)
 - **The PDF link comes from the bill detail:** `GET /internal/v1/customerBill/{id}` gains `pdf`
   (the billDocument url and size, or null), read with the same statement as the TMF678 list's
   size, so the dialog never builds a url the server may answer with 404 (a legacy bill).
+  [Issue #433](bills.md#issued-bill-documents-in-tmf667-433) also provides the PDF's
+  TMF667 href, which the dialog follows to read the attachment's download URL.
 - **Delivery is read from TMF681:** the message list takes `attachment.id` = `{bill id}-pdf`, the
   id the bill email's attachment already carries, mapped to `customer_bill_id`. The UI sends it
   with `billingAccount.id`, so the account index narrows the scan; no index or migration for one

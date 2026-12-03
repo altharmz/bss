@@ -79,5 +79,6 @@ def install(app: FastAPI) -> None:
     ):
         app.include_router(module.router)
     app.include_router(account.schema_router)
+    app.include_router(bill.document_router)
     for router in hub.ROUTERS:
         app.include_router(router)

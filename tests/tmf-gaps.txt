@@ -54,7 +54,3 @@ TMF638 POST /service read-only endpoint (405)
 # a specific deduction, whose timestamps belong to the action. See prepaid.md (P4c).
 TMF654 GET /bucket/{id} missing confirmationDate
 TMF654 GET /bucket/{id} missing requestedDate
-# billDocument: the JSON snapshot is embedded (content) and the PDF (#202) is referenced by
-# its url; neither has an href or a validity period.
-TMF678 GET /customerBill/{id} missing billDocument.href
-TMF678 GET /customerBill/{id} missing billDocument.validFor

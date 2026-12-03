@@ -35,6 +35,7 @@ Three checks, which prove different things:
 | `TMF683-Party_Interaction-v5.0.0.oas.yaml` | Party Interaction | 5.0.0 | [TMF683_PartyInteraction](https://github.com/tmforum-apis/TMF683_PartyInteraction/blob/500f0cc099188e89e50a062b1c38d1af25e171bb/TMF683-Party_Interaction-v5.0.0.oas.yaml) | `500f0cc099188e89e50a062b1c38d1af25e171bb` |
 | `TMF621-Trouble_Ticket-v5.0.1.oas.yaml` | Trouble Ticket | 5.0.1 ³ | [TMF621_TroubleTicket](https://github.com/tmforum-apis/TMF621_TroubleTicket/blob/cd24d2357e28501b4ab0def951150639443c0058/TMF621-Trouble_Ticket-v5.0.1.oas.yaml) | `cd24d2357e28501b4ab0def951150639443c0058` |
 | `TMF678-CustomerBill-v5.0.0.oas.yaml` | Customer Bill | 5.0.0 | [TMF678_CustomerBill](https://github.com/tmforum-apis/TMF678_CustomerBill/blob/6d1628e7ac15f077083216f9bccd469e9f1af74f/TMF678-CustomerBill-v5.0.0.oas.yaml) | `6d1628e7ac15f077083216f9bccd469e9f1af74f` |
+| `TMF667-Document_Management-v5.0.0.oas.yaml` | Document Management | 5.0.0 | [TMF667_Document](https://github.com/tmforum-apis/TMF667_Document/blob/28acc196bb488281b215cc9bb4752d90233d0719/TMF667-Document_Management-v5.0.0.oas.yaml) | `28acc196bb488281b215cc9bb4752d90233d0719` |
 | `TMF676-Payment-v4.0.0.swagger.json` | Payment | 4.0.0 ² | [TMF676_PaymentManagement](https://github.com/tmforum-apis/TMF676_PaymentManagement/blob/1de83fd2dc6d09e250c9d1ca7abf3b1b93688d9f/TMF676-Payment-v4.0.0.swagger.json) | `1de83fd2dc6d09e250c9d1ca7abf3b1b93688d9f` |
 | `TMF670-PaymentMethod-v4.0.0.swagger.json` | Payment Method | 4.0.0 | [TMF670_PaymentMethods](https://github.com/tmforum-apis/TMF670_PaymentMethods/blob/dc8dfeb39382736cb40e79704ee6ba25a588dc3b/TMF670-PaymentMethod-v4.0.0.swagger.json) | `dc8dfeb39382736cb40e79704ee6ba25a588dc3b` |
 | `TMF679-Product_Offering_Qualification-v5.0.0.oas.yaml` | Product Offering Qualification | 5.0.0 | [TMF679_ProductOfferingQualification](https://github.com/tmforum-apis/TMF679_ProductOfferingQualification/blob/8ab73abb50c5edd3a1ccdd0dc8cd16f0d33032af/TMF679-Product_Offering_Qualification-v5.0.0.oas.yaml) | `8ab73abb50c5edd3a1ccdd0dc8cd16f0d33032af` |
@@ -75,6 +76,7 @@ run `make spec-verify-upstream`.
 | `TMF621-Trouble_Ticket-v5.0.1.oas.yaml` | `645fe4149ab97ba08fd21ad598007727005674d4` |
 | `TMF666-Account_Management-v5.0.0.oas.yaml` | `082fb3d09777b8c894283f9c6649c5daa690660f` |
 | `TMF678-CustomerBill-v5.0.0.oas.yaml` | `9425d310fda1e739b21595d2b445b7bc6ca6d5cb` |
+| `TMF667-Document_Management-v5.0.0.oas.yaml` | `67ed0d52301f1a286df5eeb6d97b86c54252dbbf` |
 | `TMF676-Payment-v4.0.0.swagger.json` | `b3fcf10ad03954ddd2619df48bb6907ac96390f7` |
 | `TMF670-PaymentMethod-v4.0.0.swagger.json` | `02ac9876a575d7da56afa30ce31c58e0c952c5ae` |
 | `TMF679-Product_Offering_Qualification-v5.0.0.oas.yaml` | `06a09c7541e1b26cb6a19b1f63e7fa593364d963` |

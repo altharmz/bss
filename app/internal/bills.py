@@ -4,7 +4,7 @@ Everything TMF678 has, plus what it cannot carry: the charges on the bill, every
 that paid it (payments and credit notes, automatic or explicit), its state history, and
 the states an operator may set now (`allowedStates`, from the same rule PATCH applies) -
 so the UI never re-implements the hold/release rules (docs/archive/bill-lifecycle-design.md 6.5).
-`pdf` is the bill's PDF (url and size, the TMF678 billDocument entry) or null for a bill
+`pdf` carries the PDF's download URL, TMF667 metadata href and size, or null for a bill
 without one (issued before migration 0086, or a prepaid posting): the dialog's PDF link (#386).
 """
 
@@ -72,7 +72,7 @@ def bill_detail(bill_id: str, request: Request, tx: Tx, clock: ClockDep) -> TmfJ
             }
             for s in billing.bill_sources(conn, row["id"])
         ]
-        pdf_size = bill_documents.sizes(conn, [row["id"]]).get(row["id"])
+        pdf = bill_documents.metadata(conn, [row["id"]]).get(row["id"])
         history = [
             {
                 "fromState": h["from_state"],
@@ -105,7 +105,11 @@ def bill_detail(bill_id: str, request: Request, tx: Tx, clock: ClockDep) -> TmfJ
             "sources": sources,
             "history": history,
             "pdf": None
-            if pdf_size is None
-            else {"url": tmf_bill.pdf_href(row["id"]), "size": pdf_size},
+            if pdf is None
+            else {
+                "href": tmf_bill.document_href(f"{row['id']}-pdf"),
+                "url": tmf_bill.pdf_href(row["id"]),
+                "size": pdf["pdf_size"],
+            },
         }
     )

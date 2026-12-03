@@ -75,6 +75,8 @@ from app.internal.prepaid_commands import STATES
 EXCLUDED = {
     ("GET", "/"),
     ("GET", "/tmf-api/customerBillManagement/v5/customerBill/{bill_id}/document.pdf"),
+    ("GET", "/tmf-api/document/v5/document"),
+    ("GET", "/tmf-api/document/v5/document/{document_id}"),
     ("GET", "/internal/v1/sim/batch"),
     ("POST", "/internal/v1/sim/batch"),
     ("POST", "/internal/v1/sim/esim-generate"),

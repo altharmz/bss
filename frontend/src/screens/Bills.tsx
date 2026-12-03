@@ -12,6 +12,7 @@ import {
   type BillState,
 } from '../api/bss';
 import { explain } from '../api/client';
+import { loadBillPdf } from '../api/bills';
 import { loadBillDelivery, type Message } from '../api/messages';
 import { useResource, type ResourceWithRetry } from '../api/useResource';
 import { useSystemContext } from '../app/context';
@@ -197,7 +198,7 @@ const DELIVERY_STATE: Record<string, string> = {
   cancelled: 'cancelled',
 };
 
-/** The PDF link (#202's billDocument url, in a new tab) and whether the bill was emailed:
+/** The PDF link (resolved through TMF667) and whether the bill was emailed:
  * the newest email that carried its PDF, with its state from the message list (#386). */
 function BillDocument({ bill, timeZone }: { bill: BillDetail; timeZone: string }) {
   const delivery = useResource(`bill-delivery:${bill.id}`, (signal) =>
@@ -212,15 +213,7 @@ function BillDocument({ bill, timeZone }: { bill: BillDetail; timeZone: string }
           {bill.pdf === null ? (
             <span className="bss-secondary">No PDF (issued before bill documents)</span>
           ) : (
-            <a
-              className="bss-link"
-              data-ui="ui.bills.pdf"
-              href={bill.pdf.url}
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              PDF ({Math.max(1, Math.round(bill.pdf.size / 1024))} KB)
-            </a>
+            <BillPdfLink document={bill.pdf} />
           )}
         </span>
         <span data-ui="ui.bills.delivery" className="bss-secondary">
@@ -237,6 +230,32 @@ function BillDocument({ bill, timeZone }: { bill: BillDetail; timeZone: string }
         </span>
       </div>
     </section>
+  );
+}
+
+function BillPdfLink({ document }: { document: NonNullable<BillDetail['pdf']> }) {
+  const pdf = useResource(document.href, (signal) => loadBillPdf(document.href, signal));
+  if (pdf.status === 'loading') return <span className="bss-secondary">Loading PDF link…</span>;
+  if (pdf.status === 'error') {
+    return (
+      <>
+        <span className="bss-secondary">PDF unavailable ({explain(pdf.error)})</span>{' '}
+        <Button small onClick={pdf.retry}>
+          Retry PDF
+        </Button>
+      </>
+    );
+  }
+  return (
+    <a
+      className="bss-link"
+      data-ui="ui.bills.pdf"
+      href={pdf.data}
+      target="_blank"
+      rel="noopener noreferrer"
+    >
+      PDF ({Math.max(1, Math.round(document.size / 1024))} KB)
+    </a>
   );
 }
 
