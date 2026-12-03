@@ -781,6 +781,22 @@ self-hosted (`@fontsource`), no CDN at runtime. Every dependency needs a stated 
   - `web` has network: `make web-dev` (Vite on 0.0.0.0 inside, published on
     127.0.0.1:5173, proxying `/tmf-api` and `/internal` to `app`) and `make web-install`;
   - `web-offline` has `network_mode: none`: build, lint, test, types, fmt.
+- **A Panel insets its body; tables span it** (#597). `.bss-panel` pads its content inline
+  by `--panel-inset` (`--space-lg`, the header's 16 px, as the handoff's Panel), so
+  key-value rows, text, notes, filters and forms never sit on the border. Table pieces
+  (`.bss-row`, `.bss-table-footer`, `.bss-state`) and the `.bss-write-actions` band pull
+  back out by the same amount: they carry their own 24 px padding and span the panel, as
+  the header's rule does. A borderless section panel (Overview's Active products, the
+  Billing runs tables) sets `--panel-inset: 0`. `.bss-panel-body` stacks text and
+  key-value blocks with vertical padding (the System panel no longer borrows
+  `.bss-modal-body`). `KeyValue` labels keep `--space-md` from their values (padding on
+  `dt`, so each row's rule stays whole), and a KeyValue right under the panel header or at
+  its bottom drops the doubled rule. Before, Panel had no body padding at all and each
+  screen inset its content ad hoc or not at all. A last table column must fit its widest
+  content plus 12 + 24 px of cell padding, or it overruns the right inset. The e2e
+  `panel-inset.spec.ts` measures every text run and control in a bordered panel on the
+  product, card tabs and list/settings screens at 1280 and 1600 px: nothing within 12 px
+  of the left or right border.
 - **Retry re-runs the read, never reloads the page** (#486). The session gate's Retry after
   a failed session check (anything but 401) asks `/internal/v1/session` again in place, as
   `useResource`'s Retry and the self-care entry point do; before, it reloaded the whole page,

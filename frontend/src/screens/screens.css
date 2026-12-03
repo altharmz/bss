@@ -891,6 +891,7 @@
   margin-left: auto;
 }
 .run-tables .bss-panel {
+  --panel-inset: 0;
   border: 0;
   border-radius: 0;
   background: transparent;
@@ -1279,13 +1280,6 @@
   padding-block: 20px;
 }
 
-.prepaid-account-total {
-  padding: var(--space-md);
-}
-.prepaid-account-total .bss-key-value {
-  column-gap: var(--space-md);
-}
-
 .subscriber-overview {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 320px;
@@ -1471,6 +1465,7 @@
 }
 
 .subscriber-overview-main > .bss-panel {
+  --panel-inset: 0;
   border: 0;
   border-radius: 0;
 }

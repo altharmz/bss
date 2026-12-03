@@ -221,7 +221,10 @@ describe('product page', () => {
     const imsi = await within(resources).findByRole('link', { name: '250019876543210' });
     expect(imsi.getAttribute('href')).toBe('/numbers?value=250019876543210&kind=imsi');
     expect(within(resources).getByText('8970199123456789012')).toBeTruthy();
-    expect(within(resources).getByText(/^Resource 30000000/)).toBeTruthy();
+    // each resource is a label/value row: an unresolved one shows its type and short id
+    expect(within(resources).getByText('SIM (ICCID)')).toBeTruthy();
+    expect(within(resources).getByText('Resource')).toBeTruthy();
+    expect(within(resources).getByText(/^30000000/)).toBeTruthy();
   });
 
   it('shows the network commands of a product, without a Retry for a confirmed one', async () => {

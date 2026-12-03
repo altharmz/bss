@@ -114,7 +114,7 @@ const TX_COLUMNS: Column[] = [
   { key: 'date', label: 'Date', width: '108px', mono: true },
   { key: 'type', label: 'Type', width: '1fr' },
   { key: 'amount', label: 'Amount', width: '116px', align: 'right', mono: true },
-  { key: 'after', label: 'Balance after', width: '116px', align: 'right', mono: true },
+  { key: 'after', label: 'Balance after', width: '140px', align: 'right', mono: true },
 ];
 
 const KPI_SKELETON: Column[] = ['1.3fr', '.7fr', '1fr', '1fr', '1fr'].map((width, i) => ({
