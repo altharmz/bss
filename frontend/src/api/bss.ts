@@ -1373,8 +1373,8 @@ export interface NewPrice {
   /** A percentage discount (priceType discount, docs/decisions/catalog.md "Percentage
    * discounts"): the canonical percentage ("10.00") and the recurring price it relies on. */
   percentage?: { value: string; relyOn: string };
-  /** the business date: a percentage discount valid from it starts now (no validFor) */
-  today?: string;
+  /** The current business date. A price valid from today starts at creation. */
+  today: string;
 }
 
 /** "10", "12.5", "12.25": a percentage without trailing zeros. */
@@ -1395,34 +1395,44 @@ export async function addPrice(form: NewPrice, timeZone: string): Promise<void> 
           ? 'oneTime'
           : `${USAGE_UNIT_KIND[usage.units]} usage`;
   const zone = usage !== undefined && form.zone !== undefined && form.zone !== 'domestic';
+  const body = {
+    '@type': 'ProductOfferingPrice',
+    name: `${form.offeringName} ${zone ? `${form.zone} ` : ''}${suffix}`,
+    lifecycleStatus: 'Active',
+    priceType: form.priceType,
+    ...(form.priceType === 'recurring' ? { recurringChargePeriodType: 'monthly' } : {}),
+    ...(usage === undefined ? {} : { unitOfMeasure: usage }),
+    ...(zone ? { prodSpecCharValueUse: [zoneUse(form.zone as UsageZone)] } : {}),
+    ...(tier === undefined
+      ? {}
+      : {
+          recurringChargePeriodType: tier.periodType,
+          unitOfMeasure: { amount: tier.lines, units: 'lines' },
+        }),
+    price: { unit: form.currency, value: AMOUNT },
+  };
+  const offeringPath = `${PATHS.offerings}/${form.offeringId}`;
+  const refs = form.existingPriceIds.map((id) => ({ id, '@type': 'ProductOfferingPriceRef' }));
+  if (form.validFrom === form.today) {
+    // Create and attach at the same instant, when the price takes effect.
+    await patchJson(
+      offeringPath,
+      jsonWithAmount({ productOfferingPrice: [...refs, body] }, form.amount),
+    );
+    return;
+  }
   const price = await postJson<PriceBody>(
     PATHS.prices,
     jsonWithAmount(
-      {
-        '@type': 'ProductOfferingPrice',
-        name: `${form.offeringName} ${zone ? `${form.zone} ` : ''}${suffix}`,
-        lifecycleStatus: 'Active',
-        priceType: form.priceType,
-        ...(form.priceType === 'recurring' ? { recurringChargePeriodType: 'monthly' } : {}),
-        ...(usage === undefined ? {} : { unitOfMeasure: usage }),
-        ...(zone ? { prodSpecCharValueUse: [zoneUse(form.zone as UsageZone)] } : {}),
-        ...(tier === undefined
-          ? {}
-          : {
-              recurringChargePeriodType: tier.periodType,
-              unitOfMeasure: { amount: tier.lines, units: 'lines' },
-            }),
-        price: { unit: form.currency, value: AMOUNT },
-        validFor: { startDateTime: midnightOf(form.validFrom, timeZone) },
-      },
+      { ...body, validFor: { startDateTime: midnightOf(form.validFrom, timeZone) } },
       form.amount,
     ),
   );
-  await patchJson(`${PATHS.offerings}/${form.offeringId}`, {
-    productOfferingPrice: [...form.existingPriceIds, need(price.id, 'price id')].map((id) => ({
-      id,
-      '@type': 'ProductOfferingPriceRef',
-    })),
+  await patchJson(offeringPath, {
+    productOfferingPrice: [
+      ...refs,
+      { id: need(price.id, 'price id'), '@type': 'ProductOfferingPriceRef' },
+    ],
   });
 }
 

@@ -205,11 +205,10 @@ describe('catalog writes with a date or a refusal', () => {
   it('keeps the add price dialog open on Escape while the price is being sent', async () => {
     let answer: (response: Response) => void = () => {};
     backend({
-      [`POST ${CAT}/productOfferingPrice`]: () =>
+      [`PATCH ${CAT}/productOffering/${ids(1)}`]: () =>
         new Promise<Response>((resolve) => {
           answer = resolve;
         }),
-      [`PATCH ${CAT}/productOffering/${ids(1)}`]: () => json({ id: ids(1) }),
     });
     const detail = await details('Mobile L');
     fireEvent.click(await within(detail).findByRole('button', { name: 'Add price…' }));
@@ -224,7 +223,7 @@ describe('catalog writes with a date or a refusal', () => {
     escape();
     expect(screen.getByRole('dialog', { name: 'Add price · Mobile L' })).toBe(dialog);
     expect(screen.getByRole('dialog', { name: 'Mobile L' })).toBe(detail);
-    answer(json({ id: 'new-price' }, { status: 201 }));
+    answer(json({ id: ids(1) }));
     expect(await screen.findByRole('status')).toHaveProperty(
       'textContent',
       'Price added to Mobile L',
