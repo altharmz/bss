@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
-"""Generate the reference docs: docs/api/ (one page per API) and docs/db/ (one page per
-table plus a README with the ER diagrams).
+"""Generate the API reference, TMF conformance statement, and database reference.
 
 Input: .docs/collected.json, written by `python -m tests.docs_collect` in the app container
 (see the Makefile's `docs` target): app.openapi(), the list filters the handlers accept,
@@ -30,6 +29,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 COLLECTED = ROOT / ".docs" / "collected.json"
 NOTES = ROOT / "scripts" / "docs" / "api-notes"
+CONFORMANCE = ROOT / "docs" / "tmf-conformance.md"
 API_OUT = ROOT / "docs" / "api"
 DB_OUT = ROOT / "docs" / "db"
 
@@ -677,8 +677,47 @@ def render_api_index(pages: dict[str, list[dict]], data: dict) -> str:
     lines.append(f"\n{total} operations in total.\n")
     notes = NOTES / "README.md"
     if notes.exists():
-        lines.append(notes.read_text().strip() + "\n")
+        conventions = notes.read_text().strip()
+        check_conventions(conventions, pages)
+        lines.append(conventions + "\n")
     return "\n".join(lines).rstrip() + "\n"
+
+
+def check_conventions(conventions: str, pages: dict[str, list[dict]]) -> None:
+    """Catch blanket 'no resource' claims in the convention table's Rule column."""
+    served = {
+        op["spec_op"]["path"].split("/")[1].casefold()
+        for api in APIS
+        if api.page.startswith("tmf")
+        for op in pages.get(api.page, [])
+        if op["spec_op"]
+    }
+    for line in conventions.splitlines():
+        if line.startswith("|"):
+            rule = line.split("|", 2)[1]
+            for name in re.findall(r"\bno\s+`?/?([a-z][\w-]*)\b", rule, re.IGNORECASE):
+                if name.casefold() in served:
+                    raise Failure(f"API conventions claim 'no {name}', but a TMF router serves it")
+
+
+def render_conformance(pages: dict[str, list[dict]], data: dict) -> str:
+    specs = {spec["key"]: spec for spec in data["specs"]}
+    table = [
+        "| API | Vendored version | Served | Declared | Subscriber callbacks |",
+        "|---|---|---:|---:|---:|",
+    ]
+    for api in sorted(APIS, key=lambda api: api.page):
+        if api.page.startswith("tmf"):
+            spec = specs[api.spec]
+            declared = spec["operations"]
+            callbacks = sum(op["path"].startswith("/listener/") for op in declared)
+            served = sum(op["spec_op"] is not None for op in pages.get(api.page, []))
+            table.append(
+                f"| [{api.title}](api/{api.page}.md) | {spec['version']} | {served}"
+                f" | {len(declared)} | {callbacks} |"
+            )
+    template = (NOTES.parent / "tmf-conformance.md").read_text()
+    return HEADER + "\n" + template.replace("<!-- API coverage table -->", "\n".join(table))
 
 
 # --- DB ---
@@ -931,6 +970,7 @@ def build(data: dict) -> dict[Path, str]:
     for api in APIS:
         out[API_OUT / f"{api.page}.md"] = render_api_page(api, pages.get(api.page, []), data)
     out[API_OUT / "README.md"] = render_api_index(pages, data)
+    out[CONFORMANCE] = render_conformance(pages, data)
     for name, table in tables.items():
         out[DB_OUT / f"{name}.md"] = render_table(name, table, tables)
     out[DB_OUT / "README.md"] = render_db_index(tables, data["db"]["enums"], data["db"]["head"])
@@ -954,7 +994,7 @@ def main(argv: list[str]) -> int:
         directory.mkdir(parents=True)
     for path, text in sorted(out.items()):
         path.write_text(text)
-    print(f"docs: wrote {len(out)} files to docs/api/ and docs/db/", file=sys.stderr)
+    print(f"docs: wrote {len(out)} API, conformance and database reference files", file=sys.stderr)
     return 0
 
 
