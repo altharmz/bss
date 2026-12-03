@@ -17,6 +17,7 @@ import json
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 from typing import Any, Literal
+from uuid import UUID
 
 import psycopg
 from fastapi import APIRouter, Request, Response
@@ -60,6 +61,18 @@ from app.repository._sql import IS_NULL, NOT_NULL, Row, rows_by_id, select_page
 
 BASE = "/tmf-api/customerBillManagement/v5"
 router = APIRouter(prefix=BASE)
+DOCUMENT_BASE = "/tmf-api/document/v5"
+document_router = APIRouter(prefix=DOCUMENT_BASE)
+DOCUMENT_TYPES = {"pdf": "billPdf", "snapshot": "billSnapshot"}
+DOCUMENT_ATTRIBUTES = (
+    "name",
+    "description",
+    "documentType",
+    "status",
+    "validFor",
+    "attachment",
+    "relatedEntity",
+)
 
 # TMF676 lives in app/api/payment.py, which imports this module for its paymentItem.
 PAYMENT_BASE = "/tmf-api/payment/v4"
@@ -150,9 +163,9 @@ def bill_bodies(conn: psycopg.Connection, rows: list[Row]) -> list[dict[str, Any
     ids = [row["id"] for row in rows]
     allocated, payments = billing.bill_allocations_by_bill(conn, ids)
     taxes = billing.bill_taxes_by_bill(conn, ids)
-    # page_bills reads the PDF size with the bill; other rows look it up
-    pdf_sizes = {row["id"]: row["pdf_size"] for row in rows if "pdf_size" in row}
-    pdf_sizes |= bill_documents.sizes(conn, [i for i in ids if i not in pdf_sizes])
+    # page_bills reads PDF metadata with the bill; other rows look it up in one batch
+    pdfs = {row["id"]: row for row in rows if "pdf_size" in row}
+    pdfs |= bill_documents.metadata(conn, [i for i in ids if i not in pdfs])
     return [
         _bill_body(
             row,
@@ -163,7 +176,7 @@ def bill_bodies(conn: psycopg.Connection, rows: list[Row]) -> list[dict[str, Any
             allocated[row["id"]],
             taxes[row["id"]],
             payments[row["id"]],
-            pdf_sizes.get(row["id"]),
+            pdfs.get(row["id"]),
         )
         for row in rows
     ]
@@ -178,7 +191,7 @@ def _bill_body(
     allocated: Decimal,
     taxes: tuple[Decimal, list[Row]],
     payments: list[Row],
-    pdf_size: int | None = None,
+    pdf: Row | None,
 ) -> dict[str, Any]:
     currency = row["currency"]
     net, tax_lines = taxes
@@ -214,8 +227,7 @@ def _bill_body(
         ],
         "category": row["category"],
         "runType": row["run_type"],
-        "billDocument": ([_document_body(row)] if row["bill_document"] else [])
-        + ([] if pdf_size is None else [_pdf_body(row, pdf_size)]),
+        "billDocument": _bill_attachments(row, pdf),
         "state": row["state"],
         "billingAccount": account_ref(account),
         **({} if financial is None else {"financialAccount": financial_ref(financial)}),
@@ -230,20 +242,20 @@ def _bill_body(
     }
 
 
-def _document_body(row: Row) -> dict[str, Any]:
-    """The bill's JSON snapshot, embedded (`content`): it has no address of its own (no
-    href or url) and no validity period."""
+def _snapshot_attachment(row: Row) -> dict[str, Any]:
     raw = base64.b64decode(row["bill_document"])
-    fmt = json.loads(raw).get("format", {}).get("name", "JSON detailed")
+    snapshot = json.loads(raw)
+    fmt = snapshot.get("format", {}).get("name", "JSON detailed")
     return {
         "@type": "Attachment",
-        "id": str(row["id"]),
+        "id": f"{row['id']}-snapshot",
         "name": f"{bill_no(row['id'])}.json",
         "description": f"Bill {bill_no(row['id'])}, {fmt}",
         "attachmentType": "bill",
         "mimeType": "application/json",
         "content": row["bill_document"],
         "size": {"amount": len(raw), "units": "bytes"},
+        "validFor": {"startDateTime": utc(datetime.fromisoformat(snapshot["issuedAt"]))},
     }
 
 
@@ -251,19 +263,112 @@ def pdf_href(bill_id: Any) -> str:
     return f"{bill_href(bill_id)}/document.pdf"
 
 
-def _pdf_body(row: Row, size: int) -> dict[str, Any]:
-    """The bill's PDF, by reference: TMF678's AttachmentRefOrValue `url`, served by
-    `GET .../customerBill/{id}/document.pdf`."""
+def _pdf_attachment(bill_id: UUID, pdf: Row) -> dict[str, Any]:
     return {
         "@type": "Attachment",
-        "id": f"{row['id']}-pdf",
-        "name": f"{bill_no(row['id'])}.pdf",
-        "description": f"Bill {bill_no(row['id'])}, PDF",
+        "id": f"{bill_id}-pdf",
+        "name": f"{bill_no(bill_id)}.pdf",
+        "description": f"Bill {bill_no(bill_id)}, PDF",
         "attachmentType": "bill",
         "mimeType": "application/pdf",
-        "url": pdf_href(row["id"]),
-        "size": {"amount": size, "units": "bytes"},
+        "url": pdf_href(bill_id),
+        "size": {"amount": pdf["pdf_size"], "units": "bytes"},
+        "validFor": {"startDateTime": utc(pdf["pdf_rendered_at"])},
     }
+
+
+def document_href(document_id: str) -> str:
+    return f"{DOCUMENT_BASE}/document/{document_id}"
+
+
+def _bill_attachments(row: Row, pdf: Row | None) -> list[dict[str, Any]]:
+    attachments = []
+    if row["bill_document"]:
+        attachments.append(_snapshot_attachment(row))
+    if pdf is not None and pdf["pdf_size"] is not None:
+        attachments.append(_pdf_attachment(row["id"], pdf))
+    return [attachment | {"href": document_href(attachment["id"])} for attachment in attachments]
+
+
+def _document_key(document_id: str) -> tuple[UUID, str] | None:
+    bill_id, _, suffix = document_id.rpartition("-")
+    kind = DOCUMENT_TYPES.get(suffix)
+    if kind is None:
+        return None
+    try:
+        uid = UUID(bill_id)
+    except ValueError:
+        return None
+    return (uid, kind) if str(uid) == bill_id else None
+
+
+def _document_body(row: Row) -> dict[str, Any]:
+    bill_id = row["id"]
+    attachment = (
+        _pdf_attachment(bill_id, row) if row["kind"] == "billPdf" else _snapshot_attachment(row)
+    )
+    return {
+        "@type": "Document",
+        "id": attachment["id"],
+        "href": document_href(attachment["id"]),
+        "name": attachment["name"],
+        "description": attachment["description"],
+        "documentType": row["kind"],
+        "status": "published",
+        "validFor": attachment["validFor"],
+        "relatedEntity": {
+            "@type": "RelatedEntity",
+            "role": "bill",
+            "entity": ref("CustomerBill", bill_href(bill_id), bill_id, ref_type="EntityRef"),
+        },
+        "attachment": [attachment],
+    }
+
+
+@document_router.get("/document")
+def list_bill_documents(request: Request, tx: Tx) -> TmfJSONResponse:
+    """List the immutable documents of issued bills (PDFs and JSON snapshots)."""
+    query = listing.parse_list_query(
+        request,
+        filters={
+            "id": ("document_id", listing.as_str),
+            "documentType": ("kind", listing.as_str),
+            "relatedEntity.id": ("bill_id", listing.as_uuid),
+            "relatedEntity.entity.id": ("bill_id", listing.as_uuid),
+        },
+        attributes=DOCUMENT_ATTRIBUTES,
+    )
+    bill_id = query.where.get("bill_id")
+    kind = query.where.get("kind")
+    if "document_id" in query.where:
+        key = _document_key(query.where["document_id"])
+        if key is None:
+            return listing.list_response([], False, query)
+        document_bill, document_kind = key
+        if bill_id not in (None, document_bill) or kind not in (None, document_kind):
+            return listing.list_response([], False, query)
+        bill_id, kind = key
+    with tx() as conn:
+        rows = bill_documents.page(
+            conn, bill_id=bill_id, kind=kind, offset=query.offset, limit=query.limit
+        )
+    rows, more = listing.split_page(rows, query.limit)
+    return listing.list_response([_document_body(row) for row in rows], more, query)
+
+
+@document_router.get("/document/{document_id}")
+def get_bill_document(document_id: str, request: Request, tx: Tx) -> TmfJSONResponse:
+    """Read an issued bill document, including its inline snapshot or PDF URL."""
+    fields = listing.retrieve_fields(request, DOCUMENT_ATTRIBUTES)
+    key = _document_key(document_id)
+    if key is None:
+        raise not_found("document", document_id)
+    bill_id, kind = key
+    with tx() as conn:
+        rows = bill_documents.page(conn, bill_id=bill_id, kind=kind, offset=0, limit=1)
+    if not rows:
+        raise not_found("document", document_id)
+    return TmfJSONResponse(listing.select_fields(_document_body(rows[0]), fields))
 
 
 def rate_body(conn: psycopg.Connection, row: Row) -> dict[str, Any]:

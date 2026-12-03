@@ -1,5 +1,6 @@
 import { getAll, getJson, getPage } from './client';
 import { BILLS } from './bss';
+import type { components as Documents } from './generated/tmf667';
 
 // Global bills, bill cycles and rates (docs/ui.md): TMF678 reads
 // only. The bill list filters on the server by state and billingAccount.id; the billing date
@@ -103,4 +104,15 @@ export async function loadProductRates(productId: string, signal?: AbortSignal) 
 
 export function loadRate(id: string, signal?: AbortSignal) {
   return getJson<Record<string, unknown>>(`${RATES}/${id}`, signal);
+}
+
+export async function loadBillPdf(href: string, signal: AbortSignal): Promise<string> {
+  // parity: GET /tmf-api/document/v5/document/{document_id}
+  const document = await getJson<Documents['schemas']['Document_RES']>(href, signal);
+  for (const attachment of document.attachment ?? []) {
+    if ('mimeType' in attachment && attachment.mimeType === 'application/pdf' && attachment.url) {
+      return attachment.url;
+    }
+  }
+  throw new Error('The bill document has no PDF download URL.');
 }

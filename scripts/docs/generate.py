@@ -103,6 +103,7 @@ APIS = (
         "TMF678",
         "v5",
     ),
+    Api("tmf667-document", "TMF667 Document Management", "/tmf-api/document/v5", "TMF667", "v5"),
     Api("internal", "Internal API (admin UI)", "/internal/v1", "INTERNAL", "v1"),
     Api(
         "tmf638-service-inventory",
@@ -214,6 +215,7 @@ HANDLERS = {
     "/tmf-api/payment/v4": "app/api/payment.py",
     "/tmf-api/paymentMethod/v4": "app/api/payment_method.py",
     "/tmf-api/customerBillManagement/v5": "app/api/bill.py",
+    "/tmf-api/document/v5": "app/api/bill.py",
     "/internal/v1/billingAccount": "app/internal/accounts.py",
     "/internal/v1/productOffering": "app/internal/catalog.py",
     "/internal/v1/billingRun": "app/internal/billing_runs.py",

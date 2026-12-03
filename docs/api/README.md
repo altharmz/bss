@@ -15,6 +15,7 @@ One page per API, generated from `app.openapi()` (what the app really serves) an
 | [TMF676 Payment Management](tmf676-payment.md) | v4 | `/tmf-api/payment/v4` | 8 | [`spec/TMF676-Payment-v4.0.0.swagger.json`](../../spec/TMF676-Payment-v4.0.0.swagger.json) |
 | [TMF670 Payment Method Management](tmf670-payment-method.md) | v4 | `/tmf-api/paymentMethod/v4` | 7 | [`spec/TMF670-PaymentMethod-v4.0.0.swagger.json`](../../spec/TMF670-PaymentMethod-v4.0.0.swagger.json) |
 | [TMF678 Customer Bill Management](tmf678-customer-bill.md) | v5 | `/tmf-api/customerBillManagement/v5` | 13 | [`spec/TMF678-CustomerBill-v5.0.0.oas.yaml`](../../spec/TMF678-CustomerBill-v5.0.0.oas.yaml) |
+| [TMF667 Document Management](tmf667-document.md) | v5 | `/tmf-api/document/v5` | 2 | [`spec/TMF667-Document_Management-v5.0.0.oas.yaml`](../../spec/TMF667-Document_Management-v5.0.0.oas.yaml) |
 | [Internal API (admin UI)](internal.md) | v1 | `/internal/v1` | 78 | [`spec/internal/bss-internal.oas.yaml`](../../spec/internal/bss-internal.oas.yaml) |
 | [TMF638 Service Inventory](tmf638-service-inventory.md) | v5 | `/tmf-api/serviceInventory/v5` | 2 | [`spec/TMF638-Service_Inventory_Management-v5.0.0.oas.yaml`](../../spec/TMF638-Service_Inventory_Management-v5.0.0.oas.yaml) |
 | [TMF639 Resource Inventory](tmf639-resource-inventory.md) | v5 | `/tmf-api/resourceInventory/v5` | 8 | [`spec/TMF639-Resource_Inventory_Management-v5.0.0.oas.yaml`](../../spec/TMF639-Resource_Inventory_Management-v5.0.0.oas.yaml) |
@@ -28,7 +29,7 @@ One page per API, generated from `app.openapi()` (what the app really serves) an
 | [BSS API extensions](bss-extensions.md) | v1 | `/tmf-api/bss/v1` | 6 | [`spec/extensions/bss-extensions.oas.yaml`](../../spec/extensions/bss-extensions.oas.yaml) |
 | [Service endpoints](service.md) | - | - | 3 | - |
 
-303 operations in total.
+305 operations in total.
 
 ## Conventions
 

@@ -153,14 +153,45 @@ def pdf(conn: psycopg.Connection, bill_id: UUID) -> bytes | None:
     return None if row is None else bytes(row["pdf"])
 
 
-def sizes(conn: psycopg.Connection, bill_ids: list[UUID]) -> dict[UUID, int]:
-    """The PDF size in bytes of each bill that has one (a page of bills, one statement)."""
+def metadata(conn: psycopg.Connection, bill_ids: list[UUID]) -> dict[UUID, Row]:
+    """Read PDF sizes and render times without loading the PDF content."""
     if not bill_ids:
         return {}
     rows: list[Row] = fetch_all(
         conn,
-        "SELECT customer_bill_id, octet_length(pdf) AS size FROM customer_bill_document"
+        "SELECT customer_bill_id, octet_length(pdf) AS pdf_size, rendered_at AS pdf_rendered_at"
+        " FROM customer_bill_document"
         " WHERE customer_bill_id = ANY(%s)",
         (list(bill_ids),),
     )
-    return {row["customer_bill_id"]: row["size"] for row in rows}
+    return {row["customer_bill_id"]: row for row in rows}
+
+
+def page(
+    conn: psycopg.Connection,
+    *,
+    bill_id: UUID | None,
+    kind: str | None,
+    offset: int,
+    limit: int,
+) -> list[Row]:
+    """Page the documents themselves so each PDF and snapshot occupies its own slot."""
+    return fetch_all(
+        conn,
+        """
+        SELECT b.id, 'billSnapshot' AS kind, b.bill_document,
+               NULL::integer AS pdf_size, NULL::timestamptz AS pdf_rendered_at
+        FROM customer_bill b
+        WHERE b.bill_document IS NOT NULL
+          AND (%(bill_id)s::uuid IS NULL OR b.id = %(bill_id)s)
+          AND (%(kind)s::text IS NULL OR %(kind)s = 'billSnapshot')
+        UNION ALL
+        SELECT d.customer_bill_id, 'billPdf', NULL, octet_length(d.pdf), d.rendered_at
+        FROM customer_bill_document d
+        WHERE (%(bill_id)s::uuid IS NULL OR d.customer_bill_id = %(bill_id)s)
+          AND (%(kind)s::text IS NULL OR %(kind)s = 'billPdf')
+        ORDER BY id, kind
+        LIMIT %(limit)s OFFSET %(offset)s
+        """,
+        {"bill_id": bill_id, "kind": kind, "offset": offset, "limit": limit + 1},
+    )
