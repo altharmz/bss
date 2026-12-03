@@ -98,6 +98,34 @@ def test_number_crud_and_immutable_identity(api):
     assert api.delete(created["href"]).status_code == 404
 
 
+def test_post_base_type_resource_creates_a_logical_resource(api):
+    """#602: `Resource` is mapped by the Resource_FVO discriminator, the first type a
+    generic client sends."""
+    response = api.post(URL, {"@type": "Resource", "name": "Base", "value": "12025550161"})
+    assert response.status_code == 201, response.text
+    assert response.json()["@type"] == "LogicalResource"
+    assert api.get(response.json()["href"]).json() == response.json()
+
+
+@pytest.mark.parametrize(
+    "resource_type", ["PhysicalResource", "SoftwareResource", "ResourceFunction"]
+)
+def test_post_other_subtypes_are_refused_with_a_create_message(api, resource_type):
+    response = api.post(URL, {"@type": resource_type, "name": "Elsewhere"})
+    assert response.status_code == 422, response.text
+    assert response.json()["message"] == (
+        "@type: only LogicalResource can be created here "
+        "(a PhysicalResource SIM comes from stock import)"
+    )
+    assert api.get(URL + "?name=Elsewhere").json() == []
+
+
+@pytest.mark.parametrize("resource_type", ["Foreign", None])
+def test_post_foreign_or_null_type_stays_a_400(api, resource_type):
+    response = api.post(URL, {"@type": resource_type, "name": "Foreign"})
+    assert response.status_code == 400, response.text
+
+
 @pytest.mark.parametrize("kind", ["msisdn", "imsi"])
 def test_builtin_specification_resolves_and_accepts_matching_reference(api, kind):
     href = f"/internal/v1/resourceSpecification/{kind}"

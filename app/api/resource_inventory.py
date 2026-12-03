@@ -304,10 +304,27 @@ def get_resource(resource_id: str, request: Request, tx: Tx, clock: ClockDep) ->
         )
 
 
+# The Resource_FVO discriminator's other subtypes: well-formed, but not created here.
+NOT_CREATED_HERE = ("PhysicalResource", "SoftwareResource", "ResourceFunction")
+
+
+def create_type(body):
+    """POST creates a LogicalResource. The base type `Resource` names one too (#602); the
+    spec's other subtypes are a 422, a foreign or null @type the usual 400."""
+    if body.get("@type") == "Resource":
+        body["@type"] = "LogicalResource"
+    elif body.get("@type") in NOT_CREATED_HERE:
+        raise unprocessable(
+            "@type: only LogicalResource can be created here "
+            "(a PhysicalResource SIM comes from stock import)"
+        )
+    check_type(body, "LogicalResource")
+
+
 @router.post("/resource")
 def create_resource(body: JsonBody, request: Request, tx: Tx, clock: ClockDep) -> TmfJSONResponse:
     fields = listing.retrieve_fields(request, ATTRIBUTES)
-    check_type(body, "LogicalResource")
+    create_type(body)
     uid = take_id(body)
     server, problems = server_values(body)
     data, documents = parse_documented(
