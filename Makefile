@@ -526,18 +526,18 @@ progress: ## [docs] Write .progress/PROGRESS.md + status.json (scope.yaml vs the
 	$(LOCKED) ./scripts/task-compose run --rm --no-deps -T web-offline sh -c '$(WEB_DEPS) && npm run types >&2 && UI_TESTED_OUT=/tmp/ui-tested.json npx vitest run >&2 && cat /tmp/ui-tested.json' > .progress/ui-tested.json
 	@python3 scripts/progress/generate.py; result=$$?; echo "Progress report: .progress/PROGRESS.md (.progress/status.json)"; exit $$result
 
-docs: ## [docs] Regenerate docs/api/ and docs/db/ (app.openapi() vs spec/, pg_catalog at migration head)
+docs: ## [docs] Regenerate the API, TMF conformance and database references
 	@mkdir -p .docs
 	./scripts/task-compose run --rm -T app python -m tests.docs_collect > .docs/collected.json
 	python3 scripts/docs/generate.py
 
-docs-check: docs ## [docs] Fail if the committed docs/api/ or docs/db/ differ from a fresh `make docs`
-	@if ! git diff --quiet -- docs/api docs/db || [ -n "$$(git ls-files --others --exclude-standard -- docs/api docs/db)" ]; then \
-		git status --short -- docs/api docs/db; \
-		echo "docs-check: docs/api or docs/db is out of date - commit the output of make docs" >&2; \
+docs-check: docs ## [docs] Fail if the committed references differ from a fresh `make docs`
+	@if ! git diff --quiet -- docs/api docs/db docs/tmf-conformance.md || [ -n "$$(git ls-files --others --exclude-standard -- docs/api docs/db docs/tmf-conformance.md)" ]; then \
+		git status --short -- docs/api docs/db docs/tmf-conformance.md; \
+		echo "docs-check: generated references are out of date - commit the output of make docs" >&2; \
 		exit 1; \
 	fi
-	@echo "docs-check: docs/api and docs/db match the code"
+	@echo "docs-check: generated references match the code"
 
 docs-links: ## [docs] Check Markdown links, anchors and the make targets and scripts the agent docs name (no Docker)
 	python3 -B scripts/docs_links.py

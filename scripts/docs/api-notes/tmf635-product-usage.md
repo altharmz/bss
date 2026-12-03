@@ -1,8 +1,9 @@
 ## Behaviour and deviations
 
 - A `productUsage` is one usage record the network reported for a line (docs/decisions/usage.md).
-  `usageType` and `usageSpecification.id` are `data`, `voice` or `sms` (no TMF767 catalog of
-  usage specifications). `usageCharacteristic[]` carries `quantity` (data in bytes, voice in
+  `usageType` and `usageSpecification.id` are the BSS kinds `data`, `voice` or `sms`.
+  The usage decision records why the BSS leaves TMF767 outside the vendored set.
+  `usageCharacteristic[]` carries `quantity` (data in bytes, voice in
   seconds, sms in messages), `unit`, `eventTime`, `roaming`, `throttled`, the `msisdn`/`imsi`
   that were reported and, for a rejected record, `rejectionReason`. `externalIdentifier[]` holds
   the network's record id (`owner` network, type `networkRecordId`): each id is stored once.

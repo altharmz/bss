@@ -12,8 +12,11 @@ Implemented: `GET /productUsage`, `GET /productUsage/{id}`, `POST /productUsage`
 by `externalIdentifier`; a replay answers the stored usage again with 201, because the spec
 declares no 200). Not implemented, by decision: PATCH and DELETE (405: a usage is a fact the
 network reported), `exportJob` and `/hub` (the spec's only events are the export job's;
-ProductUsage has none), TMF767 usage specifications (`usageSpecification.id` is a fixed kind:
-`data`, `voice`, `sms`). `serviceUsage`, `relatedParty`, `usageProductPrice` are 422 on POST.
+ProductUsage has none). `usageSpecification.id` uses the BSS kinds `data`, `voice`, and `sms`.
+The [TM Forum Open API directory](https://www.tmforum.org/open-digital-architecture/open-apis?type=map)
+lists TMF767 Product Usage Catalog Management v5. It is outside the vendored set covered
+by the [BSS TMF policy](tmf-api.md#following-tmf-2026-10-17).
+`serviceUsage`, `relatedParty`, `usageProductPrice` are 422 on POST.
 Status: `notRated` (matched), `rated` (a pay-as-you-go line's, below) or `rejected` (`noLine`). Tests validate against
 the vendored schemas (`tests/apiclient.py` `NO_HUB`).
 

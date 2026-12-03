@@ -33,10 +33,10 @@ demo-sized but rule-complete: every money rule is enforced in code and proven by
 
 The vendored specs in `spec/` are the contract: every response in the test suite is
 validated against them. Every operation the app serves is cross-checked against its
-vendored spec when `make docs` generates [docs/api](docs/api/README.md);
-the deviations from the specs are recorded by
-decision - see
-[docs/tmf-gap-analysis.md](docs/tmf-gap-analysis.md). Implementation and test status
+vendored spec when `make docs` generates the [API reference](docs/api/README.md).
+The [TMF conformance statement](docs/tmf-conformance.md) lists API coverage, links the
+decisions and test evidence for deviations, and maps the BSS to ODA components.
+Implementation and test status
 per item: run `make progress` to write `.progress/PROGRESS.md` and
 `.progress/status.json` locally; these reports are not committed.
 

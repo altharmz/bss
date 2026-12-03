@@ -1,9 +1,13 @@
 # Numbers: carrier pools, port-in and port-out (issue #189, epic #182)
 
 Numbers come from the carrier by area code, customers bring their own (port-in) and
-leave with it (port-out). Design approved by the human's standing delegation (decided
-following TMF; TMF has no porting, pool or PIN API, so all of it is the internal API under
-`/internal/v1`). The carrier is a placeholder: `BSS_NETWORK_ADAPTER=stub` (default,
+leave with it (port-out). Design approved by the human's standing delegation. Pool,
+porting and transfer PIN workflows use `/internal/v1`. The
+[TM Forum Open API directory](https://www.tmforum.org/open-digital-architecture/open-apis?type=map)
+lists TMF685 Resource Pool Management, TMF716 Resource Reservation and TMF689 Resource
+Portability. Those APIs are outside the vendored set covered by the
+[BSS TMF policy](tmf-api.md#following-tmf-2026-10-17).
+The carrier is a placeholder: `BSS_NETWORK_ADAPTER=stub` (default,
 [network.md](network.md)); the interface and the stub are in `app/integrations/network/`.
 The UI half (issue #214, 189b) is in [ui.md](../ui.md). The numbers themselves stay TMF639 resources
 ([prepaid.md](prepaid.md#n3-subscriber-number-inventory-api-2026-10-20)); the API never
