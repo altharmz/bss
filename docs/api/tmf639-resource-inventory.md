@@ -35,6 +35,10 @@ Schema names refer to `components/schemas` (or `definitions`) of [`spec/TMF639-R
   by `GET /internal/v1/resourceSpecification/{id}`. Supplied values are unique per
   specification. An MSISDN has 8..15 ASCII digits with a nonzero first digit. An IMSI
   has 14 or 15 ASCII digits.
+- POST creates only `LogicalResource`. `@type: Resource` (the base type the `Resource_FVO`
+  discriminator maps) creates one too, and the answer names `LogicalResource`. The
+  other subtypes (`PhysicalResource`, `SoftwareResource`, `ResourceFunction`) are a 422:
+  a physical SIM comes from stock import. Any other or null `@type` is a 400.
 - A create request may omit the display `name` or `value`. A resource with no value
   is visible but unavailable for allocation until PATCH supplies its first valid
   unique value. An omitted name has no effect on allocation. Explicit null gives 422

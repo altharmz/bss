@@ -828,6 +828,11 @@ stage-2 mappings; they do not add taxes, payment processing or order modificatio
   `@type` remains accepted for existing clients. A foreign or null value is a 400
   before any write. Billing-account creation accepts `BillingAccount` and
   `BssBillingAccount`; order items, when typed, must be `ProductOrderItem`.
+  **TMF639 POST (#602, 2026-12-03):** `@type: Resource`, the base type the `Resource_FVO`
+  discriminator maps, creates a `LogicalResource` (the answer names the concrete type);
+  `PhysicalResource`, `SoftwareResource` and `ResourceFunction` are well-formed but not
+  created here, a 422 with a create-specific message (a physical SIM comes from stock
+  import). `check_type`'s "read-only" wording stays for PATCH and foreign values.
 - TMF POST and PATCH accept only `fields`, exactly once. It selects the response's
   top-level attributes, retaining `id`, `href`, `@type` and POST's `Location`.
   Unknown query parameters or fields are a 400 before the transaction opens.
