@@ -48,6 +48,19 @@
 .bss-key-value dt {
   font: var(--type-label);
   color: var(--color-ink-3);
+  /* a label that fills its column never touches its value; padding, not a column gap,
+     keeps each row's rule unbroken (issue 597) */
+  padding-right: var(--space-md);
+}
+/* In a panel the header's rule and the panel's border already close the block, also when
+   the block is the first or last thing in a wrapper of the panel's own. */
+.bss-panel > .bss-panel-header + .bss-key-value,
+.bss-panel > .bss-panel-header + * > .bss-key-value:first-child {
+  border-top: 0;
+}
+.bss-panel > .bss-key-value:last-child > :nth-last-child(-n + 2),
+.bss-panel > :last-child > .bss-key-value:last-child > :nth-last-child(-n + 2) {
+  border-bottom: 0;
 }
 .bss-key-value dd {
   color: var(--color-ink-1);
@@ -128,18 +141,36 @@
 }
 
 /* --- panel --- */
+/* The body is inset like the header (the handoff's Panel: header and body at 16 px), so
+   key-value rows, text, notes and forms never sit on the border. Table pieces (rows, list
+   states, the table footer) and the write-actions band carry their own 24 px padding and
+   span the panel's full width, as the header's rule does. A borderless section panel sets
+   --panel-inset: 0 (issue 597). */
 .bss-panel {
+  --panel-inset: var(--space-lg);
   background: var(--color-bg);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-md);
   overflow: clip;
+  padding-inline: var(--panel-inset);
+}
+.bss-panel > .bss-panel-header,
+.bss-panel :is(.bss-row, .bss-table-footer, .bss-state, .bss-write-actions) {
+  margin-inline: calc(-1 * var(--panel-inset));
+}
+/* A stacked body of text, headings and key-value blocks: the panel gives the inline inset. */
+.bss-panel-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-lg);
+  padding-block: var(--space-lg);
 }
 .bss-panel-header {
   display: flex;
   align-items: center;
   gap: 8px;
   height: 44px;
-  padding: 0 16px;
+  padding: 0 var(--space-lg);
   border-bottom: 1px solid var(--color-border);
 }
 .bss-panel-header .title {
@@ -1276,6 +1307,11 @@ button.bss-link {
   padding: 10px 12px;
   border-radius: var(--radius-sm);
   color: var(--color-ink-1);
+}
+/* inset in a panel body, a note keeps clear of the rules around it (issue 597) */
+.bss-panel > .bss-note,
+.bss-panel > :not(.bss-panel-header) > .bss-note {
+  margin-block: var(--space-md);
 }
 .bss-note strong {
   font: var(--type-body-strong);

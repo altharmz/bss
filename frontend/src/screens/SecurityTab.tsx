@@ -47,7 +47,9 @@ const LOCK_COLUMNS: Column[] = [
   { key: 'simSwap', label: 'SIM swap', width: '110px' },
   { key: 'portOut', label: 'Port-out', width: '110px' },
   { key: 'updated', label: 'Changed', width: 'minmax(0, 1fr)' },
-  { key: 'action', label: '', width: '120px', align: 'right' },
+  // the Change locks button plus the cell's 12 + 24 px padding: at 120 px it overflowed
+  // onto the panel's right border (#597)
+  { key: 'action', label: '', width: '144px', align: 'right' },
 ];
 const AUDIT_COLUMNS: Column[] = [
   { key: 'at', label: 'When', width: '150px', mono: true },

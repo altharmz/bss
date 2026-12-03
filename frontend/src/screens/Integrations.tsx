@@ -307,7 +307,7 @@ function SystemPanel() {
         </Button>
       }
     >
-      <div className="bss-modal-body" data-ui="ui.system">
+      <div className="bss-panel-body" data-ui="ui.system">
         <h3>Health</h3>
         {health.status === 'loading' && <p className="bss-text-2">Loading…</p>}
         {health.status === 'error' && (

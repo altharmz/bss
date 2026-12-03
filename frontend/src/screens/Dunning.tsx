@@ -46,7 +46,7 @@ const COLUMNS: Column[] = [
   { key: 'since', label: 'Overdue since', width: '120px', mono: true },
   { key: 'amount', label: 'Past due', width: '130px', align: 'right', mono: true },
   { key: 'step', label: 'Last step', width: '150px' },
-  { key: 'suspended', label: 'Suspended since', width: '130px', mono: true },
+  { key: 'suspended', label: 'Suspended since', width: '156px', mono: true },
 ];
 
 type Tab = 'dunning' | 'candidates';
@@ -228,7 +228,7 @@ export function SubscriberDunningPanel({
           />
         )}
         {dunning.status === 'ok' && (
-          <>
+          <div className="bss-panel-body">
             <DunningState state={dunning.data} />
             <Checkbox
               data-ui="ui.subscriber.dunning.exempt"
@@ -237,7 +237,7 @@ export function SubscriberDunningPanel({
               // the checkbox stays as the server says until the confirmation is saved
               onChange={() => setConfirming(true)}
             />
-          </>
+          </div>
         )}
       </Panel>
       {confirming && dunning.status === 'ok' && (

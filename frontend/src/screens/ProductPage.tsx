@@ -70,14 +70,15 @@ const CHARGE_COLUMNS: Column[] = [
   { key: 'period', label: 'Period', width: '200px', mono: true },
   { key: 'amount', label: 'Amount', width: '110px', align: 'right', mono: true },
   { key: 'total', label: 'With tax', width: '110px', align: 'right', mono: true },
-  { key: 'bill', label: 'Bill', width: '120px' },
+  // a last column keeps 12 + 24 px of padding: at 120 px a bill id wrapped (#597)
+  { key: 'bill', label: 'Bill', width: '136px' },
 ];
 const CHARGE_PAGE = 25;
 
 const ITEM_COLUMNS: Column[] = [
   { key: 'item', label: 'Item', width: 'minmax(0, 1fr)' },
   { key: 'order', label: 'Order', width: '120px' },
-  { key: 'open', label: '', width: '120px' },
+  { key: 'open', label: '', width: '136px' },
 ];
 
 const HISTORY_COLUMNS: Column[] = [
@@ -474,32 +475,35 @@ function Resources({ product }: { product: InventoryProduct }) {
             onRetry={numbers.retry}
           />
         )}
-        {numbers.status === 'ok' &&
-          resources.map((r) => {
-            const n = r.id !== undefined ? numbers.data[r.id] : null;
-            if (!n) {
-              return (
-                <p key={r.id}>
-                  {r['@referredType'] ?? 'Resource'} {r.id !== undefined ? shortId(r.id) : ''}
-                </p>
-              );
-            }
-            const iccid = iccidOf(n);
-            return (
-              <p key={r.id}>
-                {kindOf(n) === 'imsi' ? 'IMSI' : 'MSISDN'}{' '}
-                <Link className="bss-mono" href={numberHref(n)}>
-                  {n.value}
-                </Link>
-                {iccid !== undefined && (
-                  <>
-                    {' '}
-                    · SIM (ICCID) <span className="bss-mono">{iccid}</span>
-                  </>
-                )}
-              </p>
-            );
-          })}
+        {numbers.status === 'ok' && resources.length > 0 && (
+          <KeyValue
+            items={resources.flatMap((r): [ReactNode, ReactNode][] => {
+              const n = r.id !== undefined ? numbers.data[r.id] : null;
+              if (!n) {
+                return [
+                  [r['@referredType'] ?? 'Resource', r.id !== undefined ? shortId(r.id) : '—'],
+                ];
+              }
+              const iccid = iccidOf(n);
+              const rows: [ReactNode, ReactNode][] = [
+                [
+                  kindOf(n) === 'imsi' ? 'IMSI' : 'MSISDN',
+                  <Link key="number" className="bss-link bss-mono" href={numberHref(n)}>
+                    {n.value}
+                  </Link>,
+                ],
+              ];
+              if (iccid !== undefined)
+                rows.push([
+                  'SIM (ICCID)',
+                  <span key="iccid" className="bss-mono">
+                    {iccid}
+                  </span>,
+                ]);
+              return rows;
+            })}
+          />
+        )}
       </section>
     </Panel>
   );
@@ -637,7 +641,14 @@ function ProductHistory({ product, productId }: { product: InventoryProduct; pro
                 cells={{
                   item: `${item.role} · ${item.orderItemAction}`,
                   order: item.orderId !== undefined ? <Id prefix="ORD-" id={item.orderId} /> : '—',
-                  open: orders !== null ? <Link href={orders}>Open in Orders</Link> : '',
+                  open:
+                    orders !== null ? (
+                      <Link className="bss-link" href={orders}>
+                        Open in Orders
+                      </Link>
+                    ) : (
+                      ''
+                    ),
                 }}
               />
             ))}
