@@ -49,7 +49,10 @@ def query(document, **variables):
     args = ["gh", "api", "graphql", "-f", f"query={document}"]
     for key, value in variables.items():
         if value is not None:
-            args.extend(["-f", f"{key}={value}"])
+            # -f always sends a string; an Int! variable needs gh's typed -F. Only ints get
+            # -F, because -F also reads "@file" and converts true/false/null in strings.
+            typed = isinstance(value, int) and not isinstance(value, bool)
+            args.extend(["-F" if typed else "-f", f"{key}={value}"])
     try:
         # One retry after a short pause: every GraphQL call here is a read or an idempotent
         # mutation (status, position, add to board), so repeating it is safe.
