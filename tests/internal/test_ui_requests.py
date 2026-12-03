@@ -26,7 +26,7 @@ from tests.builders.resources.api_resource_inventory import number
 from tests.builders.resources.network_provisioning import make_line
 from tests.builders.resources.sim_inventory import stock
 from tests.builders.worker.worker_process import DEC1, DEC3, at, scenario, set_currency
-from tests.timeline import TZ
+from tests.timeline import NOW, TZ, z
 
 OFFSET = "+03:00"
 RUNS = "/internal/v1/billingRun"
@@ -471,21 +471,39 @@ def test_new_offering_is_stored_as_the_ui_means_it(api, unit, length):
 
 
 def test_add_price_preserves_the_complete_price_reference_list(api):
-    """addPrice(): exact POST bodies and old-plus-new offering references from Catalog.test.tsx."""
+    """addPrice(): a start today is assigned by the API, and a future date stays explicit."""
     offering = create_offering(api)
     original = offering["productOfferingPrice"][0]
     assert api.delete(original["href"]).status_code == 204
 
-    one_time = api.post_raw(
-        f"{CATALOG}/productOfferingPrice",
+    one_time = (
         '{"@type":"ProductOfferingPrice","name":"Mobile XL oneTime","lifecycleStatus":"Active",'
-        '"priceType":"oneTime","price":{"unit":"USD","value":125.50},'
-        '"validFor":{"startDateTime":"2026-10-02T00:00:00+03:00"}}',
+        '"priceType":"oneTime","price":{"unit":"USD","value":125.50}}'
     )
-    assert one_time.status_code == 201, one_time.text
-    one_time_ref = {"id": one_time.json()["id"], "@type": "ProductOfferingPriceRef"}
-    attached = api.patch(offering["href"], {"productOfferingPrice": [one_time_ref]})
+    prices_path = f"{CATALOG}/productOfferingPrice"
+    midnight = api.post_raw(
+        prices_path,
+        one_time[:-1] + ',"validFor":{"startDateTime":"2026-10-01T00:00:00+03:00"}}',
+    )
+    assert midnight.status_code == 409, midnight.text
+    created = api.post_raw(prices_path, one_time)
+    assert created.status_code == 201, created.text
+    assert created.json()["validFor"] == {"startDateTime": z(NOW)}
+
+    later = NOW + timedelta(seconds=1)
+    api.clock.set(later)
+    standalone_ref = {"id": created.json()["id"], "@type": "ProductOfferingPriceRef"}
+    refused = api.patch(offering["href"], {"productOfferingPrice": [standalone_ref]})
+    assert refused.status_code == 409, refused.text
+    assert "startDateTime is in the past" in refused.json()["message"]
+
+    attached = api.patch_raw(offering["href"], '{"productOfferingPrice":[' + one_time + "]}")
     assert attached.status_code == 200, attached.text
+    (one_time_price,) = attached.json()["productOfferingPrice"]
+    one_time_ref = {"id": one_time_price["id"], "@type": "ProductOfferingPriceRef"}
+    stored = decimals(api.get(one_time_price["href"]))
+    assert stored["validFor"] == {"startDateTime": z(later)}
+    assert "recurringChargePeriodType" not in stored
 
     recurring = api.post_raw(
         f"{CATALOG}/productOfferingPrice",
@@ -502,14 +520,14 @@ def test_add_price_preserves_the_complete_price_reference_list(api):
         one_time_ref["id"],
         recurring_ref["id"],
     ]
-    assert "recurringChargePeriodType" not in decimals(api.get(one_time.json()["href"]))
     monthly = decimals(api.get(recurring.json()["href"]))
+    assert monthly["validFor"] == {"startDateTime": "2026-10-01T21:00:00Z"}
     assert monthly["price"] == {"unit": "USD", "value": Decimal("130.00")}
     assert monthly["recurringChargePeriodType"] == "monthly"
 
 
 def test_usage_price_writes_as_the_ui_sends_them(api):
-    """Catalog.test.tsx: a usage price POST, complete reference PATCH and editable fields."""
+    """Catalog.test.tsx: an inline usage price, existing reference and editable fields."""
     sms = api.post_raw(
         f"{CATALOG}/productOfferingPrice",
         '{"@type":"ProductOfferingPrice","name":"Metered sms usage","lifecycleStatus":"Active",'
@@ -545,32 +563,26 @@ def test_usage_price_writes_as_the_ui_sends_them(api):
         },
     )
     assert offering.status_code == 201, offering.text
-    created = api.post_raw(
-        f"{CATALOG}/productOfferingPrice",
+    attached = api.patch_raw(
+        offering.json()["href"],
+        '{"productOfferingPrice":['
+        f'{{"id":"{existing["id"]}","@type":"ProductOfferingPriceRef"}},'
         '{"@type":"ProductOfferingPrice","name":"Metered voice usage","lifecycleStatus":"Active",'
         '"priceType":"usage","unitOfMeasure":{"amount":10,"units":"minute"},'
-        '"price":{"unit":"USD","value":0.25},'
-        '"validFor":{"startDateTime":"2026-10-02T00:00:00+03:00"}}',
+        '"price":{"unit":"USD","value":0.25}}]}',
     )
-    assert created.status_code == 201, created.text
-    refs = [
-        {"id": existing["id"], "@type": "ProductOfferingPriceRef"},
-        {"id": created.json()["id"], "@type": "ProductOfferingPriceRef"},
-    ]
-    attached = api.patch(offering.json()["href"], {"productOfferingPrice": refs})
     assert attached.status_code == 200, attached.text
-    assert [ref["id"] for ref in attached.json()["productOfferingPrice"]] == [
-        existing["id"],
-        created.json()["id"],
-    ]
+    retained, created = attached.json()["productOfferingPrice"]
+    assert retained["id"] == existing["id"]
+    assert decimals(api.get(created["href"]))["validFor"] == {"startDateTime": z(NOW)}
 
     changed = api.patch_raw(
-        created.json()["href"],
+        created["href"],
         '{"name":"Metered voice 2","description":"New rounding description",'
         '"price":{"unit":"USD","value":0.50}}',
     )
     assert changed.status_code == 200, changed.text
-    stored = decimals(api.get(created.json()["href"]))
+    stored = decimals(api.get(created["href"]))
     assert stored["name"] == "Metered voice 2"
     assert stored["description"] == "New rounding description"
     assert stored["price"] == {"unit": "USD", "value": Decimal("0.50")}
@@ -1869,34 +1881,32 @@ def test_network_profile_and_narrowing_as_the_ui_sends_them(api):
 
 
 def test_multi_line_tier_and_data_pool_as_the_ui_sends_them(api):
-    """Catalog.test.tsx "multi-line discounts (#380)": New tier's exact POST, the complete
-    reference PATCH, the tier list read and an amount edit; Catalog.specifications.test.tsx:
+    """Catalog.test.tsx "multi-line discounts (#380)": New tier's inline PATCH, the tier
+    list read and an amount edit; Catalog.specifications.test.tsx:
     the dataPool flag as a profile document (docs/decisions/prepaid.md, usage.md)."""
     offering = create_offering(api)
     plan_price = offering["productOfferingPrice"][0]
-    tier = api.post_raw(
-        f"{CATALOG}/productOfferingPrice",
+    attached = api.patch_raw(
+        offering["href"],
+        '{"productOfferingPrice":['
+        f'{{"id":"{plan_price["id"]}","@type":"ProductOfferingPriceRef"}},'
         '{"@type":"ProductOfferingPrice","name":"Mobile XL 4+ lines","lifecycleStatus":"Active",'
         '"priceType":"discount","recurringChargePeriodType":"monthly",'
-        '"unitOfMeasure":{"amount":4,"units":"lines"},"price":{"unit":"USD","value":7.50},'
-        '"validFor":{"startDateTime":"2026-10-02T00:00:00+03:00"}}',
+        '"unitOfMeasure":{"amount":4,"units":"lines"},"price":{"unit":"USD","value":7.50}}]}',
     )
-    assert tier.status_code == 201, tier.text
-    refs = [
-        {"id": plan_price["id"], "@type": "ProductOfferingPriceRef"},
-        {"id": tier.json()["id"], "@type": "ProductOfferingPriceRef"},
-    ]
-    attached = api.patch(offering["href"], {"productOfferingPrice": refs})
     assert attached.status_code == 200, attached.text
+    retained, tier = attached.json()["productOfferingPrice"]
+    assert retained["id"] == plan_price["id"]
     listed = api.get(f"{CATALOG}/productOfferingPrice?priceType=discount&offset=0&limit=100")
     assert listed.status_code == 200
-    (stored,) = [p for p in decimals(listed) if p["id"] == tier.json()["id"]]
+    (stored,) = [p for p in decimals(listed) if p["id"] == tier["id"]]
+    assert stored["validFor"] == {"startDateTime": z(NOW)}
     assert stored["unitOfMeasure"] == {"amount": 4, "units": "lines"}
     assert stored["recurringChargePeriodType"] == "monthly"
     assert stored["price"] == {"unit": "USD", "value": Decimal("7.50")}
-    edited = api.patch_raw(tier.json()["href"], '{"price":{"unit":"USD","value":12.00}}')
+    edited = api.patch_raw(tier["href"], '{"price":{"unit":"USD","value":12.00}}')
     assert edited.status_code == 200, edited.text
-    assert decimals(api.get(tier.json()["href"]))["price"]["value"] == Decimal("12.00")
+    assert decimals(api.get(tier["href"]))["price"]["value"] == Decimal("12.00")
     # the dialog's guard: one line is not a tier
     one = api.post_raw(
         f"{CATALOG}/productOfferingPrice",

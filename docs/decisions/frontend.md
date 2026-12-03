@@ -1409,9 +1409,10 @@ The UI of TMF620 percentage discounts (#532, rules in
   and splits them into tiers (`unitOfMeasure.units = lines`) and percentage discounts (a
   `percentage`). A percentage discount has no `price`, so it never goes through the tier
   mapping, which needs one.
-- **Today starts now:** the server refuses a price whose start has passed, and today's
-  midnight has. A percentage discount valid from today is sent without `validFor`, so it
-  starts when it is created. The other price types still send today's midnight (bug #581).
+- **Today starts now:** Add price omits `validFor` for the current business date. For a
+  one-time, recurring or usage price or a multi-line tier, the offering PATCH creates and
+  attaches the price in one transaction so its start stays valid at attachment (#581).
+  A future date still uses midnight in the business time zone.
 - **Frozen is a note, not a state:** no read says whether a discount has priced a charge. The
   price dialog says the rule and maps the server's 409 to "end it and add a new discount".
 - **Alterations are read, never computed:** the product page and order dialog show TMF637

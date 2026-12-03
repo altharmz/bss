@@ -369,7 +369,6 @@ describe('add price', () => {
     'adds a %s price and preserves every attached price',
     async (type, label, suffix, extra) => {
       const { fetchMock } = backend({
-        [`POST ${CAT}/productOfferingPrice`]: () => json({ id: 'new-price' }, { status: 201 }),
         [`PATCH ${CAT}/productOffering/${ids(1)}`]: () => json({ id: ids(1) }),
       });
       await open();
@@ -392,22 +391,19 @@ describe('add price', () => {
         'textContent',
         'Price added to Mobile L',
       );
-      const post = fetchMock.mock.calls.find(([, init]) => init?.method === 'POST');
-      expect(String(post?.[1]?.body)).toContain('"price":{"unit":"USD","value":125.50}');
-      expect(JSON.parse(String(post?.[1]?.body))).toEqual({
-        '@type': 'ProductOfferingPrice',
-        name: `Mobile L ${suffix}`,
-        lifecycleStatus: 'Active',
-        priceType: type,
-        ...extra,
-        price: { unit: 'USD', value: 125.5 },
-        validFor: { startDateTime: '2026-10-01T00:00:00+03:00' },
-      });
       const patch = fetchMock.mock.calls.find(([, init]) => init?.method === 'PATCH');
+      expect(String(patch?.[1]?.body)).toContain('"price":{"unit":"USD","value":125.50}');
       expect(JSON.parse(String(patch?.[1]?.body))).toEqual({
         productOfferingPrice: [
           { id: 'pr1', '@type': 'ProductOfferingPriceRef' },
-          { id: 'new-price', '@type': 'ProductOfferingPriceRef' },
+          {
+            '@type': 'ProductOfferingPrice',
+            name: `Mobile L ${suffix}`,
+            lifecycleStatus: 'Active',
+            priceType: type,
+            ...extra,
+            price: { unit: 'USD', value: 125.5 },
+          },
         ],
       });
     },
@@ -425,7 +421,6 @@ describe('add price', () => {
 
   it('adds a usage price with its block and preserves every attached price', async () => {
     const { fetchMock, detail } = await paygDetails({
-      [`POST ${CAT}/productOfferingPrice`]: () => json({ id: 'new-price' }, { status: 201 }),
       [`PATCH ${CAT}/productOffering/${ids(5)}`]: () => json({ id: ids(5) }),
     });
     fireEvent.click(await within(detail).findByRole('button', { name: 'Add price…' }));
@@ -448,22 +443,19 @@ describe('add price', () => {
       'textContent',
       'Price added to Metered',
     );
-    const post = fetchMock.mock.calls.find(([, init]) => init?.method === 'POST');
-    expect(String(post?.[1]?.body)).toContain('"price":{"unit":"USD","value":0.25}');
-    expect(JSON.parse(String(post?.[1]?.body))).toEqual({
-      '@type': 'ProductOfferingPrice',
-      name: 'Metered voice usage',
-      lifecycleStatus: 'Active',
-      priceType: 'usage',
-      unitOfMeasure: { amount: 10, units: 'minute' },
-      price: { unit: 'USD', value: 0.25 },
-      validFor: { startDateTime: '2026-10-01T00:00:00+03:00' },
-    });
     const patch = fetchMock.mock.calls.find(([, init]) => init?.method === 'PATCH');
+    expect(String(patch?.[1]?.body)).toContain('"price":{"unit":"USD","value":0.25}');
     expect(JSON.parse(String(patch?.[1]?.body))).toEqual({
       productOfferingPrice: [
         { id: 'pru', '@type': 'ProductOfferingPriceRef' },
-        { id: 'new-price', '@type': 'ProductOfferingPriceRef' },
+        {
+          '@type': 'ProductOfferingPrice',
+          name: 'Metered voice usage',
+          lifecycleStatus: 'Active',
+          priceType: 'usage',
+          unitOfMeasure: { amount: 10, units: 'minute' },
+          price: { unit: 'USD', value: 0.25 },
+        },
       ],
     });
   });
@@ -596,6 +588,9 @@ describe('add price', () => {
     const zone = within(dialog).getByLabelText('Zone');
     expect(zone).toBe(expectUi('ui.catalog.usageZone'));
     fireEvent.change(zone, { target: { value: 'roaming' } });
+    fireEvent.change(within(dialog).getByLabelText('Valid from'), {
+      target: { value: '2026-10-02' },
+    });
     const add = within(dialog).getByRole('button', { name: 'Add price' }) as HTMLButtonElement;
     await waitFor(() => expect(add.disabled).toBe(false));
     fireEvent.click(add);
@@ -610,7 +605,7 @@ describe('add price', () => {
       unitOfMeasure: { amount: 1, units: 'minute' },
       prodSpecCharValueUse: [zoneUse('roaming')],
       price: { unit: 'USD', value: 1.2 },
-      validFor: { startDateTime: '2026-10-01T00:00:00+03:00' },
+      validFor: { startDateTime: '2026-10-02T00:00:00+03:00' },
     });
     const patch = fetchMock.mock.calls.find(([, init]) => init?.method === 'PATCH');
     expect(JSON.parse(String(patch?.[1]?.body))).toEqual({
@@ -731,7 +726,6 @@ describe('multi-line discounts (#380)', () => {
   it('creates a tier from New tier with the plan period and the exact amount', async () => {
     const { fetchMock } = tiered(
       {
-        [`POST ${CAT}/productOfferingPrice`]: () => json({ id: 'new-tier' }, { status: 201 }),
         [`PATCH ${CAT}/productOffering/${ids(1)}`]: () => json({ id: ids(1) }),
       },
       [],
@@ -766,21 +760,23 @@ describe('multi-line discounts (#380)', () => {
       'textContent',
       'Price added to Mobile L',
     );
-    const post = fetchMock.mock.calls.find(([, init]) => init?.method === 'POST');
-    expect(String(post?.[1]?.body)).toBe(
-      '{"@type":"ProductOfferingPrice","name":"Mobile L 4+ lines","lifecycleStatus":"Active",' +
-        '"priceType":"discount","recurringChargePeriodType":"monthly",' +
-        '"unitOfMeasure":{"amount":4,"units":"lines"},"price":{"unit":"USD","value":7.50},' +
-        '"validFor":{"startDateTime":"2026-10-01T00:00:00+03:00"}}',
-    );
     const patch = fetchMock.mock.calls.find(([, init]) => init?.method === 'PATCH');
+    expect(String(patch?.[1]?.body)).toContain('"price":{"unit":"USD","value":7.50}');
     expect(JSON.parse(String(patch?.[1]?.body))).toEqual({
       productOfferingPrice: [
         { id: 'pr1', '@type': 'ProductOfferingPriceRef' },
         { id: 'tier3', '@type': 'ProductOfferingPriceRef' },
         { id: 'tier2', '@type': 'ProductOfferingPriceRef' },
         { id: 'plain', '@type': 'ProductOfferingPriceRef' },
-        { id: 'new-tier', '@type': 'ProductOfferingPriceRef' },
+        {
+          '@type': 'ProductOfferingPrice',
+          name: 'Mobile L 4+ lines',
+          lifecycleStatus: 'Active',
+          priceType: 'discount',
+          recurringChargePeriodType: 'monthly',
+          unitOfMeasure: { amount: 4, units: 'lines' },
+          price: { unit: 'USD', value: 7.5 },
+        },
       ],
     });
   });
@@ -803,7 +799,6 @@ describe('multi-line discounts (#380)', () => {
           ),
         [`GET ${CAT}/productOfferingPrice?priceType=discount&offset=0&limit=100`]: () =>
           json([], { total: 0 }),
-        [`POST ${CAT}/productOfferingPrice`]: () => json({ id: 'new-tier' }, { status: 201 }),
         [`PATCH ${CAT}/productOffering/${ids(1)}`]: () => json({ id: ids(1) }),
       },
       [WEEKLY],
@@ -816,8 +811,8 @@ describe('multi-line discounts (#380)', () => {
     });
     fireEvent.click(within(dialog).getByRole('button', { name: 'Add price' }));
     await screen.findByRole('status');
-    const post = fetchMock.mock.calls.find(([, init]) => init?.method === 'POST');
-    expect(JSON.parse(String(post?.[1]?.body))).toMatchObject({
+    const patch = fetchMock.mock.calls.find(([, init]) => init?.method === 'PATCH');
+    expect(JSON.parse(String(patch?.[1]?.body)).productOfferingPrice[1]).toMatchObject({
       recurringChargePeriodType: 'weekly',
       unitOfMeasure: { amount: 2, units: 'lines' },
     });

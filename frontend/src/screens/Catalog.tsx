@@ -1071,6 +1071,7 @@ function AddPriceModal({
           amount: canonical ?? '',
           currency: context.currency,
           validFrom,
+          today,
           existingPriceIds: ids,
           ...(priceType === 'usage'
             ? { unitOfMeasure: { amount: block, units: usageUnit }, zone }
@@ -1079,7 +1080,7 @@ function AddPriceModal({
             ? { tier: { lines: Number(minLines), periodType: planPeriod } }
             : {}),
           ...(priceType === 'percentage' && percent !== null
-            ? { percentage: { value: percent, relyOn }, today }
+            ? { percentage: { value: percent, relyOn } }
             : {}),
         },
         context.timeZone,
