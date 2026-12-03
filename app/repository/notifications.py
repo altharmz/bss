@@ -215,13 +215,66 @@ def _one(conn: psycopg.Connection, query: str, params: tuple) -> Row:
 # --- consent ---
 
 
-def consent_history(conn: psycopg.Connection, customer_id: UUID, limit: int = 100) -> list[Row]:
+def consent_agreements(
+    conn: psycopg.Connection,
+    *,
+    agreement_id: UUID | None = None,
+    customer_id: UUID | None = None,
+    channel: str | None = None,
+    offset: int = 0,
+    limit: int = 1,
+) -> list[Row]:
+    """Keep the original timestamp and derive the end from the next choice on that channel."""
     return fetch_all(
         conn,
-        "SELECT * FROM notification_consent WHERE customer_id = %s"
-        " ORDER BY recorded_at DESC, seq DESC LIMIT %s",
-        (customer_id, limit),
+        """
+        SELECT c.*, (
+            SELECT n.recorded_at FROM notification_consent n
+            WHERE n.customer_id = c.customer_id AND n.channel = c.channel
+              AND n.category = c.category AND (n.recorded_at, n.seq) > (c.recorded_at, c.seq)
+            ORDER BY n.recorded_at, n.seq LIMIT 1
+        ) AS ended_at
+        FROM notification_consent c
+        WHERE c.category = 'marketing'
+          AND (%(id)s::uuid IS NULL OR c.id = %(id)s)
+          AND (%(customer)s::uuid IS NULL OR c.customer_id = %(customer)s)
+          AND (%(channel)s::text IS NULL OR c.channel = %(channel)s)
+        ORDER BY c.recorded_at DESC, c.seq DESC
+        LIMIT %(limit)s OFFSET %(offset)s
+        """,
+        {
+            "id": agreement_id,
+            "customer": customer_id,
+            "channel": channel,
+            "limit": limit + 1,
+            "offset": offset,
+        },
     )
+
+
+def consent_profiles(
+    conn: psycopg.Connection, *, customer_id: UUID | None, offset: int, limit: int
+) -> dict[UUID, list[Row]]:
+    """Read one page of customer profiles and all their current channel choices in one query."""
+    rows = fetch_all(
+        conn,
+        """
+        WITH page AS (
+            SELECT DISTINCT customer_id FROM notification_consent
+            WHERE category = 'marketing' AND (%(id)s::uuid IS NULL OR customer_id = %(id)s)
+            ORDER BY customer_id LIMIT %(limit)s OFFSET %(offset)s
+        )
+        SELECT DISTINCT ON (c.customer_id, c.channel) c.*
+        FROM page JOIN notification_consent c USING (customer_id)
+        WHERE c.category = 'marketing'
+        ORDER BY c.customer_id, c.channel, c.recorded_at DESC, c.seq DESC
+        """,
+        {"id": customer_id, "offset": offset, "limit": limit + 1},
+    )
+    profiles: dict[UUID, list[Row]] = {}
+    for row in rows:
+        profiles.setdefault(row["customer_id"], []).append(row)
+    return profiles
 
 
 def consent_current(conn: psycopg.Connection, customer_id: UUID) -> dict[str, Row]:

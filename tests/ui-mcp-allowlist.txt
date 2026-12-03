@@ -27,6 +27,11 @@ get_bill_media: billing settings are shown from the list rows
 get_import_job: jobs are shown and polled from the job list
 get_export_job: jobs are shown and polled from the job list
 get_bill_demand: an on-demand bill is shown from the POST response and the bill list
+list_privacy_specifications: the Messages tab supports the two purposes fixed by the marketing specification
+get_privacy_specification: the Messages tab supports the two purposes fixed by the marketing specification
+list_privacy_profiles: the Messages tab reads the agreements to show current choices and their provenance
+get_privacy_profile: the Messages tab reads the agreements to show current choices and their provenance
+get_privacy_agreement: the agreement list supplies the full history entries displayed on the Messages tab
 
 # Service and schema documents, not business screens.
 healthz: the liveness probe for the proxy and the deploy checks, no screen

@@ -99,6 +99,13 @@ items:
   - {id: api.tmf681.communicationMessage.create, area: api, stage: 5, method: POST, path: "/tmf-api/communicationManagement/v4/communicationMessage", title: "TMF681 POST /communicationMessage"}
   - {id: api.tmf681.communicationMessage.get, area: api, stage: 5, method: GET, path: "/tmf-api/communicationManagement/v4/communicationMessage/{message_id}", title: "TMF681 GET /communicationMessage/{id}"}
   - {id: api.tmf681.communicationMessage.patch, area: api, stage: 5, method: PATCH, path: "/tmf-api/communicationManagement/v4/communicationMessage/{message_id}", title: "TMF681 PATCH /communicationMessage/{id} (cancel an unsent message)"}
+  - {id: api.tmf644.specification.list, area: api, stage: 5, method: GET, path: /tmf-api/privacyManagement/v5/partyPrivacyProfileSpecification, title: "List privacy profile specifications"}
+  - {id: api.tmf644.specification.get, area: api, stage: 5, method: GET, path: "/tmf-api/privacyManagement/v5/partyPrivacyProfileSpecification/{specification_id}", title: "Read the marketing consent specification"}
+  - {id: api.tmf644.profile.list, area: api, stage: 5, method: GET, path: /tmf-api/privacyManagement/v5/partyPrivacyProfile, title: "List current marketing consent profiles"}
+  - {id: api.tmf644.profile.get, area: api, stage: 5, method: GET, path: "/tmf-api/privacyManagement/v5/partyPrivacyProfile/{customer_id}", title: "Read a customer's current marketing consent"}
+  - {id: api.tmf644.agreement.list, area: api, stage: 5, method: GET, path: /tmf-api/privacyManagement/v5/partyPrivacyAgreement, title: "List recorded marketing consent decisions"}
+  - {id: api.tmf644.agreement.get, area: api, stage: 5, method: GET, path: "/tmf-api/privacyManagement/v5/partyPrivacyAgreement/{agreement_id}", title: "Read an individual marketing consent decision"}
+  - {id: api.tmf644.agreement.create, area: api, stage: 5, method: POST, path: /tmf-api/privacyManagement/v5/partyPrivacyAgreement, title: "Record a customer's marketing consent decision"}
   - {id: worker.notifications, area: worker, stage: 5, title: "Detect prepaid events and send one customer SMS or email per event through the notify adapter, with consent, quiet hours and retries"}
   - {id: worker.billPdf, area: worker, stage: 5, title: "Render and keep the PDF of every bill the billing run issues, in the issue transaction"}
   - {id: worker.billEmail, area: worker, stage: 5, title: "Email each issued bill with its PDF to accounts with the email presentation medium, once per bill"}
@@ -927,7 +934,7 @@ items:
   - {id: ui.subscriber.messages.previous, area: ui, stage: 5, title: "Subscriber messages: previous page"}
   - {id: ui.subscriber.consent.sms, area: ui, stage: 5, title: "Marketing SMS consent: current choice and Opt in / Opt out"}
   - {id: ui.subscriber.consent.email, area: ui, stage: 5, title: "Marketing email consent: current choice and Opt in / Opt out"}
-  - {id: ui.subscriber.consent.record, area: ui, stage: 5, title: "Record consent dialog: the source, POST /internal/v1/notification/consent"}
+  - {id: ui.subscriber.consent.record, area: ui, stage: 5, title: "Record consent dialog with source via TMF644 POST /partyPrivacyAgreement"}
   - {id: ui.subscriber.serviceAddress, area: ui, stage: 5, title: "Service address group on the subscriber card's Account tab"}
   - {id: ui.subscriber.serviceAddress.edit, area: ui, stage: 5, title: "Set or edit the service address (PATCH of the account's whole contact array, PIN offered)"}
   - {id: ui.subscriber.serviceAddress.form, area: ui, stage: 5, title: "Service address form: street, city, state, ZIP, country US; 422 errors at the input"}
@@ -970,8 +977,7 @@ excluded:
   - {id: api.internal.port.cancel, area: api, method: POST, path: "/internal/v1/port/{port_id}/cancel", reason: "an operator UI action"}
   - {id: api.internal.port.pinList, area: api, method: GET, path: /internal/v1/port/pin, reason: "Number Transfer PIN metadata is an operator UI view (189b)"}
   - {id: api.internal.port.pinCreate, area: api, method: POST, path: /internal/v1/port/pin, reason: "the Number Transfer PIN is a secret shown only to an authenticated agent, never to a model tool"}
-  - {id: api.internal.notification.consentGet, area: api, method: GET, path: /internal/v1/notification/consent, reason: "marketing consent is an operator screen on the customer (192b), not a model tool"}
-  - {id: api.internal.notification.consentPost, area: api, method: POST, path: /internal/v1/notification/consent, reason: "recording a customer's consent is an operator action (192b); a model must not opt a customer in"}
+  - {id: mcp.tmf644.agreement.create, area: api, method: POST, path: /tmf-api/privacyManagement/v5/partyPrivacyAgreement, reason: "MCP reads the customer's recorded decisions; operators and authorized API clients record them"}
   - {id: api.internal.notification.resend, area: api, method: POST, path: "/internal/v1/notification/message/{message_id}/resend", reason: "resending a customer message is an operator UI action (192b)"}
   - {id: api.internal.security.pinGet, area: api, method: GET, path: "/internal/v1/security/pin/{customer_id}", reason: "the account PIN status is an operator screen (193b), not a model tool"}
   - {id: api.internal.security.pinPut, area: api, method: PUT, path: "/internal/v1/security/pin/{customer_id}", reason: "setting or resetting a customer's PIN is an operator action: the PIN is a secret a model must not choose or see"}

@@ -92,12 +92,32 @@ one `recipients.line_numbers` call per detector). A wake-up then reads only new 
 allocated and freed some 65 MiB each time. The `existing_events` check stays as the guard. The
 SQL key must equal the Python one; the usage key has a test of that (zones included).
 
-## Internal API (ours)
+## TMF644 marketing consent (issue #434)
 
-`GET`/`POST /internal/v1/notification/consent` (customer's consent per channel and history; record
-an opt-in or opt-out) and `POST /internal/v1/notification/message/{id}/resend` (a copy of a sent,
-failed or cancelled message, `resendOf`; 409 while open or without an address). Operator screens, so
-not MCP tools (scope excluded).
+`/tmf-api/privacyManagement/v5` exposes the built-in specification `marketing`, with
+the purposes `marketingSms` and `marketingEmail`, and one derived profile per customer
+with any recorded decisions. The profile uses the customer ID and shows the latest choice
+for each recorded channel. A missing channel has no opt-in. The sender reads the same
+latest rows at creation and at send time.
+
+Each `notification_consent` row represents one immutable agreement. Its `agreementPeriod`
+starts at `recorded_at` and ends at the next row's timestamp for that customer and channel.
+The existing sequence breaks ties, so a choice superseded at the same instant has a
+zero-length period. The agreement identifies the customer through `engagedParty`, carries the
+boolean `optedIn` in the purpose's profile characteristic, and carries `source` and
+`recordedBy` as string characteristics. The spec spells the nested field `characterisitc`.
+
+Operators and authorized service clients record a customer's decision by POSTing an
+agreement for one purpose and supplying its source. The server records the actor and time.
+The existing self-care credential scope applies. MCP exposes the six reads. The
+specification and profile are read-only, and stored decisions cannot be edited or deleted.
+The Messages tab reads and records agreements through TMF644. Event subscriptions are
+a follow-up.
+
+## Internal message resend
+
+`POST /internal/v1/notification/message/{id}/resend` queues a copy of a sent, failed or
+cancelled message (`resendOf`; 409 while open or without an address). It is an operator action.
 
 ## Not in this slice
 

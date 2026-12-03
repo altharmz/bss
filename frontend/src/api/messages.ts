@@ -1,20 +1,36 @@
-import type { components as Internal } from './generated/internal';
 import { getJson, getPage, patchJson, postJson } from './client';
 
-// Customer messages and marketing consent (docs/decisions/notifications.md). The message log
-// is TMF681 `communicationMessage`; consent and resend are ours under
-// `/internal/v1/notification`. Nothing is decided here: the server applies consent, quiet
-// hours, retries and the state rules, the UI shows what it answers.
+// The Messages tab reads the TMF681 message log and TMF644 marketing consent agreements.
 
 export const MESSAGE_PAGE = 25;
 export const MESSAGES = '/tmf-api/communicationManagement/v4/communicationMessage';
-const CONSENT = '/internal/v1/notification/consent';
+const AGREEMENTS = '/tmf-api/privacyManagement/v5/partyPrivacyAgreement';
 const RESEND = '/internal/v1/notification/message';
 
-export type Consent = Internal['schemas']['NotificationConsent'];
-export type ConsentEntry = Internal['schemas']['ConsentEntry'];
 export type Channel = 'sms' | 'email';
 export type Category = 'transactional' | 'marketing';
+
+export interface ConsentEntry {
+  id: string;
+  channel: Channel;
+  optedIn: boolean;
+  source: string;
+  recordedBy: string;
+  recordedAt: string;
+}
+
+interface ConsentAgreement {
+  id: string;
+  agreementPeriod: { startDateTime: string };
+  characteristic: Characteristic[];
+  partyPrivacyProfileCharacteristic: {
+    privacyUsagePurpose: string;
+    characterisitc: Characteristic;
+  }[];
+}
+
+const PURPOSE = { sms: 'marketingSms', email: 'marketingEmail' } as const;
+const CONSENT_HISTORY_LIMIT = 100;
 
 /** The sender of a message an operator writes from the card (TMF681 requires one). */
 export const OPERATOR_SENDER = { '@type': 'Sender', name: 'bss admin' } as const;
@@ -182,8 +198,44 @@ export async function resendMessage(id: string): Promise<Message> {
   return toMessage(await postJson<MessageBody>(`${RESEND}/${encodeURIComponent(id)}/resend`, {}));
 }
 
-export function loadConsent(customerId: string, signal: AbortSignal): Promise<Consent> {
-  return getJson<Consent>(`${CONSENT}?customer.id=${encodeURIComponent(customerId)}`, signal);
+function toConsentEntry(agreement: ConsentAgreement): ConsentEntry {
+  const choice = agreement.partyPrivacyProfileCharacteristic[0];
+  if (
+    (choice?.privacyUsagePurpose !== PURPOSE.sms &&
+      choice?.privacyUsagePurpose !== PURPOSE.email) ||
+    typeof choice.characterisitc.value !== 'boolean'
+  ) {
+    throw new Error('The API sent an invalid marketing consent decision.');
+  }
+  const channel = choice.privacyUsagePurpose === PURPOSE.sms ? 'sms' : 'email';
+  return {
+    id: agreement.id,
+    channel,
+    optedIn: choice.characterisitc.value,
+    source: trait(agreement, 'source') ?? '',
+    recordedBy: trait(agreement, 'recordedBy') ?? '',
+    recordedAt: agreement.agreementPeriod.startDateTime,
+  };
+}
+
+export async function loadConsent(customerId: string, signal: AbortSignal) {
+  const customer = encodeURIComponent(customerId);
+  const agreements = await getJson<ConsentAgreement[]>(
+    `${AGREEMENTS}?engagedParty.id=${customer}&limit=${CONSENT_HISTORY_LIMIT}`,
+    signal,
+  );
+  const history = agreements.map(toConsentEntry);
+  async function current(channel: Channel) {
+    const entry = history.find((entry) => entry.channel === channel);
+    if (entry || history.length < CONSENT_HISTORY_LIMIT) return entry ?? null;
+    const [older] = await getJson<ConsentAgreement[]>(
+      `${AGREEMENTS}?engagedParty.id=${customer}&partyPrivacyProfileCharacteristic.privacyUsagePurpose=${PURPOSE[channel]}&limit=1`,
+      signal,
+    );
+    return older ? toConsentEntry(older) : null;
+  }
+  const [sms, email] = await Promise.all([current('sms'), current('email')]);
+  return { marketing: { sms, email }, history };
 }
 
 export function consentBody(
@@ -192,7 +244,20 @@ export function consentBody(
   optedIn: boolean,
   source: string,
 ) {
-  return { customer: { id: customerId }, channel, optedIn, source };
+  return {
+    '@type': 'PartyPrivacyAgreement',
+    name: 'Marketing consent',
+    agreementType: 'marketingConsent',
+    engagedParty: [{ '@type': 'PartyRoleRef', '@referredType': 'Customer', id: customerId }],
+    partyPrivacyProfileCharacteristic: [
+      {
+        '@type': 'PartyPrivacyProfileCharacteristic',
+        privacyUsagePurpose: PURPOSE[channel],
+        characterisitc: { '@type': 'BooleanCharacteristic', name: 'optedIn', value: optedIn },
+      },
+    ],
+    characteristic: [{ '@type': 'StringCharacteristic', name: 'source', value: source }],
+  };
 }
 
 export function recordConsent(
@@ -200,6 +265,6 @@ export function recordConsent(
   channel: Channel,
   optedIn: boolean,
   source: string,
-): Promise<Consent> {
-  return postJson<Consent>(CONSENT, consentBody(customerId, channel, optedIn, source));
+) {
+  return postJson<ConsentAgreement>(AGREEMENTS, consentBody(customerId, channel, optedIn, source));
 }
