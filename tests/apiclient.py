@@ -98,6 +98,14 @@ for _base, (_spec, _resources) in APIS.items():
     _resources["hub"] = "EventSubscription" if _spec in ("TMF676", "TMF654", "TMF670") else "Hub"
 # APIs whose responses are checked but that have no /hub (and so no generic hub tests)
 NO_HUB = {
+    "/tmf-api/privacyManagement/v5": (
+        "TMF644",
+        {
+            "partyPrivacyAgreement": "PartyPrivacyAgreement",
+            "partyPrivacyProfile": "PartyPrivacyProfile",
+            "partyPrivacyProfileSpecification": "PartyPrivacyProfileSpecification",
+        },
+    ),
     "/tmf-api/document/v5": ("TMF667", {"document": "Document_RES"}),
     "/tmf-api/serviceInventory/v5": ("TMF638", {"service": "Service"}),
     "/tmf-api/productUsageManagement/v5": ("TMF635", {"productUsage": "ProductUsage"}),
@@ -163,7 +171,6 @@ INTERNAL: dict[str, str] = {
     "/wholesale/invoice/{id}": "WholesaleInvoice",
     "/wholesale/invoice/{id}/discrepancies": "WholesaleDiscrepancy",
     "/wholesale/invoice/{id}/lines": "WholesaleLine",
-    "/notification/consent": "NotificationConsent",
     "/notification/message/{id}/resend": "ResentMessage",
     "/port": "PortRequest",
     "/port/in": "PortRequest",

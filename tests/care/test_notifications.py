@@ -51,10 +51,14 @@ from tests.builders.resources.sim_inventory import (  # noqa: F401 - fixtures
     stock,
     swap_order,
 )
+from tests.contract import assert_valid
 
 pytestmark = pytest.mark.capability("worker.notifications")
 
-CONSENT = "/internal/v1/notification/consent"
+PRIVACY = "/tmf-api/privacyManagement/v5"
+CONSENT = f"{PRIVACY}/partyPrivacyAgreement"
+PROFILE = f"{PRIVACY}/partyPrivacyProfile"
+SPECIFICATION = f"{PRIVACY}/partyPrivacyProfileSpecification"
 MIB = 1024 * 1024
 LINE = "12125550177"  # the number of the `numbered` line
 
@@ -365,6 +369,34 @@ def test_resend_queues_a_copy_of_a_failed_message(api, db_conn):
 # --- consent ---
 
 
+def agreement(customer, purpose, opted_in, source):
+    return {
+        "@type": "PartyPrivacyAgreement",
+        "name": "Marketing consent",
+        "agreementType": "marketingConsent",
+        "engagedParty": [{"@type": "PartyRoleRef", "@referredType": "Customer", "id": customer}],
+        "partyPrivacyProfileCharacteristic": [
+            {
+                "@type": "PartyPrivacyProfileCharacteristic",
+                "privacyUsagePurpose": purpose,
+                "characterisitc": {
+                    "@type": "BooleanCharacteristic",
+                    "name": "optedIn",
+                    "value": opted_in,
+                },
+            }
+        ],
+        "characteristic": [{"@type": "StringCharacteristic", "name": "source", "value": source}],
+    }
+
+
+def choices(body):
+    return {
+        choice["privacyUsagePurpose"]: choice["characterisitc"]["value"]
+        for choice in body["partyPrivacyProfileCharacteristic"]
+    }
+
+
 def test_marketing_is_not_sent_without_a_recorded_opt_in(api, db_conn):
     _, acc = prepaid(api, db_conn)
     contact(db_conn, acc)
@@ -400,29 +432,28 @@ def test_marketing_is_not_sent_without_a_recorded_opt_in(api, db_conn):
     # opt in for SMS only
     recorded = api.post(
         CONSENT,
-        {"customer": {"id": customer}, "channel": "sms", "optedIn": True, "source": "signup form"},
+        agreement(customer, "marketingSms", True, "signup form"),
     )
     assert recorded.status_code == 201, recorded.text
-    assert recorded.json()["marketing"]["sms"]["optedIn"] is True
-    assert recorded.json()["marketing"]["email"] is None
+    assert choices(api.get(f"{PROFILE}/{customer}").json()) == {"marketingSms": True}
     sms = marketing()
     assert sms["state"] == "initial"
     assert marketing("Email")["state"] == "cancelled"  # the email channel has no opt-in
     # opting out before the worker sends it cancels it at the gate
     api.post(
         CONSENT,
-        {"customer": {"id": customer}, "channel": "sms", "optedIn": False, "source": "STOP"},
+        agreement(customer, "marketingSms", False, "STOP"),
     )
     tick(db_conn, api.clock.now())
     final = api.get(sms["href"]).json()
     assert final["state"] == "cancelled" and trait(final, "stateReason") == "noConsent"
-    history = api.get(f"{CONSENT}?customer.id={customer}").json()["history"]
-    assert [h["optedIn"] for h in history] == [False, True]  # newest first
-    assert history[0]["source"] == "STOP" and history[1]["source"] == "signup form"
+    history = api.get(f"{CONSENT}?engagedParty.id={customer}").json()
+    assert [choices(h)["marketingSms"] for h in history] == [False, True]  # newest first
+    assert [trait(h, "source") for h in history] == ["STOP", "signup form"]
     # opted in again: sent
     api.post(
         CONSENT,
-        {"customer": {"id": customer}, "channel": "sms", "optedIn": True, "source": "call"},
+        agreement(customer, "marketingSms", True, "call"),
     )
     again = marketing()
     tick(db_conn, api.clock.now())
@@ -446,16 +477,66 @@ def test_marketing_to_an_unknown_party_cannot_be_consented(api):
 def test_the_consent_api_validates(api, db_conn):
     _, acc = prepaid(api, db_conn)
     customer = str(customer_of(db_conn, acc))
-    body = {"customer": {"id": customer}, "channel": "sms", "optedIn": True, "source": "x"}
-    assert api.post(CONSENT, body | {"channel": "fax"}).status_code == 422
+    body = agreement(customer, "marketingSms", True, "x")
+    assert_valid("TMF644", "PartyPrivacyAgreement_FVO", body)
+    assert api.post(CONSENT, agreement(customer, "fax", True, "x")).status_code == 422
     missing = "00000000-0000-4000-8000-000000000000"
-    assert api.post(CONSENT, body | {"customer": {"id": missing}}).status_code == 404
+    assert api.post(CONSENT, agreement(missing, "marketingSms", True, "x")).status_code == 404
     assert api.post(CONSENT, body | {"extra": 1}).status_code == 400
-    assert api.get(CONSENT).status_code == 400
-    assert api.get(f"{CONSENT}?customer.id={missing}").status_code == 404
-    assert api.get(f"{CONSENT}?customer.id={customer}&x=1").status_code == 400
-    empty = api.get(f"{CONSENT}?customer.id={customer}").json()
-    assert empty["marketing"] == {"sms": None, "email": None} and empty["history"] == []
+    assert api.post(CONSENT, agreement(customer, "marketingSms", "false", "x")).status_code == 422
+    assert api.get(f"{CONSENT}?engagedParty.id={customer}&x=1").status_code == 400
+    assert api.get(f"{CONSENT}?engagedParty.id={customer}").json() == []
+    assert api.get(f"{PROFILE}/{customer}").status_code == 404
+    assert api.client.get("/internal/v1/notification/consent").status_code == 404
+    assert api.client.post("/internal/v1/notification/consent", json=body).status_code == 404
+
+
+def test_tmf644_agreement_periods_and_profiles_follow_each_channel(api, db_conn):
+    _, acc = prepaid(api, db_conn)
+    customer = str(customer_of(db_conn, acc))
+    [spec] = api.get(SPECIFICATION).json()
+    assert spec["id"] == "marketing"
+    assert [c["privacyUsagePurpose"] for c in spec["specCharacteristic"]] == [
+        "marketingSms",
+        "marketingEmail",
+    ]
+    assert api.get(spec["href"]).json() == spec
+    assert api.get(f"{SPECIFICATION}?id=missing").json() == []
+    assert api.get(f"{PROFILE}?id={customer}").json() == []
+    start = api.clock.now()
+
+    def save(purpose, opted_in, source):
+        response = api.post(CONSENT, agreement(customer, purpose, opted_in, source))
+        assert response.status_code == 201, response.text
+        assert response.headers["location"] == response.json()["href"]
+        return response.json()
+
+    sms = save("marketingSms", True, "signup")
+    email = save("marketingEmail", True, "call")
+    end = start + timedelta(minutes=5)
+    api.clock.set(end)
+    opt_out = save("marketingSms", False, "STOP")
+    assert api.get(sms["href"]).json()["agreementPeriod"] == {
+        "startDateTime": timeline.z(start),
+        "endDateTime": timeline.z(end),
+    }
+    assert api.get(email["href"]).json()["agreementPeriod"] == {"startDateTime": timeline.z(start)}
+    first_page = api.get(f"{CONSENT}?engagedParty.id={customer}&limit=1")
+    assert first_page.json() == [opt_out]
+    assert api.get(first_page.headers["link"].split(">")[0][1:]).json() == [email]
+    purpose = "partyPrivacyProfileCharacteristic.privacyUsagePurpose"
+    assert api.get(f"{CONSENT}?engagedParty.id={customer}&{purpose}=marketingEmail").json() == [
+        email
+    ]
+    [profile] = api.get(f"{PROFILE}?applicableForParty.partyOrPartyRole.id={customer}").json()
+    assert choices(profile) == {"marketingSms": False, "marketingEmail": True}
+    assert api.get(profile["href"]).json() == profile
+    assert profile["partyPrivacyProfileSpecification"]["href"] == spec["href"]
+    for path in (sms["href"], profile["href"], spec["href"]):
+        assert api.patch(path, {}).status_code == 405
+        assert api.delete(path).status_code == 405
+    assert api.post(PROFILE, {}).status_code == 405
+    assert api.post(SPECIFICATION, {}).status_code == 405
 
 
 # --- quiet hours ---

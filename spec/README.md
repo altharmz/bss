@@ -36,6 +36,7 @@ Three checks, which prove different things:
 | `TMF621-Trouble_Ticket-v5.0.1.oas.yaml` | Trouble Ticket | 5.0.1 ³ | [TMF621_TroubleTicket](https://github.com/tmforum-apis/TMF621_TroubleTicket/blob/cd24d2357e28501b4ab0def951150639443c0058/TMF621-Trouble_Ticket-v5.0.1.oas.yaml) | `cd24d2357e28501b4ab0def951150639443c0058` |
 | `TMF678-CustomerBill-v5.0.0.oas.yaml` | Customer Bill | 5.0.0 | [TMF678_CustomerBill](https://github.com/tmforum-apis/TMF678_CustomerBill/blob/6d1628e7ac15f077083216f9bccd469e9f1af74f/TMF678-CustomerBill-v5.0.0.oas.yaml) | `6d1628e7ac15f077083216f9bccd469e9f1af74f` |
 | `TMF667-Document_Management-v5.0.0.oas.yaml` | Document Management | 5.0.0 | [TMF667_Document](https://github.com/tmforum-apis/TMF667_Document/blob/28acc196bb488281b215cc9bb4752d90233d0719/TMF667-Document_Management-v5.0.0.oas.yaml) | `28acc196bb488281b215cc9bb4752d90233d0719` |
+| `TMF644-Privacy-v5.0.0.oas.yaml` | Privacy Management | 5.0.0 | [TMF644_Privacy](https://github.com/tmforum-apis/TMF644_Privacy/blob/8f98f7e9ed5aea3111f0faf21358a114e747964f/TMF644-Privacy-v5.0.0.oas.yaml) | `8f98f7e9ed5aea3111f0faf21358a114e747964f` |
 | `TMF676-Payment-v4.0.0.swagger.json` | Payment | 4.0.0 ² | [TMF676_PaymentManagement](https://github.com/tmforum-apis/TMF676_PaymentManagement/blob/1de83fd2dc6d09e250c9d1ca7abf3b1b93688d9f/TMF676-Payment-v4.0.0.swagger.json) | `1de83fd2dc6d09e250c9d1ca7abf3b1b93688d9f` |
 | `TMF670-PaymentMethod-v4.0.0.swagger.json` | Payment Method | 4.0.0 | [TMF670_PaymentMethods](https://github.com/tmforum-apis/TMF670_PaymentMethods/blob/dc8dfeb39382736cb40e79704ee6ba25a588dc3b/TMF670-PaymentMethod-v4.0.0.swagger.json) | `dc8dfeb39382736cb40e79704ee6ba25a588dc3b` |
 | `TMF679-Product_Offering_Qualification-v5.0.0.oas.yaml` | Product Offering Qualification | 5.0.0 | [TMF679_ProductOfferingQualification](https://github.com/tmforum-apis/TMF679_ProductOfferingQualification/blob/8ab73abb50c5edd3a1ccdd0dc8cd16f0d33032af/TMF679-Product_Offering_Qualification-v5.0.0.oas.yaml) | `8ab73abb50c5edd3a1ccdd0dc8cd16f0d33032af` |
@@ -77,12 +78,16 @@ run `make spec-verify-upstream`.
 | `TMF666-Account_Management-v5.0.0.oas.yaml` | `082fb3d09777b8c894283f9c6649c5daa690660f` |
 | `TMF678-CustomerBill-v5.0.0.oas.yaml` | `9425d310fda1e739b21595d2b445b7bc6ca6d5cb` |
 | `TMF667-Document_Management-v5.0.0.oas.yaml` | `67ed0d52301f1a286df5eeb6d97b86c54252dbbf` |
+| `TMF644-Privacy-v5.0.0.oas.yaml` | `f7deaf957843f1f01d1fc18945ecee9983477ac6` |
 | `TMF676-Payment-v4.0.0.swagger.json` | `b3fcf10ad03954ddd2619df48bb6907ac96390f7` |
 | `TMF670-PaymentMethod-v4.0.0.swagger.json` | `02ac9876a575d7da56afa30ce31c58e0c952c5ae` |
 | `TMF679-Product_Offering_Qualification-v5.0.0.oas.yaml` | `06a09c7541e1b26cb6a19b1f63e7fa593364d963` |
 | `TMF677-Usage_Consumption-v5.0.0.oas.yaml` | `955ac614610ba473814af6297cda403265deac50` |
 
 ## Known upstream typos
+
+- TMF644 spells the characteristic field inside `PartyPrivacyProfileCharacteristic`
+  `characterisitc`. The API uses the spelling in the contract.
 
 - `ProductStatusType` (TMF637, and its copy in TMF622) spells the last value `'aborted '`
   with a trailing space. We store `aborted`. The enum lock test compares every value after

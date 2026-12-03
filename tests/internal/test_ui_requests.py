@@ -3238,7 +3238,7 @@ def test_ui_card_requests(api, db_conn):
 def test_messages_and_consent_as_the_ui_sends_them(api, db_conn):
     """The Messages tab (issue 192b, frontend/src/api/messages.ts): the list and detail reads,
     the New message, Cancel, Resend and consent bodies pinned in
-    SubscriberCard.messages.test.tsx, replayed against the real TMF681 and internal API."""
+    SubscriberCard.messages.test.tsx, replayed against TMF681, TMF644 and the internal resend."""
     from tests.builders.care.notifications import (
         contact,
         customer_of,
@@ -3248,16 +3248,14 @@ def test_messages_and_consent_as_the_ui_sends_them(api, db_conn):
     )
 
     msg = "/tmf-api/communicationManagement/v4/communicationMessage"
-    consent = "/internal/v1/notification/consent"
+    consent = "/tmf-api/privacyManagement/v5/partyPrivacyAgreement"
     _, account = prepaid(api, db_conn)
     contact(db_conn, account, phone="12125550123", email="olga@example.org")
     customer = str(customer_of(db_conn, account))
     listed = f"{msg}?receiver.party.id={customer}&offset=0&limit=25"
     assert api.get(listed).json() == []
-    assert api.get(f"{consent}?customer.id={customer}").json()["marketing"] == {
-        "sms": None,
-        "email": None,
-    }
+    history = f"{consent}?engagedParty.id={customer}&limit=100"
+    assert api.get(history).json() == []
 
     def new(channel, category, content, subject=None):
         body = {
@@ -3311,17 +3309,34 @@ def test_messages_and_consent_as_the_ui_sends_them(api, db_conn):
     recorded = api.post(
         consent,
         {
-            "customer": {"id": customer},
-            "channel": "email",
-            "optedIn": True,
-            "source": "call 2026-10-01",
+            "@type": "PartyPrivacyAgreement",
+            "name": "Marketing consent",
+            "agreementType": "marketingConsent",
+            "engagedParty": [
+                {"@type": "PartyRoleRef", "@referredType": "Customer", "id": customer}
+            ],
+            "partyPrivacyProfileCharacteristic": [
+                {
+                    "@type": "PartyPrivacyProfileCharacteristic",
+                    "privacyUsagePurpose": "marketingEmail",
+                    "characterisitc": {
+                        "@type": "BooleanCharacteristic",
+                        "name": "optedIn",
+                        "value": True,
+                    },
+                }
+            ],
+            "characteristic": [
+                {"@type": "StringCharacteristic", "name": "source", "value": "call 2026-10-01"}
+            ],
         },
     )
     assert recorded.status_code == 201, recorded.text
-    current = api.get(f"{consent}?customer.id={customer}").json()
-    assert current["marketing"]["email"]["optedIn"] is True
-    assert current["marketing"]["sms"] is None
-    assert [e["source"] for e in current["history"]] == ["call 2026-10-01"]
+    [current] = api.get(history).json()
+    [decision] = current["partyPrivacyProfileCharacteristic"]
+    assert decision["privacyUsagePurpose"] == "marketingEmail"
+    assert decision["characterisitc"]["value"] is True
+    assert trait(current, "source") == "call 2026-10-01"
     assert new("Email", "marketing", "Half price", subject="Offer")["state"] == "initial"
 
 

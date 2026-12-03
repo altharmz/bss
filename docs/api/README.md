@@ -16,7 +16,8 @@ One page per API, generated from `app.openapi()` (what the app really serves) an
 | [TMF670 Payment Method Management](tmf670-payment-method.md) | v4 | `/tmf-api/paymentMethod/v4` | 7 | [`spec/TMF670-PaymentMethod-v4.0.0.swagger.json`](../../spec/TMF670-PaymentMethod-v4.0.0.swagger.json) |
 | [TMF678 Customer Bill Management](tmf678-customer-bill.md) | v5 | `/tmf-api/customerBillManagement/v5` | 13 | [`spec/TMF678-CustomerBill-v5.0.0.oas.yaml`](../../spec/TMF678-CustomerBill-v5.0.0.oas.yaml) |
 | [TMF667 Document Management](tmf667-document.md) | v5 | `/tmf-api/document/v5` | 2 | [`spec/TMF667-Document_Management-v5.0.0.oas.yaml`](../../spec/TMF667-Document_Management-v5.0.0.oas.yaml) |
-| [Internal API (admin UI)](internal.md) | v1 | `/internal/v1` | 78 | [`spec/internal/bss-internal.oas.yaml`](../../spec/internal/bss-internal.oas.yaml) |
+| [TMF644 Privacy Management](tmf644-privacy.md) | v5 | `/tmf-api/privacyManagement/v5` | 7 | [`spec/TMF644-Privacy-v5.0.0.oas.yaml`](../../spec/TMF644-Privacy-v5.0.0.oas.yaml) |
+| [Internal API (admin UI)](internal.md) | v1 | `/internal/v1` | 76 | [`spec/internal/bss-internal.oas.yaml`](../../spec/internal/bss-internal.oas.yaml) |
 | [TMF638 Service Inventory](tmf638-service-inventory.md) | v5 | `/tmf-api/serviceInventory/v5` | 2 | [`spec/TMF638-Service_Inventory_Management-v5.0.0.oas.yaml`](../../spec/TMF638-Service_Inventory_Management-v5.0.0.oas.yaml) |
 | [TMF639 Resource Inventory](tmf639-resource-inventory.md) | v5 | `/tmf-api/resourceInventory/v5` | 8 | [`spec/TMF639-Resource_Inventory_Management-v5.0.0.oas.yaml`](../../spec/TMF639-Resource_Inventory_Management-v5.0.0.oas.yaml) |
 | [TMF654 Prepay Balance Management](tmf654-prepay-balance.md) | v4 | `/tmf-api/prepayBalanceManagement/v4` | 28 | [`spec/TMF654-PrepayBalance-v4.0.0.swagger.json`](../../spec/TMF654-PrepayBalance-v4.0.0.swagger.json) |
@@ -29,7 +30,7 @@ One page per API, generated from `app.openapi()` (what the app really serves) an
 | [BSS API extensions](bss-extensions.md) | v1 | `/tmf-api/bss/v1` | 6 | [`spec/extensions/bss-extensions.oas.yaml`](../../spec/extensions/bss-extensions.oas.yaml) |
 | [Service endpoints](service.md) | - | - | 3 | - |
 
-305 operations in total.
+310 operations in total.
 
 ## Conventions
 

@@ -48,6 +48,8 @@ export default defineConfig({
     environment: 'jsdom',
     include: ['src/**/*.test.{ts,tsx}'],
     setupFiles: ['src/test/setup.ts'],
+    // Keep local jsdom workers from oversubscribing the shared development machine.
+    ...(process.env.CI ? {} : { maxWorkers: 2 }),
     // above setup.ts's asyncUtilTimeout (5 s), so a waitFor that misses fails with its
     // own error, not a bare test timeout
     testTimeout: 15000,

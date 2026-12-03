@@ -140,6 +140,25 @@ def test_bill_cycle_filter_and_passthrough_hints():
     assert str(sum(t.read_only for t in generated_tools.values())) in INSTRUCTIONS
 
 
+def test_privacy_tools_are_read_only():
+    privacy_tools = {
+        name: tool.method
+        for name, tool in generated().items()
+        if tool.path.startswith("/tmf-api/privacyManagement/v5/")
+    }
+    assert privacy_tools == dict.fromkeys(
+        [
+            "get_privacy_agreement",
+            "get_privacy_profile",
+            "get_privacy_specification",
+            "list_privacy_agreements",
+            "list_privacy_profiles",
+            "list_privacy_specifications",
+        ],
+        "GET",
+    )
+
+
 def test_draft_can_be_edited_and_submitted_through_mcp(api, mcp):
     offering = apidata.sellable_offering(api)
     account = apidata.account(api)
@@ -681,6 +700,20 @@ def test_every_get_tool_answers_against_the_app(api, mcp, world, db_conn):
     assert invoice.status_code == 201, invoice.text
     invoice_id = invoice.json()["id"]
     arguments = get_arguments(world)
+    customer_id = world["customer"]["id"]
+    consent = notification_repo.record_consent(
+        db_conn,
+        customer_id=UUID(customer_id),
+        channel="sms",
+        opted_in=True,
+        source="signup",
+        operator="operator",
+        now=api.clock.now(),
+    )
+    db_conn.commit()
+    arguments["get_privacy_specification"] = {"specification_id": "marketing"}
+    arguments["get_privacy_profile"] = {"customer_id": customer_id}
+    arguments["get_privacy_agreement"] = {"agreement_id": str(consent["id"])}
     report = api.post(
         "/tmf-api/usageConsumption/v5/usageConsumptionReport",
         {

@@ -730,8 +730,10 @@ prepaid-only on the server. The list is filtered by `receiver.party.id` (the cus
 consent covers all its accounts. Consent sits on the same tab (one place for "what may we send
 and what did we send"), not in the Edit form, because it is an append-only record with a source,
 not an attribute. The UI calls all four TMF681 tools (list, get, create, patch), so their
-UI/MCP parity allowlist lines are gone; consent and resend stay operator-only (scope excluded,
-no MCP tool). The UI offers Cancel only in `initial`/`inProgress` and Resend only outside them,
+UI/MCP parity allowlist lines are gone. Since #434 the tab reads and records consent
+through [TMF644 agreements](notifications.md#tmf644-marketing-consent-issue-434). Consent
+reads have MCP tools, and operators can record decisions and resend messages from the tab.
+The UI offers Cancel only in `initial`/`inProgress` and Resend only outside them,
 matching the server's 409s; it decides nothing else. The message sender is the constant
 `bss admin` (TMF681 requires a sender). A new `message` status kind maps TMF681 states to existing pill families. No backend
 change.

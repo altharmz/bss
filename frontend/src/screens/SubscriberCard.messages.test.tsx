@@ -10,7 +10,8 @@ import { C, backend, open } from '../test/subscriberCardKit';
 
 const MSG = '/tmf-api/communicationManagement/v4/communicationMessage';
 const LIST = `GET ${MSG}?receiver.party.id=${C}&offset=0&limit=25`;
-const CONSENT = `GET /internal/v1/notification/consent?customer.id=${C}`;
+const AGREEMENTS = '/tmf-api/privacyManagement/v5/partyPrivacyAgreement';
+const CONSENT = `GET ${AGREEMENTS}?engagedParty.id=${C}&limit=100`;
 const M1 = 'e0000001-0000-4000-8000-000000000001';
 const M2 = 'e0000002-0000-4000-8000-000000000002';
 const M3 = 'e0000003-0000-4000-8000-000000000003';
@@ -62,23 +63,19 @@ const QUEUED = message(M3, {
 });
 const entry = (id: string, channel: string, optedIn: boolean, at: string) => ({
   id,
-  channel,
-  category: 'marketing',
-  optedIn,
-  source: 'call 2026-10-01',
-  recordedBy: 'i.petrova',
-  recordedAt: at,
+  agreementPeriod: { startDateTime: at },
+  characteristic: [trait('source', 'call 2026-10-01'), trait('recordedBy', 'i.petrova')],
+  partyPrivacyProfileCharacteristic: [
+    {
+      privacyUsagePurpose: channel === 'sms' ? 'marketingSms' : 'marketingEmail',
+      characterisitc: { name: 'optedIn', value: optedIn },
+    },
+  ],
 });
 const OPTED_IN = entry('k0000001-0000-4000-8000-000000000001', 'sms', true, '2026-10-01T07:00:00Z');
-const consent = (sms: object | null, email: object | null, history: object[]) => ({
-  customer: { id: C, href: `/tmf-api/customer/v5/customer/${C}` },
-  marketing: { sms, email },
-  history,
-});
-const NO_CONSENT = consent(null, null, []);
 
 function tab(routes: Record<string, Handler>) {
-  return backend({ [CONSENT]: () => json(NO_CONSENT), ...routes });
+  return backend({ [CONSENT]: () => json([]), ...routes });
 }
 
 function bodyOf(
@@ -98,7 +95,7 @@ describe('messages tab', () => {
     const { calls } = backend();
     await open();
     expect(screen.getByRole('tab', { name: /^Messages/ })).toBeTruthy();
-    expect(calls.some((c) => c.includes('communicationMessage') || c.includes('consent'))).toBe(
+    expect(calls.some((c) => c.includes('communicationMessage') || c.includes(AGREEMENTS))).toBe(
       false,
     );
   });
@@ -309,7 +306,7 @@ describe('marketing consent', () => {
     );
     tab({
       [LIST]: () => json([]),
-      [CONSENT]: () => json(consent(OPTED_IN, out, [OPTED_IN, out])),
+      [CONSENT]: () => json([OPTED_IN, out]),
     });
     await open('#messages');
     const sms = await waitFor(() => expectUi('ui.subscriber.consent.sms'));
@@ -327,10 +324,10 @@ describe('marketing consent', () => {
     let recorded = false;
     const { fetchMock } = tab({
       [LIST]: () => json([]),
-      [CONSENT]: () => json(recorded ? consent(OPTED_IN, null, [OPTED_IN]) : NO_CONSENT),
-      'POST /internal/v1/notification/consent': () => {
+      [CONSENT]: () => json(recorded ? [OPTED_IN] : []),
+      [`POST ${AGREEMENTS}`]: () => {
         recorded = true;
-        return json(consent(OPTED_IN, null, [OPTED_IN]), { status: 201 });
+        return json(OPTED_IN, { status: 201 });
       },
     });
     await open('#messages');
@@ -348,12 +345,37 @@ describe('marketing consent', () => {
     await waitFor(() =>
       expect(expectUi('ui.subscriber.consent.sms').textContent).toContain('Opted in ·'),
     );
-    expect(bodyOf(fetchMock, 'POST', '/internal/v1/notification/consent')).toEqual({
-      customer: { id: C },
-      channel: 'sms',
-      optedIn: true,
-      source: 'call 2026-10-01',
+    expect(bodyOf(fetchMock, 'POST', AGREEMENTS)).toEqual({
+      '@type': 'PartyPrivacyAgreement',
+      name: 'Marketing consent',
+      agreementType: 'marketingConsent',
+      engagedParty: [{ '@type': 'PartyRoleRef', '@referredType': 'Customer', id: C }],
+      partyPrivacyProfileCharacteristic: [
+        {
+          '@type': 'PartyPrivacyProfileCharacteristic',
+          privacyUsagePurpose: 'marketingSms',
+          characterisitc: { '@type': 'BooleanCharacteristic', name: 'optedIn', value: true },
+        },
+      ],
+      characteristic: [
+        { '@type': 'StringCharacteristic', name: 'source', value: 'call 2026-10-01' },
+      ],
     });
+  });
+
+  it('finds the current email choice when the recent history page only has SMS', async () => {
+    const email = entry('older-email', 'email', true, '2026-09-01T07:00:00Z');
+    const emailUrl = `GET ${AGREEMENTS}?engagedParty.id=${C}&partyPrivacyProfileCharacteristic.privacyUsagePurpose=marketingEmail&limit=1`;
+    tab({
+      [LIST]: () => json([]),
+      [CONSENT]: () =>
+        json(Array.from({ length: 100 }, (_, id) => ({ ...OPTED_IN, id: String(id) }))),
+      [emailUrl]: () => json([email]),
+    });
+    await open('#messages');
+    const current = await waitFor(() => expectUi('ui.subscriber.consent.email'));
+    expect(current.textContent).toContain('Opted in');
+    expect(within(expectUi('ui.subscriber.consent')).getAllByRole('row')).toHaveLength(101);
   });
 
   it('keeps the messages when the consent fails to load', async () => {

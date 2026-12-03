@@ -99,8 +99,7 @@ EXCLUDED = {
     ("GET", "/internal/v1/security/lock/{product_id}"),
     ("PUT", "/internal/v1/security/lock/{product_id}"),
     ("GET", "/internal/v1/security/audit"),
-    ("GET", "/internal/v1/notification/consent"),
-    ("POST", "/internal/v1/notification/consent"),
+    ("POST", "/tmf-api/privacyManagement/v5/partyPrivacyAgreement"),
     ("POST", "/internal/v1/notification/message/{message_id}/resend"),
     ("POST", "/internal/v1/wholesale/invoice"),
 }
@@ -136,6 +135,7 @@ CURRENCY_ARG = {"type": "string", "pattern": r"^[A-Z]{3}$", "description": "ISO 
 
 # path prefix -> what the API is, at the head of each description
 FAMILIES = {
+    "/tmf-api/privacyManagement/v5": "TMF644 Privacy Management",
     "/tmf-api/serviceInventory/v5": "TMF638 Mobile Service Inventory",
     "/tmf-api/resourceInventory/v5": "TMF639 Subscriber Number Inventory",
     "/tmf-api/productCatalogManagement/v5": "TMF620 Product Catalog",
@@ -981,6 +981,22 @@ OPERATIONS: dict[str, Op] = {
         " tax-excluded revenue (plans, addOns, usage, fees) and ARPU. from/to are YYYY-MM"
         " (default the last 12 months to the business month, at most 24).",
         extra={"from": MONTH_ARG, "to": MONTH_ARG, "currency": CURRENCY_ARG},
+    ),
+    # --- TMF644 marketing consent ---
+    "list_privacy_specifications": Op("The built-in marketing consent specification.", query=LIST),
+    "get_privacy_specification": Op(
+        "The marketing specification and its SMS and email purposes.", query=FIELDS
+    ),
+    "list_privacy_profiles": Op(
+        "Customer marketing consent profiles with the latest choice for each channel.", query=LIST
+    ),
+    "get_privacy_profile": Op("Current marketing consent for one customer.", query=FIELDS),
+    "list_privacy_agreements": Op(
+        "Recorded marketing consent decisions and their effective periods, newest first.",
+        query=LIST,
+    ),
+    "get_privacy_agreement": Op(
+        "One recorded marketing consent decision with its timing and provenance.", query=FIELDS
     ),
     # --- TMF681 customer messages ---
     "list_communication_messages": Op(
