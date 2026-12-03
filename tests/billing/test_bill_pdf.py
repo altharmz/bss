@@ -31,10 +31,12 @@ from tests.builders.billing.billing_completion import (  # noqa: F401
     worker,
 )
 from tests.builders.billing.billing_db import add, at, delete
-from tests.timeline import NOW, TZ
+from tests.contract import assert_valid
+from tests.timeline import NOW, TZ, z
 
 DEC1, JAN1 = date(2026, 12, 1), date(2027, 1, 1)
 EMAIL = "olga@example.org"
+DOCUMENT = "/tmf-api/document/v5/document"
 
 
 @pytest.fixture(autouse=True)
@@ -227,18 +229,25 @@ def test_a_legacy_bill_and_an_unknown_bill_have_no_pdf(api, worker, db_conn):
     db_conn.commit()
     legacy = api.get(bill["href"]).json()
     assert [d["mimeType"] for d in legacy["billDocument"]] == ["application/json"]
+    assert api.get(legacy["billDocument"][0]["href"]).status_code == 200
+    assert api.get(f"{DOCUMENT}/{bill['id']}-pdf").status_code == 404
+    assert [doc["documentType"] for doc in api.get(DOCUMENT).json()] == ["billSnapshot"]
     assert api.client.get(f"{bill['href']}/document.pdf").status_code == 404
     assert api.client.get(f"{apidata.BILL}/{uuid4()}/document.pdf").status_code == 404
 
 
 def test_the_bill_dialog_reads_the_pdf_link_or_null(api, worker, db_conn):
-    """#386: the internal bill detail carries the billDocument PDF's url and size, or null."""
+    """The internal bill detail carries the billDocument PDF's href, url and size, or null."""
     account = billed_account(api)
     run(worker, api, DEC1)
     [bill] = bills_of(api, account)
     [document] = [d for d in bill["billDocument"] if d["mimeType"] == "application/pdf"]
     detail = api.get(f"/internal/v1/customerBill/{bill['id']}").json()
-    assert detail["pdf"] == {"url": document["url"], "size": document["size"]["amount"]}
+    assert detail["pdf"] == {
+        "href": document["href"],
+        "url": document["url"],
+        "size": document["size"]["amount"],
+    }
     db_conn.execute("ALTER TABLE customer_bill_document DISABLE TRIGGER USER")
     db_conn.execute("DELETE FROM customer_bill_document")
     db_conn.execute("ALTER TABLE customer_bill_document ENABLE TRIGGER USER")
@@ -252,6 +261,62 @@ def test_the_pdf_needs_authentication(api, worker):
     [bill] = bills_of(api, account)
     with TestClient(app, raise_server_exceptions=False) as anonymous:
         assert anonymous.get(f"{bill['href']}/document.pdf").status_code == 401
+        assert anonymous.get(DOCUMENT).status_code == 401
+        assert anonymous.get(f"{DOCUMENT}/{bill['id']}-pdf").status_code == 401
+
+
+def test_tmf667_bill_documents_resolve_page_filter_and_refuse_writes(api, worker, monkeypatch):
+    account = billed_account(api)
+    run(worker, api, DEC1)
+    [bill] = bills_of(api, account)
+    bill_id = bill["id"]
+    documents = {}
+    for kind, suffix, entry in zip(
+        ("billSnapshot", "billPdf"), ("snapshot", "pdf"), bill["billDocument"], strict=True
+    ):
+        expected_href = f"{DOCUMENT}/{bill_id}-{suffix}"
+        assert entry["href"] == expected_href
+        resource = api.get(expected_href)
+        assert resource.status_code == 200, resource.text
+        doc = resource.json()
+        assert_valid("TMF667", "Document_RES", doc)
+        assert doc["id"] == f"{bill_id}-{suffix}" and doc["href"] == expected_href
+        assert doc["documentType"] == kind and doc["status"] == "published"
+        assert doc["validFor"] == entry["validFor"] == {"startDateTime": z(at(DEC1))}
+        assert doc["relatedEntity"]["entity"] == {
+            "id": bill_id,
+            "href": bill["href"],
+            "@type": "EntityRef",
+            "@referredType": "CustomerBill",
+        }
+        assert doc["attachment"] == [{k: v for k, v in entry.items() if k != "href"}]
+        documents[kind] = doc
+    pdf = documents["billPdf"]
+    assert api.client.get(pdf["attachment"][0]["url"]).content.startswith(b"%PDF")
+    assert api.get(f"{DOCUMENT}?documentType=billPdf&id={pdf['id']}").json() == [pdf]
+    assert api.get(f"{DOCUMENT}?documentType=billSnapshot&id={pdf['id']}").json() == []
+    assert api.get(f"{DOCUMENT}?id={pdf['id']}&relatedEntity.id={uuid4()}").json() == []
+    assert api.get(f"{DOCUMENT}?relatedEntity.entity.id={bill_id}").json() == [
+        pdf,
+        documents["billSnapshot"],
+    ]
+    page = api.get(f"{DOCUMENT}?relatedEntity.id={bill_id}&limit=1&fields=documentType")
+    assert page.headers["x-result-count"] == "1"
+    assert page.json() == [{k: pdf[k] for k in ("id", "href", "@type", "documentType")}]
+    next_page = page.headers["link"].split(">")[0][1:]
+    assert api.get(next_page).json()[0]["documentType"] == "billSnapshot"
+    assert api.get(f"{pdf['href']}?fields=status").json() == {
+        k: pdf[k] for k in ("id", "href", "@type", "status")
+    }
+    assert api.get(f"{DOCUMENT}/{uuid4()}-pdf").status_code == 404
+    assert api.get(f"{DOCUMENT}/{bill_id}-unknown").status_code == 404
+    for method, url in (("POST", DOCUMENT), ("PATCH", pdf["href"]), ("DELETE", pdf["href"])):
+        assert api.client.request(method, url, json={}).status_code == 405
+    monkeypatch.setattr(settings, "bss_selfcare_secret", "tmf667-self-care-test")
+    with TestClient(app) as selfcare:
+        headers = {"X-Bss-Service": "tmf667-self-care-test"}
+        assert selfcare.get(DOCUMENT, headers=headers).status_code == 403
+        assert selfcare.get(pdf["href"], headers=headers).status_code == 403
 
 
 @pytest.mark.parametrize("explicit", [True, False], ids=["billing-address", "postal-fallback"])

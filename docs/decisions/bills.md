@@ -107,6 +107,30 @@ the loaded rows (bill cycles likewise, on their `billingDate`); a bill cycle is 
 account, so the cycles tab has name, billing date and payment due instead of an account column;
 "kind" is the bill's `runType`. TEST-CHANGE: the shell test's expected sidebar links gain `/bills`.
 
+## Issued bill documents in TMF667 (#433)
+
+`GET /tmf-api/document/v5/document` and `GET .../document/{id}` expose issued bill documents
+as read-only TMF667 v5 resources. The API derives `{bill id}-snapshot` from the saved
+base64 JSON on the bill and `{bill id}-pdf` from `customer_bill_document`. Each document
+has status `published`, links to its CustomerBill through `relatedEntity.entity`, and
+has one attachment. The snapshot attachment embeds its content. The PDF attachment links
+to the existing TMF678 PDF download. The validity period starts at the snapshot's
+`issuedAt` or the PDF's stored `rendered_at`, with no end date.
+
+The documents are retained for the life of the bill. The billing run stores the original
+content at issue and subsequent payment or account changes cannot revise it. The PDF table
+enforces immutability and the snapshot writer only fills an absent snapshot. Legacy bills
+without a stored PDF and prepaid postings without a PDF expose only their saved snapshot,
+if present. TMF667 supplies the linked reads and rejects document writes with 405.
+
+Bill document metadata, inline snapshots and binary PDF downloads use the standard TMF
+authentication. The self-care credential's existing allowlist governs access.
+TMF678 `billDocument` retains inline snapshot content and the PDF download URL, and both
+entries carry their TMF667 `href` and `validFor`. In the bill dialog, the internal bill
+detail supplies the PDF's TMF667 href and the UI fetches the attachment URL from it.
+The list supports `id`, `documentType`, and `relatedEntity.entity.id` (also
+`relatedEntity.id`), field projection and offset pagination.
+
 ## PDF documents and email delivery (#202, 2026-11-18)
 
 Slice 1 of postpaid for the MVNO (epic #182); dunning is #385, the UI #386. Decided in the issue

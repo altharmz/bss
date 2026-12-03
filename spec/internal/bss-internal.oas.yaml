@@ -2166,13 +2166,14 @@ components:
               operator: {type: string, nullable: true}
         pdf:
           description: >-
-            The bill's PDF (the TMF678 billDocument entry: its url and size in bytes), or
+            The bill's PDF (its TMF667 metadata href, download URL and size in bytes), or
             null for a bill without one (issued before the PDFs, or a prepaid posting).
           type: object
           nullable: true
           additionalProperties: false
-          required: [url, size]
+          required: [href, url, size]
           properties:
+            href: {type: string}
             url: {type: string}
             size: {type: integer, minimum: 0}
     FirstCharge:

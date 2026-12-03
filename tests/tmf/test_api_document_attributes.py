@@ -113,7 +113,7 @@ def test_a_bill_names_its_parties_accounts_and_document(api, db_conn):
     assert pdf["mimeType"] == "application/pdf" and pdf["url"] == f"{b['href']}/document.pdf"
     raw = base64.b64decode(document["content"])
     assert document["size"] == {"amount": len(raw), "units": "bytes"}
-    assert document["id"] == b["id"]
+    assert document["id"] == f"{b['id']}-snapshot"
     assert document["description"] == f"Bill {b['billNo']}, JSON detailed"
 
 

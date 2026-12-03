@@ -16,6 +16,8 @@ const B2 = 'b2000002-0000-4000-8000-000000000002';
 const B3 = 'b3000003-0000-4000-8000-000000000003';
 const INTERNAL = `/internal/v1/billingAccount/${A}`;
 const BILL = '/tmf-api/customerBillManagement/v5/customerBill';
+const PDF_DOCUMENT = `/tmf-api/document/v5/document/${B2}-pdf`;
+const PDF_DOWNLOAD = `${BILL}/${B2}/document.pdf`;
 const PAYMENT = '/tmf-api/payment/v4/payment';
 const usd = (value: number) => ({ unit: 'USD', value });
 
@@ -110,7 +112,7 @@ function detail(over: Record<string, unknown> = {}) {
         operator: null,
       },
     ],
-    pdf: { url: `${BILL}/${B2}/document.pdf`, size: 45_000 },
+    pdf: { href: PDF_DOCUMENT, url: PDF_DOWNLOAD, size: 45_000 },
     ...over,
   };
 }
@@ -149,6 +151,8 @@ function backend(routes: Record<string, Handler> = {}) {
     [`GET /tmf-api/customerBillManagement/v5/customerBillOnDemand?billingAccount.id=${A}&offset=0&limit=100`]:
       () => json([], { total: 0 }),
     [`GET /internal/v1/customerBill/${B2}`]: () => json(detail()),
+    [`GET ${PDF_DOCUMENT}`]: () =>
+      json({ attachment: [{ mimeType: 'application/pdf', url: PDF_DOWNLOAD }] }),
     ...routes,
   });
 }
@@ -335,11 +339,15 @@ async function openBill() {
 
 describe('bill PDF and delivery', () => {
   it('links the PDF in a new tab and shows the email that carried it', async () => {
-    const { calls } = backend({ [DELIVERY]: () => json([email('m1')]) });
+    const { calls } = backend({
+      [DELIVERY]: () => json([email('m1')]),
+      [`GET /internal/v1/customerBill/${B2}`]: () =>
+        json(detail({ pdf: { href: PDF_DOCUMENT, url: '/old-url', size: 45_000 } })),
+    });
     const dialog = await openBill();
-    const link = within(dialog).getByRole('link', { name: 'PDF (44 KB)' });
+    const link = await within(dialog).findByRole('link', { name: 'PDF (44 KB)' });
     expect(link).toBe(expectUi('ui.bills.pdf'));
-    expect(link.getAttribute('href')).toBe(`${BILL}/${B2}/document.pdf`);
+    expect(link.getAttribute('href')).toBe(PDF_DOWNLOAD);
     expect(link.getAttribute('target')).toBe('_blank');
     expect(link.getAttribute('rel')).toBe('noopener noreferrer');
     const delivery = expectUi('ui.bills.delivery');
@@ -347,6 +355,7 @@ describe('bill PDF and delivery', () => {
       expect(delivery.textContent).toBe('Email to olga@example.org: sent · 2026-09-01 09:00'),
     );
     expect(calls).toContain(DELIVERY);
+    expect(calls).toContain(`GET ${PDF_DOCUMENT}`);
   });
 
   it('shows the newest of several emails, why it failed, and how many there were', async () => {
@@ -372,11 +381,14 @@ describe('bill PDF and delivery', () => {
   });
 
   it('says when a bill has no PDF and was not emailed', async () => {
-    backend({ [`GET /internal/v1/customerBill/${B2}`]: () => json(detail({ pdf: null })) });
+    const { calls } = backend({
+      [`GET /internal/v1/customerBill/${B2}`]: () => json(detail({ pdf: null })),
+    });
     const dialog = await openBill();
     expect(within(dialog).getByText('No PDF (issued before bill documents)')).toBeTruthy();
     expect(within(dialog).queryByRole('link', { name: /PDF/ })).toBeNull();
     await waitFor(() => expect(expectUi('ui.bills.delivery').textContent).toBe('Not emailed'));
+    expect(calls).not.toContain(`GET ${PDF_DOCUMENT}`);
   });
 
   it('retries a failed delivery read', async () => {

@@ -22,6 +22,7 @@ const SPECS = {
   tmf639: 'TMF639-Resource_Inventory_Management-v5.0.0.oas.yaml',
   tmf666: 'TMF666-Account_Management-v5.0.0.oas.yaml',
   tmf678: 'TMF678-CustomerBill-v5.0.0.oas.yaml',
+  tmf667: 'TMF667-Document_Management-v5.0.0.oas.yaml',
   tmf679: 'TMF679-Product_Offering_Qualification-v5.0.0.oas.yaml',
   internal: 'internal/bss-internal.oas.yaml',
 };
