@@ -137,6 +137,7 @@ HUB_APIS = (
     ("TMF629", "customer"),
     ("TMF632", "party"),
     ("TMF637", "inventory"),
+    ("TMF638", "service"),
     ("TMF666", "account"),
     ("TMF676", "payment"),
     ("TMF670", "payment_method"),
@@ -235,6 +236,17 @@ def create_hub_inventory(body: JsonBody, request: Request, tx: Tx, clock: ClockD
 @_routers["TMF637"].delete("/hub/{hub_id}", **GONE)
 def delete_hub_inventory(hub_id: str, request: Request, tx: Tx, clock: ClockDep) -> Response:
     return _delete("TMF637", hub_id, request, tx, clock)
+
+
+@_routers["TMF638"].post("/hub", **HUB)
+def create_hub_service(body: JsonBody, request: Request, tx: Tx, clock: ClockDep):
+    _checked(body, request)
+    return _create("TMF638", parse(HubIn, body, read_only=READ_ONLY), tx, clock)
+
+
+@_routers["TMF638"].delete("/hub/{hub_id}", **GONE)
+def delete_hub_service(hub_id: str, request: Request, tx: Tx, clock: ClockDep) -> Response:
+    return _delete("TMF638", hub_id, request, tx, clock)
 
 
 @_routers["TMF666"].post("/hub", **HUB)

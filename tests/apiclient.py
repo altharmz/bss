@@ -85,6 +85,7 @@ APIS: dict[str, tuple[str, dict[str, str]]] = {
             "troubleTicketSpecification": "TroubleTicketSpecification",
         },
     ),
+    "/tmf-api/serviceInventory/v5": ("TMF638", {"service": "Service"}),
     "/tmf-api/productOfferingQualification/v5": (
         "TMF679",
         {
@@ -107,7 +108,6 @@ NO_HUB = {
         },
     ),
     "/tmf-api/document/v5": ("TMF667", {"document": "Document_RES"}),
-    "/tmf-api/serviceInventory/v5": ("TMF638", {"service": "Service"}),
     "/tmf-api/productUsageManagement/v5": ("TMF635", {"productUsage": "ProductUsage"}),
     "/tmf-api/usageConsumption/v5": (
         "TMF677",

@@ -186,11 +186,15 @@ def process_network(
                     now=now,
                 )
             else:
+                line = cmd["product_id"]
+                service = None if line is None else emit.service_before(conn, line, cmd["kind"])
                 network.confirm(conn, cmd["id"], now=now)
-                if cmd["kind"] == "activate" and cmd["product_id"] is not None:
-                    sims.activate_reserved(conn, cmd["product_id"], now)
+                if cmd["kind"] == "activate" and line is not None:
+                    sims.activate_reserved(conn, line, now)
                 if cmd["kind"] == "update_e911":  # the line takes what the network has
-                    products.set_e911_address(conn, cmd["product_id"], request["e911Address"])
+                    products.set_e911_address(conn, line, request["e911Address"])
+                if line is not None:  # TMF638: only a confirmation changes the service
+                    emit.service(conn, line, cmd["kind"], service, at=now)
         attempted.append(cmd["id"])
         if heartbeat is not None:
             heartbeat()

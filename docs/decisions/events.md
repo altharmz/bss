@@ -113,6 +113,35 @@ by decision (TMF637 product writes, billingCycleSpecification writes, PATCH prod
   each reverted: connecting to the host name instead of the checked address, and
   skipping the check before the send, each fail their test.
 
+## TMF638 service events (2026-12-04, issue #595)
+
+TMF638 `POST /hub` and `DELETE /hub/{id}` (v5 `Hub`, no `GET /hub/{id}`: the spec has
+none) join the shared hubs (`create_hub_service`, `delete_hub_service`), so TMF638 hubs are
+on the Integrations screen, in MCP and in the operator list. Services stay read-only:
+lifecycle commands remain product orders ([network.md](network.md#mobile-line-service-inventory-issue-432)).
+
+- **Only a confirmation emits.** The derived service changes when the network confirms a
+  command, so `app/worker/network.py` emits in the transaction that marks the command
+  `confirmed` (holding its row, after the state check that makes a confirmation happen
+  once): `emit.service_before` before the confirmation, `emit.service` after it and after
+  what the confirmation applies there (the activated SIM, the new E911 address).
+- **What:** a confirmed `activate` is a `ServiceCreateEvent` (the service as GET answers
+  it, `active`): before it the line exists only as an accepted order, and its `designed`
+  state is not announced. Every other confirmed command (`suspend`, `restore`,
+  `deactivate`, `change_profile` of any purpose, `swap_sim`, `update_e911`) compares the
+  service before and after: the `state` differing gives a `ServiceStateChangeEvent`, any
+  other attribute an `AttributeValueChangeEvent` (profile, MSISDN/IMSI/ICCID, E911 address
+  and pool characteristics, supporting resources), both or none. `startDate` and `endDate`
+  only follow the state.
+- **Nothing for:** a refused command (it changes nothing on the network; a refused
+  activation's service turns `terminated` with the aborted product, whose
+  ProductStateChangeEvent already tells it), a temporary error, an exhausted or cancelled
+  command. A retried command is confirmed once, so it emits once. `ServiceDeleteEvent` (a
+  service is never deleted) and `ServiceOperatingStatusChangeEvent` (no `operatingStatus`)
+  are valid hub names that receive nothing.
+- Tests: `tests/resources/test_service_events.py` (payloads validated against the listener
+  schemas, delivery to a local listener).
+
 ## Operator list of hubs (slice 23)
 
 TMF has no hub list, so operators get `GET /internal/v1/eventSubscription` (ours, read only, live

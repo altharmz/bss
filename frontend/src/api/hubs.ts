@@ -38,6 +38,12 @@ export const HUB_APIS: [HubApi, ...HubApi[]] = [
     base: '/tmf-api/productInventory/v5',
   },
   {
+    id: 'TMF638',
+    name: 'Service Inventory Management',
+    version: 'v5',
+    base: '/tmf-api/serviceInventory/v5',
+  },
+  {
     id: 'TMF639',
     name: 'Resource Inventory Management',
     version: 'v5',
@@ -151,6 +157,13 @@ export const EVENT_TYPES: Record<string, string[]> = {
     'ProductDeleteEvent',
     'ProductProductBatchEvent',
     'ProductStateChangeEvent',
+  ],
+  TMF638: [
+    'ServiceAttributeValueChangeEvent',
+    'ServiceCreateEvent',
+    'ServiceDeleteEvent',
+    'ServiceOperatingStatusChangeEvent',
+    'ServiceStateChangeEvent',
   ],
   TMF639: [
     'ResourceAttributeValueChangeEvent',

@@ -274,6 +274,9 @@ without a catalog URI.
 
 The view uses existing data and needs no migration. Service writes return 405.
 Product orders and their resulting network confirmations drive the lifecycle.
+Since #595 a TMF638 hub receives the service's Create, StateChange and
+AttributeValueChange events when the network confirms a command
+([events.md](events.md#tmf638-service-events-2026-12-04-issue-595)).
 
 ## Not in this slice
 

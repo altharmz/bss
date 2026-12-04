@@ -13,6 +13,7 @@ BASES: dict[str, str] = {
     "TMF629": "/tmf-api/customer/v5",
     "TMF632": "/tmf-api/partyManagement/v5",
     "TMF637": "/tmf-api/productInventory/v5",
+    "TMF638": "/tmf-api/serviceInventory/v5",
     "TMF666": "/tmf-api/accountManagement/v5",
     "TMF676": "/tmf-api/payment/v4",
     "TMF670": "/tmf-api/paymentMethod/v4",
@@ -73,6 +74,10 @@ EVENT_TYPES: dict[str, frozenset[str]] = {
             "ProductStateChangeEvent",
         }
     ),
+    # Mobile-line services follow confirmed network commands (docs/decisions/events.md): a
+    # service is never deleted and has no operatingStatus, so Delete and OperatingStatusChange
+    # are never sent.
+    "TMF638": frozenset(_crud("Service") + ("ServiceOperatingStatusChangeEvent",)),
     "TMF666": frozenset(
         _crud(
             "BillFormat",
