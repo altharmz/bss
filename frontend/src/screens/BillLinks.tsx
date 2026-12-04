@@ -17,7 +17,9 @@ import { TaxLines, taxLinesOf } from './TaxLines';
 // the bill dialog itself makes no extra request.
 
 const RATE_COLUMNS: Column[] = [
-  { key: 'period', label: 'Period', width: '190px', mono: true },
+  // a first column keeps 24 + 12 px of padding: at 190 px a mono "2026-12-04 – 2027-01-04"
+  // ran into the Product (#626)
+  { key: 'period', label: 'Period', width: '220px', mono: true },
   { key: 'product', label: 'Product', width: 'minmax(0, 1fr)' },
   { key: 'amount', label: 'Amount', width: '110px', align: 'right', mono: true },
   { key: 'tax', label: 'Tax', width: '100px', align: 'right', mono: true },

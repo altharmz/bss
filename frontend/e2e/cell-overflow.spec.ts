@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { signIn } from './auth';
+import { cellOverflows } from './layout';
 
 // #617: nothing in a table cell spills past the cell's own box into the next column. A
 // grid track has a fixed width, so a long name, amount, date or pill overruns it unless it
@@ -15,58 +16,6 @@ const fixture = JSON.parse(readFileSync('/web/.e2e/overflow.json', 'utf8')) as {
   customer: string;
   offering: string;
 };
-
-/** "<column>: <text> by <n> px": the part of a text run or element outside its cell. */
-async function offenders(page: Page): Promise<string[]> {
-  return page.evaluate(() => {
-    const TOLERANCE = 1; // sub-pixel rounding
-    const found = new Set<string>();
-    const cells = document.querySelectorAll<HTMLElement>(
-      '[role="row"] > [role="cell"], [role="row"] > [role="columnheader"]',
-    );
-    for (const cell of cells) {
-      if (cell.closest('[hidden], [aria-hidden="true"]')) continue;
-      const box = cell.getBoundingClientRect();
-      if (box.width === 0 || box.height === 0) continue;
-      let worst = { over: TOLERANCE, what: '' };
-      // what still shows of `rect`: an ancestor up to the cell that clips (an ellipsis,
-      // overflow hidden) hides the rest
-      const measure = (from: Element, rect: DOMRect, what: string) => {
-        if (rect.width === 0 || rect.height === 0) return;
-        let left = rect.left;
-        let right = rect.right;
-        for (let el: Element | null = from; el !== null; el = el.parentElement) {
-          if (getComputedStyle(el).overflowX !== 'visible') {
-            const clip = el.getBoundingClientRect();
-            left = Math.max(left, clip.left);
-            right = Math.min(right, clip.right);
-          }
-          if (el === cell) break;
-        }
-        if (right <= left) return;
-        const over = Math.max(box.left - left, right - box.right);
-        if (over > worst.over) worst = { over, what };
-      };
-      const walker = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT);
-      for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
-        const text = node.textContent?.trim() ?? '';
-        if (text === '' || node.parentElement === null) continue;
-        const range = document.createRange();
-        range.selectNodeContents(node);
-        for (const rect of range.getClientRects()) measure(node.parentElement, rect, text);
-      }
-      // pills, buttons, amounts: their padding and background count, not only the text
-      for (const el of cell.querySelectorAll<HTMLElement>('*'))
-        if (el.offsetParent !== null || getComputedStyle(el).position === 'fixed')
-          measure(el, el.getBoundingClientRect(), el.innerText?.trim() || el.tagName);
-      if (worst.what !== '')
-        found.add(
-          `${cell.dataset.col ?? '?'}: "${worst.what.replace(/\s+/g, ' ').slice(0, 60)}" by ${worst.over.toFixed(0)} px`,
-        );
-    }
-    return [...found];
-  });
-}
 
 async function settled(page: Page) {
   await page.waitForLoadState('networkidle');
@@ -106,7 +55,7 @@ for (const width of [1280, 1600]) {
     });
     const audit = async (where: string) => {
       await settled(page);
-      for (const p of await offenders(page)) problems.push(`${where}: ${p}`);
+      for (const p of await cellOverflows(page)) problems.push(`${where}: ${p}`);
     };
 
     // the fixture's card: pending, active and ending products of a long-named offering

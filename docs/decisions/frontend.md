@@ -837,6 +837,24 @@ self-hosted (`@fontsource`), no CDN at runtime. Every dependency needs a stated 
   keeps its 1280 px minimum (`.bss-root`) and the page scrolls sideways: a narrow window
   shows Dunning's Subscriber column alone because the others are past the right edge,
   not lost.
+- **A date reads at text size, and a table keeps its distance from controls** (#626). A
+  KPI whose value is a date (the bill's Period and Due) uses `.value.date`: `--type-num`,
+  the size of the Charges dates, each date `nowrap`, so a period breaks only at its dash.
+  `.bss-kpis` sizes its columns to their values (`grid-auto-flow: column`, `auto`
+  columns); the fixed 1.3/0.7/1/1/1 fractions left Period 61 px of text in the 760 px
+  drawer, and its 28 px dates broke over lines. The rates table's Period column is
+  220 px (190 px let a mono period run 18 px into Product). A bare table right after a
+  control row (`.bss-toolbar`, `.bss-bill-actions`) gets `margin-top: var(--space-md)`
+  (or a block that opens with a `.catalog-table`) from one rule in `screens.css`; a
+  Panel keeps its own frame and the screen gap. The sweep found more: the catalog's
+  Offerings search and lifecycle filter, its Specifications/Categories/Catalogs search
+  and Import / export's buttons sat flush on the table, and the card's Security audit
+  filters 8 px above it (`.security-audit-filters` joined the rule). No column overflow beyond the rates table: the #617 cell check already covers
+  the screens, card tabs and inspectors, and the new e2e `bill-drawer.spec.ts` adds the
+  bill drawer (KPI dates, its rates table, the product cell under its header) and the
+  order and payment dialogs, then measures every screen, tab and card tab for a control
+  row less than `--space-md` above a table header, at 1280 and 1600 px. The cell check's
+  measurement moved to `e2e/layout.ts`, shared by both specs.
 - **Retry re-runs the read, never reloads the page** (#486). The session gate's Retry after
   a failed session check (anything but 401) asks `/internal/v1/session` again in place, as
   `useResource`'s Retry and the self-care entry point do; before, it reloaded the whole page,
