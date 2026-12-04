@@ -32,7 +32,8 @@ import { TableHead, TableRow, type Column } from '../ui/Table';
 // received are found by the receiver bucket, the rest by the account.
 
 const COLUMNS: Column[] = [
-  { key: 'requested', label: 'Requested', width: '150px', mono: true },
+  // a mono date and time after the first column's 24 px padding (#617)
+  { key: 'requested', label: 'Requested', width: '160px', mono: true },
   { key: 'action', label: 'Action', width: '1fr' },
   { key: 'amount', label: 'Amount', width: '116px', align: 'right', mono: true },
   { key: 'status', label: 'Status', width: '110px' },

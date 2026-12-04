@@ -99,8 +99,10 @@ const PRODUCT_COLUMNS: Column[] = [
   { key: 'number', label: 'Number', width: '176px', mono: true },
   { key: 'status', label: 'Status', width: '100px' },
   { key: 'activated', label: 'Since', width: '92px', mono: true },
-  { key: 'price', label: 'Price', width: '140px', align: 'right', mono: true },
-  { key: 'actions', label: 'Actions', width: '40px', kind: 'actions' },
+  // a large amount and "/ mo" (#617)
+  { key: 'price', label: 'Price', width: '164px', align: 'right', mono: true },
+  // the 32 px menu trigger after 12 px of cell padding (#617)
+  { key: 'actions', label: 'Actions', width: '44px', kind: 'actions' },
 ];
 // A first column carries the 24 px outer padding: 108 px fits a mono date without touching
 // the next column (R16).
@@ -1285,11 +1287,13 @@ function statusNote(product: AccountProduct): { status: string; label: string } 
   switch (product.status) {
     case 'active':
       return null;
+    // one short word: a dated label ran out of the 100 px Status column (#617); the start
+    // and end dates are in the Since cell
     case 'created':
     case 'pendingActive':
-      return { status: product.status, label: `starts ${product.startDate}` };
+      return { status: product.status, label: 'Pending' };
     case 'pendingTerminate':
-      return { status: product.status, label: `ends ${product.terminationDate ?? ''}` };
+      return { status: product.status, label: 'Ending' };
     default:
       return { status: product.status, label: product.status };
   }
@@ -1460,14 +1464,23 @@ function ProductRow({
           ),
           activated: (
             <>
-              <span>
-                {product.startDate > context.businessDate
-                  ? `Starts ${product.startDate}`
-                  : product.startDate}
-              </span>
+              {product.startDate > context.businessDate ? (
+                // a caption like "Next charge": "Starts" and the date take two lines in
+                // the 92 px column (#617)
+                <span className="subscriber-product-next">
+                  Starts <span>{product.startDate}</span>
+                </span>
+              ) : (
+                <span>{product.startDate}</span>
+              )}
               {product.nextChargeDate !== null && (
                 <span className="subscriber-product-next">
                   Next charge <span>{product.nextChargeDate}</span>
+                </span>
+              )}
+              {ending && product.terminationDate != null && (
+                <span className="subscriber-product-next">
+                  Ends <span>{product.terminationDate}</span>
                 </span>
               )}
             </>

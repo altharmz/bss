@@ -59,7 +59,12 @@ export function TableHead({
       style={{ '--table-columns': gridOf(columns) } as CSSProperties}
     >
       {columns.map((column) => (
-        <div key={column.key} className={cellClass(column)} role="columnheader">
+        <div
+          key={column.key}
+          className={cellClass(column)}
+          role="columnheader"
+          data-col={column.key}
+        >
           {column.label}
         </div>
       ))}
@@ -114,6 +119,7 @@ export function TableRow({
           key={column.key}
           className={cellClass(column)}
           role="cell"
+          data-col={column.key}
           {...(column.key === 'name' && typeof cells[column.key] === 'string'
             ? { title: cells[column.key] as string }
             : {})}

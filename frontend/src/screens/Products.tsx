@@ -28,7 +28,7 @@ const COLUMNS: Column[] = [
   { key: 'id', label: 'Product', width: '120px' },
   { key: 'offering', label: 'Offering', width: 'minmax(0, 1.2fr)' },
   { key: 'account', label: 'Subscriber', width: 'minmax(0, 1fr)' },
-  { key: 'status', label: 'Status', width: '140px' },
+  { key: 'status', label: 'Status', width: '152px' }, // the "Pending terminate" pill (#617)
   { key: 'start', label: 'Start', width: '104px', mono: true },
   { key: 'end', label: 'End', width: '104px', mono: true },
   { key: 'number', label: 'Number', width: '140px', mono: true },

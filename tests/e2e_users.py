@@ -3,7 +3,7 @@
 import argparse
 import json
 import secrets
-from datetime import datetime, time
+from datetime import datetime, time, timedelta
 from pathlib import Path
 from urllib.parse import urlparse
 from zoneinfo import ZoneInfo
@@ -12,9 +12,16 @@ from app import db
 from app.clock import FixedClock, SystemClock
 from app.config import settings
 from app.users import audit, hash_password, lock_users
+from tests import apidata
+from tests.apidata import ACCOUNT, CUSTOMER, ORDER, PAYMENT
 
 FILE = Path("/e2e/credentials.json")
 CATALOG_FILE = Path("/e2e/numbered-offering.json")
+OVERFLOW_FILE = Path("/e2e/overflow.json")
+# the cell-overflow browser check (#617) needs rows that reach a column's edge
+OVERFLOW_CUSTOMER = ("Maximiliana-Alexandrina", "Wolfeschlegelsteinhausen-Bergerdorff")
+OVERFLOW_OFFERING = "Unlimited Premium Family Plan with International Roaming and Streaming"
+OVERFLOW_PRICE = 987654  # a large amount: 987,654.00 in the UI currency
 
 
 def numbered_offering(client):
@@ -50,7 +57,72 @@ def numbered_offering(client):
     return {"id": response.json()["id"], "currency": settings.ui_currency}
 
 
-def prepare_numbered_catalog():
+def overflow_rows(client, clock):
+    """Rows that reach a table column's edge: a long customer and offering name, a large
+    price and payment, and products that are active, not started yet and about to end.
+
+    The catalog is created at business midnight (a price valid from then can be ordered
+    today); the orders at 10:00, so today's noon start is not in the past.
+    """
+
+    def post(path, body):
+        response = client.request("POST", path, json=body)
+        if response.status_code != 201:
+            raise RuntimeError(f"overflow fixture: POST {path} -> HTTP {response.status_code}")
+        return response.json()
+
+    currency = settings.ui_currency
+    tag = secrets.token_hex(4)
+    offering = post(
+        "/tmf-api/productCatalogManagement/v5/productOffering",
+        {
+            "@type": "ProductOffering",
+            "name": f"{OVERFLOW_OFFERING} {tag}",
+            "lifecycleStatus": "Active",
+            "isSellable": True,
+            "productOfferingPrice": [
+                {
+                    "@type": "ProductOfferingPrice",
+                    "name": f"{OVERFLOW_OFFERING} {tag} monthly",
+                    "lifecycleStatus": "Active",
+                    "priceType": "recurring",
+                    "recurringChargePeriodType": "monthly",
+                    "price": {"unit": currency, "value": OVERFLOW_PRICE},
+                }
+            ],
+        },
+    )
+    given, family = OVERFLOW_CUSTOMER
+    party = post(
+        "/tmf-api/partyManagement/v5/individual",
+        {"@type": "Individual", "givenName": given, "familyName": family},
+    )
+    name = f"{given} {family} {tag}"
+    customer = post(CUSTOMER, apidata.customer_body(party, name=name, status="Active"))
+    account = post(ACCOUNT, apidata.account_body(customer, name=f"{name} main", currency=currency))
+    today = clock.now().date()
+    clock.set(datetime.combine(today, time(10), ZoneInfo(settings.billing_tz)))
+
+    def order(item, start=None):
+        body = apidata.order_body(account, item)
+        if start is not None:
+            noon = datetime.combine(start, time(12), ZoneInfo(settings.billing_tz))
+            body["requestedStartDate"] = noon.isoformat()
+        placed = post(ORDER, body)
+        if placed["state"] != "completed":
+            raise RuntimeError(f"overflow fixture: an order ended {placed['state']}")
+        return placed["productOrderItem"][0]
+
+    order(apidata.add_item(offering))  # active from today
+    order(apidata.add_item(offering), today + timedelta(days=5))  # created: not started
+    ending = order(apidata.add_item(offering))
+    order(apidata.delete_item(ending["product"]["id"]), today + timedelta(days=12))
+    post(PAYMENT, apidata.payment_body(account, OVERFLOW_PRICE, unit=currency))
+    return {"accountId": account["id"], "customer": name, "offering": offering["name"]}
+
+
+def in_process(prepare):
+    """Run `prepare(client, clock)` on the in-process API, its clock at business midnight."""
     from fastapi.testclient import TestClient
 
     from app.api.deps import get_clock
@@ -71,7 +143,7 @@ def prepare_numbered_catalog():
                 "X-Remote-User": "mcp-token:e2e",
             },
         ) as client:
-            return numbered_offering(client)
+            return prepare(client, clock)
     finally:
         settings.bss_service_secret = previous_secret
         if previous_clock is None:
@@ -84,6 +156,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=["prepare", "cleanup"])
     parser.add_argument("--numbered-offering", action="store_true")
+    parser.add_argument("--overflow-rows", action="store_true")
     args = parser.parse_args()
     if settings.app_env != "dev" or urlparse(settings.database_url).hostname != "db":
         parser.error("browser fixtures require APP_ENV=dev and the local db")
@@ -94,8 +167,10 @@ def main():
             if FILE.exists():
                 parser.error("clean up the previous browser fixtures first")
             if args.numbered_offering:
-                fixture = prepare_numbered_catalog()
+                fixture = in_process(lambda client, clock: numbered_offering(client))
                 CATALOG_FILE.write_text(json.dumps(fixture))
+            if args.overflow_rows:
+                OVERFLOW_FILE.write_text(json.dumps(in_process(overflow_rows)))
             identities = {}
             for role in ("admin", "user"):
                 username = f"e2e-{role}-{secrets.token_hex(8)}"
@@ -126,6 +201,7 @@ def main():
             FILE.unlink()
     if args.action == "cleanup":
         CATALOG_FILE.unlink(missing_ok=True)
+        OVERFLOW_FILE.unlink(missing_ok=True)
         for name in ("care-plan.json", "care-mail.json", "care-finished"):
             (FILE.parent / name).unlink(missing_ok=True)
 

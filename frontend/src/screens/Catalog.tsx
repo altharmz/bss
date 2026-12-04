@@ -717,8 +717,13 @@ export function OfferingModal({
                               aria-label={`Open price ${formatCents(p.cents)}`}
                               onClick={() => setPrice(p.id)}
                             >
+                              {/* no-break spaces: a long amount wraps only before
+                                  the period, inside the inspector's column (#617) */}
                               <span aria-hidden="true">
-                                {formatCents(p.cents)} {p.currency} / {p.interval ?? 'month'}
+                                {formatCents(p.cents)}
+                                {'\u00a0'}
+                                {p.currency} /{'\u00a0'}
+                                {p.interval ?? 'month'}
                               </span>
                               <span className="sr-only">
                                 {formatCents(p.cents)} {p.currency} / {p.interval ?? 'month'} ·{' '}

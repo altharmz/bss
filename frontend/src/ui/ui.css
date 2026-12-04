@@ -844,6 +844,9 @@ button.bss-link {
 }
 .bss-inspector [role='table'][aria-label='Prices'] > .bss-row > .cell:last-child {
   padding-right: 0;
+  /* a long amount wraps before its period (no-break spaces inside) rather than leaving
+     the inspector's column (issue 617) */
+  white-space: normal;
 }
 .bss-with-inspector {
   display: flex;
@@ -1033,21 +1036,28 @@ button.bss-link {
 }
 
 /* Ledger status families: shape communicates state alongside colour. */
+/* A block of its own (not inline-flex) so a pill wider than its cell clips with an
+   ellipsis instead of running into the next column (issue 617); the full label is its title. */
 .status-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
+  display: inline-block;
+  max-width: 100%;
   height: 20px;
   padding: 0 8px 0 7px;
   border-radius: var(--radius-pill);
   box-sizing: border-box;
   font: var(--type-label);
   font-weight: 500;
+  line-height: 20px;
+  vertical-align: middle;
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .status-pill::before {
   content: '';
-  flex: none;
+  display: inline-block;
+  margin: 0 6px 1px 0;
+  vertical-align: middle;
   box-sizing: border-box;
   width: 8px;
   height: 8px;

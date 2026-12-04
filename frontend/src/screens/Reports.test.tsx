@@ -57,12 +57,18 @@ function screenOf() {
   );
 }
 
+/** A table's month cell with this text: a running month's "(to …)" is a caption (#617). */
+const monthCells = (text: string) =>
+  screen.findAllByText(
+    (_, el) => el?.getAttribute('data-col') === 'month' && el.textContent === text,
+  );
+
 describe('prepaid KPI report', () => {
   it('shows the latest complete month as tiles and every month newest first', async () => {
     stubFetch({ [TWELVE]: () => json(report('2025-11', [SEPTEMBER, OCTOBER])) });
     screenOf();
     expectUi('ui.reports');
-    const lines = await screen.findAllByText('2026-10 (to 2026-10-01)');
+    const lines = await monthCells('2026-10 (to 2026-10-01)');
     expect(lines).toHaveLength(2); // both tables
     const tile = (ui: string) => document.querySelector(`[data-ui="${ui}"]`)?.textContent;
     expect(tile('ui.reports.subscribers')).toBe('Subscribers22026-09'); // September's closing
@@ -82,7 +88,7 @@ describe('prepaid KPI report', () => {
       [SIX]: () => tmfError(500, 'boom'),
     });
     screenOf();
-    await screen.findAllByText('2026-10 (to 2026-10-01)');
+    await monthCells('2026-10 (to 2026-10-01)');
     fireEvent.click(screen.getByRole('button', { name: '6 months' }));
     expect(await screen.findAllByText('Failed to load the report')).toHaveLength(2);
     expect(screen.getAllByRole('button', { name: 'Retry' })).toHaveLength(2);

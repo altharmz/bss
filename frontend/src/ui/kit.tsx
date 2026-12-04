@@ -516,9 +516,14 @@ export function StatusPill({
   label?: string;
 }) {
   const [family, defaultLabel] = statusPresentation(kind, status);
+  const text = label ?? defaultLabel;
+  // the full label (a pill that does not fit its cell ends in an ellipsis) and the raw code
   return (
-    <span className={`status-pill pill-${family}`} title={status}>
-      {label ?? defaultLabel}
+    <span
+      className={`status-pill pill-${family}`}
+      title={text === status ? status : `${text} (${status})`}
+    >
+      {text}
     </span>
   );
 }

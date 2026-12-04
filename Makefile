@@ -435,7 +435,7 @@ web-e2e: ## [ui] e2e smoke (Playwright) on the built UI and the seeded local sta
 	@$(MAKE) --no-print-directory web-build
 	mkdir -p frontend/.e2e
 	$(E2E_USERS) cleanup
-	$(E2E_USERS) prepare --numbered-offering
+	$(E2E_USERS) prepare --numbered-offering --overflow-rows
 	./scripts/task-compose up -d e2e-worker
 	$(LOCKED) ./scripts/task-compose run --rm e2e; rc=$$?; $(E2E_USERS) cleanup || rc=1; ./scripts/task-compose rm -sf web-preview e2e-worker >/dev/null 2>&1; exit $$rc
 
