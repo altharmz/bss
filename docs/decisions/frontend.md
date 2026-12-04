@@ -60,6 +60,31 @@ at 1280/1600 confirm visible actions and no horizontal overflow.
 
 - G1a (B4, B5): all Menu lists now portal to document.body with fixed trigger placement, flip-up and scroll/resize dismissal; keyboard, outside click and focus return stay. Subscribers derives its header currency from all loaded accounts and Amount displays each row's currency. MoneyField requires an explicit currency; a TypeScript AST guard rejects currency literals outside tests/gallery. New component coverage and menu screenshot assertions pin these behaviours; make web-shots passed and Subscribers, prepaid/postpaid menus (including the single-product card) and UI kit were reviewed at 1280/1600 with no horizontal overflow. Requests and markers unchanged. G1 splits by ID: all B2 dialog/Enter/e2e work remains in G1b. The prescribed targeted container test command was rejected by guard.sh; verification uses make targets and the commit hook.
 
+## Launch film tooling (2026-12-04, #624)
+
+`make promo-video` records and renders the 90 s BSS-MVNO launch film from the built UI;
+how-to in [frontend/e2e-promo/README.md](../../frontend/e2e-promo/README.md).
+
+- **One clock.** `e2e-promo/script.json` holds the tempo (96 BPM: a 2.5 s bar puts the
+  drop at 25.0 s, the workflow at 35.0 s and the end at 90.0 s on bar lines) and every voice
+  and type cue as a beat. `post/plan.py` anchors each line's key word on its beat using the
+  word timings and writes `.promo/timing.json`; the spec waits for each beat on the film
+  clock and the score is synthesized on the same grid, so picture follows the music
+  instead of fixed waits. A late picture event is logged and the render's report fails it.
+- **Only real results.** The workflow calls the local connector through a temporary write
+  token (`scripts/promo-record.sh`, revoked on every exit path; a token a killed run left
+  is revoked by the next run). A failed call is shown red with the server's message and
+  stops the spec; the result cards are built from the responses. Prices must start in the
+  future, so the offering is launched "from tomorrow" (the business midnight from
+  `get_context`) and billing shows `first_charge`: the charge as the run will write it.
+- **Effects only in the recording.** The kinetic type, cards, console and the floating
+  window are injected into the recorded page (`bypassCSP`); the app and its CSP are
+  unchanged. Screens change in place (pushState + popstate) so the layers survive.
+- **Outside the repo:** the venv (pinned `post/requirements.txt`), the Kokoro voice model
+  and the whisper model live in `PROMO_HOME` (`make promo-setup`, a second download step
+  beside `make web-install`); voices, frames and films stay in the ignored
+  `frontend/.promo/`.
+
 ## Tidewell: visual redesign (designed 2026-11-24, #452)
 
 Tidewell replaces Ledger v2 as the UI's design system. The source is the human's handoff

@@ -449,6 +449,30 @@ web-shots: ## [ui] Capture Tidewell UI reference PNGs at 1280 and 1600 px
 	$(E2E_USERS) prepare
 	$(LOCKED) ./scripts/task-compose run --rm e2e npx playwright test -c playwright.shots.config.ts; rc=$$?; $(E2E_USERS) cleanup || rc=1; ./scripts/task-compose rm -sf web-preview e2e-worker >/dev/null 2>&1; exit $$rc
 
+# The BSS-MVNO launch film (#624, frontend/e2e-promo/README.md): voice, timing, a recording
+# of the built UI with real MCP calls, then the render. The post tools and models live
+# outside the repo (PROMO_HOME); every output stays in the ignored frontend/.promo/.
+PROMO_HOME ?= $(HOME)/.local/share/bss/promo
+PROMO_PY = $(PROMO_HOME)/venv/bin/python
+PROMO_SLOW ?= 8
+PROMO_DIR := frontend/.promo
+.PHONY: promo-setup promo-video
+promo-setup: ## [ui] Once: the launch film's Python venv and voice models in PROMO_HOME, outside the repo (downloads ~1 GB)
+	./scripts/promo-setup.sh "$(PROMO_HOME)"
+
+promo-video: export PROMO_SLOW := $(PROMO_SLOW)
+promo-video: ## [ui] Record and render the 90 s launch film (temporary MCP token, revoked on any exit) into frontend/.promo/out
+	@test -x "$(PROMO_PY)" || { echo 'promo-video: run make promo-setup first' >&2; exit 1; }
+	@$(MAKE) --no-print-directory migrate
+	@$(MAKE) --no-print-directory seed
+	@$(MAKE) --no-print-directory web-build
+	mkdir -p $(PROMO_DIR)
+	$(PROMO_PY) frontend/e2e-promo/post/tts.py frontend/e2e-promo/script.json "$(PROMO_HOME)/models" $(PROMO_DIR)/vo
+	HF_HUB_OFFLINE=1 $(PROMO_PY) frontend/e2e-promo/post/align.py frontend/e2e-promo/script.json $(PROMO_DIR)/vo
+	$(PROMO_PY) frontend/e2e-promo/post/plan.py frontend/e2e-promo/script.json $(PROMO_DIR)/vo $(PROMO_DIR)/timing.json
+	./scripts/promo-record.sh
+	$(PROMO_PY) frontend/e2e-promo/post/render.py $(PROMO_DIR) frontend/dist $(PROMO_DIR)/out
+
 spec-verify-upstream: ## [docs] Re-fetch the spec blob SHAs from GitHub and compare with spec/README.md (network; not in make test)
 	python3 scripts/spec-verify-upstream.py
 
@@ -627,7 +651,7 @@ wait-local:
 runtime-context:
 	@./scripts/task-compose --check
 
-up down restart logs ps shell psql mcp-smoke mcp-token-create mcp-tokens mcp-token-revoke test test-smoke test-changed seed worker-once migrate lint fmt web-install web-dev web-build web-lint web-test web-types web-fmt web-e2e web-shots smoke progress docs clean wait-local: | runtime-context
+up down restart logs ps shell psql mcp-smoke mcp-token-create mcp-tokens mcp-token-revoke test test-smoke test-changed seed worker-once migrate lint fmt web-install web-dev web-build web-lint web-test web-types web-fmt web-e2e web-shots promo-video smoke progress docs clean wait-local: | runtime-context
 
 .PHONY: commit push
 commit: export MESSAGE := $(MESSAGE)

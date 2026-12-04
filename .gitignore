@@ -21,6 +21,8 @@ backups/
 frontend/.e2e/
 
 frontend/.shots/
+# make promo-video: voice lines, timing, capture frames and the films (#624); never committed
+frontend/.promo/
 # make test-changed: pytest-testmon's data (which test ran which code)
 .testmon/
 loadtest/out/

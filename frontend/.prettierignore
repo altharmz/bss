@@ -5,6 +5,7 @@ package-lock.json
 .e2e/
 
 .shots/
+.promo/
 
 # Preserve the design handoff token file byte for byte.
 src/ui/tokens.css

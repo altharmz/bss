@@ -4,7 +4,7 @@ import globals from 'globals';
 import tseslint from 'typescript-eslint';
 
 export default tseslint.config(
-  { ignores: ['.coverage', '.shots', 'dist', 'node_modules', 'src/api/generated'] },
+  { ignores: ['.coverage', '.shots', '.promo', 'dist', 'node_modules', 'src/api/generated'] },
   js.configs.recommended,
   ...tseslint.configs.strict,
   {
@@ -22,7 +22,9 @@ export default tseslint.config(
       'eslint.config.js',
       'playwright.config.ts',
       'playwright.shots.config.ts',
+      'playwright.promo.config.ts',
       'e2e-shots/**/*.ts',
+      'e2e-promo/**/*.ts',
       'e2e/**/*.ts',
     ],
     languageOptions: { globals: globals.node },

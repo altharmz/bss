@@ -1,0 +1,148 @@
+{
+  "_": "The film's single source of timing (#624). bpm sets the beat grid; every cue is anchored on a beat: the voice line is placed so that its `key` word (default: the first word) starts on that beat, and each `type` phrase lands on the half-beat nearest its own key word. `say` is the spoken form for the voice, `text` the caption. post/plan.py turns this and the word timings into .promo/timing.json, which the spec and the render read.",
+  "bpm": 96,
+  "length": 90.0,
+  "voice": "af_heart",
+  "sections": [
+    { "id": "friction", "title": "Friction", "from": 0.0, "to": 12.5 },
+    { "id": "cost", "title": "Cost of the problem", "from": 12.5, "to": 25.0 },
+    { "id": "reveal", "title": "Reveal", "from": 25.0, "to": 35.0 },
+    { "id": "workflow", "title": "One complete workflow", "from": 35.0, "to": 77.5 },
+    { "id": "close", "title": "Result and close", "from": 77.5, "to": 90.0 }
+  ],
+  "presenter": {
+    "from": 77.5,
+    "to": 82.5,
+    "framing": "Optional presenter clip, 5 s (2 bars). Medium close-up, eyes on the upper third, looking into the lens; plain or softly lit background. Placed picture-in-picture at the lower right (608x342 px at 1920x1080, 48 px from the right and bottom edges, 18 px corner radius) over the result shot; the presenter's line replaces voice cue `close1` for those 5 s. Without a clip the film plays as rendered."
+  },
+  "cues": [
+    {
+      "id": "f1",
+      "section": "friction",
+      "beat": 2,
+      "text": "Your new plan is ready.",
+      "type": [{ "text": "Your new plan is ready." }]
+    },
+    {
+      "id": "f2",
+      "section": "friction",
+      "beat": 8,
+      "text": "The catalogue lives here.",
+      "type": [{ "text": "The catalogue lives here." }]
+    },
+    {
+      "id": "f3",
+      "section": "friction",
+      "beat": 11,
+      "text": "Orders, over there.",
+      "type": [{ "text": "Orders, over there." }]
+    },
+    {
+      "id": "f4",
+      "section": "friction",
+      "beat": 14,
+      "text": "And billing? Somewhere else.",
+      "type": [{ "text": "And billing?" }, { "text": "Somewhere else.", "key": "Somewhere" }]
+    },
+    {
+      "id": "c1",
+      "section": "cost",
+      "beat": 24,
+      "key": "complex,",
+      "say": "M V N Os get solutions that are complex, and expensive.",
+      "text": "MVNOs get solutions that are complex, and expensive.",
+      "type": [
+        { "text": "Complex.", "key": "complex," },
+        { "text": "Expensive.", "key": "expensive." }
+      ]
+    },
+    {
+      "id": "c2",
+      "section": "cost",
+      "beat": 30,
+      "text": "Every change becomes a project.",
+      "type": [{ "text": "Every change" }, { "text": "becomes a project.", "key": "becomes" }]
+    },
+    {
+      "id": "r1",
+      "section": "reveal",
+      "beat": 41,
+      "say": "Meet B S S, M V N O.",
+      "text": "Meet BSS-MVNO.",
+      "type": []
+    },
+    {
+      "id": "r2",
+      "section": "reveal",
+      "beat": 45,
+      "say": "Billing, product catalogue, and order management, for M V N Os.",
+      "text": "Billing, product catalogue, and order management, for MVNOs.",
+      "type": [{ "text": "Billing · Product catalogue · Order management" }]
+    },
+    {
+      "id": "r3",
+      "section": "reveal",
+      "beat": 52,
+      "say": "Light. With a built-in M C P server.",
+      "text": "Light. With a built-in MCP server.",
+      "type": [{ "text": "Light." }, { "text": "With a built-in MCP server.", "key": "With" }]
+    },
+    {
+      "id": "w1",
+      "section": "workflow",
+      "beat": 57,
+      "say": "All in one box, M C P included.",
+      "text": "All in one box, MCP included.",
+      "type": []
+    },
+    {
+      "id": "w2",
+      "section": "workflow",
+      "beat": 62,
+      "text": "Start where your team works: the product catalogue.",
+      "type": []
+    },
+    {
+      "id": "w3",
+      "section": "workflow",
+      "beat": 70,
+      "say": "Now ask the agent for a new plan. Through the built-in M C P server, it creates the specification, the price, and the offering.",
+      "text": "Now ask the agent for a new plan. Through the built-in MCP server, it creates the specification, the price, and the offering.",
+      "type": []
+    },
+    {
+      "id": "w4",
+      "section": "workflow",
+      "beat": 89,
+      "text": "Then it places the order. The product is on the account, from tomorrow.",
+      "type": []
+    },
+    {
+      "id": "w5",
+      "section": "workflow",
+      "beat": 105,
+      "text": "And billing already knows the first charge, prorated to the day.",
+      "type": []
+    },
+    {
+      "id": "close1",
+      "section": "close",
+      "beat": 125,
+      "say": "From catalogue, to order, to bill. In one light box, with M C P built in.",
+      "text": "From catalogue, to order, to bill. In one light box, with MCP built in.",
+      "type": [
+        { "text": "Catalogue" },
+        { "text": "Order", "key": "order," },
+        { "text": "Bill", "key": "bill." }
+      ]
+    },
+    {
+      "id": "end",
+      "section": "close",
+      "beat": 134,
+      "say": "For more information, write to petr dot g dot petrov, at gmail dot com.",
+      "text": "For more information, write to petr.g.petrov@gmail.com.",
+      "type": []
+    }
+  ]
+}

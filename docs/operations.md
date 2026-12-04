@@ -27,6 +27,7 @@ targets; do not invent commands** (CLAUDE.md, "Commands").
 | `make web-install` | the only step that downloads npm packages (`npm ci`, exactly the lockfile) |
 | `make deploy-web-install` | the same `npm ci`, **primary checkout only** (`web-install` is refused there): run it when `make deploy` fails its UI build with "run make deploy-web-install" after `package-lock.json` changed |
 | `make web-dev` / `web-build` / `web-lint` / `web-test` / `web-types` / `web-fmt` / `web-e2e` | the UI, always in the `web` / `web-offline` containers; offline targets fail with "run make web-install" if node_modules does not match the lockfile |
+| `make promo-setup` / `make promo-video` | the launch film's tools, once, outside the repo (downloads ~1 GB) / record and render the film into `frontend/.promo/out` ([how-to](../frontend/e2e-promo/README.md)) |
 | `make hooks` | install the shared pre-commit and pre-push hook dispatchers |
 | `make spec-verify-upstream` | re-fetch the spec blob SHAs from GitHub and compare with `spec/README.md` (network) |
 
