@@ -51,6 +51,15 @@ Additional contracts for mobile services, subscriber numbers and prepaid.
 | `TMF639-Resource_Inventory_Management-v5.0.0.oas.yaml` | Resource Inventory | 5.0.0 | [TMF639_ResourceInventory](https://github.com/tmforum-apis/TMF639_ResourceInventory/blob/2693a854940de3c6e15b1aade24f981d94b75d3a/TMF639-Resource_Inventory_Management-v5.0.0.oas.yaml) | `2693a854940de3c6e15b1aade24f981d94b75d3a` |
 | `TMF654-PrepayBalance-v4.0.0.swagger.json` | Prepay Balance | 4.0.0 | [TMF654_PrepayBalanceManagement](https://github.com/tmforum-apis/TMF654_PrepayBalanceManagement/blob/562e655d14d796b8380b4e244a5b601f69d60b64/TMF654-PrepayBalance-v4.0.0.swagger.json) | `562e655d14d796b8380b4e244a5b601f69d60b64` |
 
+## Test oracles (no API served)
+
+Vendored only to check what the BSS sends to other systems; no route serves them and
+`docs/api` does not list them (`tests/contract.py` `ORACLE_SPEC_FILES`).
+
+| File | API | Version | Source repo | Upstream commit |
+|------|-----|---------|-------------|-----------------|
+| `TMF641-ServiceOrdering-v4.2.0.swagger.json` | Service Ordering | 4.2.0 ⁴ | [TMF641_ServiceOrder](https://github.com/tmforum-apis/TMF641_ServiceOrder/blob/b366ee4ffcdcb57cda6b184a8a8d0eac18bd5704/TMF641-ServiceOrdering-v4.2.0.swagger.json) | `b366ee4ffcdcb57cda6b184a8a8d0eac18bd5704` |
+
 ## Upstream blob SHAs
 
 The git blob SHA of each file at its pinned commit, as returned by the GitHub API
@@ -83,6 +92,7 @@ run `make spec-verify-upstream`.
 | `TMF670-PaymentMethod-v4.0.0.swagger.json` | `02ac9876a575d7da56afa30ce31c58e0c952c5ae` |
 | `TMF679-Product_Offering_Qualification-v5.0.0.oas.yaml` | `06a09c7541e1b26cb6a19b1f63e7fa593364d963` |
 | `TMF677-Usage_Consumption-v5.0.0.oas.yaml` | `955ac614610ba473814af6297cda403265deac50` |
+| `TMF641-ServiceOrdering-v4.2.0.swagger.json` | `d76fc108d68a3b195a8a1459e5134ba35c9d601a` |
 
 ## Known upstream typos
 
@@ -104,3 +114,7 @@ to the file vendored here.
 ³ The TMF621 repo publishes no v5.0.0 file; v5.0.1 is the only v5 definition there. TMF683's
 `servers` URL names no API path (`https://serverRoot`); it is served under
 `/tmf-api/partyInteractionManagement/v5` (docs/decisions/care.md).
+
+⁴ TMF641 has no v5 release (checked 2026-12-04): v4.2.0 is the latest definition in the repo,
+next to v3.0.0, v4.0.0 and v4.1.0. It checks the `serviceOrderItem` of every network
+command (docs/decisions/network.md).

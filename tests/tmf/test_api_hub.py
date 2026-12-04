@@ -15,7 +15,7 @@ import yaml
 from app.config import settings
 from app.events import callbacks
 from app.events.types import BASES, EVENT_TYPES
-from tests import apidata
+from tests import apidata, contract
 from tests.builders.tmf.api_hub import CALLBACK, hub
 
 APIS = sorted(BASES)
@@ -28,7 +28,7 @@ def spec_events() -> dict[str, set[str]]:
     found = {}
     for path in glob.glob("spec/TMF*"):
         name = os.path.basename(path)[:6]
-        if name in NO_HUB:
+        if name in NO_HUB or name in contract.ORACLE_SPEC_FILES:  # no API served
             continue
         with open(path) as f:
             spec = json.load(f) if path.endswith(".json") else yaml.safe_load(f)

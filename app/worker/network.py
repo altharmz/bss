@@ -95,13 +95,7 @@ def line_request(
         "simType": None if imsi is None else imsi["sim_type"],
         "portedIn": msisdn is not None and msisdn["origin"] == "port_in",
         "profile": cmd["profile"],
-        "serviceOrderItem": {
-            "action": ACTION[cmd["kind"]],
-            "service": {
-                "state": STATE.get(cmd["kind"]),
-                "serviceCharacteristic": characteristics,
-            },
-        },
+        "serviceOrderItem": service_order_item(cmd["kind"], characteristics),
     }
     if address is not None:
         request["e911Address"] = address
@@ -114,6 +108,16 @@ def line_request(
             "newSimType": new["sim_type"],
         }
     return request
+
+
+def service_order_item(kind: str, characteristics: list[dict[str, Any]]) -> dict[str, Any]:
+    """The TMF641 v4.2.0 ServiceOrderItem of a command (spec/, a test oracle): the one item of
+    its order, so `id` "1"; `service.state` only when the command sets one (a modify that
+    changes the profile or the E911 address alone has none: the schema refuses null)."""
+    service: dict[str, Any] = {"serviceCharacteristic": characteristics}
+    if kind in STATE:
+        service["state"] = STATE[kind]
+    return {"id": "1", "action": ACTION[kind], "service": service}
 
 
 def e911_address(conn: psycopg.Connection, cmd: Row) -> dict[str, Any] | None:

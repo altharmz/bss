@@ -54,6 +54,12 @@ SPEC_FILES = {
     "INTERNAL": "internal/bss-internal.oas.yaml",
     "BSS_EXTENSIONS": "extensions/bss-extensions.oas.yaml",
 }
+# Vendored as a test oracle only, no API served (not in SPEC_FILES, so not in docs/api):
+# TMF641 checks the serviceOrderItem of every outbound network command
+# (docs/decisions/network.md).
+ORACLE_SPEC_FILES = {
+    "TMF641": "TMF641-ServiceOrdering-v4.2.0.swagger.json",
+}
 
 
 def _one_of(validator, one_of, instance, schema):
@@ -93,7 +99,7 @@ TmfValidator = validators.extend(
 
 @cache
 def spec(api: str) -> dict[str, Any]:
-    path = SPEC_DIR / SPEC_FILES[api]
+    path = SPEC_DIR / (SPEC_FILES | ORACLE_SPEC_FILES)[api]
     assert path.is_file(), f"spec file missing: {path} (is ./spec mounted?)"
     text = path.read_text()
     # libyaml's loader: same documents, ~6x faster than safe_load's pure-Python one, and
