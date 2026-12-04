@@ -21,7 +21,6 @@ from app.api.common import (
     parse_id,
     take_server_set,
     utc,
-    with_meta,
     without_nulls,
 )
 from app.api.deps import ClockDep, JsonBody, Tx
@@ -187,7 +186,7 @@ def create_refund(body: JsonBody, request: Request, tx: Tx, clock: ClockDep) -> 
             if left == 0:
                 break
         conn.execute("SET CONSTRAINTS credit_usage_bounds IMMEDIATE")
-        new = refund_body(with_meta(conn, "refund", row, data))
+        new = refund_body(row)
         check_server_set(server_set, new)
         emit.created(conn, "TMF676", "refund", new, at=now)
     return created(listing.select_fields(new, fields))

@@ -15,6 +15,7 @@ from tests.apidata import CATALOG, CUSTOMER, NIL, ORDER, PARTY, PAYMENT, PRODUCT
 from tests.builders.billing.billing_db import at
 
 ACCOUNTS = "/tmf-api/accountManagement/v5"
+REFUND = "/tmf-api/payment/v4/refund"
 META = {"@baseType": "Party", "@schemaLocation": "https://example.org/x.schema.json"}
 
 
@@ -123,6 +124,26 @@ def test_payments_and_products_keep_meta(api):
     assert api.post(PRODUCT, body).status_code == 409  # the id is taken, nothing ordered
     meta_only = api.patch(product.json()["href"], {"@baseType": None})
     assert meta_only.status_code == 200 and "@baseType" not in meta_only.json()
+
+
+@pytest.mark.parametrize(
+    "meta", [META, {"@baseType": "Refund"}, {"@schemaLocation": "https://example.com/s.json"}]
+)
+def test_a_refund_keeps_meta_written_once(api, meta):
+    """A recorded refund is immutable (its trigger refuses any UPDATE), so the meta goes
+    into the INSERT: before #612 a refund with either attribute answered 500."""
+    acc = apidata.account(api)
+    apidata.payment(api, acc, 50)
+    body = {
+        "account": {"id": acc["id"], "@referredType": "BillingAccount"},
+        "paymentMethod": {"name": "refund method", "description": "test"},
+        "totalAmount": {"unit": "USD", "value": 12.5},
+        **meta,
+    }
+    refund = api.post(REFUND, body)
+    assert refund.status_code == 201, refund.text
+    assert {k: refund.json().get(k) for k in META} == {k: meta.get(k) for k in META}
+    assert api.get(refund.json()["href"]).json() == refund.json()
 
 
 @pytest.mark.parametrize("resource", sorted(CREATES))
