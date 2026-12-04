@@ -14,6 +14,7 @@ BASES: dict[str, str] = {
     "TMF632": "/tmf-api/partyManagement/v5",
     "TMF637": "/tmf-api/productInventory/v5",
     "TMF638": "/tmf-api/serviceInventory/v5",
+    "TMF644": "/tmf-api/privacyManagement/v5",
     "TMF666": "/tmf-api/accountManagement/v5",
     "TMF676": "/tmf-api/payment/v4",
     "TMF670": "/tmf-api/paymentMethod/v4",
@@ -78,6 +79,19 @@ EVENT_TYPES: dict[str, frozenset[str]] = {
     # service is never deleted and has no operatingStatus, so Delete and OperatingStatusChange
     # are never sent.
     "TMF638": frozenset(_crud("Service") + ("ServiceOperatingStatusChangeEvent",)),
+    # Marketing consent (docs/decisions/events.md): an agreement is Created and, once a newer
+    # decision supersedes it, changes its period (AttributeValueChange); a customer's profile
+    # is Created by the first decision and changes with a choice. Records are never deleted,
+    # nothing has a status, and the built-in specification never changes.
+    "TMF644": frozenset(
+        f"{resource}{kind}Event"
+        for resource in (
+            "PartyPrivacyAgreement",
+            "PartyPrivacyProfile",
+            "PartyPrivacyProfileSpecification",
+        )
+        for kind in ("AttributeValueChange", "Create", "Delete", "StatusChange")
+    ),
     "TMF666": frozenset(
         _crud(
             "BillFormat",

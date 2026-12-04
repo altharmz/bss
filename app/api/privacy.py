@@ -1,4 +1,10 @@
-"""TMF644 marketing consent over the append-only notification consent history."""
+"""TMF644 marketing consent over the append-only notification consent history.
+
+Recording an agreement emits TMF644 events in its transaction (docs/decisions/events.md):
+the new agreement's Create, an AttributeValueChange of the agreement it supersedes (its
+period now ends), and the customer's profile Create (first decision) or AttributeValueChange
+(a choice changed). The specification is built in and never changes.
+"""
 
 from typing import Annotated, Any, Literal
 from uuid import UUID
@@ -12,14 +18,19 @@ from app.api.customer import customer_href
 from app.api.deps import ClockDep, JsonBody, Tx
 from app.api.errors import not_found
 from app.api.tmfjson import TmfJSONResponse
+from app.events import emit
 from app.repository import notifications as repo
 from app.repository._sql import Row, fetch_one
 
+API = "TMF644"
 BASE = "/tmf-api/privacyManagement/v5"
 AGREEMENT = "/partyPrivacyAgreement"
 PROFILE = "/partyPrivacyProfile"
 SPECIFICATION = "/partyPrivacyProfileSpecification"
 SPECIFICATION_ID = "marketing"
+AGREEMENT_RES = "partyPrivacyAgreement"  # the event payload keys
+PROFILE_RES = "partyPrivacyProfile"
+STATUS = "StatusChange"  # TMF644's name for the state event; nothing here has a status
 TITLE = "Marketing consent"
 PURPOSES = {"sms": "marketingSms", "email": "marketingEmail"}
 CHANNELS = {purpose: channel for channel, purpose in PURPOSES.items()}
@@ -259,17 +270,48 @@ def create_privacy_agreement(
     data = parse(AgreementCreate, body)
     customer_id = data.engaged_party[0].id
     choice = data.party_privacy_profile_characteristic[0]
+    channel = CHANNELS[choice.privacy_usage_purpose]
+    now = clock.now()
     with tx() as conn:
         if fetch_one(conn, "SELECT 1 FROM customer WHERE id = %s", (customer_id,)) is None:
             raise not_found("customer", str(customer_id))
+        current = repo.consent_current(conn, customer_id)
+        superseded = current[channel]["id"] if channel in current else None
+        old_agreement = old_profile = None
+        if superseded is not None:  # its period ends with this decision
+            old_agreement = emit.before(
+                conn, API, AGREEMENT_RES, lambda: _agreement(conn, superseded), kind=STATUS
+            )
+        if current:
+            old_profile = emit.before(
+                conn, API, PROFILE_RES, lambda: _profile(conn, customer_id), kind=STATUS
+            )
         inserted = repo.record_consent(
             conn,
             customer_id=customer_id,
-            channel=CHANNELS[choice.privacy_usage_purpose],
+            channel=channel,
             opted_in=choice.characterisitc.value,
             source=data.characteristic[0].value,
             operator=operator_of(request) or "unknown",
-            now=clock.now(),
+            now=now,
         )
-        [row] = repo.consent_agreements(conn, agreement_id=inserted["id"])
-    return created(listing.select_fields(_agreement_body(row), fields))
+        agreement = _agreement(conn, inserted["id"])
+        emit.created(conn, API, AGREEMENT_RES, agreement, at=now)
+        if old_agreement is not None:
+            new = _agreement(conn, superseded)
+            emit.changed(conn, API, AGREEMENT_RES, old_agreement, new, at=now, kind=STATUS)
+        if not current:
+            emit.created(conn, API, PROFILE_RES, lambda: _profile(conn, customer_id), at=now)
+        elif old_profile is not None:
+            new = _profile(conn, customer_id)
+            emit.changed(conn, API, PROFILE_RES, old_profile, new, at=now, kind=STATUS)
+    return created(listing.select_fields(agreement, fields))
+
+
+def _agreement(conn, agreement_id: UUID) -> dict[str, Any]:
+    [row] = repo.consent_agreements(conn, agreement_id=agreement_id)
+    return _agreement_body(row)
+
+
+def _profile(conn, customer_id: UUID) -> dict[str, Any]:
+    return _profile_body(customer_id, list(repo.consent_current(conn, customer_id).values()))

@@ -9,6 +9,9 @@ from tests import timeline
 MSG = "/tmf-api/communicationManagement/v4/communicationMessage"
 
 PHONE = "12125550123"
+PRIVACY = "/tmf-api/privacyManagement/v5"
+CONSENT = f"{PRIVACY}/partyPrivacyAgreement"
+PROFILE = f"{PRIVACY}/partyPrivacyProfile"
 
 
 def customer_of(db_conn, acc):
@@ -57,3 +60,31 @@ def fetched(db_conn, now, name):
 
 def quiet(day, hour):
     return datetime.combine(day, time(hour), timeline.TZ)
+
+
+def agreement(customer, purpose, opted_in, source):
+    return {
+        "@type": "PartyPrivacyAgreement",
+        "name": "Marketing consent",
+        "agreementType": "marketingConsent",
+        "engagedParty": [{"@type": "PartyRoleRef", "@referredType": "Customer", "id": customer}],
+        "partyPrivacyProfileCharacteristic": [
+            {
+                "@type": "PartyPrivacyProfileCharacteristic",
+                "privacyUsagePurpose": purpose,
+                "characterisitc": {
+                    "@type": "BooleanCharacteristic",
+                    "name": "optedIn",
+                    "value": opted_in,
+                },
+            }
+        ],
+        "characteristic": [{"@type": "StringCharacteristic", "name": "source", "value": source}],
+    }
+
+
+def choices(body):
+    return {
+        choice["privacyUsagePurpose"]: choice["characterisitc"]["value"]
+        for choice in body["partyPrivacyProfileCharacteristic"]
+    }

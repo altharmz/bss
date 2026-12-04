@@ -224,6 +224,7 @@ HANDLERS = {
     "/tmf-api/paymentMethod/v4": "app/api/payment_method.py",
     "/tmf-api/customerBillManagement/v5": "app/api/bill.py",
     "/tmf-api/document/v5": "app/api/bill.py",
+    "/tmf-api/privacyManagement/v5/hub": "app/api/hub.py",
     "/tmf-api/privacyManagement/v5": "app/api/privacy.py",
     "/internal/v1/billingAccount": "app/internal/accounts.py",
     "/internal/v1/productOffering": "app/internal/catalog.py",

@@ -21,8 +21,13 @@ from app.notify import templates
 from tests import timeline
 from tests.apiclient import total
 from tests.builders.care.notifications import (
+    CONSENT,
     MSG,
     PHONE,
+    PRIVACY,
+    PROFILE,
+    agreement,
+    choices,
     contact,
     customer_of,
     fetched,
@@ -55,9 +60,6 @@ from tests.contract import assert_valid
 
 pytestmark = pytest.mark.capability("worker.notifications")
 
-PRIVACY = "/tmf-api/privacyManagement/v5"
-CONSENT = f"{PRIVACY}/partyPrivacyAgreement"
-PROFILE = f"{PRIVACY}/partyPrivacyProfile"
 SPECIFICATION = f"{PRIVACY}/partyPrivacyProfileSpecification"
 MIB = 1024 * 1024
 LINE = "12125550177"  # the number of the `numbered` line
@@ -367,34 +369,6 @@ def test_resend_queues_a_copy_of_a_failed_message(api, db_conn):
 
 
 # --- consent ---
-
-
-def agreement(customer, purpose, opted_in, source):
-    return {
-        "@type": "PartyPrivacyAgreement",
-        "name": "Marketing consent",
-        "agreementType": "marketingConsent",
-        "engagedParty": [{"@type": "PartyRoleRef", "@referredType": "Customer", "id": customer}],
-        "partyPrivacyProfileCharacteristic": [
-            {
-                "@type": "PartyPrivacyProfileCharacteristic",
-                "privacyUsagePurpose": purpose,
-                "characterisitc": {
-                    "@type": "BooleanCharacteristic",
-                    "name": "optedIn",
-                    "value": opted_in,
-                },
-            }
-        ],
-        "characteristic": [{"@type": "StringCharacteristic", "name": "source", "value": source}],
-    }
-
-
-def choices(body):
-    return {
-        choice["privacyUsagePurpose"]: choice["characterisitc"]["value"]
-        for choice in body["partyPrivacyProfileCharacteristic"]
-    }
 
 
 def test_marketing_is_not_sent_without_a_recorded_opt_in(api, db_conn):

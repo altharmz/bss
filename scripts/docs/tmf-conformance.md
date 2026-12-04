@@ -88,9 +88,9 @@ API. **Unverified** means the directory does not publish the component's require
 | [TMFC051 Document Management](https://www.tmforum.org/oda/directory/components-map/party-management/TMFC051) | `app/api/bill.py`. Related BSS API is TMF667 | Unverified | Unverified |
 
 For event evidence, use each API page's subscription routes and the
-[hub and delivery design](decisions/events.md). Known event gaps include TMF638
-([#595](https://github.com/altharmz/bss/issues/595)) and TMF644
-([#600](https://github.com/altharmz/bss/issues/600)).
+[hub and delivery design](decisions/events.md). The TMF638 and TMF644 event gaps were
+closed by [#595](https://github.com/altharmz/bss/issues/595) and
+[#600](https://github.com/altharmz/bss/issues/600).
 
 ### Follow-up issues
 

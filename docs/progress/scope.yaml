@@ -106,6 +106,8 @@ items:
   - {id: api.tmf644.agreement.list, area: api, stage: 5, method: GET, path: /tmf-api/privacyManagement/v5/partyPrivacyAgreement, title: "List recorded marketing consent decisions"}
   - {id: api.tmf644.agreement.get, area: api, stage: 5, method: GET, path: "/tmf-api/privacyManagement/v5/partyPrivacyAgreement/{agreement_id}", title: "Read an individual marketing consent decision"}
   - {id: api.tmf644.agreement.create, area: api, stage: 5, method: POST, path: /tmf-api/privacyManagement/v5/partyPrivacyAgreement, title: "Record a customer's marketing consent decision"}
+  - {id: api.tmf644.hub.create, area: api, stage: 5, method: POST, path: "/tmf-api/privacyManagement/v5/hub", title: "TMF644 POST /hub"}
+  - {id: api.tmf644.hub.delete, area: api, stage: 5, method: DELETE, path: "/tmf-api/privacyManagement/v5/hub/{hub_id}", title: "TMF644 DELETE /hub/{id}"}
   - {id: worker.notifications, area: worker, stage: 5, title: "Detect prepaid events and send one customer SMS or email per event through the notify adapter, with consent, quiet hours and retries"}
   - {id: worker.billPdf, area: worker, stage: 5, title: "Render and keep the PDF of every bill the billing run issues, in the issue transaction"}
   - {id: worker.billEmail, area: worker, stage: 5, title: "Email each issued bill with its PDF to accounts with the email presentation medium, once per bill"}

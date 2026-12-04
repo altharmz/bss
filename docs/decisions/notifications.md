@@ -111,8 +111,9 @@ Operators and authorized service clients record a customer's decision by POSTing
 agreement for one purpose and supplying its source. The server records the actor and time.
 The existing self-care credential scope applies. MCP exposes the six reads. The
 specification and profile are read-only, and stored decisions cannot be edited or deleted.
-The Messages tab reads and records agreements through TMF644. Event subscriptions are
-a follow-up.
+The Messages tab reads and records agreements through TMF644. Since #600 a TMF644 hub
+receives the agreement and profile events of each recorded decision
+([events.md](events.md#tmf644-privacy-events-2026-12-04-issue-600)).
 
 ## Internal message resend
 
