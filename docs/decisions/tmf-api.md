@@ -833,6 +833,10 @@ stage-2 mappings; they do not add taxes, payment processing or order modificatio
   `PhysicalResource`, `SoftwareResource` and `ResourceFunction` are well-formed but not
   created here, a 422 with a create-specific message (a physical SIM comes from stock
   import). `check_type`'s "read-only" wording stays for PATCH and foreign values.
+  **TMF677 report attributes (#610, 2026-12-04):** `name`, `description` and `relatedParty`
+  are stored as sent in the report body (references not resolved); `creationDate` follows
+  the server-set rule; `validPeriod` must include part of today (BILLING_TZ), else a 422 -
+  a report is a snapshot of the current buckets. Details in [usage](usage.md).
 - TMF POST and PATCH accept only `fields`, exactly once. It selects the response's
   top-level attributes, retaining `id`, `href`, `@type` and POST's `Location`.
   Unknown query parameters or fields are a 400 before the transaction opens.

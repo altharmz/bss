@@ -1,7 +1,7 @@
 """Usage records (TMF635) and allowance tracking for prepaid lines (issue #190)."""
 # ruff: noqa: F811
 
-from datetime import datetime, time, timedelta
+from datetime import UTC, datetime, time, timedelta
 
 import psycopg
 import pytest
@@ -431,6 +431,97 @@ def test_a_consumption_report_keeps_base_type_and_schema_location(api, db_conn, 
     for key in meta:
         empty = api.post(REPORT, body | {key: ""})
         assert empty.status_code == 422, empty.text
+
+
+def test_a_consumption_report_keeps_name_description_and_related_party(api, db_conn, world, stub):
+    product = line_on(api, db_conn, world.off, world.acc)
+    sent = {
+        "name": "r1",
+        "description": "end of month check",
+        "relatedParty": [
+            {
+                "@type": "RelatedPartyRefOrPartyRoleRef",
+                "role": "customer",
+                "partyOrPartyRole": {
+                    "@type": "PartyRoleRef",
+                    "id": "customer-1",  # stored as sent, never resolved
+                    "@referredType": "Customer",
+                },
+            }
+        ],
+    }
+    body = {"@type": "UsageConsumptionReport", "product": [{"id": product["id"]}]}
+    created = api.post(REPORT, body | sent)
+    assert created.status_code == 201, created.text
+    report = created.json()
+    assert {key: report[key] for key in sent} == sent
+    contract.assert_valid("TMF677", "UsageConsumptionReport", report)
+    assert api.get(report["href"]).json() == report
+    selected = api.get(f"{report['href']}?fields=name,relatedParty").json()
+    assert selected == {"id": report["id"], "href": report["href"], "@type": report["@type"]} | {
+        "name": "r1",
+        "relatedParty": sent["relatedParty"],
+    }
+    plain = api.post(REPORT, body).json()
+    assert not set(sent) & set(plain)
+    party = sent["relatedParty"][0]
+    wrong = api.post(REPORT, body | {"relatedParty": [party | {"fax": "1"}]})
+    assert wrong.status_code == 400, wrong.text
+    assert "relatedParty.0.fax: unknown attribute" in wrong.text
+
+
+def test_a_consumption_report_creation_date_is_set_by_the_server(api, db_conn, world, stub):
+    product = line_on(api, db_conn, world.off, world.acc)
+    body = {"@type": "UsageConsumptionReport", "product": [{"id": product["id"]}]}
+    now = api.clock.now()
+    same = api.post(REPORT, body | {"creationDate": now.isoformat()})
+    assert same.status_code == 201, same.text
+    assert datetime.fromisoformat(same.json()["creationDate"]) == now
+    other = api.post(REPORT, body | {"creationDate": (now - timedelta(days=1)).isoformat()})
+    assert other.status_code == 422, other.text
+    assert "creationDate is set by the server" in other.text
+
+
+def test_a_consumption_report_covers_the_current_period_only(api, db_conn, world, stub):
+    product = line_on(api, db_conn, world.off, world.acc)
+    body = {"@type": "UsageConsumptionReport", "product": [{"id": product["id"]}]}
+    today = timeline.midnight(api.clock.today())
+    tomorrow = timeline.midnight(api.clock.today() + timedelta(days=1))
+
+    def stamp(moment):
+        return moment.astimezone(UTC).isoformat().replace("+00:00", "Z")
+
+    for period in (
+        {"startDateTime": stamp(today - timedelta(days=3))},
+        {"startDateTime": stamp(today), "endDateTime": stamp(tomorrow)},
+        {"endDateTime": stamp(today + timedelta(hours=1))},
+    ):
+        created = api.post(REPORT, body | {"validPeriod": period})
+        assert created.status_code == 201, (period, created.text)
+        assert created.json()["validPeriod"] == period
+        assert api.get(created.json()["href"]).json()["validPeriod"] == period
+    for period in (
+        {"startDateTime": stamp(tomorrow)},
+        {"startDateTime": stamp(today - timedelta(days=3)), "endDateTime": stamp(today)},
+    ):
+        refused = api.post(REPORT, body | {"validPeriod": period})
+        assert refused.status_code == 422, (period, refused.text)
+        assert "a report covers the current period only" in refused.text
+    backwards = {"startDateTime": stamp(tomorrow), "endDateTime": stamp(today)}
+    refused = api.post(REPORT, body | {"validPeriod": backwards})
+    assert refused.status_code == 422, refused.text
+
+
+def test_a_consumption_report_needs_exactly_one_reference(api, db_conn, world, stub):
+    product = line_on(api, db_conn, world.off, world.acc)
+    both = {
+        "@type": "UsageConsumptionReport",
+        "product": [{"id": product["id"]}],
+        "partyAccount": [{"id": world.acc["id"]}],
+    }
+    refused = api.post(REPORT, both)
+    assert refused.status_code == 422, refused.text
+    assert "requires exactly one product, account or logical resource reference" in refused.text
 
 
 # --- TMF635 ---

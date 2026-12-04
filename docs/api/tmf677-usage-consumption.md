@@ -23,9 +23,18 @@ Schema names refer to `components/schemas` (or `definitions`) of [`spec/TMF677-U
 - Resources of the spec that are **not implemented**: `/hub`, `/listener`, `/queryUsageConsumption` (`/listener/*` is the client's side: hubs subscribe, this service sends).
 
 
-POST a report with one reference in `product`, `partyAccount` or `logicalResource`.
+POST a report with exactly one reference in `product`, `partyAccount` or `logicalResource`.
 The response includes the current funded allowance buckets with their remaining quantities.
 The Location header identifies the saved snapshot.
+
+Coverage of the spec:
+
+- `name`, `description` and `relatedParty` are stored as sent and returned (a reference is
+  not resolved).
+- `creationDate` is set by the server: send its current value or omit it (422 otherwise).
+- `validPeriod`: a report is a snapshot of the buckets current today, so the period must
+  include part of today (BILLING_TZ); it is stored and returned. Any other period is a
+  422 `validPeriod: a report covers the current period only`.
 
 In these notes `::test_name` is a test in the test file named last before it. Hand-written: [`scripts/docs/api-notes/tmf677-usage-consumption.md`](../../scripts/docs/api-notes/tmf677-usage-consumption.md).
 
