@@ -880,7 +880,14 @@ describe('subscriber Overview orders', () => {
     backend();
     await open();
     expect(screen.getByText(/Customer no\./)).toBeTruthy();
-    expect(await screen.findByText('Starts 2026-10-06')).toBeTruthy();
+    // a caption in the Since cell, "Starts" and the date on their own lines (#617)
+    expect(
+      await screen.findByText(
+        (_, el) =>
+          el?.classList.contains('subscriber-product-next') === true &&
+          el.textContent === 'Starts 2026-10-06',
+      ),
+    ).toBeTruthy();
   });
 
   // #487: a draft submitted from the card that the worker completes later is followed there

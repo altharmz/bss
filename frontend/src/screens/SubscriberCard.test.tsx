@@ -301,12 +301,33 @@ describe('subscriber card', () => {
     expect(productAction(active, 'Deactivate')).toBeTruthy();
 
     const ending = productRow('Fiber 100');
-    expect(within(ending).getByText('ends 2026-10-13')).toBeTruthy();
     expect(within(ending).getByText('Home Internet')).toBeTruthy(); // no code: spec only
     expect(within(ending).queryByRole('button', { name: 'Deactivate' })).toBeNull();
     expect(within(ending).getByText('—')).toBeTruthy(); // no next charge
+  });
 
-    expect(screen.getByText('starts 2026-10-06')).toBeTruthy();
+  // #617: a dated label ("starts 2026-10-06", ~125 px) ran out of the 100 px Status column
+  // into Since. The pill says one short word; the dates are in the Since cell.
+  it('shows Pending and Ending pills and puts the start and end dates in Since', async () => {
+    backend();
+    await open();
+    const ending = await waitFor(() => productRow('Fiber 100'));
+    const endingPill = ending.querySelector('.status-pill') as HTMLElement;
+    expect(endingPill.textContent).toBe('Ending');
+    expect(endingPill.title).toBe('Ending (pendingTerminate)');
+    const endingSince = ending.querySelector('[data-col="activated"]') as HTMLElement;
+    expect(endingSince.querySelector('.subscriber-product-next')?.textContent).toBe(
+      'Ends 2026-10-13',
+    );
+
+    const pill = await screen.findByText('Pending', { selector: '.status-pill' });
+    expect(pill.title).toBe('Pending (created)');
+    const pending = pill.closest('[role="row"]') as HTMLElement;
+    const since = pending.querySelector('[data-col="activated"]') as HTMLElement;
+    expect(
+      [...since.querySelectorAll('.subscriber-product-next')].map((el) => el.textContent),
+    ).toEqual(['Starts 2026-10-06', 'Next charge 2026-10-06']);
+    expect(screen.queryByText(/^(starts|ends) 2026-/)).toBeNull();
   });
 
   it('deactivates through a TMF622 delete order, confirming first', async () => {

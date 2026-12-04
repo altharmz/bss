@@ -47,7 +47,8 @@ export const COLUMNS: Column[] = [
   { key: 'mode', label: 'Mode', width: '96px' },
   { key: 'products', label: 'Products', width: '80px', align: 'right', mono: true },
   { key: 'cycle', label: 'Cycle day', width: '88px', align: 'right', mono: true },
-  { key: 'balance', label: 'Balance', width: '180px', align: 'right' },
+  // an amount and its "Over limit" flag (#617)
+  { key: 'balance', label: 'Balance', width: '192px', align: 'right' },
 ];
 
 /** An account's live numbers (#456): the oldest line's, "+N" for the others, and a

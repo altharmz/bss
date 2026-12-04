@@ -799,6 +799,30 @@ self-hosted (`@fontsource`), no CDN at runtime. Every dependency needs a stated 
   `panel-inset.spec.ts` measures every text run and control in a bordered panel on the
   product, card tabs and list/settings screens at 1280 and 1600 px: nothing within 12 px
   of the left or right border.
+- **Nothing leaves its table cell** (#617). A grid track has a fixed width, so a cell's
+  content either fits it, wraps, or clips with an ellipsis (`.ellipsis`, `.cell.name`);
+  it never runs past the cell's box into the next column. A status pill is one short
+  word: a product that has not started is "Pending", one about to end "Ending", and the
+  dates sit in the Since cell ("Starts <date>" for a future start, an "Ends <date>" line
+  styled like "Next charge"). Before, the pill said "starts 2026-12-04" (~125 px) in the
+  100 px Status track and ran into Since. As a safety net `.status-pill` clips with an
+  ellipsis at its cell's width and its `title` carries the full label and the raw
+  status. The e2e `cell-overflow.spec.ts` measures every cell's text runs and elements
+  against the cell's box on every table screen, card and product tab and the subscriber
+  and catalog inspectors at 1280 and 1600 px; whatever an ancestor clips does not count.
+  A failure lists screen, column key (`data-col` on each cell), text and overflow in px.
+  It runs on data that reaches the edge: `make web-e2e` prepares
+  (`tests/e2e_users.py --overflow-rows`) an account with a long customer name, a long
+  offering name at a large price, a large payment, and an active, a not-yet-started
+  (`created`) and a `pendingTerminate` product; without it the check passes on states
+  that never overflow. Any 5xx answer fails the spec too: a panel that did not load hides
+  its rows. The fixes it found: the product pill and Since cell, Price 164 px and Actions
+  44 px on the card, Balance actions' Requested, Messages' Time, the Subscribers Balance,
+  Billing runs' Failed, Prepaid commands' Command and Products' Status widened in their
+  TSX column lists; the catalog inspector's price wraps before its period and a Reports
+  month still running puts "(to <day>)" on a caption line. The e2e runs on 2 Playwright
+  workers: the app's request bound (`BSS_MAX_IN_FLIGHT`, the DB pool) answered card reads
+  with 503 when 6 or 4 browsers opened cards at once (#618 tracks the cause).
 - **Retry re-runs the read, never reloads the page** (#486). The session gate's Retry after
   a failed session check (anything but 401) asks `/internal/v1/session` again in place, as
   `useResource`'s Retry and the self-care entry point do; before, it reloaded the whole page,

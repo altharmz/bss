@@ -49,7 +49,8 @@ const REASON: Record<string, string> = {
   operator: 'cancelled by an operator',
 };
 const MESSAGE_COLUMNS: Column[] = [
-  { key: 'time', label: 'Time', width: '180px', mono: true },
+  // "due 2026-12-04 08:00:00" of a scheduled message (#617)
+  { key: 'time', label: 'Time', width: '216px', mono: true },
   { key: 'channel', label: 'Channel', width: '80px' },
   { key: 'event', label: 'Event', width: '1fr' },
   { key: 'to', label: 'To', width: '180px', mono: true },

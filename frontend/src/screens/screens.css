@@ -1485,6 +1485,18 @@
   font: var(--type-code);
   white-space: nowrap;
 }
+/* a running month's "(to <day>)" in the Reports tables: its own line, wrapping inside the
+   Month column instead of running into Opening (issue 617) */
+.reports-month-partial {
+  display: block;
+  color: var(--color-ink-3);
+  font: var(--type-label);
+  white-space: normal;
+}
+.reports-month-partial span {
+  font: var(--type-code);
+  white-space: nowrap;
+}
 
 .subscriber-orders-list {
   list-style: none;

@@ -30,7 +30,8 @@ import { AccountFilter, useAccountFilter } from './AccountFilter';
 // decides everything else (a 409 is shown as it is).
 
 const COLUMNS: Column[] = [
-  { key: 'id', label: 'Command', width: '104px', mono: true },
+  // eight mono characters after the first column's 24 px padding (#617)
+  { key: 'id', label: 'Command', width: '112px', mono: true },
   { key: 'kind', label: 'Kind', width: '90px' },
   { key: 'account', label: 'Account', width: 'minmax(0, 1fr)' },
   { key: 'state', label: 'State', width: '140px' },

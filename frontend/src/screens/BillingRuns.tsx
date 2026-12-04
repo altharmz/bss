@@ -70,7 +70,7 @@ export function columns(currency: string): Column[] {
     { key: 'status', label: 'Status', width: '100px' },
     { key: 'trigger', label: 'Trigger', width: 'minmax(60px, 1fr)' },
     { key: 'duration', label: 'Took', width: '90px', mono: true },
-    { key: 'failed', label: 'Failed', width: '52px', align: 'right', mono: true },
+    { key: 'failed', label: 'Failed', width: '60px', align: 'right', mono: true }, // the label (#617)
     { key: 'amount', label: `Charged, ${currency}`, width: '112px', align: 'right' },
     { key: 'actions', label: '', width: '52px', kind: 'actions' },
   ];

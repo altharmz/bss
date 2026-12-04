@@ -56,6 +56,21 @@ function monthLabel(month: KpiMonth): string {
   return month.complete ? month.month : `${month.month} (to ${month.lastDay})`;
 }
 
+/** A table's month: a month still running says up to which day on a second line, which
+ * wraps inside the column instead of running into Opening (#617). */
+function MonthCell({ month }: { month: KpiMonth }) {
+  if (month.complete) return month.month;
+  return (
+    <>
+      {month.month}
+      <span className="reports-month-partial">
+        {' '}
+        (to <span>{month.lastDay}</span>)
+      </span>
+    </>
+  );
+}
+
 /** The figures of the latest complete month, or of the current one if none is complete. */
 function Tiles({ report }: { report: KpiReport }) {
   const months = report.months;
@@ -118,7 +133,7 @@ export function ReportsScreen() {
                 key={m.month}
                 columns={LINES}
                 cells={{
-                  month: monthLabel(m),
+                  month: <MonthCell month={m} />,
                   opening: formatInt(m.subscribers.opening),
                   adds: formatInt(m.subscribers.grossAdds),
                   disconnects: formatInt(m.subscribers.disconnects),
@@ -151,7 +166,7 @@ export function ReportsScreen() {
                 key={m.month}
                 columns={REVENUE}
                 cells={{
-                  month: monthLabel(m),
+                  month: <MonthCell month={m} />,
                   plans: money(m.revenue.plans),
                   addOns: money(m.revenue.addOns),
                   usage: money(m.revenue.usage),
