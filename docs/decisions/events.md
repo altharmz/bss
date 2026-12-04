@@ -92,9 +92,17 @@ by decision (TMF637 product writes, billingCycleSpecification writes, PATCH prod
 
 ## Slice 3: delivery (the worker)
 
-- **Step 6 of every wake-up** (`app/worker/loop.py`): `deliver.process` sends up to 50
-  due deliveries, oldest first, each in its own short transaction holding its row
-  (`FOR UPDATE SKIP LOCKED`). Old deliveries and events are deleted by the worker's
+- **Step 6 of every wake-up** (`app/worker/loop.py`): `deliver.process` sends due
+  deliveries, each in its own short transaction holding its row (`FOR UPDATE SKIP
+  LOCKED`), until none is due or `DELIVERY_BUDGET` (20 s, measured on the worker's clock)
+  has passed - not a fixed count (#603, 2026-12-04: 50 per wake-up held a burst of a few
+  hundred changes back for minutes). The budget is checked before each send, so the
+  steps after it still run every minute; a slow callback (5 s timeout) costs at most
+  four sends of a wake-up, and the rest stay due, untried. **Fair across hubs:** each
+  round takes the oldest due delivery of every hub in turn (oldest first across hubs;
+  `repo.due(skip_hubs=...)` leaves out the hubs already served in the round), so one
+  subscriber's backlog never delays another's events. Not done: waking the worker on a
+  new event (`LISTEN/NOTIFY`) - the one-minute wake-up stays. Old deliveries and events are deleted by the worker's
   housekeeping since #282 (2026-11-11): a delivery 30 days after it finished, an event
   after 90 days once no delivery refers to it ([data-model.md](data-model.md#retention-2026-11-11-282)).
 - **The POST** (`app/events/deliver.py`, standard library only - no new dependency):
@@ -111,7 +119,9 @@ by decision (TMF637 product writes, billingCycleSpecification writes, PATCH prod
   hubs' callbacks (none until somebody creates a hub). No inbound port changes.
 - Tests: `tests/worker/test_event_delivery.py` (a local listener on a thread). Negative proofs,
   each reverted: connecting to the host name instead of the checked address, and
-  skipping the check before the send, each fail their test.
+  skipping the check before the send, each fail their test. The burst, fairness and budget
+  tests (300 deliveries in one wake-up; another hub's newer event among the first 20
+  sends; a timing-out callback stopped at four) fail on the old 50-per-wake-up loop.
 
 ## TMF638 service events (2026-12-04, issue #595)
 

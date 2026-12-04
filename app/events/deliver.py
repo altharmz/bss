@@ -39,7 +39,9 @@ BACKOFF = (
     timedelta(hours=2),
     timedelta(hours=12),
 )
-BATCH = 50
+# one wake-up keeps sending while deliveries are due, until this much time has passed
+# (#603), so a burst drains at once and the steps after it still run every minute
+DELIVERY_BUDGET = timedelta(seconds=20)
 
 # (callback URL, JSON body) -> None on success, else why it failed
 Sender = Callable[[str, bytes], str | None]
@@ -114,20 +116,32 @@ def process(
     *,
     clock: Clock,
     sender: Sender = post,
-    limit: int = BATCH,
+    budget: timedelta | None = None,
     checkpoint: Callable[[], bool] | None = None,
     heartbeat: Callable[[], None] | None = None,
 ) -> Delivered:
-    """Send up to `limit` due deliveries, one transaction each, oldest first."""
+    """Send due deliveries, one transaction each, until none is due or `budget`
+    (DELIVERY_BUDGET) has passed. Fair across hubs: each round takes the oldest due
+    delivery of every hub in turn (oldest first across hubs), so one subscriber's backlog
+    never delays the others' events."""
+    budget = DELIVERY_BUDGET if budget is None else budget
+    started = clock.now()
+    served: set[UUID] = set()  # the hubs that had their turn in this round
     result = Delivered()
-    for _ in range(limit):
+    while True:
         if checkpoint is not None and checkpoint():
             break
+        if clock.now() - started >= budget:
+            break
         with conn.transaction():
-            due = repo.due(conn, clock.now(), 1)
+            due = repo.due(conn, clock.now(), 1, skip_hubs=served)
+            if not due and served:  # every hub with a due delivery had its turn
+                served.clear()
+                due = repo.due(conn, clock.now(), 1)
             if not due:
                 break
             (delivery,) = due
+            served.add(delivery["hub_id"])
             error = sender(delivery["callback"], delivery["body"].encode())
             now = clock.now()
             if error is None:
