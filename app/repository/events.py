@@ -1,5 +1,6 @@
 """Events and deliveries (migration 0018): the outbox the worker sends from."""
 
+from collections.abc import Collection
 from datetime import datetime
 from typing import Any
 from uuid import UUID
@@ -91,10 +92,17 @@ def drop_pending(conn: psycopg.Connection, subscription_id: UUID, at: datetime) 
     return len(rows)
 
 
-def due(conn: psycopg.Connection, now: datetime, limit: int) -> list[Row]:
+def due(
+    conn: psycopg.Connection,
+    now: datetime,
+    limit: int,
+    *,
+    skip_hubs: Collection[UUID] = (),
+) -> list[Row]:
     """Pending deliveries due by `now`, oldest first, locked (SKIP LOCKED: a second sender
     never takes the same one), with their callback and the event as JSON text (`body`:
-    sent as is - parsing jsonb would turn money into floats)."""
+    sent as is - parsing jsonb would turn money into floats). Deliveries to the hubs in
+    `skip_hubs` are left out (the sender's round-robin across hubs)."""
     return fetch_all(
         conn,
         """
@@ -104,11 +112,12 @@ def due(conn: psycopg.Connection, now: datetime, limit: int) -> list[Row]:
           JOIN event e ON e.id = d.event_id
           JOIN event_subscription s ON s.id = d.subscription_id
          WHERE d.state = 'pending' AND d.next_attempt_at <= %s
+           AND d.subscription_id <> ALL(%s::uuid[])
          ORDER BY d.next_attempt_at, e.seq, d.id
          LIMIT %s
          FOR UPDATE OF d SKIP LOCKED
         """,
-        (now, limit),
+        (now, list(skip_hubs), limit),
     )
 
 

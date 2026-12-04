@@ -9,6 +9,7 @@ right before the POST and the connection goes to the checked address.
 import json
 import socket
 from datetime import datetime, time, timedelta
+from uuid import uuid4
 
 import pytest
 
@@ -16,6 +17,7 @@ from app.clock import FixedClock
 from app.config import settings
 from app.events import callbacks, deliver
 from app.events.types import BASES
+from app.repository import events as events_repo
 from app.worker import db as worker_db
 from app.worker.housekeeping import housekeep
 from tests import apidata
@@ -247,3 +249,78 @@ def test_https_wraps_the_pinned_connection_in_tls_for_the_host(monkeypatch):
         peer.close()
     assert connected == [("93.184.216.34", 443)]
     assert error is not None and error.startswith("SSLError: "), error
+
+
+def queue(db_conn, clock, count: int, api_name: str = "TMF632") -> None:
+    """`count` stored events, each with a due delivery to every live hub of `api_name`."""
+    for n in range(count):
+        events_repo.store(
+            db_conn,
+            event_id=uuid4(),
+            api=api_name,
+            event_type="IndividualCreateEvent",
+            resource="individual",
+            resource_id=str(n),
+            occurred_at=clock.now(),
+            payload={"eventType": "IndividualCreateEvent", "n": n},
+        )
+
+
+def ticking(clock, sender, seconds: float):
+    """A sender after which `seconds` have passed (the clock the budget is measured on)."""
+
+    def send(url: str, body: bytes) -> str | None:
+        error = sender(url, body)
+        clock.set(clock.now() + timedelta(seconds=seconds))
+        return error
+
+    return send
+
+
+def test_a_burst_is_drained_in_one_wake_up(api, db_conn, listener):
+    """#603: 300 due deliveries to a fast listener (50 ms each) all go in one wake-up,
+    within the 20 s budget - not 50 a minute."""
+    server = listener()
+    hub(api, server.url)
+    queue(db_conn, api.clock, 300)
+    sent = deliver.process(db_conn, clock=api.clock, sender=ticking(api.clock, deliver.post, 0.05))
+    assert len(sent.delivered) == 300 and len(server.received) == 300
+    assert {row[0] for row in delivery_rows(db_conn)} == {"delivered"}
+
+
+def test_one_hubs_backlog_does_not_delay_another_hubs_event(api, db_conn):
+    """#603: hub A holds 200 older due deliveries; hub B's one newer event still goes in
+    the same wake-up, though the budget allows only 20 sends (round-robin across hubs)."""
+    busy = hub(api, "http://127.0.0.1:9/busy")
+    quiet = hub(api, "http://127.0.0.1:9/quiet", "TMF620")
+    queue(db_conn, api.clock, 200)
+    api.clock.set(api.clock.now() + timedelta(seconds=1))
+    queue(db_conn, api.clock, 1, "TMF620")
+    calls = []
+
+    def accept(url: str, body: bytes) -> None:
+        calls.append(url)
+
+    sent = deliver.process(db_conn, clock=api.clock, sender=ticking(api.clock, accept, 1))
+    assert len(sent.delivered) == 20
+    assert calls.count(quiet["callback"]) == 1
+    assert calls.count(busy["callback"]) == 19
+    assert calls[1] == quiet["callback"]  # its turn comes right after the oldest
+
+
+def test_a_slow_listener_stops_the_wake_up_at_the_budget(api, db_conn):
+    """#603: each send times out after 5 s; the 20 s budget allows 4, the rest stay due
+    and untried."""
+    hub(api, "http://127.0.0.1:9/slow")
+    queue(db_conn, api.clock, 10)
+    due_at = api.clock.now()
+
+    def time_out(url: str, body: bytes) -> str:
+        return "TimeoutError: timed out"
+
+    sent = deliver.process(db_conn, clock=api.clock, sender=ticking(api.clock, time_out, 5))
+    assert len(sent.retrying) == 4 and sent.delivered == []
+    rows = delivery_rows(db_conn)
+    untried = [row for row in rows if row[1] == 0]
+    assert len(untried) == 6
+    assert all(row[0] == "pending" and row[2] == due_at for row in untried)
