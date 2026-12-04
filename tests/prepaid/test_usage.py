@@ -411,6 +411,28 @@ def test_a_product_without_a_plan_period_has_usage_but_no_allowance(api, db_conn
     assert api.get(f"{SUMMARY}?product.id=nope").status_code == 400
 
 
+REPORT = "/tmf-api/usageConsumption/v5/usageConsumptionReport"
+
+
+def test_a_consumption_report_keeps_base_type_and_schema_location(api, db_conn, world, stub):
+    product = line_on(api, db_conn, world.off, world.acc)
+    meta = {"@baseType": "UsageConsumptionReport", "@schemaLocation": "https://example.com/s.json"}
+    body = {"@type": "UsageConsumptionReport", "product": [{"id": product["id"]}]}
+    created = api.post(REPORT, body | meta)
+    assert created.status_code == 201, created.text
+    report = created.json()
+    assert {key: report[key] for key in meta} == meta
+    contract.assert_valid("TMF677", "UsageConsumptionReport", report)
+    assert api.get(report["href"]).json() == report
+    selected = api.get(f"{report['href']}?fields=@baseType,@schemaLocation").json()
+    assert selected == {"id": report["id"], "href": report["href"], "@type": report["@type"]} | meta
+    plain = api.post(REPORT, body).json()
+    assert "@baseType" not in plain and "@schemaLocation" not in plain
+    for key in meta:
+        empty = api.post(REPORT, body | {key: ""})
+        assert empty.status_code == 422, empty.text
+
+
 # --- TMF635 ---
 
 
