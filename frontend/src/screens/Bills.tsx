@@ -319,14 +319,14 @@ function BillBody({
         </div>
         <div className="bss-kpi">
           <div className="label">Period</div>
-          <div className="value num">
-            {bill.period.start} – {lastDay(bill.period.end)}
+          <div className="value date">
+            <span>{bill.period.start}</span> – <span>{lastDay(bill.period.end)}</span>
           </div>
         </div>
         <div className="bss-kpi">
           <div className="label">Due</div>
-          <div className="value num">
-            {bill.category === 'creditNote' ? '—' : bill.paymentDueDate}
+          <div className="value date">
+            {bill.category === 'creditNote' ? '—' : <span>{bill.paymentDueDate}</span>}
           </div>
         </div>
         <div className="bss-kpi">

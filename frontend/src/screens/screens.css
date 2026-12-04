@@ -133,7 +133,10 @@
 }
 .bss-kpis {
   display: grid;
-  grid-template-columns: 1.3fr 0.7fr 1fr 1fr 1fr;
+  /* issue 626: each column takes what its value needs and the rest is shared; fixed
+     fractions left the bill's Period 61 px of text at 760 px, so a date broke over lines */
+  grid-auto-flow: column;
+  grid-auto-columns: auto;
 }
 .bss-kpi {
   padding: 14px 20px;
@@ -153,6 +156,15 @@
   font-family: var(--font-mono);
   font-size: var(--size-page);
   font-variant-numeric: tabular-nums;
+}
+/* a date value (the bill's Period and Due) at the size of the Charges dates: a range
+   wraps only at its dash, a date never inside itself (issue 626) */
+.bss-kpi .value.date {
+  font: var(--type-num);
+  font-variant-numeric: tabular-nums;
+}
+.bss-kpi .value.date > span {
+  white-space: nowrap;
 }
 .bss-kpi .value.negative {
   color: var(--color-negative);
@@ -983,6 +995,21 @@
   align-items: center;
   justify-content: flex-end;
   gap: 8px;
+}
+/* A table never sits flush under a row of controls: the bill's Related "Hide rates" button,
+   the catalog's search and lifecycle filter and its Export/Import buttons touched the table
+   header, the card's Security filters sat 8 px above it (issue 626). One rule for every
+   control row a bare table follows, or a block that opens with one; a Panel has its own
+   frame and the screen's gap. */
+:is(.bss-bill-actions, .bss-toolbar, .security-audit-filters)
+  + :is(
+    .bss-row.head,
+    [role='table'],
+    .catalog-table,
+    .bss-with-inspector,
+    :has(> .catalog-table:first-child)
+  ) {
+  margin-top: var(--space-md);
 }
 .bss-check {
   display: inline-flex;
@@ -1817,7 +1844,6 @@
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-md);
-  margin-bottom: var(--space-sm);
 }
 
 /* Messages tab (MessagesTab.tsx) */
