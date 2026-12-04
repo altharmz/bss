@@ -1269,3 +1269,43 @@ page request, and grows with every month of history.
   `resultCount` and `hasMore`.
 - **Screens** that still fetch a whole list of a growing table are a follow-up issue
   (#312's decision 3; see that issue).
+
+## TMF669 party roles and TMF672 permissions (2026-12-05, #604)
+
+The ODA map ([tmf-conformance.md](../tmf-conformance.md)) lists TMF669 as a mandatory
+dependency of TMFC022, TMFC024, TMFC028 and TMFC030, and TMF669 with TMF672 as the exposed
+APIs of TMFC035 Permissions Management. Compared with the published contracts
+(`tmforum-apis/TMF669_PartyRole` v5.0.0 at `c55514a`, `TMF672_UserRolesPermissions` v5.1.0 at
+`6e6342a`):
+
+| Concept | TMF contract | BSS today |
+|---|---|---|
+| Customer | TMF629 `Customer` extends `PartyRole`, but TMF669's `PartyRole` discriminator has no `Customer`: it maps `PartyRole`, `Supplier`, `Producer`, `Consumer`, `BusinessPartner` | the customer (TMF629) is the one party role the BSS keeps as an entity; references to it are `PartyRoleRef`s with the TMF629 href |
+| Role on a record | `relatedParty.role` names a party's part in one record, not a PartyRole entity | the same: `owner`, `customer`, `contact` on accounts and other records ([accounts.md](accounts.md)) |
+| Other party roles | TMF669 `partyRole`: an `engagedParty` (TMF632) in a `role`, with its own status, validity, accounts, contact media and characteristics; `partyRoleSpecification` describes a role type | none; `partyRoleSpecification` refs inside customer documents are stored as sent |
+| Operator role | not a party role: TMF669's `role` is a business role, not an access right | `app_user.role` (`admin`, `user`, `mcp`) and the service principals ([users.md](users.md)): security principals, not TMF632 parties |
+| Permission | TMF672 `permissionSet`: a security principal (`user`) granted `permission`s, each a `permissionSpecification` (`function` + `action`) over a `managedAssetGroup` (list, filter, JSONPath or ownership of assets), by a `granter`, for a `validFor`; `permissionSpecificationSet` groups specifications per `involvementRole`; `checkPermission` evaluates a request as a task | fixed in code: the role gates (`app/auth.py`, `app/api/roles.py`), MCP scopes `read`/`write` ([mcp.md](mcp.md)), the self-care method-and-path allowlist ([self-care.md](self-care.md)); no per-asset grants, no validity periods, no grant records |
+
+**Decision.**
+
+- **TMF669 is vendored and served as records**, by the "follow TMF" rule: `partyRole` and
+  `partyRoleSpecification` with their operations, then their hub and events. A party role is a
+  record only, like party `status`: it gates nothing in orders, billing or access, and it is not
+  an operator role. Its `engagedParty` is resolved to a TMF632 party (the party's `DELETE` is a
+  409 while a role engages it); its other references are stored as sent, as elsewhere.
+- **Customers stay TMF629 only.** TMF669 does not define a `Customer` type, so customers are not
+  listed or written through `partyRole` (an `@type` `Customer` is a 422 naming TMF629), and no
+  entity gets a second id. `PartyRoleRef`s to customers keep their TMF629 href.
+- **TMF672 is not vendored now.** BSS authorization is a few fixed roles enforced in code; TMF672
+  models it as data (grants per principal over asset groups). A read-only TMF672 would publish a
+  constant, and a writable one would let an API caller change what principals may do: a security
+  design change that replaces the role gates and needs the human's plan first. Nothing in or
+  around the BSS consumes TMF672 (the UI reads its session role, MCP its scopes, self-care its
+  allowlist). Revisit when an external identity or access system needs to read or grant BSS
+  permissions; until then TMFC035 stays partial with TMF672 missing.
+
+**Slices:** [#638](https://github.com/altharmz/bss/issues/638) vendors TMF669 and serves
+`partyRole` (migration `party_role`, MCP tools and a UI screen for the parity check);
+[#639](https://github.com/altharmz/bss/issues/639) `partyRoleSpecification` and resolving
+`partyRole.partyRoleSpecification`; [#640](https://github.com/altharmz/bss/issues/640) the hub
+and `PartyRole*`/`PartyRoleSpecification*` events on the shared outbox.

@@ -94,7 +94,9 @@ closed by [#595](https://github.com/altharmz/bss/issues/595) and
 
 ### Follow-up issues
 
-- TMF669 party roles and TMF672 permissions [#604](https://github.com/altharmz/bss/issues/604)
+- TMF669 party roles: [#638](https://github.com/altharmz/bss/issues/638),
+  [#639](https://github.com/altharmz/bss/issues/639) and [#640](https://github.com/altharmz/bss/issues/640).
+  TMF672 is not vendored now ([decision](decisions/tmf-api.md#tmf669-party-roles-and-tmf672-permissions-2026-12-05-604)).
 - TMF633 service catalog [#605](https://github.com/altharmz/bss/issues/605)
 - TMF634 resource catalog [#606](https://github.com/altharmz/bss/issues/606)
 - TMF641 service ordering boundary [#607](https://github.com/altharmz/bss/issues/607).
