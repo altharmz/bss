@@ -823,6 +823,20 @@ self-hosted (`@fontsource`), no CDN at runtime. Every dependency needs a stated 
   month still running puts "(to <day>)" on a caption line. The e2e runs on 2 Playwright
   workers: the app's request bound (`BSS_MAX_IN_FLIGHT`, the DB pool) answered card reads
   with 503 when 6 or 4 browsers opened cards at once (#618 tracks the cause).
+- **A Segmented label stays on one line** (#621). `.bss-seg` and its buttons are
+  `flex: none` with `white-space: nowrap`, and `.bss-toolbar` wraps (`flex-wrap: wrap`):
+  a toolbar without room moves a whole control onto its own row instead of squeezing its
+  buttons. Before, the account filter's search field took the row and squeezed every
+  Segmented next to it at any width, 1600 included: Dunning's "Deactivation candidates"
+  and "No step yet", Bills' "Ready to send" and "Bill cycles", Balances' "Account totals",
+  Prepaid commands' "Failed technically" ran over two or three lines. The e2e
+  `segmented-wrap.spec.ts` fails on a Segmented button whose label takes more than one
+  line, a squeezed button, a control that overruns its row, or a table column header with
+  no room, naming screen, group and label, on every screen with a Segmented, Dunning's
+  candidates list and a postpaid card's tabs at 1280 and 1600 px. Below 1280 px the shell
+  keeps its 1280 px minimum (`.bss-root`) and the page scrolls sideways: a narrow window
+  shows Dunning's Subscriber column alone because the others are past the right edge,
+  not lost.
 - **Retry re-runs the read, never reloads the page** (#486). The session gate's Retry after
   a failed session check (anything but 401) asks `/internal/v1/session` again in place, as
   `useResource`'s Retry and the self-care entry point do; before, it reloaded the whole page,
