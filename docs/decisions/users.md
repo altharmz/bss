@@ -3,6 +3,9 @@
 Index: [README.md](README.md). Related: [internal-api.md](internal-api.md),
 [frontend.md](frontend.md), [mcp.md](mcp.md), [overview.md](../overview.md#authentication-and-operator-identity).
 
+TMF672 (user role permissions) is not served: the roles below stay fixed in code
+([tmf-api.md](tmf-api.md#tmf669-party-roles-and-tmf672-permissions-2026-12-05-604)).
+
 ## UI user management: the plan (2026-10-19)
 
 **Approved 2026-10-19:** the human agreed to all Q1–Q7 proposed defaults. Implement
