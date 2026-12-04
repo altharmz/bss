@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Build the image in WSL, ship it to the VPS, restart the stack there, wait until it is
 # healthy. This is the ONLY script allowed to mutate state on the VPS.
-#   deploy.sh              deploy HEAD; a failure after the new release starts rolls back
+#   deploy.sh              deploy HEAD; failed checks of the started release are reported
+#                          and the human keeps it, retries them or rolls back (never by itself)
 #   deploy.sh --rollback   go back to the previous release (DRY_RUN=1: print the plan)
 #
 # The VPS has 1 vCPU and runs a production VPN server, so nothing is ever built remotely.
@@ -31,26 +32,27 @@ MIGRATE_TIMEOUT=120
 
 log() { printf '\033[1;34m==>\033[0m %s\n' "$*"; }
 
-# The point of no return of a deploy is `compose up -d` of the new release: ROLLBACK_ARMED
-# is set right before it, and any fail() after it rolls back to the release that served
-# before (once - it is cleared first, so a failure during the rollback just stops). Before
-# it the old containers still serve and the schema is unchanged (alembic runs all pending
-# migrations in one transaction), which SERVER_NOTE says.
-ROLLBACK_ARMED=0
+# The point of no return of a deploy is `compose up -d` of the new release. Before it the
+# old containers still serve and the schema is unchanged (alembic runs all pending
+# migrations in one transaction), which SERVER_NOTE says. From `up` on (CHECKING_NEW) every
+# check of the new release is one step of CHECKS, run by run_check in a subshell: a fail()
+# there (IN_CHECK) records its reason and ends only that check, the remaining checks still
+# run, and the deploy then reports them all and lets the human keep the release, retry the
+# failed checks or roll back (decide_on_failure). It never rolls back by itself
+# (docs/decisions/infra.md "Rollback on choice"). A failure during a chosen rollback stops.
+CHECKING_NEW=0
+IN_CHECK=0
 FAILURE=""
 SERVER_NOTE=""
 ROLLED_BACK_TO=""
 ROLLED_BACK_COMMIT=""
 fail() {
   printf '\033[1;31mFAILED:\033[0m %s\n' "$*" >&2
-  if (( ROLLBACK_ARMED )); then
-    ROLLBACK_ARMED=0
-    FAILURE="$*"
-    log "The new release is running and failed: rolling back to the previous release"
-    rollback_to_previous auto
-    printf '\033[1;31mDEPLOY FAILED, ROLLED BACK to %s (%s); the failure was: %s\033[0m\n' \
-      "${ROLLED_BACK_TO}" "${ROLLED_BACK_COMMIT}" "${FAILURE}" >&2
-  elif [[ -n "${FAILURE}" ]]; then
+  if (( IN_CHECK )); then
+    printf '%s\n' "$*" > "${CHECK_REASON_FILE}"
+    exit 1 # leaves run_check's subshell only
+  fi
+  if [[ -n "${FAILURE}" ]]; then
     printf '    This failure happened while rolling back after: %s\n' "${FAILURE}" >&2
   elif [[ -n "${SERVER_NOTE}" ]]; then
     printf '    %s\n' "${SERVER_NOTE}" >&2
@@ -73,6 +75,8 @@ RSYNC=(rsync -az --timeout=60 -e "ssh ${SSH_OPTS[*]}")
 # The master is backgrounded, so its own errors (e.g. "Timeout, server not responding")
 # would vanish. It logs verbosely to a file instead; on any failure the tail is printed.
 MASTER_LOG="$(mktemp -t bss-deploy-ssh.XXXXXX)"
+# The first line of a failed check's fail() message (run_check)
+CHECK_REASON_FILE="$(mktemp -t bss-deploy-check.XXXXXX)"
 MASTER_OPTS=(-o ControlMaster=yes -o LogLevel=VERBOSE -E "${MASTER_LOG}")
 
 opened_master=""
@@ -85,7 +89,7 @@ finish() {
     printf '\n--- ssh master log (last 20 lines) ---\n' >&2
     tail -n 20 "${MASTER_LOG}" >&2
   fi
-  rm -f "${MASTER_LOG}"
+  rm -f "${MASTER_LOG}" "${CHECK_REASON_FILE}"
 }
 trap finish EXIT
 
@@ -132,11 +136,11 @@ if [[ -n "${DEPLOY_DRILL}" ]]; then
       drill_banner "BSS_DEPLOY_DRILL=slow-migration: the migrations of this deploy WILL OVERRUN the ${MIGRATE_TIMEOUT}s deadline; nothing may change on the server" ;;
     unhealthy)
       UP_DRILL_ENV="BSS_HEALTH_DRILL=unhealthy"
-      drill_banner "BSS_DEPLOY_DRILL=unhealthy: the new release's /healthz WILL answer 503, the health gate fails and the deploy rolls back" ;;
+      drill_banner "BSS_DEPLOY_DRILL=unhealthy: the new release's /healthz WILL answer 503, the health gate fails and the deploy asks whether to roll back" ;;
     fail-after-*)
       [[ " ${FAIL_POINTS} " == *" ${DEPLOY_DRILL#fail-after-} "* ]] \
         || fail "unknown BSS_DEPLOY_DRILL=${DEPLOY_DRILL} (fail-after-<point>, points: ${FAIL_POINTS})"
-      drill_banner "BSS_DEPLOY_DRILL=${DEPLOY_DRILL}: this deploy WILL FAIL right after that step and roll back" ;;
+      drill_banner "BSS_DEPLOY_DRILL=${DEPLOY_DRILL}: this deploy WILL FAIL right after that step and ask whether to roll back" ;;
     warn-prune)
       drill_banner "BSS_DEPLOY_DRILL=warn-prune: the cleanup steps WILL FAIL; they only warn, the deploy must still pass" ;;
     *) fail "unknown BSS_DEPLOY_DRILL=${DEPLOY_DRILL} (fail-migration, slow-migration, unhealthy, fail-after-<point>, warn-prune)" ;;
@@ -149,11 +153,21 @@ if [[ -n "${ROLLBACK_DRILL}" ]]; then
   DOWNGRADE_DRILL_ENV="-e BSS_MIGRATION_DRILL=slow"
   drill_banner "BSS_ROLLBACK_DRILL=slow-downgrade: the schema downgrade WILL OVERRUN the ${MIGRATE_TIMEOUT}s deadline; the rollback must refuse and leave the current release running"
 fi
+# What a deploy does when checks of the started release failed: unset asks on a terminal
+# and keeps the release without one; keep never asks; rollback is the old automatic
+# rollback, for scripted rollback drills.
+ON_FAILURE="${BSS_DEPLOY_ON_FAILURE:-}"
+case "${ON_FAILURE}" in
+  "" | keep | rollback) ;;
+  *) fail "unknown BSS_DEPLOY_ON_FAILURE=${ON_FAILURE} (keep, rollback; unset: ask on a terminal, keep without one)" ;;
+esac
+[[ -z "${ON_FAILURE}" || "${MODE}" == deploy ]] \
+  || fail "BSS_DEPLOY_ON_FAILURE applies to a deploy, not to --rollback"
 
-# A deploy drill's failure point: fails only while the deploy is armed, so the smokes of a
-# rollback (which reuse the same functions) never trip it.
+# A deploy drill's failure point: fails only while the new release is being checked, so
+# the smokes of a rollback (which reuse the same functions) never trip it.
 drill_point() { # <point> <what just passed>
-  (( ROLLBACK_ARMED )) && [[ "${DEPLOY_DRILL}" == "fail-after-$1" ]] || return 0
+  (( CHECKING_NEW )) && [[ "${DEPLOY_DRILL}" == "fail-after-$1" ]] || return 0
   fail "drill: forced failure after $2 (BSS_DEPLOY_DRILL=fail-after-$1)"
 }
 # warn-prune: each cleanup step fails before doing anything (its caller only warns).
@@ -308,14 +322,16 @@ check_deployed() { # <commit> <tag>
 }
 
 # /healthz and /billing-status on the VPS itself.
-smoke_backend() { # <tag>
-  local billing
-  log "Remote smoke test"
+smoke_healthz() { # <tag>
+  log "Remote smoke test: /healthz"
   rssh "curl -fsS --max-time 5 http://127.0.0.1:18081/healthz" \
-    || { remote_logs "$1"; fail "smoke test failed"; }
+    || { remote_logs "$1"; fail "smoke test failed: /healthz"; }
   printf '\n'
   drill_point healthz "/healthz"
+}
 
+smoke_billing() {
+  local billing
   # The billing freshness signal answers with a known status. 503 is valid (no run yet, a
   # stale or failed run) - the deploy only proves the endpoint and the worker's table work;
   # freshness is the external monitor's job. The body is date, status and age only.
@@ -330,25 +346,41 @@ smoke_backend() { # <tag>
   drill_point billing-status "/billing-status"
 }
 
-# Through Caddy: the UI of this build, the MCP connector and (unless --no-oauth) its login.
-smoke_edge() { # <tag> [--no-oauth]
+smoke_backend() { # <tag>
+  smoke_healthz "$1"
+  smoke_billing
+}
+
+# Through Caddy: the UI of this build, the MCP connector and its login.
+smoke_web() { # <tag>
   log "Web smoke test through Caddy (${WEB_URL})"
   BSS_SMOKE_SECRET="${BSS_SMOKE_SECRET}" \
     ./scripts/web-smoke.sh "${WEB_URL}" "$1" \
     || fail "web smoke test failed (see above). The app itself is deployed and healthy; check the vps-infra Caddy routes and the files in ~/${REMOTE_DIR}/web"
   drill_point web-smoke "the web smoke"
+}
 
+smoke_mcp() {
   log "MCP smoke test through Caddy (${MCP_URL})"
   ./scripts/mcp-smoke.sh "${MCP_URL}" caddy \
     || fail "MCP smoke test failed (see above). App, UI and mcp are deployed and healthy; check the vps-infra Caddy carve-outs (docs/decisions/infra.md)"
   drill_point mcp-smoke "the MCP smoke"
+}
 
-  [[ "${2:-}" == --no-oauth ]] && return 0
+smoke_oauth() {
   log "MCP OAuth login smoke through Caddy (${MCP_URL})"
   MCP_SMOKE_USER="${MCP_SMOKE_USER}" MCP_SMOKE_PASSWORD="${MCP_SMOKE_PASSWORD}" \
     python3 scripts/mcp-oauth-smoke.py "${MCP_URL}" caddy \
     || fail "MCP OAuth smoke failed (see above). Everything is deployed; is the smoke user in ${SMOKE_ENV} an active mcp user with that password (docs/mcp.md)?"
   drill_point oauth-smoke "the MCP OAuth smoke"
+}
+
+smoke_edge() { # <tag> [--no-oauth]
+  smoke_web "$1"
+  smoke_mcp
+  if [[ "${2:-}" != --no-oauth ]]; then
+    smoke_oauth
+  fi
 }
 
 # Every smoke of a running release, in deploy order (the UI must already be in ~/bss/web).
@@ -360,11 +392,13 @@ run_smokes() { # <tag> <commit> [--no-oauth]
 
 # The workstation's copy of the record (gitignored; `make deployed` shows it). Only this
 # script writes it: agents never record a deployment by hand (docs/decisions/harness.md).
-# Written when the VPS runs the new backend, with checks=running; the end of the script
-# sets checks=passed. checks=running afterwards means a later smoke failed.
+# Written at `up` of the new release with checks=running; the end of the script sets
+# checks=passed, or checks=failed-kept with failed_checks=<names> when the human kept a
+# release whose checks failed. checks=running afterwards means the script was interrupted.
 DEPLOYED_FILE=.deployed
 # A rollback writes checks=rolled-back with the previous release's commit and tag and
 # rolled_back_from=<the failed tag>.
+KEPT_FAILED=""
 write_local_record() { # <checks> [<commit> <tag> <rolled back from>]
   local commit="${2:-${DEPLOY_COMMIT}}" tag="${3:-${TAG}}"
   {
@@ -375,6 +409,7 @@ write_local_record() { # <checks> [<commit> <tag> <rolled back from>]
     printf 'deployed_at=%s\n' "${DEPLOYED_AT}"
     printf 'checks=%s\n' "$1"
     [[ -z "${4:-}" ]] || printf 'rolled_back_from=%s\n' "$4"
+    [[ "$1" != failed-kept ]] || printf 'failed_checks=%s\n' "${KEPT_FAILED}"
   } > "${DEPLOYED_FILE}.tmp" && mv "${DEPLOYED_FILE}.tmp" "${DEPLOYED_FILE}"
 }
 
@@ -577,6 +612,157 @@ rollback_to_previous() { # auto|manual
   write_local_record rolled-back "${target_commit}" "${target}" "${failed}"
 }
 
+# The checks of a started release, in order; each is a step_<name> function and its name
+# is also its BSS_DEPLOY_DRILL fail-after point. A failed gate skips the checks after it.
+CHECKS=(up health deployed healthz billing-status web-sync web-smoke mcp-smoke oauth-smoke)
+GATES=" up health "
+declare -A CHECK_STATUS=() CHECK_REASON=()
+step_up() { activate_release "${TAG}" "${UP_DRILL_ENV}"; }
+step_health() {
+  log "Waiting for the app, worker and mcp containers to become healthy"
+  wait_healthy "${TAG}" || fail "containers did not become healthy (${HEALTH_STATUS})"
+  drill_point health "the health gate"
+}
+step_deployed() {
+  log "Recording the running commit in ~/${REMOTE_DIR}/DEPLOYED"
+  record_deployed "${DEPLOY_COMMIT}"
+  check_deployed "${DEPLOY_COMMIT}" "${TAG}"
+}
+step_healthz() { smoke_healthz "${TAG}"; }
+step_billing_status() { smoke_billing; }
+# The UI goes live only after the app that serves its API is up, synced from this
+# release's stored copy (sync_web), so ~/bss/web always equals a stored release.
+step_web_sync() {
+  log "Shipping the admin UI into ~/${REMOTE_DIR}/web (synced into the directory, never replaced)"
+  sync_web "${TAG}"
+  drill_point web-sync "the UI sync"
+}
+step_web_smoke() { smoke_web "${TAG}"; }
+step_mcp_smoke() { smoke_mcp; }
+step_oauth_smoke() { smoke_oauth; }
+
+run_check() { # <name>
+  local rc=0
+  : > "${CHECK_REASON_FILE}"
+  ( IN_CHECK=1; "step_${1//-/_}" ) || rc=$?
+  if (( rc == 0 )); then
+    CHECK_STATUS[$1]=passed
+    CHECK_REASON[$1]=""
+  else
+    CHECK_STATUS[$1]=failed
+    CHECK_REASON[$1]="$(head -n 1 "${CHECK_REASON_FILE}")"
+    [[ -n "${CHECK_REASON[$1]}" ]] || CHECK_REASON[$1]="exit ${rc}"
+  fi
+  return "${rc}"
+}
+
+# Every check that has not passed yet (all of them the first time), in order.
+run_pending_checks() {
+  local name blocked=""
+  for name in "${CHECKS[@]}"; do
+    [[ "${CHECK_STATUS[${name}]:-}" == passed ]] && continue
+    if [[ -n "${blocked}" ]]; then
+      CHECK_STATUS[${name}]=skipped
+      CHECK_REASON[${name}]="the ${blocked} check failed"
+      continue
+    fi
+    run_check "${name}" || [[ "${GATES}" != *" ${name} "* ]] || blocked="${name}"
+  done
+  [[ -z "${blocked}" ]] || log "The new release is not up and healthy: the checks after '${blocked}' were skipped"
+}
+
+not_passed() { # the checks that did not pass, space-separated
+  local name out=()
+  for name in "${CHECKS[@]}"; do
+    [[ "${CHECK_STATUS[${name}]:-}" == passed ]] || out+=("${name}")
+  done
+  printf '%s' "${out[*]}"
+}
+
+failure_summary() { # the reasons of the failed checks, in order
+  local name out=""
+  for name in "${CHECKS[@]}"; do
+    [[ "${CHECK_STATUS[${name}]:-}" == failed ]] || continue
+    out+="${out:+; }${CHECK_REASON[${name}]}"
+  done
+  printf '%s' "${out}"
+}
+
+# What a rollback after this deploy would do, read before the point of no return (the
+# link that fails a check is often the SSH link itself). The same target as
+# rollback_to_previous auto: CURRENT, or PREVIOUS for a re-deploy of CURRENT.
+RB_TARGET=""
+RB_COMMIT=""
+RB_SCHEMA=""
+plan_rollback() {
+  local env rev new_rev
+  RB_TARGET="${OLD_CURRENT}"
+  [[ "${RB_TARGET}" != "${TAG}" ]] || RB_TARGET="${OLD_PREVIOUS}"
+  [[ -n "${RB_TARGET}" ]] || return 0
+  # Both revisions from the stored release.env files, as rollback_to_previous reads them
+  new_rev="$(field alembic_rev "$(remote_cat "releases/${TAG}/release.env")")"
+  env="$(remote_cat "releases/${RB_TARGET}/release.env")"
+  RB_COMMIT="$(field commit "${env}")"
+  rev="$(field alembic_rev "${env}")"
+  if [[ -z "${rev}" || -z "${new_rev}" ]]; then
+    RB_SCHEMA="schema revision unknown, the rollback would refuse"
+  elif [[ "${rev}" == "${new_rev}" ]]; then
+    RB_SCHEMA="no schema change"
+  else
+    RB_SCHEMA="schema ${new_rev} -> ${rev}"
+  fi
+}
+
+report_failed_checks() {
+  local name
+  printf '\n\033[1;31m=== Checks of %s:%s that did not pass ===\033[0m\n' "${IMAGE_NAME}" "${TAG}" >&2
+  for name in "${CHECKS[@]}"; do
+    case "${CHECK_STATUS[${name}]:-}" in
+      failed) printf '  FAILED   %-15s %s\n' "${name}" "${CHECK_REASON[${name}]}" >&2 ;;
+      skipped) printf '  SKIPPED  %-15s %s\n' "${name}" "${CHECK_REASON[${name}]}" >&2 ;;
+    esac
+  done
+  printf '  Running:  %s:%s (commit %s, alembic %s)\n' "${IMAGE_NAME}" "${TAG}" "${DEPLOY_COMMIT}" "${NEW_REV}" >&2
+  if [[ -n "${RB_TARGET}" ]]; then
+    printf '  Rollback: to %s:%s (commit %s), %s (a schema downgrade is refused if it would lose data)\n' \
+      "${IMAGE_NAME}" "${RB_TARGET}" "${RB_COMMIT:-unknown}" "${RB_SCHEMA}" >&2
+  else
+    printf '  Rollback: not possible, there is no previous release on the server\n' >&2
+  fi
+}
+
+# Sets DECISION to keep, retry or rollback. Never rollback without a terminal answer `b`
+# or BSS_DEPLOY_ON_FAILURE=rollback; end of input keeps the release.
+DECISION=""
+decide_on_failure() {
+  local answer options="[k]eep the new release / [r]etry the failed checks"
+  if [[ -n "${ON_FAILURE}" ]]; then
+    log "BSS_DEPLOY_ON_FAILURE=${ON_FAILURE}"
+    DECISION="${ON_FAILURE}"
+    return 0
+  fi
+  if [[ ! -t 0 ]]; then
+    log "No terminal to ask on: keeping the new release (a deploy never rolls back without a choice)"
+    DECISION=keep
+    return 0
+  fi
+  [[ -z "${RB_TARGET}" ]] || options+=" / roll [b]ack to ${RB_TARGET} (${RB_SCHEMA})"
+  while true; do
+    printf '%s? ' "${options}" >&2
+    if ! read -r answer; then
+      printf '\n' >&2
+      DECISION=keep
+      return 0
+    fi
+    case "${answer}" in
+      k | K) DECISION=keep; return 0 ;;
+      r | R) DECISION=retry; return 0 ;;
+      b | B) if [[ -n "${RB_TARGET}" ]]; then DECISION=rollback; return 0; fi ;;
+    esac
+    printf '    Please answer k, r%s.\n' "${RB_TARGET:+ or b}" >&2
+  done
+}
+
 if [[ "${MODE}" == rollback ]]; then
   log "Opening one SSH connection to ${REMOTE} for the rollback"
   open_master
@@ -690,35 +876,41 @@ elif (( migrate_rc != 0 )); then
   fail "database migration failed (see output above)"
 fi
 
-# The point of no return: from here on every fail() rolls back.
+plan_rollback
+
+# The point of no return: from here on the checks of the new release run (CHECKS); failed
+# ones are reported and the human decides.
 log "Starting the app"
 SERVER_NOTE=""
-ROLLBACK_ARMED=1
-activate_release "${TAG}" "${UP_DRILL_ENV}"
-
-log "Waiting for the app, worker and mcp containers to become healthy"
-wait_healthy "${TAG}" || fail "containers did not become healthy (${HEALTH_STATUS})"
-drill_point health "the health gate"
-
-log "Recording the running commit in ~/${REMOTE_DIR}/DEPLOYED"
-record_deployed "${DEPLOY_COMMIT}"
-check_deployed "${DEPLOY_COMMIT}" "${TAG}"
-
+CHECKING_NEW=1
 DEPLOYED_AT="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 write_local_record running
+run_pending_checks
+while [[ -n "$(not_passed)" ]]; do
+  report_failed_checks
+  decide_on_failure
+  case "${DECISION}" in
+    retry)
+      log "Retrying the checks that did not pass: $(not_passed)"
+      run_pending_checks
+      ;;
+    rollback)
+      CHECKING_NEW=0
+      FAILURE="$(failure_summary)"
+      log "Rolling back to the previous release"
+      rollback_to_previous auto
+      printf '\033[1;31mDEPLOY FAILED, ROLLED BACK to %s (%s); the failure was: %s\033[0m\n' \
+        "${ROLLED_BACK_TO}" "${ROLLED_BACK_COMMIT}" "${FAILURE}" >&2
+      exit 1
+      ;;
+    keep) break ;;
+  esac
+done
+CHECKING_NEW=0
+KEPT_FAILED="$(not_passed)"
 
-smoke_backend "${TAG}"
-
-# The UI goes live only after the app that serves its API is up, synced from this
-# release's stored copy (sync_web), so ~/bss/web always equals a stored release.
-log "Shipping the admin UI into ~/${REMOTE_DIR}/web (synced into the directory, never replaced)"
-sync_web "${TAG}"
-drill_point web-sync "the UI sync"
-
-smoke_edge "${TAG}"
-
-# Every gate passed: disarm, then move the pointers (a re-deploy of CURRENT keeps PREVIOUS).
-ROLLBACK_ARMED=0
+# Every check passed, or the human kept the release: move the pointers as after a passing
+# deploy, so make rollback can still go back one step (a re-deploy of CURRENT keeps PREVIOUS).
 if [[ -n "${OLD_CURRENT}" && "${OLD_CURRENT}" != "${TAG}" ]]; then
   NEW_PREVIOUS="${OLD_CURRENT}"
   rssh "cd ${REMOTE_DIR} && printf '%s\\n' '${OLD_CURRENT}' > PREVIOUS.tmp && mv PREVIOUS.tmp PREVIOUS && printf '%s\\n' '${TAG}' > CURRENT.tmp && mv CURRENT.tmp CURRENT" \
@@ -741,6 +933,18 @@ log "Pruning old ${IMAGE_NAME} images on ${REMOTE} (keeping ${KEEP_IMAGES} and C
 log "Pruning release directories other than CURRENT and PREVIOUS"
 { drill_warn && prune_releases "${TAG}" "${NEW_PREVIOUS}"; } || log "WARNING: pruning ~/${REMOTE_DIR}/releases failed; harmless now"
 
+if [[ -n "${KEPT_FAILED}" ]]; then
+  write_local_record failed-kept
+  report_failed_checks
+  if [[ -n "${NEW_PREVIOUS}" ]]; then
+    hint="to go back to ${NEW_PREVIOUS}: make rollback (make rollback DRY_RUN=1 shows the plan)"
+  else
+    hint="there is no previous release to go back to: fix forward with a new deploy"
+  fi
+  printf '\033[1;31mDEPLOY CHECKS FAILED, NEW RELEASE KEPT: %s:%s serves; failed: %s; %s\033[0m\n' \
+    "${IMAGE_NAME}" "${TAG}" "${KEPT_FAILED}" "${hint}" >&2
+  exit 1
+fi
 write_local_record passed
 
 log "Deployed ${IMAGE_NAME}:${TAG} — app at 127.0.0.1:18081 on ${REMOTE}, UI at ${WEB_URL}"
