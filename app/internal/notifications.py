@@ -52,6 +52,8 @@ def resend_message(message_id: str, request: Request, tx: Tx, clock: ClockDep) -
             sender=row["sender"],
             resend_of=row["id"],
             customer_bill_id=row.get("customer_bill_id"),
+            receiver_ip=row.get("receiver_ip"),
+            receiver_app_user_id=row.get("receiver_app_user_id"),
         )
         assert copy is not None
         body = message_body(conn, copy)

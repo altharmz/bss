@@ -119,6 +119,16 @@ a follow-up.
 `POST /internal/v1/notification/message/{id}/resend` queues a copy of a sent, failed or
 cancelled message (`resendOf`; 409 while open or without an address). It is an operator action.
 
+## Receiver ip and appUserId (#611, 2026-12-04)
+
+TMF681 `Receiver` declares `ip` and `appUserId`; a POST refused them as unknown attributes.
+Following TMF they are stored as sent (`notification_message.receiver_ip` and
+`receiver_app_user_id`, nullable text, migration `0107`) and returned on POST, GET and lists, like
+`sender`. They are never a delivery address: the BSS sends SMS and email only, so an SMS still
+needs `phoneNumber` (or the customer's phone contact) and an Email `email`, else 422 as before. A
+resend copies them. PATCH still changes only `state`. The Receiver's `id` is not taken (no client
+asked for it; it stays an unknown attribute).
+
 ## Not in this slice
 
 A real provider, other languages, inbound STOP handling and unsubscribe links, delivery

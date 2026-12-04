@@ -74,10 +74,13 @@ def insert(
     sender: dict[str, Any] | None = None,
     resend_of: UUID | None = None,
     customer_bill_id: UUID | None = None,
+    receiver_ip: str | None = None,
+    receiver_app_user_id: str | None = None,
 ) -> Row | None:
     """The new message, or None when the event's message (dedupe key and channel) exists.
-    `customer_bill_id`: the bill whose PDF an email carries (only named when given, so the
-    old-schema factories keep working)."""
+    `customer_bill_id`: the bill whose PDF an email carries; `receiver_ip` and
+    `receiver_app_user_id`: a TMF681 receiver's addresses, stored as sent and never used to
+    deliver (each only named when given, so the old-schema factories keep working)."""
     open_ = state in OPEN
     row = fetch_one(
         conn,
@@ -118,6 +121,13 @@ def insert(
             conn,
             "UPDATE notification_message SET customer_bill_id = %s WHERE id = %s RETURNING *",
             (customer_bill_id, row["id"]),
+        )
+    if row is not None and (receiver_ip is not None or receiver_app_user_id is not None):
+        row = fetch_one(
+            conn,
+            "UPDATE notification_message SET receiver_ip = %s, receiver_app_user_id = %s"
+            " WHERE id = %s RETURNING *",
+            (receiver_ip, receiver_app_user_id, row["id"]),
         )
     return row
 

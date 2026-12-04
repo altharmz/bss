@@ -39,6 +39,8 @@ One customer message (TMF681 CommunicationMessage): what was sent, to whom, on w
 | `resend_of` | `uuid` | yes |  | The message this one repeats (an operator resend). |
 | `created_at` | `timestamp with time zone` | no |  |  |
 | `customer_bill_id` | `uuid` | yes |  | The bill whose PDF the message carries as an attachment (the bill_issued email and its resends); null for every other message. |
+| `receiver_ip` | `text` | yes |  | The receiver's ip as a TMF681 POST sent it, returned as sent; never a delivery address (the BSS sends SMS and email only). |
+| `receiver_app_user_id` | `text` | yes |  | The receiver's appUserId as a TMF681 POST sent it, returned as sent; never a delivery address (the BSS sends SMS and email only). |
 
 ## Foreign keys
 

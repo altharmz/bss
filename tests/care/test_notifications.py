@@ -669,7 +669,8 @@ def test_a_message_is_a_record_delete_and_the_hub_are_not_implemented(api):
         ({"receiver": [{"phoneNumber": PHONE}, {"phoneNumber": PHONE}]}, 422),
         ({"receiver": [{"phoneNumber": "12"}]}, 422),
         ({"receiver": [{"party": {"id": "00000000-0000-4000-8000-000000000000"}}]}, 422),
-        ({"receiver": [{"phoneNumber": PHONE, "ip": "1.2.3.4"}]}, 400),
+        # ip and appUserId are no delivery address: an SMS still needs a phone number (#611)
+        ({"receiver": [{"ip": "192.0.2.10", "appUserId": "u-1"}]}, 422),
         ({"state": "completed"}, 400),
         ({"tryTimes": 3}, 400),
         ({"sendTime": "2026-01-01T00:00:00Z"}, 400),
@@ -761,6 +762,40 @@ def test_the_receiver_is_completed_from_the_customer_and_the_sender_is_shown(api
     ).json()
     assert email["receiver"][0]["email"] == "ada@example.org"
     assert email["state"] == "initial" and email["tryTimes"] == 0
+
+
+def test_the_receiver_ip_and_app_user_id_are_stored_as_sent_and_never_used_to_deliver(api, db_conn):
+    """TMF681 Receiver declares ip and appUserId (#611): kept and returned, SMS to the phone."""
+    receiver = {"@type": "Receiver", "phoneNumber": PHONE, "ip": "192.0.2.10", "appUserId": "u-1"}
+    created = operator_sms(api, PHONE, receiver=[receiver])
+    assert created.status_code == 201, created.text
+    message = created.json()
+    assert_valid("TMF681", "CommunicationMessage", message)
+    expected = {"@type": "Receiver", "phoneNumber": PHONE, "ip": "192.0.2.10", "appUserId": "u-1"}
+    assert message["receiver"] == [expected]
+    assert api.get(message["href"]).json()["receiver"] == [expected]
+    listed = messages(api, id=message["id"], fields="receiver")
+    assert listed[0]["receiver"] == [expected]
+    tick(db_conn, api.clock.now())
+    assert sender().attempts == [("sms", PHONE)]
+    assert api.get(message["href"]).json()["state"] == "completed"
+    # a resend keeps the receiver as sent
+    db_conn.execute(
+        "UPDATE notification_message SET state = 'failed' WHERE id = %s", (message["id"],)
+    )
+    resent = api.post(f"/internal/v1/notification/message/{message['id']}/resend", None)
+    assert resent.status_code == 201, resent.text
+    assert resent.json()["receiver"] == [expected]
+    # only one of the two is stored on its own; a message without them shows neither
+    only_app = operator_sms(api, PHONE, receiver=[{"phoneNumber": PHONE, "appUserId": "u-2"}])
+    assert only_app.json()["receiver"] == [
+        {"@type": "Receiver", "phoneNumber": PHONE, "appUserId": "u-2"}
+    ]
+    plain = operator_sms(api, PHONE).json()
+    assert plain["receiver"] == [{"@type": "Receiver", "phoneNumber": PHONE}]
+    # PATCH changes only state, as before: a receiver is a 400
+    patched = api.patch(plain["href"], {"receiver": [receiver]})
+    assert patched.status_code == 400, patched.text
 
 
 # --- configuration ---

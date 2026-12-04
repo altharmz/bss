@@ -78,6 +78,9 @@ class ReceiverIn(TmfModel):
     email: str | None = Field(default=None, min_length=3)
     phone_number: str | None = Field(default=None, min_length=1)
     party: CustomerRef | None = None
+    # stored and returned as sent, never used to deliver (SMS and email only, #611)
+    ip: str | None = None
+    app_user_id: str | None = None
 
 
 class SenderIn(TmfModel):
@@ -195,6 +198,8 @@ def message_body(conn: psycopg.Connection, row: Row) -> dict[str, Any]:
                         "name": row["receiver_name"],
                         "email": row["receiver_email"],
                         "phoneNumber": row["receiver_phone"],
+                        "ip": row.get("receiver_ip"),
+                        "appUserId": row.get("receiver_app_user_id"),
                         "party": party,
                     }
                 )
@@ -351,6 +356,8 @@ def create_communication_message(
             priority=data.priority,
             sender=data.sender.model_dump(by_alias=True, exclude_none=True, mode="json")
             | {"@type": "Sender"},
+            receiver_ip=data.receiver[0].ip,
+            receiver_app_user_id=data.receiver[0].app_user_id,
         )
         assert row is not None
         new = message_body(conn, row)
