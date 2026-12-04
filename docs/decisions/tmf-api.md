@@ -1309,3 +1309,47 @@ APIs of TMFC035 Permissions Management. Compared with the published contracts
 [#639](https://github.com/altharmz/bss/issues/639) `partyRoleSpecification` and resolving
 `partyRole.partyRoleSpecification`; [#640](https://github.com/altharmz/bss/issues/640) the hub
 and `PartyRole*`/`PartyRoleSpecification*` events on the shared outbox.
+
+## TMF633 service catalog (2026-12-05, #605)
+
+The ODA map ([tmf-conformance.md](../tmf-conformance.md)) lists TMF633 Service Catalog
+Management as the mandatory dependent API of TMFC008 Service Inventory, which the read-only
+TMF638 view covers ([network.md](network.md#mobile-line-service-inventory-issue-432)).
+Compared with the published contract (`tmforum-apis/TMF633_ServiceCatalog`
+`TMF633-ServiceCatalog-v4.0.0.swagger.json` at `59fd9d0`, blob `2c13072`; v4.0.0 is the latest
+release, the repository has no v5):
+
+| Concept | TMF contract | BSS today |
+|---|---|---|
+| Service specification | TMF633 `serviceSpecification`: `name`, `version`, `lifecycleStatus`, `specCharacteristic` (`CharacteristicSpecification`: name, `valueType`, values), `resourceSpecification`, `serviceSpecRelationship`, `serviceLevelSpecification`, ...; full CRUD and Create/Change/Delete events | one specification, `mobileLine`, fixed in code: the network command contract (`app/integrations/network/`) and the characteristics TMF638 derives from the retained request (line identifiers and the network profile names in `app/network/profile.py`) |
+| Reference from the service | TMF638 v5 `ServiceSpecificationRef`: `id` required, `href`, `name`, `version` optional | `{"id": "mobileLine", "name": "mobileLine"}` with no `href` or `version` (two lines in `tests/tmf-gaps.txt`) |
+| Reference from the product | TMF620 `productSpecification.serviceSpecification` | stored as sent; a line is recognised by its network profile characteristics, not by this reference |
+| Catalog, category, candidate | `serviceCatalog`, `serviceCategory`, `serviceCandidate` group specifications for publication | nothing to group: one specification |
+| Import/export, hub | `importJob`, `exportJob`, hub and listeners | none |
+| Resource specifications | `serviceSpecification.resourceSpecification` refers to TMF634 | built-in `msisdn` and `imsi` at `GET /internal/v1/resourceSpecification/{id}` ([numbers.md](numbers.md#tmf639-resource-metadata-issue-549)); TMF634 is #606 |
+
+**Decision.**
+
+- **The BSS owns and exposes the service specification; it consumes no service catalog.**
+  Nothing upstream publishes one: the network is an adapter (a stub today, a wholesale
+  partner later) that takes a TMF641-shaped command, not a catalog. What a `mobileLine`
+  service is follows from what the BSS sends the network and what TMF638 returns, so the
+  definition stays in code, next to the view that uses it, and cannot drift from it.
+- **TMF633 v4.0.0 is vendored and `serviceSpecification` is served read-only**, by the "follow
+  TMF" rule: `GET` list and by id answer the built-in `mobileLine` specification, version
+  `1.0`, whose `specCharacteristic` declares every characteristic TMF638 can return and whose
+  `resourceSpecification` names the TMF639 `msisdn` and `imsi` specifications. `POST`,
+  `PATCH` and `DELETE` are 405, as TMF638 service writes are: a specification written through
+  the API could not change the network contract it describes. No table, no migration.
+- **TMF638 refers to it**: `serviceSpecification` gains the TMF633 `href` and `version`, so
+  TMFC008's dependency resolves. Existing services need nothing: the view derives the
+  reference on every read.
+- **Not served**: `serviceCatalog`, `serviceCategory`, `serviceCandidate` (one specification
+  needs no publication structure), import/export jobs, and the hub and events (the
+  specification changes only with a deploy). TMF620 `serviceSpecification` refs stay stored as
+  sent: resolving them would add a second way of saying which offerings are lines. Revisit
+  when the BSS has a second service type or a consumer needs the catalog structure.
+
+**Slice:** [#642](https://github.com/altharmz/bss/issues/642) vendors TMF633 v4.0.0, serves
+the `mobileLine` specification, gives the TMF638 reference its `href` and `version`, and adds
+the MCP tools and a read-only UI view. TMFC008's dependency becomes TMF633 partial.

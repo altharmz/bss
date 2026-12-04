@@ -10,7 +10,7 @@ changing it, and record a new decision in it.
 | [events.md](events.md) | Event notifications: TMF hubs, callback rules, events and their delivery (2026-10-17) |
 | [billing-completion.md](billing-completion.md) | Refund payouts, on-demand bills, presentation preferences and issued JSON documents (2026-10-16) |
 | [data-model.md](data-model.md) | Domain model & decisions (SID/TMF, orders, half-open ranges, enums, money, injected clock, cycle day, exclusion constraints, scope, stage order, rounding, billable days) |
-| [tmf-api.md](tmf-api.md) | TMF API conventions (stage 2); TMF632, TMF629, TMF666 mapping; TMF676 (v4) mapping; TMF637 and TMF678 mapping; TMF622 mapping and order processing; TMF669 party roles and TMF672 permissions (2026-12-05, #604) |
+| [tmf-api.md](tmf-api.md) | TMF API conventions (stage 2); TMF632, TMF629, TMF666 mapping; TMF676 (v4) mapping; TMF637 and TMF678 mapping; TMF622 mapping and order processing; TMF669 party roles and TMF672 permissions (2026-12-05, #604); TMF633 service catalog (2026-12-05, #605) |
 | [catalog.md](catalog.md) | TMF620 mapping: lifecycle, price rules, D-W18, D-W21 price change, offering code; every catalog attribute, inline prices (2026-10-18) |
 | [billing-core.md](billing-core.md) | Billing (stage 3); Open questions (changing `billCycleDay`, suspension semantics) |
 | [charge-periods.md](charge-periods.md) | Product charge intervals and activation-date anniversaries; monthly invoices remain separate (2026-10-20) |
