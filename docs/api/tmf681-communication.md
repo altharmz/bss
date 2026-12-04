@@ -36,7 +36,9 @@ Schema names refer to `components/schemas` (or `definitions`) of [`spec/TMF681-C
   `characteristic[]` carries `category`, `event`, `template`, `stateReason`, `lastError`,
   `providerReference`, `resendOf`, `billingAccount` and `product`.
 - `receiver[0]` is exactly one receiver: `email` or `phoneNumber` (E.164 digits), `name` and
-  `party` (the Customer; POST completes a missing address from its contact media). `sender` is
+  `party` (the Customer; POST completes a missing address from its contact media). `ip` and
+  `appUserId` are stored and returned as sent but never used to deliver (SMS and email only;
+  a receiver with only them is 422 like any receiver without an address; #611). `sender` is
   stored as sent; the adapter uses the configured sender.
 - POST: `content`, `receiver`, `sender` and `messageType` are required, an Email needs `subject`.
   `characteristic` accepts only `category` (`transactional`, the default, or `marketing`: a
