@@ -270,7 +270,8 @@ and data pool fields it carried. For a confirmed SIM swap the target IMSI and IC
 take precedence. The line's assignment history resolves those identifiers to
 TMF639 resource references, including after deactivation. The billing account
 identifies the related customer. The fixed `mobileLine` specification is a reference
-without a catalog URI.
+without a catalog URI; #642 serves it read-only through TMF633 and adds the `href`
+([tmf-api.md](tmf-api.md#tmf633-service-catalog-2026-12-05-605)).
 
 The view uses existing data and needs no migration. Service writes return 405.
 Product orders and their resulting network confirmations drive the lifecycle.
