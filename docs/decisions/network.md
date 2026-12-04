@@ -44,7 +44,21 @@ worker (`app/worker/network.py`, called first in every prepaid dispatch) sends t
 the request (line identifiers MSISDN/IMSI/ICCID from the product's number claims, the
 profile, a TMF641-shaped `serviceOrderItem`: add / modify / delete) is built once and
 retained; every retry resends it unchanged. Outbound shape follows TMF641 Service Order;
-no public API is added and TMF641/640 are not vendored.
+no public API is added ([below](#tmf641-as-a-test-oracle-2026-12-04-issue-592)).
+
+## TMF641 as a test oracle (2026-12-04, issue #592)
+
+TMF641 Service Ordering **v4.2.0** (the latest release, no v5) is vendored in `spec/` for
+validation only: no route serves it and `docs/api` does not list it (`tests/contract.py`
+`ORACLE_SPEC_FILES`). `tests/resources/test_network_tmf641.py` builds the request of every
+command kind and purpose through `line_request` and checks its `serviceOrderItem` against
+`ServiceOrderItem`, also refusing any attribute the schema does not declare; a kind or
+purpose the database allows without a case fails the test. The check found two gaps, fixed
+in the builder (`service_order_item`): the item has the required `id` (`"1"`, the one item of
+its order) and `service.state` is left out when a command sets none (`change_profile`,
+`update_e911`) instead of `null`, which `ServiceStateType` refuses. Requests already retained
+keep their old shape: they are resent unchanged. The other request fields (`msisdn`,
+`profile`, ...) are the adapter's envelope, not TMF641. TMF640 stays unvendored.
 
 ## Answers
 
