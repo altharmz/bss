@@ -66,6 +66,8 @@ MSISDN and IMSI resources point to built-in, versioned specifications. Each refe
 includes the stable kind ID, a display name, version `1.0` and an href served by
 `GET /internal/v1/resourceSpecification/{id}`. The two definitions live in code and
 apply to both new inventory and existing rows.
+[#644](https://github.com/altharmz/bss/issues/644) serves them read-only through TMF634 and
+moves the href there; the ids stay ([tmf-api.md](tmf-api.md#tmf634-resource-catalog-2026-12-05-606)).
 
 On POST, a client may supply a UUID and echo its canonical relative resource href.
 Without an ID the server generates one. PATCH accepts the current ID and href as

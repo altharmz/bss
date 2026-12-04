@@ -1353,3 +1353,62 @@ release, the repository has no v5):
 **Slice:** [#642](https://github.com/altharmz/bss/issues/642) vendors TMF633 v4.0.0, serves
 the `mobileLine` specification, gives the TMF638 reference its `href` and `version`, and adds
 the MCP tools and a read-only UI view. TMFC008's dependency becomes TMF633 partial.
+
+## TMF634 resource catalog (2026-12-05, #606)
+
+The ODA map ([tmf-conformance.md](../tmf-conformance.md)) lists TMF634 Resource Catalog
+Management as the mandatory dependent API of TMFC012 Resource Inventory, which TMF639 covers
+([numbers.md](numbers.md#tmf639-resource-metadata-issue-549), [sim.md](sim.md)). Compared
+with the published contract (`tmforum-apis/TMF634_ResourceCatalog`
+`TMF634-Resource_Catalog_Management-v5.0.0.oas.yaml` at `9711751`, blob `83e9da8`; v5.0.0 is
+the latest release, base path `{apiRoot}/resourceCatalog/v5`):
+
+| Concept | TMF contract | BSS today |
+|---|---|---|
+| Resource specification | TMF634 `resourceSpecification`: `name`, `version`, `lifecycleStatus`, `category`, `resourceSpecCharacteristic` (`CharacteristicSpecification`), `featureSpecification`, `resourceSpecRelationship`, `targetResourceSchema`, ...; subtypes `LogicalResourceSpecification`, `PhysicalResourceSpecification`, `ResourceFunctionSpecification`; full CRUD and Create/AttributeValueChange/StatusChange/Delete events | two specifications fixed in code: `msisdn` and `imsi` (`app/api/resource_inventory.py` `specification()`), version `1.0`. The kind is the `subscriber_number.resource_specification_id` column and drives value checks, uniqueness, pool assignment and SIM handling; a physical SIM is a `PhysicalResource` of the `imsi` specification |
+| Reference from the resource | TMF639 v5 `ResourceSpecificationRef`: `id` required, `href`, `name`, `version` optional | `id`, `name`, `version` and an `href` to `GET /internal/v1/resourceSpecification/{id}`, an internal endpoint that answers the reference itself, not a TMF634 body |
+| Characteristics | `resourceSpecCharacteristic` declares the characteristics a resource of the specification can carry | not declared: `iccid` and the SIM characteristics (`simType`, `simState`, `smdpAddress`, `matchingId`, `activationCode`) are server-set on `imsi` resources ([sim.md](sim.md)); other `resourceCharacteristic` entries are stored as sent |
+| Reference from the product | TMF620 `productSpecification.resourceSpecification` | stored as sent; an `id` of `msisdn` or `imsi` says the product takes a number or an IMSI (`app/ordering/numbers.py`, [catalog.md](catalog.md)) |
+| Reference from the service | TMF633 `serviceSpecification.resourceSpecification` | #642 names the same `msisdn` and `imsi` refs |
+| Catalog, category, candidate | `resourceCatalog`, `resourceCategory`, `resourceCandidate` group specifications for publication | nothing to group: two specifications |
+| Import/export, hub | `importJob`, `exportJob`, hub and listeners | none; SIM stock arrives through the internal stocking API ([sim.md](sim.md#stocking-internal-api-ours-tmf-has-no-bulk-import)) |
+
+**Decision.**
+
+- **The BSS owns and exposes the resource specifications; it consumes no resource catalog.**
+  No upstream system publishes one: numbers come from carrier pools and SIMs from stock
+  files, and each carries its kind, not a catalog reference. What an `msisdn` or `imsi`
+  resource is follows from the checks and states the BSS applies to it, so the definition
+  stays in code, next to the TMF639 view that uses it, and cannot drift from it. A third kind
+  needs code anyway (value checks, assignment), so a writable catalog would add nothing.
+- **TMF634 v5.0.0 is vendored and `resourceSpecification` is served read-only** at
+  `/tmf-api/resourceCatalog/v5`, by the "follow TMF" rule: `GET` list and by id answer
+  `msisdn` and `imsi` as `@type` `ResourceSpecification` (the base type: an `imsi` resource is
+  a `LogicalResource` or a physical SIM's `PhysicalResource`, so neither subtype fits), version
+  `1.0`, with `resourceSpecCharacteristic` declaring every characteristic the server sets on
+  that kind. `POST`, `PATCH` and `DELETE` are 405, as for TMF633 `serviceSpecification`: a
+  specification written through the API could not change the code that enforces it. No
+  table, no migration.
+- **Stable references and compatibility.** The specification `id` (`msisdn`, `imsi`), `name`
+  and `version` stay as they are; only the `href` moves to
+  `/tmf-api/resourceCatalog/v5/resourceSpecification/{id}`. Existing inventory needs no change:
+  the reference is derived from the kind column on every read. A TMF639 write that echoes a
+  reference with the old internal href is still accepted as the same specification (the
+  response carries the new one), so a client that saved a body keeps working.
+  `GET /internal/v1/resourceSpecification/{id}` and its MCP tool are removed, replaced by the
+  TMF634 routes. A new version of a specification would be a new `version` on the same `id`;
+  none is planned.
+- **References elsewhere**: TMF620 `productSpecification.resourceSpecification` refs stay stored
+  as sent and are still matched by `id`, which now resolves in TMF634; validating them would
+  reject product specifications that name resources the BSS does not track. TMF633 and TMF638
+  build their resource refs with the same function and follow automatically.
+- **Not served**: `resourceCatalog`, `resourceCategory`, `resourceCandidate` (two
+  specifications need no publication structure), import/export jobs (stocking has its own
+  API), and the hub and events (the specifications change only with a deploy). Revisit when a
+  partner publishes resource specifications the BSS must consume, or a consumer needs the
+  catalog structure.
+
+**Slice:** [#644](https://github.com/altharmz/bss/issues/644) vendors TMF634 v5.0.0, serves
+`msisdn` and `imsi` read-only, moves the TMF639 `href` with the legacy href accepted on write,
+removes the internal endpoint, and adds the MCP tools and a read-only UI view. TMFC012's
+dependency becomes TMF634 partial.

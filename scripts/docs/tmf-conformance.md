@@ -99,7 +99,8 @@ closed by [#595](https://github.com/altharmz/bss/issues/595) and
   TMF672 is not vendored now ([decision](decisions/tmf-api.md#tmf669-party-roles-and-tmf672-permissions-2026-12-05-604)).
 - TMF633 service catalog: [#642](https://github.com/altharmz/bss/issues/642) serves the built-in
   `mobileLine` specification read-only ([decision](decisions/tmf-api.md#tmf633-service-catalog-2026-12-05-605)).
-- TMF634 resource catalog [#606](https://github.com/altharmz/bss/issues/606)
+- TMF634 resource catalog: [#644](https://github.com/altharmz/bss/issues/644) serves the built-in
+  `msisdn` and `imsi` specifications read-only ([decision](decisions/tmf-api.md#tmf634-resource-catalog-2026-12-05-606)).
 - TMF641 service ordering boundary [#607](https://github.com/altharmz/bss/issues/607).
   Vendoring and network command item validation are already tracked in
   [#592](https://github.com/altharmz/bss/issues/592).
