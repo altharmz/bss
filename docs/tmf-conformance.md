@@ -27,7 +27,7 @@ bill PDF and serving the billing account extension schema are outside these coun
 | [TMF637 Product Inventory](api/tmf637-product-inventory.md) | 5.0.0 | 7 | 12 | 5 |
 | [TMF638 Service Inventory](api/tmf638-service-inventory.md) | 5.0.0 | 4 | 12 | 5 |
 | [TMF639 Resource Inventory](api/tmf639-resource-inventory.md) | 5.0.0 | 8 | 12 | 4 |
-| [TMF644 Privacy Management](api/tmf644-privacy.md) | 5.0.0 | 7 | 29 | 12 |
+| [TMF644 Privacy Management](api/tmf644-privacy.md) | 5.0.0 | 9 | 29 | 12 |
 | [TMF654 Prepay Balance Management](api/tmf654-prepay-balance.md) | 4.0.0 | 28 | 40 | 12 |
 | [TMF666 Account Management](api/tmf666-account.md) | 5.0.0 | 37 | 65 | 28 |
 | [TMF667 Document Management](api/tmf667-document.md) | 5.0.0 | 2 | 29 | 11 |
@@ -111,9 +111,9 @@ API. **Unverified** means the directory does not publish the component's require
 | [TMFC051 Document Management](https://www.tmforum.org/oda/directory/components-map/party-management/TMFC051) | `app/api/bill.py`. Related BSS API is TMF667 | Unverified | Unverified |
 
 For event evidence, use each API page's subscription routes and the
-[hub and delivery design](decisions/events.md). Known event gaps include TMF638
-([#595](https://github.com/altharmz/bss/issues/595)) and TMF644
-([#600](https://github.com/altharmz/bss/issues/600)).
+[hub and delivery design](decisions/events.md). The TMF638 and TMF644 event gaps were
+closed by [#595](https://github.com/altharmz/bss/issues/595) and
+[#600](https://github.com/altharmz/bss/issues/600).
 
 ### Follow-up issues
 

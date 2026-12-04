@@ -142,6 +142,34 @@ lifecycle commands remain product orders ([network.md](network.md#mobile-line-se
 - Tests: `tests/resources/test_service_events.py` (payloads validated against the listener
   schemas, delivery to a local listener).
 
+## TMF644 privacy events (2026-12-04, issue #600)
+
+TMF644 `POST /hub` and `DELETE /hub/{id}` (v5 `Hub`; the spec has no `GET /hub/{id}`) join
+the shared hubs (`create_hub_privacy`, `delete_hub_privacy`), so TMF644 hubs are on the
+Integrations screen, in MCP and in the operator list. The only write is recording a
+marketing consent agreement
+([notifications.md](notifications.md#tmf644-marketing-consent-issue-434)), so every event
+comes from `create_privacy_agreement`, in its transaction, from facts it stores:
+
+- **The new agreement:** `PartyPrivacyAgreementCreateEvent` (the agreement as GET answers
+  it, its period open).
+- **The agreement it supersedes** (the customer's latest on the same purpose): its
+  `agreementPeriod` gains the `endDateTime` derived from the new row, so it is a
+  `PartyPrivacyAgreementAttributeValueChangeEvent` with that body. Recording the same
+  choice again still supersedes it.
+- **The profile:** the customer's first decision is a `PartyPrivacyProfileCreateEvent`;
+  later ones compare the profile before and after, so a changed choice or a newly recorded
+  purpose is a `PartyPrivacyProfileAttributeValueChangeEvent` and a repeated choice sends
+  none.
+- **Never sent** (valid hub names): Delete (agreements are append-only and a customer with
+  consent rows cannot be deleted), StatusChange (no agreement or profile `status` is
+  returned), and every `PartyPrivacyProfileSpecification` event (the specification is
+  built in and never changes).
+- Retries are the shared delivery's: an event is stored once with its deliveries, and a
+  failed delivery resends the same payload and event id. Tests:
+  `tests/care/test_privacy_events.py` (payloads validated against the listener schemas,
+  delivery and a retry to a local listener).
+
 ## Operator list of hubs (slice 23)
 
 TMF has no hub list, so operators get `GET /internal/v1/eventSubscription` (ours, read only, live

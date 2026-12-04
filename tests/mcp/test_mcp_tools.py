@@ -146,6 +146,7 @@ def test_privacy_tools_are_read_only():
         for name, tool in generated().items()
         if tool.path.startswith("/tmf-api/privacyManagement/v5/")
     }
+    # consent is recorded by operators and API clients; the hub pair every API has (#600)
     assert privacy_tools == dict.fromkeys(
         [
             "get_privacy_agreement",
@@ -156,7 +157,7 @@ def test_privacy_tools_are_read_only():
             "list_privacy_specifications",
         ],
         "GET",
-    )
+    ) | {"create_hub_privacy": "POST", "delete_hub_privacy": "DELETE"}
 
 
 def test_draft_can_be_edited_and_submitted_through_mcp(api, mcp):

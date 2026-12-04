@@ -50,6 +50,12 @@ export const HUB_APIS: [HubApi, ...HubApi[]] = [
     base: '/tmf-api/resourceInventory/v5',
   },
   {
+    id: 'TMF644',
+    name: 'Privacy Management',
+    version: 'v5',
+    base: '/tmf-api/privacyManagement/v5',
+  },
+  {
     id: 'TMF654',
     name: 'Prepay Balance Management',
     version: 'v4',
@@ -170,6 +176,20 @@ export const EVENT_TYPES: Record<string, string[]> = {
     'ResourceCreateEvent',
     'ResourceDeleteEvent',
     'ResourceStateChangeEvent',
+  ],
+  TMF644: [
+    'PartyPrivacyAgreementAttributeValueChangeEvent',
+    'PartyPrivacyAgreementCreateEvent',
+    'PartyPrivacyAgreementDeleteEvent',
+    'PartyPrivacyAgreementStatusChangeEvent',
+    'PartyPrivacyProfileAttributeValueChangeEvent',
+    'PartyPrivacyProfileCreateEvent',
+    'PartyPrivacyProfileDeleteEvent',
+    'PartyPrivacyProfileSpecificationAttributeValueChangeEvent',
+    'PartyPrivacyProfileSpecificationCreateEvent',
+    'PartyPrivacyProfileSpecificationDeleteEvent',
+    'PartyPrivacyProfileSpecificationStatusChangeEvent',
+    'PartyPrivacyProfileStatusChangeEvent',
   ],
   TMF654: [
     'AdjustBalanceCancelEvent',

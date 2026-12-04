@@ -4,13 +4,15 @@
 
 - Base path here: `/tmf-api/privacyManagement/v5`
 - Contract: [`spec/TMF644-Privacy-v5.0.0.oas.yaml`](../../spec/TMF644-Privacy-v5.0.0.oas.yaml) - Privacy version 5.0.0; the spec's server URL is `https://serverRoot`
-- Operations exposed: 7
+- Operations exposed: 9
 
 
 ## Operations
 
 | Method | Path | Parameters | Request schema | Success | Code |
 |---|---|---|---|---|---|
+| POST | `/tmf-api/privacyManagement/v5/hub` | query: `fields`; body: `application/json` | `Hub_FVO` | 201 `Hub` | [`app/api/hub.py`](../../app/api/hub.py) |
+| DELETE | `/tmf-api/privacyManagement/v5/hub/{hub_id}` | path: `hub_id` | - | 204 (no body) | [`app/api/hub.py`](../../app/api/hub.py) |
 | GET | `/tmf-api/privacyManagement/v5/partyPrivacyAgreement` | query: `offset`, `limit` (max 100), `fields`; filters (equality): `engagedParty.id`, `id`, `partyPrivacyProfileCharacteristic.privacyUsagePurpose` | - | 200 `array of PartyPrivacyAgreement` | [`app/api/privacy.py`](../../app/api/privacy.py) |
 | POST | `/tmf-api/privacyManagement/v5/partyPrivacyAgreement` | query: `fields`; body: `application/json` | `PartyPrivacyAgreement_FVO` | 201 `PartyPrivacyAgreement` | [`app/api/privacy.py`](../../app/api/privacy.py) |
 | GET | `/tmf-api/privacyManagement/v5/partyPrivacyAgreement/{agreement_id}` | path: `agreement_id`; query: `fields` | - | 200 `PartyPrivacyAgreement` | [`app/api/privacy.py`](../../app/api/privacy.py) |
@@ -25,7 +27,25 @@ Schema names refer to `components/schemas` (or `definitions`) of [`spec/TMF644-P
 ## Coverage of the spec
 
 - Declared by the spec for the implemented resources but **not exposed** (an unsupported method on an exposed path answers 405; an unknown path 404): `DELETE /partyPrivacyAgreement/{id}`, `PATCH /partyPrivacyAgreement/{id}`, `POST /partyPrivacyProfile`, `DELETE /partyPrivacyProfile/{id}`, `PATCH /partyPrivacyProfile/{id}`, `POST /partyPrivacyProfileSpecification`, `DELETE /partyPrivacyProfileSpecification/{id}`, `PATCH /partyPrivacyProfileSpecification/{id}`.
-- Resources of the spec that are **not implemented**: `/hub`, `/listener` (`/listener/*` is the client's side: hubs subscribe, this service sends).
+- Resources of the spec that are **not implemented**: `/listener` (`/listener/*` is the client's side: hubs subscribe, this service sends).
+
+
+Marketing consent: the built-in specification `marketing`, one derived profile per customer
+with recorded decisions, and append-only agreements
+([notifications.md](../decisions/notifications.md#tmf644-marketing-consent-issue-434)).
+
+- `POST /hub` and `DELETE /hub/{id}` subscribe to the consent events, sent in the
+  transaction that records an agreement: `PartyPrivacyAgreementCreateEvent` for the new
+  agreement, `PartyPrivacyAgreementAttributeValueChangeEvent` for the agreement it
+  supersedes on the same purpose (its `agreementPeriod` now ends), and
+  `PartyPrivacyProfileCreateEvent` (the customer's first decision) or
+  `PartyPrivacyProfileAttributeValueChangeEvent` (a choice changed or a purpose was added).
+  Delete, StatusChange and the specification's events are never sent
+  ([events.md](../decisions/events.md#tmf644-privacy-events-2026-12-04-issue-600)).
+
+Tests `tests/care/test_notifications.py` and `tests/care/test_privacy_events.py`.
+
+In these notes `::test_name` is a test in the test file named last before it. Hand-written: [`scripts/docs/api-notes/tmf644-privacy.md`](../../scripts/docs/api-notes/tmf644-privacy.md).
 
 
 ## Errors
