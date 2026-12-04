@@ -281,3 +281,6 @@ without a grant contributes no buckets. A bucket aggregates usage for the period
 timestamps for requesting and confirming a specific deduction are absent.
 
 A TMF677 report captures those quantities at creation and retains them for retrieval by ID.
+Its `@baseType` and `@schemaLocation` are stored as sent in the report body and returned,
+as on every resource a client creates ([tmf-api](tmf-api.md), slice 1); an empty value is a 422
+(#609). No migration: the report is one jsonb `body`.

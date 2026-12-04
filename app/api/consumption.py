@@ -7,7 +7,15 @@ from fastapi import APIRouter, Request
 from pydantic import Field
 
 from app.api import allowance_buckets, balance, listing, tmfjson
-from app.api.common import BillingAccountRef, ProductRef, Ref, TmfModel, parse, parse_id
+from app.api.common import (
+    BillingAccountRef,
+    ProductRef,
+    Ref,
+    TmfModel,
+    parse,
+    parse_id,
+    without_nulls,
+)
 from app.api.deps import ClockDep, JsonBody, Tx
 from app.api.errors import not_found, unprocessable
 from app.repository import usage
@@ -64,6 +72,10 @@ def create_usage_consumption_report(
         "id": str(uid),
         "href": href,
         "@type": "UsageConsumptionReport",
+        # stored as sent, like every resource a client creates (docs/decisions/tmf-api.md)
+        **without_nulls(
+            {"@baseType": query.at_base_type, "@schemaLocation": query.at_schema_location}
+        ),
         "creationDate": clock.now(),
         "bucket": [],
         key: [{"id": str(selector.id), "@type": ref_type}],
