@@ -726,6 +726,9 @@ button.bss-link {
   cursor: not-allowed;
 }
 .bss-seg {
+  /* issue 621: never squeezed by its row; a toolbar without room wraps it onto its own line */
+  flex: none;
+  max-width: 100%;
   display: inline-flex;
   gap: 2px;
   padding: 2px;
@@ -737,7 +740,9 @@ button.bss-link {
 }
 .bss-seg button {
   display: inline-flex;
+  flex: none;
   align-items: center;
+  white-space: nowrap;
   gap: 6px;
   height: 28px;
   padding: 0 10px;

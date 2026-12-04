@@ -3,6 +3,7 @@
 /* --- toolbars --- */
 .bss-toolbar {
   display: flex;
+  flex-wrap: wrap; /* issue 621: a control without room moves to its own row */
   align-items: center;
   gap: 12px;
 }
