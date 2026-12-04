@@ -1,6 +1,7 @@
 """TMF677 synchronous usage consumption reports."""
 
-from typing import Literal
+from datetime import date, datetime, timedelta
+from typing import Any, Literal
 from uuid import uuid4
 
 from fastapi import APIRouter, Request
@@ -11,9 +12,12 @@ from app.api.common import (
     BillingAccountRef,
     ProductRef,
     Ref,
-    TmfModel,
-    parse,
+    check_server_set,
+    documents_model,
+    from_billing_date,
+    parse_documented,
     parse_id,
+    take_server_set,
     without_nulls,
 )
 from app.api.deps import ClockDep, JsonBody, Tx
@@ -23,14 +27,24 @@ from app.repository._sql import fetch_one
 
 BASE = "/tmf-api/usageConsumption/v5"
 router = APIRouter(prefix=BASE)
-ATTRIBUTES = ("creationDate", "bucket", "product", "partyAccount", "logicalResource")
+API = "TMF677"
+# Stored as sent in the report body and returned; checked against the spec, never read.
+DOCUMENTS = ("name", "description", "relatedParty", "validPeriod")
+ATTRIBUTES = (
+    "creationDate",
+    *DOCUMENTS,
+    "bucket",
+    "product",
+    "partyAccount",
+    "logicalResource",
+)
 
 
 class LogicalResourceRef(Ref):
     referred_type = "LogicalResource"
 
 
-class ReportQuery(TmfModel):
+class ReportQuery(documents_model("UsageConsumptionReportDocuments", API, DOCUMENTS)):
     at_type: Literal["UsageConsumptionReport"] = Field(
         default="UsageConsumptionReport", alias="@type"
     )
@@ -44,7 +58,12 @@ def create_usage_consumption_report(
     body: JsonBody, request: Request, tx: Tx, clock: ClockDep
 ) -> tmfjson.TmfJSONResponse:
     fields = listing.retrieve_fields(request, ATTRIBUTES)
-    query = parse(ReportQuery, body)
+    server_set = take_server_set(body, ("creationDate",))
+    query, documents = parse_documented(
+        ReportQuery, body, DOCUMENTS, API, "UsageConsumptionReport_FVO"
+    )
+    if documents.get("validPeriod") is not None:
+        check_current_period(documents["validPeriod"], clock.today())
     selectors = [
         (key, item)
         for key, refs in (
@@ -56,7 +75,8 @@ def create_usage_consumption_report(
     ]
     if len(selectors) != 1:
         raise unprocessable(
-            "UsageConsumptionReport requires one product, account or logical resource reference"
+            "UsageConsumptionReport requires exactly one product, account or logical resource"
+            " reference"
         )
     key, selector = selectors[0]
     ref_type = {
@@ -77,9 +97,11 @@ def create_usage_consumption_report(
             {"@baseType": query.at_base_type, "@schemaLocation": query.at_schema_location}
         ),
         "creationDate": clock.now(),
+        **without_nulls(documents),
         "bucket": [],
         key: [{"id": str(selector.id), "@type": ref_type}],
     }
+    check_server_set(server_set, report)
     with tx() as conn:
         conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
         day = clock.today()
@@ -141,6 +163,20 @@ def create_usage_consumption_report(
     return tmfjson.TmfJSONResponse(
         listing.select_fields(report, fields), status_code=201, headers={"Location": href}
     )
+
+
+def check_current_period(period: dict[str, Any], today: date) -> None:
+    """A report is a snapshot of the buckets current today: its validPeriod, half-open,
+    must include part of today (BILLING_TZ); an open end is unbounded."""
+    start, end = (
+        datetime.fromisoformat(period[key]) if period.get(key) else None
+        for key in ("startDateTime", "endDateTime")
+    )
+    if start is not None and end is not None and end <= start:
+        raise unprocessable("validPeriod.endDateTime must be after startDateTime")
+    day_start, day_end = (from_billing_date(day) for day in (today, today + timedelta(days=1)))
+    if (start is not None and start >= day_end) or (end is not None and end <= day_start):
+        raise unprocessable("validPeriod: a report covers the current period only")
 
 
 @router.get("/usageConsumptionReport/{report_id}")

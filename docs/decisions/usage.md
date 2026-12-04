@@ -284,3 +284,8 @@ A TMF677 report captures those quantities at creation and retains them for retri
 Its `@baseType` and `@schemaLocation` are stored as sent in the report body and returned,
 as on every resource a client creates ([tmf-api](tmf-api.md), slice 1); an empty value is a 422
 (#609). No migration: the report is one jsonb `body`.
+Its `name`, `description` and `relatedParty` are stored the same way (a reference is not
+resolved), and `creationDate` is server-set (equal to the server's value or a 422). A
+`validPeriod` is accepted, stored and returned when it includes part of today in BILLING_TZ
+(half-open, an open end unbounded): the report is a snapshot of the buckets current today,
+so any other period is a 422 `validPeriod: a report covers the current period only` (#610).
