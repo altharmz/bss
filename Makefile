@@ -455,7 +455,7 @@ spec-verify-upstream: ## [docs] Re-fetch the spec blob SHAs from GitHub and comp
 smoke: ## [stack] Smoke-test the local instance
 	./scripts/smoke.sh http://$$(./scripts/task-compose port app 8080)
 
-deploy: ## [ops] Build locally and ship to the VPS (a failure after the new release starts rolls back)
+deploy: ## [ops] Build locally and ship to the VPS (failed checks of the started release: report, then keep / retry / roll back)
 	./scripts/deploy.sh
 
 rollback: ## [ops] Roll the VPS back to the previous release (DRY_RUN=1 shows the plan)
@@ -495,6 +495,9 @@ deployed: ## [ops] Show the last deploy recorded by scripts/deploy.sh and the co
 		cat .deployed; \
 		if grep -q '^checks=rolled-back$$' .deployed; then \
 			echo "rolled back from $$(sed -n 's/^rolled_back_from=//p' .deployed): the VPS runs the release above"; \
+		fi; \
+		if grep -q '^checks=failed-kept$$' .deployed; then \
+			echo "kept although checks failed: $$(sed -n 's/^failed_checks=//p' .deployed) - make rollback goes back to the previous release"; \
 		fi; \
 		echo "not deployed yet:"; \
 		git log --oneline "$$(sed -n 's/^commit=//p' .deployed)..HEAD" | sed 's/^/  /' | grep . \

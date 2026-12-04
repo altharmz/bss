@@ -100,8 +100,10 @@ What `deploy.sh` does, in order:
    changed on the server; `<tag>` is still serving". (`~/bss/.env` is already the new
    one: it is not kept per release.)
 9. `up` of the new release (its compose files copied from `releases/<tag>/` to `~/bss`) - **the point of no
-   return**: any failure from here on rolls back automatically ([Rollback](#rollback)).
-   Waits until **`app`, `worker` and `mcp` are healthy** (240 s).
+   return**: from here on a failed check never rolls back by itself; the remaining checks
+   still run, then the deploy reports them and asks ([Rollback](#rollback)).
+   Waits until **`app`, `worker` and `mcp` are healthy** (240 s); if they are not, the
+   steps below are skipped and reported.
 10. Atomically writes the full Git commit to `~/bss/DEPLOYED`, reads it back and
    requires an exact match. The smoke output prints the commit and image tag. The same
    commit goes to the workstation's `.deployed` (gitignored) with tag, subject, last
@@ -125,7 +127,7 @@ What `deploy.sh` does, in order:
     The web, MCP and OAuth smokes retry a request that got no answer (3 attempts, 3 s
     apart, each retry logged) when that is safe - a GET, or a request that never reached
     the server; a wrong answer fails at once ([decisions/infra.md](decisions/infra.md#smoke-retries-2026-11-08)).
-14. Every gate passed: the pointers move - `PREVIOUS` = the old `CURRENT`, `CURRENT` = this
+14. Every check passed (or the human kept the release, [Rollback](#rollback)): the pointers move - `PREVIOUS` = the old `CURRENT`, `CURRENT` = this
     tag (a re-deploy of `CURRENT` leaves `PREVIOUS` alone). Then it prunes the smoke's MCP
     client registrations (a warning on failure), old `bss-app` images (the 3 newest, and
     never `CURRENT` or `PREVIOUS`; nothing else is touched) and every `releases/` directory
@@ -134,7 +136,7 @@ What `deploy.sh` does, in order:
 A deploy is **reversible unless a schema downgrade refuses** because it would lose data
 written since the deploy ([Rollback](#rollback)). `DEPLOYED` records the backend that
 runs; `.deployed` with `checks=running` after a deploy means the script was interrupted
-after the health gate.
+after `up`.
 Production config, limits and the constraints of the VPS (VPN ports, no prune, nothing
 published on 0.0.0.0): see [decisions/infra.md](decisions/infra.md). Never run `docker build`
 on the VPS.
@@ -144,13 +146,35 @@ on the VPS.
 `scripts/deploy.sh` keeps the last two releases on the VPS: `~/bss/releases/<tag>/` for
 `CURRENT` and `PREVIOUS` (`~/bss/CURRENT`, `~/bss/PREVIOUS`, one tag each) and their
 `bss-app` images. Secrets are not part of a release: there is one `~/bss/.env`. Decisions:
-[decisions/infra.md](decisions/infra.md#automated-rollback-2026-11-08).
+[decisions/infra.md](decisions/infra.md#rollback-on-choice-2026-12-04).
 
-**Automatic.** A failure after `up` of a new release (health gate, `DEPLOYED`, `/healthz`,
-`/billing-status`, UI sync, web, MCP or MCP OAuth smoke) rolls back to the release that
-served before, then `make deploy` still exits 1 with "DEPLOY FAILED, ROLLED BACK to `<tag>`
-(`<commit>`); the failure was: ...". **Manual:** `make rollback` goes from `CURRENT` to
-`PREVIOUS` and exits 0. Both run the same steps:
+**After failed checks: report, then ask.** A deploy never rolls back by itself. When a
+check after `up` of a new release fails (`up`, health gate, `DEPLOYED`, `/healthz`,
+`/billing-status`, UI sync, web, MCP or MCP OAuth smoke), the remaining checks still run
+(not after a failed `up` or health gate: the smokes are skipped). Then one report lists
+every failed or skipped check with its reason, what runs (tag, commit, alembic revision)
+and what a rollback would do (target tag and commit, schema downgrade `<rev> -> <rev>` or
+none), and on a terminal the deploy asks:
+
+```
+[k]eep the new release / [r]etry the failed checks / roll [b]ack to <tag> (schema <rev> -> <rev>)?
+```
+
+- `k` keeps the release: `CURRENT`/`PREVIOUS` move as after a passing deploy (so `make
+  rollback` still goes back one step), `.deployed` gets `checks=failed-kept` and
+  `failed_checks=<names>`, `make deployed` shows them, and `make deploy` exits 1.
+- `r` runs the checks that did not pass again and asks again if one still fails. Use it
+  when the cause was the link (a stalled proxy or SSH tunnel, curl exit 28).
+- `b` rolls back with the steps below and exits 1 with "DEPLOY FAILED, ROLLED BACK to
+  `<tag>` (`<commit>`); the failure was: ...". Not offered without a previous release.
+- Any other answer asks again; end of input keeps.
+
+Without a terminal (stdin not a TTY) or with `BSS_DEPLOY_ON_FAILURE=keep` the release is
+kept, the report and the `make rollback` hint are printed and the deploy exits 1.
+`BSS_DEPLOY_ON_FAILURE=rollback` rolls back without asking, for scripted rollback drills.
+
+**Manual:** `make rollback` goes from `CURRENT` to `PREVIOUS` and exits 0. A chosen
+rollback and `make rollback` run the same steps:
 
 1. Refuse with "cannot roll back: no previous release on the server - deploy instead" when
    there is no previous tag, or its `releases/` entry or image is missing.
@@ -187,10 +211,11 @@ inert unless set). `BSS_DEPLOY_DRILL=<mode> make deploy`:
 | Mode | Effect |
 |---|---|
 | `fail-migration`, `slow-migration` | the migrations fail, or overrun the 120 s deadline, inside their transaction (`alembic/env.py`): nothing may change |
-| `unhealthy` | the new release starts with `BSS_HEALTH_DRILL=unhealthy`, its `/healthz` answers 503, the health gate fails and the deploy rolls back |
-| `fail-after-<point>` | fails right after that step and rolls back; points: `health`, `deployed`, `healthz`, `billing-status`, `web-sync`, `web-smoke`, `mcp-smoke`, `oauth-smoke` |
+| `unhealthy` | the new release starts with `BSS_HEALTH_DRILL=unhealthy`, its `/healthz` answers 503, the health gate fails and the deploy asks |
+| `fail-after-<point>` | that check fails right after its step and the deploy asks; points: `health`, `deployed`, `healthz`, `billing-status`, `web-sync`, `web-smoke`, `mcp-smoke`, `oauth-smoke` |
 | `warn-prune` | the three cleanup steps fail; they only warn and the deploy still passes |
 
+A drill that must roll back answers `b`, or runs with `BSS_DEPLOY_ON_FAILURE=rollback`.
 `BSS_ROLLBACK_DRILL=slow-downgrade make rollback` makes the schema downgrade overrun its
 deadline: the rollback must refuse and leave the current release running. Runbooks:
 issue #239 (no schema change) and #254 (every scenario, with the drill migration `0064`).

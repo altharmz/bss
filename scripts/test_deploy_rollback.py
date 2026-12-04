@@ -5,13 +5,15 @@ with fake `ssh`, `rsync`, `docker`, `timeout` and `curl` first on PATH, and fake
 smoke scripts at their real paths. Each fake appends its argv (one JSON line) to
 calls.log and answers from a rules file: lines `regex<TAB>exit code<TAB>stdout`, matched
 against the space-joined argv (program name first); the first match wins, the default is
-exit 0 with empty output. `\\n` in stdout is a newline; `a ||| b` answers a, then b.
+exit 0 with empty output. `\\n` in stdout is a newline; `a ||| b` (in stdout or exit
+code) answers a, then b.
 Remote state (pointers, release.env, health) is simulated through those rules;
 assertions are on the order of the recorded remote commands, matched by regex.
 """
 
 import json
 import os
+import pty
 import re
 import shutil
 import subprocess
@@ -40,13 +42,15 @@ with open(os.environ["FAKE_RULES"]) as rules:
             continue
         pattern, code, out = (line.split("\t") + ["", ""])[:3]
         if re.search(pattern, joined):
-            if " ||| " in out:
+            if " ||| " in out or " ||| " in code:
                 # successive answers, the last one repeats
-                answers = out.split(" ||| ")
                 counter = os.environ["FAKE_RULES"] + f".{number}"
                 seen = int(open(counter).read()) if os.path.exists(counter) else 0
                 open(counter, "w").write(str(seen + 1))
-                out = answers[min(seen, len(answers) - 1)]
+                def pick(value):
+                    answers = value.split(" ||| ")
+                    return answers[min(seen, len(answers) - 1)]
+                out, code = pick(out), pick(code)
             if out:
                 sys.stdout.write(out.replace("\\n", "\n") + "\n")
             sys.exit(int(code or 0))
@@ -136,7 +140,8 @@ class DeployHarness(unittest.TestCase):
         ]
         return rules
 
-    def run_deploy(self, rules, *args, env=None):
+    def run_deploy(self, rules, *args, env=None, answers=None):
+        """answers: typed into a terminal on stdin (a pty), else stdin is not a terminal."""
         self.rules.write_text("".join(f"{p}\t{c}\t{o}\n" for p, c, o in rules))
         self.log.write_text("")
         full_env = {
@@ -150,16 +155,23 @@ class DeployHarness(unittest.TestCase):
         }
         full_env.pop("DRY_RUN", None)
         full_env.update(env or {})
+        stdin = subprocess.DEVNULL
+        if answers is not None:
+            master, stdin = pty.openpty()
+            self.addCleanup(os.close, master)
+            self.addCleanup(os.close, stdin)
+            os.write(master, answers.encode())
         result = run(
             [shutil.which("bash"), "scripts/deploy.sh", *args],
             cwd=self.repo,
             env=full_env,
-            stdin=subprocess.DEVNULL,
-            capture_output=True,
+            stdin=stdin,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,  # one stream, in the order the script wrote it
             text=True,
             timeout=120,
         )
-        self.out = result.stdout + result.stderr
+        self.out = result.stdout
         self.calls = [
             " ".join(json.loads(line)) for line in self.log.read_text().splitlines() if line
         ]
@@ -173,6 +185,16 @@ class DeployHarness(unittest.TestCase):
         )
         result.check_returncode()
         return result.stdout.strip()
+
+    def make_deployed(self):
+        """The output of the Makefile's own `deployed` recipe in the test repository."""
+        makefile = (ROOT / "Makefile").read_text()
+        recipe = re.search(r"^deployed:.*\n((?:\t.*\n)+)", makefile, re.M).group(1)
+        (self.repo / "Makefile").write_text("deployed:\n" + recipe)
+        result = run(
+            [shutil.which("make"), "-s", "deployed"], cwd=self.repo, capture_output=True, text=True
+        )
+        return result.stdout + result.stderr
 
     def deployed_rules(self, rules):
         """The new commit reads back from DEPLOYED (the deploy's own record)."""
@@ -216,9 +238,18 @@ MIGRATE_FROM_RELEASE = (
     r"run --rm --no-deps (-e \S+ )?app alembic upgrade head"
 )
 NEW_UNHEALTHY = [(rf"TAG={NEW} .* ps -q \w+", 0, "cidnew"), (r"inspect .* cidnew", 0, "unhealthy")]
+# The old automatic rollback, kept for scripted rollback drills (#625)
+ROLLBACK = {"BSS_DEPLOY_ON_FAILURE": "rollback"}
 
 
 class AutomaticRollback(DeployHarness):
+    """BSS_DEPLOY_ON_FAILURE=rollback: a failed check rolls back without asking."""
+
+    def run_deploy(self, rules, *args, env=None, answers=None):
+        if not args:
+            env = {**ROLLBACK, **(env or {})}
+        return super().run_deploy(rules, *args, env=env, answers=answers)
+
     def assertRolledBackToPrev(self):
         up = self.assertCalled(UP_NEW)
         stop = self.assertCalled(rf"TAG={NEW} .* stop app worker mcp", up)
@@ -335,6 +366,129 @@ class AutomaticRollback(DeployHarness):
         self.assertIn("BSS_DEPLOY_DRILL", self.out)
         self.assertRolledBackToPrev()
 
+    def test_the_report_comes_before_the_rollback(self):
+        rules = [(rf"cat bss/releases/{NEW}/release\.env", 0, release_env(NEW, "0042"))]
+        rules += NEW_UNHEALTHY + [(r"cat bss/DEPLOYED", 0, f"{PREV}full")]
+        rules += self.base_rules(cur_rev="0041")
+        self.assertEqual(self.run_deploy(rules), 1, self.out)
+        self.assertRolledBackToPrev()
+        report = self.out.index("that did not pass")
+        self.assertLess(report, self.out.index("BSS_DEPLOY_ON_FAILURE=rollback"))
+        self.assertLess(report, self.out.index("Rolling back from"))
+        self.assertIn(
+            f"Rollback: to bss-app:{PREV} (commit {PREV}full), schema 0042 -> 0041", self.out
+        )
+
+
+class FailedChecks(DeployHarness):
+    """#625: after `up`, failed checks are reported together and never roll back by themselves."""
+
+    assertRolledBackToPrev = AutomaticRollback.assertRolledBackToPrev
+    WEB_FAILS = (rf"web-smoke\.sh .* {NEW}$", 1, "")
+
+    def assertKept(self, failed):
+        self.assertNotCalled(r"stop app worker mcp|alembic downgrade")
+        self.assertNotCalled(UP_PREV)
+        self.assertNotIn("ROLLED BACK", self.out)
+        # the pointers move as after a passing deploy: make rollback goes back to PREV
+        moved = self.calls[self.assertCalled(rf"'{NEW}' > CURRENT\.tmp")]
+        self.assertIn(f"'{PREV}' > PREVIOUS.tmp", moved)
+        self.assertIn(f"NEW RELEASE KEPT: bss-app:{NEW} serves; failed: {failed}", self.out)
+        self.assertIn(f"to go back to {PREV}: make rollback", self.out)
+        record = (self.repo / ".deployed").read_text()
+        self.assertIn(f"tag={NEW}\n", record)
+        self.assertIn("checks=failed-kept\n", record)
+        self.assertIn(f"failed_checks={failed}\n", record)
+
+    def test_without_a_terminal_the_release_is_kept_and_every_check_runs(self):
+        rules = [self.WEB_FAILS, (r"mcp-smoke\.sh", 1, "")]
+        rules += self.deployed_rules(self.base_rules())
+        self.assertEqual(self.run_deploy(rules), 1, self.out)
+        self.assertIn("No terminal to ask on: keeping the new release", self.out)
+        self.assertNotIn("[k]eep", self.out)
+        # both failures, and the checks after them still ran
+        web = self.assertCalled(rf"web-smoke\.sh .* {NEW}$")
+        self.assertCalled(r"mcp-oauth-smoke\.py", web)
+        self.assertRegex(self.out, r"FAILED +web-smoke +web smoke test failed")
+        self.assertRegex(self.out, r"FAILED +mcp-smoke +MCP smoke test failed")
+        self.assertIn(f"Running:  bss-app:{NEW} (commit {self.commit()}, alembic 0001)", self.out)
+        self.assertIn(
+            f"Rollback: to bss-app:{PREV} (commit {PREV}full), no schema change", self.out
+        )
+        self.assertKept("web-smoke mcp-smoke")
+
+    def test_an_unhealthy_release_skips_the_smokes_and_is_kept(self):
+        rules = NEW_UNHEALTHY + self.base_rules()
+        self.assertEqual(self.run_deploy(rules), 1, self.out)
+        self.assertNotCalled(r"> DEPLOYED\.tmp|web-smoke|mcp-smoke|healthz")
+        self.assertRegex(self.out, r"FAILED +health +containers did not become healthy")
+        self.assertRegex(self.out, r"SKIPPED +oauth-smoke +the health check failed")
+        self.assertKept(
+            "health deployed healthz billing-status web-sync web-smoke mcp-smoke oauth-smoke"
+        )
+
+    def test_keep_by_answer(self):
+        rules = [self.WEB_FAILS] + self.deployed_rules(self.base_rules())
+        self.assertEqual(self.run_deploy(rules, answers="k\n"), 1, self.out)
+        self.assertIn(
+            f"[k]eep the new release / [r]etry the failed checks / roll [b]ack to {PREV} "
+            "(no schema change)?",
+            self.out,
+        )
+        self.assertKept("web-smoke")
+
+    def test_keep_shows_in_make_deployed(self):
+        rules = [self.WEB_FAILS] + self.deployed_rules(self.base_rules())
+        self.assertEqual(self.run_deploy(rules, answers="k\n"), 1, self.out)
+        self.assertIn(
+            "kept although checks failed: web-smoke - make rollback goes back",
+            self.make_deployed(),
+        )
+
+    def test_retry_runs_the_failed_checks_again(self):
+        rules = [(rf"web-smoke\.sh .* {NEW}$", "1 ||| 0", "")]
+        rules += self.deployed_rules(self.base_rules())
+        self.assertEqual(self.run_deploy(rules, answers="r\n"), 0, self.out)
+        self.assertIn("Retrying the checks that did not pass: web-smoke", self.out)
+        self.assertEqual(
+            len([c for c in self.calls if re.search(rf"web-smoke\.sh .* {NEW}$", c)]), 2
+        )
+        # the checks that passed are not run again
+        self.assertEqual(len([c for c in self.calls if re.search(r"mcp-smoke\.sh", c)]), 1)
+        self.assertNotCalled(r"stop app worker mcp")
+        self.assertIn("checks=passed\n", (self.repo / ".deployed").read_text())
+
+    def test_retry_that_fails_again_asks_again(self):
+        rules = [self.WEB_FAILS] + self.deployed_rules(self.base_rules())
+        self.assertEqual(self.run_deploy(rules, answers="r\nk\n"), 1, self.out)
+        self.assertEqual(self.out.count("[k]eep the new release"), 2, self.out)
+        self.assertKept("web-smoke")
+
+    def test_rollback_by_answer_after_an_invalid_one(self):
+        rules = [self.WEB_FAILS, (r"cat bss/DEPLOYED", 0, f"{self.commit()} ||| {PREV}full")]
+        rules += self.base_rules()
+        self.assertEqual(self.run_deploy(rules, answers="x\nb\n"), 1, self.out)
+        self.assertIn("Please answer k, r or b.", self.out)
+        self.assertRolledBackToPrev()
+        self.assertIn("the failure was: web smoke test failed", self.out)
+
+    def test_the_environment_keep_overrides_the_terminal(self):
+        rules = [self.WEB_FAILS] + self.deployed_rules(self.base_rules())
+        code = self.run_deploy(rules, env={"BSS_DEPLOY_ON_FAILURE": "keep"}, answers="b\n")
+        self.assertEqual(code, 1, self.out)
+        self.assertNotIn("[k]eep", self.out)
+        self.assertKept("web-smoke")
+
+    def test_without_a_previous_release_rollback_is_not_offered(self):
+        rules = [self.WEB_FAILS, (r"cat bss/CURRENT", 1, ""), (r"cat bss/PREVIOUS", 1, "")]
+        rules += self.deployed_rules(self.base_rules())
+        self.assertEqual(self.run_deploy(rules, answers="b\nk\n"), 1, self.out)
+        self.assertIn("[k]eep the new release / [r]etry the failed checks?", self.out)
+        self.assertIn("Please answer k, r.", self.out)
+        self.assertIn("Rollback: not possible", self.out)
+        self.assertIn("no previous release to go back to", self.out)
+        self.assertNotCalled(r"stop app worker mcp")
+
 
 class ManualRollback(DeployHarness):
     def manual_rules(self, **kw):
@@ -387,13 +541,7 @@ class ManualRollback(DeployHarness):
 
     def test_make_deployed_reads_a_rolled_back_record(self):
         self.assertEqual(self.run_deploy(self.manual_rules(), "--rollback"), 0, self.out)
-        makefile = (ROOT / "Makefile").read_text()
-        recipe = re.search(r"^deployed:.*\n((?:\t.*\n)+)", makefile, re.M).group(1)
-        (self.repo / "Makefile").write_text("deployed:\n" + recipe)
-        result = run(
-            [shutil.which("make"), "-s", "deployed"], cwd=self.repo, capture_output=True, text=True
-        )
-        self.assertIn(f"rolled back from {PREV}", result.stdout + result.stderr)
+        self.assertIn(f"rolled back from {PREV}", self.make_deployed())
 
 
 class Retention(DeployHarness):
@@ -561,7 +709,7 @@ class Drills(DeployHarness):
 
     def test_unhealthy_starts_the_new_release_with_the_health_drill_and_rolls_back(self):
         rules = NEW_UNHEALTHY + [(r"cat bss/DEPLOYED", 0, f"{PREV}full")] + self.base_rules()
-        code = self.run_deploy(rules, env={"BSS_DEPLOY_DRILL": "unhealthy"})
+        code = self.run_deploy(rules, env={"BSS_DEPLOY_DRILL": "unhealthy", **ROLLBACK})
         self.assertEqual(code, 1, self.out)
         self.assertCalled(rf"&& BSS_HEALTH_DRILL=unhealthy IMAGE_NAME=bss-app TAG={NEW} .* up -d")
         self.assertRolledBackToPrev()
@@ -577,7 +725,8 @@ class Drills(DeployHarness):
                 # a failure at the health gate comes before the deploy's own read
                 deployed = f"{PREV}full" if point == "health" else f"{self.commit()} ||| {PREV}full"
                 rules = [(r"cat bss/DEPLOYED", 0, deployed)] + self.base_rules()
-                code = self.run_deploy(rules, env={"BSS_DEPLOY_DRILL": f"fail-after-{point}"})
+                env = {"BSS_DEPLOY_DRILL": f"fail-after-{point}", **ROLLBACK}
+                code = self.run_deploy(rules, env=env)
                 self.assertEqual(code, 1, self.out)
                 self.assertIn("drill: forced failure after", self.out)
                 self.assertIn(f"(BSS_DEPLOY_DRILL=fail-after-{point})", self.out)
@@ -585,33 +734,23 @@ class Drills(DeployHarness):
                 # the rollback's own smokes reuse the functions with the drill points
                 self.assertCalled(rf"web-smoke\.sh .* {PREV}$", self.index(UP_PREV))
 
-    def test_fail_points_stop_at_the_right_step(self):
-        cases = {
-            # point: (a call that must have happened for NEW, the next one that must not)
-            "health": (UP_NEW, r"> DEPLOYED\.tmp"),
-            "healthz": (
-                r"curl -fsS --max-time 5 http://127\.0\.0\.1:18081/healthz",
-                r"billing-status",
-            ),
-            "web-sync": (
-                rf"rsync -a --delete releases/{NEW}/web/ web/",
-                rf"web-smoke\.sh .* {NEW}$",
-            ),
-            "web-smoke": (rf"web-smoke\.sh .* {NEW}$", r"mcp-smoke\.sh"),
-            "mcp-smoke": (r"mcp-smoke\.sh", r"mcp-oauth-smoke\.py"),
-            "oauth-smoke": (r"mcp-oauth-smoke\.py", r"> PREVIOUS\.tmp"),
-        }
-        for point, (done, not_yet) in cases.items():
+    def test_a_fail_point_fails_only_its_check_and_the_rest_still_run(self):
+        # #625: every check after `up` runs; only a failed health gate skips the smokes
+        for point in FAIL_POINTS:
             with self.subTest(point=point):
                 self.reset_counters()
-                deployed = f"{PREV}full" if point == "health" else f"{self.commit()} ||| {PREV}full"
-                rules = [(r"cat bss/DEPLOYED", 0, deployed)] + self.base_rules()
-                self.run_deploy(rules, env={"BSS_DEPLOY_DRILL": f"fail-after-{point}"})
-                stop = self.assertCalled(rf"TAG={NEW} .* stop app worker mcp")
-                self.assertLess(self.assertCalled(done), stop)
-                self.assertNotIn(
-                    True, [bool(re.search(not_yet, c)) for c in self.calls[:stop]], not_yet
-                )
+                rules = self.deployed_rules(self.base_rules())
+                code = self.run_deploy(rules, env={"BSS_DEPLOY_DRILL": f"fail-after-{point}"})
+                self.assertEqual(code, 1, self.out)
+                self.assertRegex(self.out, rf"FAILED +{point} +drill: forced failure after")
+                self.assertNotCalled(r"stop app worker mcp")
+                record = (self.repo / ".deployed").read_text()
+                if point == "health":
+                    self.assertNotCalled(r"> DEPLOYED\.tmp|web-smoke|mcp-oauth-smoke")
+                    self.assertIn("failed_checks=health deployed ", record)
+                else:
+                    self.assertCalled(r"mcp-oauth-smoke\.py")
+                    self.assertIn(f"failed_checks={point}\n", record)
 
     def test_warn_prune_only_warns(self):
         rules = self.deployed_rules(self.base_rules())
@@ -635,6 +774,8 @@ class Drills(DeployHarness):
             ({"BSS_DEPLOY_DRILL": "unhealthy"}, ("--rollback",), "applies to a deploy"),
             ({"BSS_ROLLBACK_DRILL": "slow-downgrade"}, (), "applies to --rollback"),
             ({"BSS_ROLLBACK_DRILL": "nonsense"}, ("--rollback",), "unknown BSS_ROLLBACK_DRILL"),
+            ({"BSS_DEPLOY_ON_FAILURE": "ask"}, (), "unknown BSS_DEPLOY_ON_FAILURE=ask"),
+            ({"BSS_DEPLOY_ON_FAILURE": "keep"}, ("--rollback",), "applies to a deploy"),
         ]
         for env, args, message in cases:
             with self.subTest(env=env, args=args):

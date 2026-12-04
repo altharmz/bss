@@ -531,12 +531,51 @@ OpenMetrics check) scrapes `GET /metrics` on the app and on mcp; the kit is in
   missing for 15 minutes. Not chosen: `keep_firing_for` (it delays genuine recoveries too), a
   03:00 silence (it hides real failures), threshold changes.
 
-## Automated rollback (2026-11-08)
+## Rollback on choice (2026-12-04)
+
+Issue #625; replaces the automatic rollback of [Releases and rollback](#releases-and-rollback-2026-11-08).
+On 2026-12-04 the deploy of `cc295d8` rolled back a healthy release, with a schema
+downgrade 0106 -> 0105, only because the workstation's proxy/SSH tunnel stalled (curl exit
+28, no answer from the server). The human does not want an automated rollback: the deploy
+reports the problems and the human chooses. Operator view:
+[operations.md](../operations.md#rollback).
+
+- **Checks, not `fail`.** From `up` of the new release on, every check is one step of
+  `CHECKS` in `scripts/deploy.sh` (`up`, `health`, `deployed`, `healthz`, `billing-status`,
+  `web-sync`, `web-smoke`, `mcp-smoke`, `oauth-smoke`; the names are the drill's
+  fail-after points). `run_check` runs a step in a subshell: its `fail` records the first
+  line of the message and ends only that step. The remaining checks still run - except
+  after a failed gate (`up`, `health`): with containers that are not up and healthy the
+  rest are skipped and reported as such.
+- **One report** lists every failed or skipped check with its reason, what runs (tag,
+  commit, alembic revision) and what a rollback would do: target tag and commit, schema
+  downgrade or not (`<new rev> -> <target rev>`). The plan is read **before** `up`, while
+  the link is known to work; the target is the one `rollback_to_previous auto` uses.
+- **The choice**, on a terminal: `[k]eep the new release / [r]etry the failed checks /
+  roll [b]ack to <tag> (schema <rev> -> <rev>)`; an invalid answer asks again, end of input
+  keeps, and `b` is not offered without a previous release. Retry runs every check that has
+  not passed (failed and skipped) and asks again if one still fails.
+- **Keep** moves `CURRENT`/`PREVIOUS` and prunes as a passing deploy does, so `make
+  rollback` still goes back one step; `.deployed` gets `checks=failed-kept` and
+  `failed_checks=<names>`, `make deployed` shows them, and the deploy exits 1 with the
+  `make rollback` hint. **Why keep moves the pointers:** the new release is what serves;
+  leaving `CURRENT` on the old tag would make `make rollback` go two steps back.
+- **Roll back** runs `rollback_to_previous auto` unchanged (a lossy downgrade still
+  refuses) and exits 1 with "DEPLOY FAILED, ROLLED BACK"; a failure during it still stops.
+- **Without a terminal** (stdin not a TTY) or with `BSS_DEPLOY_ON_FAILURE=keep` the release
+  is kept, never rolled back. `BSS_DEPLOY_ON_FAILURE=rollback` is the old automatic
+  rollback, for scripted rollback drills; any other value is refused before the network.
+- Not chosen: rolling back on some checks (the health gate) and not others - a stalled link
+  fails the health gate as easily as a smoke, and the human wants to choose every time.
+- **Tests:** `FailedChecks` in `scripts/test_deploy_rollback.py` types answers into a pty.
+
+## Releases and rollback (2026-11-08)
 
 Issue #238. Before it a failed deploy left the new release in place and the server kept no
 old UI or compose files. Now `scripts/deploy.sh` (still the only script that changes the
-VPS) keeps the last two releases and goes back one by itself. Operator view:
-[operations.md](../operations.md#rollback).
+VPS) keeps the last two releases and can go back one. It went back by itself until
+[Rollback on choice](#rollback-on-choice-2026-12-04) (2026-12-04, #625) made that the
+human's choice. Operator view: [operations.md](../operations.md#rollback).
 
 - **A release** is its image tag (short commit). `~/bss/releases/<tag>/` holds
   `compose.yaml`, `compose.prod.yaml`, `web/` (the UI files shipped) and `release.env`
@@ -549,8 +588,9 @@ VPS) keeps the last two releases and goes back one by itself. Operator view:
 - **Retention:** the directories and images of `CURRENT` and `PREVIOUS` (plus the one being
   deployed). The image prune keeps the 3 newest and never removes either pointer's image;
   it removes by `repo:tag` (dangling ones by ID).
-- **Point of no return** is `compose up -d` of the new release (`ROLLBACK_ARMED`). Any
-  `fail` after it rolls back, once (`fail` clears the flag first). Before it nothing that
+- **Point of no return** is `compose up -d` of the new release. A failure after it was an
+  automatic rollback until 2026-12-04; now its checks are reported and the human chooses
+  ([Rollback on choice](#rollback-on-choice-2026-12-04)). Before it nothing that
   serves has changed: alembic runs all pending migrations in one transaction
   (`alembic/env.py`), so a failed upgrade leaves the schema as it was. Warnings (the smoke
   client prune, image and release pruning) never roll back.
@@ -565,7 +605,7 @@ VPS) keeps the last two releases and goes back one by itself. Operator view:
   restoring in the failure path: a restore is one more remote step that can itself fail
   (the SSH link is often why a deploy fails). `~/bss/.env` is still synced before the
   migration (it needs the database password) and is not per release, as above.
-- **Target:** an automatic rollback returns to `CURRENT` (still the old release, since the
+- **Target:** a rollback after a failed deploy returns to `CURRENT` (still the old release, since the
   pointers have not moved), or to `PREVIOUS` when the deploy was a re-deploy of `CURRENT`;
   `make rollback` goes from `CURRENT` to `PREVIOUS`. Either way `CURRENT` becomes the target
   and `PREVIOUS` is deleted: **one step only**, a second rollback says "deploy instead".
@@ -599,8 +639,9 @@ VPS) keeps the last two releases and goes back one by itself. Operator view:
   fake-binary tests. The migration drill acts in `alembic/env.py` after the migrations ran
   but inside their transaction, so it proves the one-transaction claim; the unhealthy drill
   reaches the app as `BSS_HEALTH_DRILL` through compose interpolation on `up` only, so a
-  rollback target never inherits it; a failure point fires only while the deploy is armed,
-  so the rollback's own smokes never trip it. Drill-only migration `0064` (table
+  rollback target never inherits it; a failure point fires only while the new release is
+  being checked, so the rollback's own smokes never trip it. Since #625 a drill rolls back
+  through the prompt (`b`) or `BSS_DEPLOY_ON_FAILURE=rollback`. Drill-only migration `0064` (table
   `rollback_drill`, refusing downgrade while it has rows) gives the drill a schema
   downgrade; `0065` dropped it once the drill passed (2026-11-08, #259). A later drill
   that needs a schema downgrade adds a new drill-only migration the same way.
