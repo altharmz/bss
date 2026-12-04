@@ -72,7 +72,7 @@ SPECS = (
 # Resources (first path segment) whose operations are not implemented yet: each is one
 # "endpoint absent" line, and the attribute probes skip it. Remove a resource here when
 # its routes land, which enables those probes.
-PENDING = {"TMF638": frozenset({"hub"})}
+PENDING: dict[str, frozenset[str]] = {}
 READ_ONLY = {"TMF638": frozenset({"service"})}
 NESTED = "nested"
 PARTS = (*SPECS, NESTED)

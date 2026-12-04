@@ -51,7 +51,7 @@ def _characteristics(request):
     ]
 
 
-def _body(row):
+def service_body(row):
     uid, customer_id = row["id"], row["customer_id"]
     return without_nulls(
         {
@@ -96,6 +96,12 @@ def _body(row):
     )
 
 
+def get_body(conn, uid):
+    """The service as GET answers it, or None (a product with no network command)."""
+    rows, _ = services.page(conn, {"id": uid}, 0, 1)
+    return service_body(rows[0]) if rows else None
+
+
 @router.get("/service")
 def list_services(request: Request, tx: Tx) -> TmfJSONResponse:
     query = listing.parse_list_query(
@@ -110,7 +116,7 @@ def list_services(request: Request, tx: Tx) -> TmfJSONResponse:
     )
     with tx() as conn:
         rows, more = services.page(conn, query.where, query.offset, query.limit)
-    return listing.list_response([_body(row) for row in rows], more, query)
+    return listing.list_response([service_body(row) for row in rows], more, query)
 
 
 @router.get("/service/{service_id}")
@@ -118,7 +124,7 @@ def get_service(service_id: str, request: Request, tx: Tx) -> TmfJSONResponse:
     fields = listing.retrieve_fields(request, ATTRIBUTES)
     uid = parse_id("service", service_id)
     with tx() as conn:
-        rows, _ = services.page(conn, {"id": uid}, 0, 1)
-    if not rows:
+        body = get_body(conn, uid)
+    if body is None:
         raise not_found("service", service_id)
-    return TmfJSONResponse(listing.select_fields(_body(rows[0]), fields))
+    return TmfJSONResponse(listing.select_fields(body, fields))

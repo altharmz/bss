@@ -20,9 +20,8 @@
 # accepted deviations: gaps kept on purpose, each with its reason (docs/decisions/tmf-api.md,
 # "The last gaps"). The probe still finds them; the lock is exact.
 # TMF638 derives mobile-line services from confirmed network commands and product orders.
-# Writes are refused. Subscriptions are a follow-up. Unavailable lifecycle metadata,
+# Writes are refused; events follow confirmed network commands (/hub). Unavailable lifecycle metadata,
 # associations, and specification catalog links have no source in the derived view.
-TMF638 DELETE /hub/{id} endpoint absent
 TMF638 DELETE /service/{id} read-only endpoint (405)
 TMF638 GET /service/{id} missing description
 TMF638 GET /service/{id} missing externalIdentifier
@@ -48,7 +47,6 @@ TMF638 GET /service/{id} missing startMode
 TMF638 GET /service/{id} missing supportingResource.name
 TMF638 GET /service/{id} missing supportingService
 TMF638 PATCH /service/{id} read-only endpoint (405)
-TMF638 POST /hub endpoint absent
 TMF638 POST /service read-only endpoint (405)
 # TMF654 bucket: monetary credit and funded allowances are aggregates. The schema dates
 # a specific deduction, whose timestamps belong to the action. See prepaid.md (P4c).

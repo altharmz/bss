@@ -205,6 +205,7 @@ HANDLERS = {
     "/tmf-api/prepayBalanceManagement/v4": "app/api/balance.py",
     "/tmf-api/productUsageManagement/v5": "app/api/usage.py",
     "/tmf-api/usageConsumption/v5": "app/api/consumption.py",
+    "/tmf-api/serviceInventory/v5/hub": "app/api/hub.py",
     "/tmf-api/serviceInventory/v5": "app/api/service_inventory.py",
     "/tmf-api/resourceInventory/v5": "app/api/resource_inventory.py",
     "/tmf-api/productCatalogManagement/v5/category": "app/api/classification.py",

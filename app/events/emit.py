@@ -122,6 +122,48 @@ def bill_demand(conn: psycopg.Connection, demand_id: Any, *, at: datetime) -> No
     emit(conn, "TMF678", "customerBillOnDemand", "StateChange", build, at=at)
 
 
+def _service_body(conn: psycopg.Connection, product_id: Any) -> Body | None:
+    from app.api.service_inventory import get_body
+
+    return get_body(conn, product_id)
+
+
+def service_before(conn: psycopg.Connection, product_id: Any, command_kind: str) -> Body | None:
+    """The TMF638 service before a confirmed network command is applied - only if a hub wants
+    the events it can raise (an activation: Create; any other: StateChange or
+    AttributeValueChange). An activation answers an empty body: there is nothing to compare."""
+    if command_kind == "activate":
+        return {} if wanted(conn, "TMF638", "service", "Create") else None
+    return before(conn, "TMF638", "service", lambda: _service_body(conn, product_id) or {})
+
+
+def service(
+    conn: psycopg.Connection, product_id: Any, command_kind: str, old: Body | None, *, at: datetime
+) -> None:
+    """TMF638 events of a network command the network just confirmed, in its transaction:
+    activate a ServiceCreateEvent; any other a StateChange and/or AttributeValueChange from
+    comparing the service before and after (startDate and endDate only follow the state).
+    Refused, failed or unanswered commands never get here (docs/decisions/events.md)."""
+    if old is None:
+        return
+    new = _service_body(conn, product_id)
+    if new is None:
+        return
+    if command_kind == "activate":
+        _store(conn, "TMF638", event_name("service", "Create"), "service", new, at)
+        return
+    changed(
+        conn,
+        "TMF638",
+        "service",
+        old,
+        new,
+        at=at,
+        state="state",
+        derived=frozenset({"startDate", "endDate"}),
+    )
+
+
 def wanted(conn: psycopg.Connection, api: str, resource: str, *kinds: str) -> set[str]:
     return repo.wanted_by(conn, api, [event_name(resource, kind) for kind in kinds])
 

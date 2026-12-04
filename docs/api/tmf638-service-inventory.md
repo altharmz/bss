@@ -4,13 +4,15 @@
 
 - Base path here: `/tmf-api/serviceInventory/v5`
 - Contract: [`spec/TMF638-Service_Inventory_Management-v5.0.0.oas.yaml`](../../spec/TMF638-Service_Inventory_Management-v5.0.0.oas.yaml) - Service Inventory Management version 5.0.0; the spec's server URL is `https://serverRoot`
-- Operations exposed: 2
+- Operations exposed: 4
 
 
 ## Operations
 
 | Method | Path | Parameters | Request schema | Success | Code |
 |---|---|---|---|---|---|
+| POST | `/tmf-api/serviceInventory/v5/hub` | query: `fields`; body: `application/json` | `Hub_FVO` | 201 `Hub` | [`app/api/hub.py`](../../app/api/hub.py) |
+| DELETE | `/tmf-api/serviceInventory/v5/hub/{hub_id}` | path: `hub_id` | - | 204 (no body) | [`app/api/hub.py`](../../app/api/hub.py) |
 | GET | `/tmf-api/serviceInventory/v5/service` | query: `offset`, `limit` (max 100), `fields`; filters (equality): `id`, `relatedParty.id`, `state`, `supportingResource.id` | - | 200 `array of Service` | [`app/api/service_inventory.py`](../../app/api/service_inventory.py) |
 | GET | `/tmf-api/serviceInventory/v5/service/{service_id}` | path: `service_id`; query: `fields` | - | 200 `Service` | [`app/api/service_inventory.py`](../../app/api/service_inventory.py) |
 
@@ -20,7 +22,7 @@ Schema names refer to `components/schemas` (or `definitions`) of [`spec/TMF638-S
 ## Coverage of the spec
 
 - Declared by the spec for the implemented resources but **not exposed** (an unsupported method on an exposed path answers 405; an unknown path 404): `POST /service`, `DELETE /service/{id}`, `PATCH /service/{id}`.
-- Resources of the spec that are **not implemented**: `/hub`, `/listener` (`/listener/*` is the client's side: hubs subscribe, this service sends).
+- Resources of the spec that are **not implemented**: `/listener` (`/listener/*` is the client's side: hubs subscribe, this service sends).
 
 
 The mobile-line service inventory is read-only. Each service represents the network
@@ -33,10 +35,15 @@ side of a TMF637 product and uses the same ID. The product links to the service 
 - Confirmed network commands supply the state, characteristics and confirmation dates.
   The latest effective request supplies identifiers, including the target SIM on a swap.
   `supportingResource` links those identifiers to the line's TMF639 resources.
-- Service writes return 405. Product orders drive the network changes. Events and
-  subscriptions are deferred.
+- Service writes return 405. Product orders drive the network changes.
+- `POST /hub` and `DELETE /hub/{id}` subscribe to the service events, sent when the network
+  confirms a command: `ServiceCreateEvent` for an activation, `ServiceStateChangeEvent` and
+  `ServiceAttributeValueChangeEvent` for any later change. Refused or unanswered commands
+  send nothing; Delete and OperatingStatusChange are never sent
+  ([events.md](../decisions/events.md#tmf638-service-events-2026-12-04-issue-595)).
 
-Tests `tests/resources/test_service_inventory.py` and `tests/tmf/test_tmf_gaps.py`.
+Tests `tests/resources/test_service_inventory.py`, `tests/resources/test_service_events.py`
+and `tests/tmf/test_tmf_gaps.py`.
 
 In these notes `::test_name` is a test in the test file named last before it. Hand-written: [`scripts/docs/api-notes/tmf638-service-inventory.md`](../../scripts/docs/api-notes/tmf638-service-inventory.md).
 

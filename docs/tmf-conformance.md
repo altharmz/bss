@@ -25,7 +25,7 @@ bill PDF and serving the billing account extension schema are outside these coun
 | [TMF632 Party Management](api/tmf632-party.md) | 5.0.0 | 12 | 20 | 8 |
 | [TMF635 Product Usage Management](api/tmf635-product-usage.md) | 5.0.0 | 3 | 15 | 3 |
 | [TMF637 Product Inventory](api/tmf637-product-inventory.md) | 5.0.0 | 7 | 12 | 5 |
-| [TMF638 Service Inventory](api/tmf638-service-inventory.md) | 5.0.0 | 2 | 12 | 5 |
+| [TMF638 Service Inventory](api/tmf638-service-inventory.md) | 5.0.0 | 4 | 12 | 5 |
 | [TMF639 Resource Inventory](api/tmf639-resource-inventory.md) | 5.0.0 | 8 | 12 | 4 |
 | [TMF644 Privacy Management](api/tmf644-privacy.md) | 5.0.0 | 7 | 29 | 12 |
 | [TMF654 Prepay Balance Management](api/tmf654-prepay-balance.md) | 4.0.0 | 28 | 40 | 12 |
