@@ -14,14 +14,15 @@ def page(conn, **kwargs):
 
 def insert(conn, account_id, data, now, details):
     """`amount` is the total paid out, `tax_amount` the part of it the client called tax,
-    `details` its documents (a refund is immutable once written, so all go into the
-    INSERT)."""
+    `details` its documents (a refund is immutable once written, so all of it, the
+    `@baseType`/`@schemaLocation` too, goes into the INSERT)."""
     return returning(
         conn,
         """
         INSERT INTO refund (billing_account_id, currency, amount, tax_amount, refunded_at,
-                            method_name, method_type, description, payment_id, details)
-        VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING *
+                            method_name, method_type, description, payment_id, details,
+                            base_type, schema_location)
+        VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING *
     """,
         (
             account_id,
@@ -34,6 +35,8 @@ def insert(conn, account_id, data, now, details):
             data.description,
             data.payment.id if data.payment else None,
             jsonb(details),
+            data.at_base_type,
+            data.at_schema_location,
         ),
     )
 

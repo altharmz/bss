@@ -99,7 +99,9 @@ Slice 1 of "Following TMF", the three choices approved by the human. Migration `
 - **`@baseType` and `@schemaLocation`** are stored as sent on every resource a client
   creates (`base_type`, `schema_location` on 20 tables; empty is a 422), returned,
   changed by PATCH (null removes) and selectable with `fields=` on every resource. The
-  billing account keeps its extension's fixed values. Resources only the server makes
+  billing account keeps its extension's fixed values. A row that is immutable once
+  written (a refund) takes them in its INSERT, never in a follow-up UPDATE (#612: the
+  trigger made that a 500). Resources only the server makes
   (bills, ABRs, bill cycles) select them without a value. `@type` stays one the spec
   names for the resource: client subclasses are not defined by the specs.
 - **A client may choose the `id`** on every POST whose spec schema has one
