@@ -40,6 +40,7 @@ from tests.timeline import iso, midnight
 BALANCE = "/tmf-api/prepayBalanceManagement/v4"
 QUALIFICATION = "/tmf-api/productOfferingQualification/v5"
 TICKET_SPECIFICATION = "/tmf-api/troubleTicket/v5/troubleTicketSpecification"
+PARTY_ROLE = "/tmf-api/partyRoleManagement/v5/partyRole"
 SCOPE = Path("docs/progress/scope.yaml")
 
 
@@ -507,6 +508,10 @@ def world(api, db_conn) -> dict[str, Any]:
     spec = api.post(TICKET_SPECIFICATION, {"name": "MCP world"})
     assert spec.status_code == 201, spec.text
     world["ticket_specification"] = spec.json()
+    org = api.post(f"{apidata.PARTY}/organization", {"name": "MCP supplier"}).json()
+    role = api.post(PARTY_ROLE, {"name": "MCP world", "engagedParty": {"id": org["id"]}})
+    assert role.status_code == 201, role.text
+    world["party_role"] = role.json()
     world["ticket_hub"] = api.post(
         "/tmf-api/troubleTicket/v5/hub", {"callback": "http://listener.test/tickets"}
     ).json()
@@ -637,6 +642,7 @@ def get_arguments(world: dict[str, Any]) -> dict[str, dict[str, Any]]:
         "get_individual": {"party_id": world["individual"]["id"]},
         "get_organization": {"party_id": world["organization"]["id"]},
         "get_customer": {"customer_id": world["customer"]["id"]},
+        "get_party_role": {"role_id": world["party_role"]["id"]},
         "get_account": {"account_id": acc},
         "get_financial_account": {"account_id": world["financial"]["id"]},
         "get_party_account": {"account_id": world["party_account"]["id"]},
@@ -836,6 +842,14 @@ def test_every_write_tool_reaches_the_app(api, mcp, world, monkeypatch, db_conn)
     call("patch_individual", {"party_id": person["id"], "body": {"familyName": "King"}})
     org = call("create_organization", {"body": {"name": "Analytical Engines"}})
     call("patch_organization", {"party_id": org["id"], "body": {"name": "AE Ltd"}})
+    supplier = call(
+        "create_party_role",
+        {"body": {"@type": "Supplier", "name": "Engines", "engagedParty": {"id": org["id"]}}},
+    )
+    approved = call("patch_party_role", {"role_id": supplier["id"], "body": {"status": "approved"}})
+    assert approved["@type"] == "Supplier" and approved["status"] == "approved"
+    call("delete_organization", {"party_id": org["id"]}, expected=(409,))
+    call("delete_party_role", {"role_id": supplier["id"]}, expected=(204,))
     customer = call("create_customer", {"body": apidata.customer_body(person)})
     call("patch_customer", {"customer_id": customer["id"], "body": {"status": "Active"}})
     financial = call(

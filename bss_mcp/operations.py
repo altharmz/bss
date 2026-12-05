@@ -45,6 +45,7 @@ from app.api.inventory import ProductCreate, ProductPatch
 from app.api.on_demand import DemandCreate
 from app.api.ordering import CancelIn, OrderIn, OrderPatch
 from app.api.party import IndividualCreate, IndividualPatch, OrganizationCreate, OrganizationPatch
+from app.api.party_role import PartyRoleCreate, PartyRolePatch
 from app.api.payment import PaymentCreate
 from app.api.payment_method import PaymentMethodCreate, PaymentMethodPatch
 from app.api.presentation import FormatCreate, FormatPatch, MediaCreate, MediaPatch
@@ -419,8 +420,8 @@ OPERATIONS: dict[str, Op] = {
         account_pin=True,
     ),
     "delete_individual": Op(
-        "Delete an individual nothing refers to: 409 while a customer engages it or it owns"
-        " an account."
+        "Delete an individual nothing refers to: 409 while a customer or a party role"
+        " engages it or it owns an account."
     ),
     "list_organizations": Op("Organizations.", query=LIST),
     "get_organization": Op("One organization.", query=FIELDS),
@@ -437,8 +438,8 @@ OPERATIONS: dict[str, Op] = {
         account_pin=True,
     ),
     "delete_organization": Op(
-        "Delete an organization nothing refers to: 409 while a customer engages it or it"
-        " owns an account."
+        "Delete an organization nothing refers to: 409 while a customer or a party role"
+        " engages it or it owns an account."
     ),
     # --- TMF629 customer ---
     "list_customers": Op("Customers (the role a party plays towards us).", query=LIST),
@@ -456,6 +457,27 @@ OPERATIONS: dict[str, Op] = {
         account_pin=True,
     ),
     "delete_customer": Op("Delete a customer without billing accounts (409 otherwise)."),
+    # --- TMF669 party role ---
+    "list_party_roles": Op(
+        "Party roles other than customer (supplier, partner, ...): records only, they gate"
+        " nothing. Filters name, status, role, @type, engagedParty.id.",
+        query=LIST,
+    ),
+    "get_party_role": Op("One party role.", query=FIELDS),
+    "create_party_role": Op(
+        "Record a party role: name, engagedParty (an existing Individual or Organization);"
+        " @type PartyRole (default), Supplier, Producer, Consumer or BusinessPartner"
+        " (customers are create_customer); optional role, status (free text) and the other"
+        " TMF669 attributes (contactMedium, characteristic, validFor, ...) checked against"
+        " the spec.",
+        body=PartyRoleCreate,
+    ),
+    "patch_party_role": Op(
+        "Change a party role's attributes or engagedParty; an attribute sent replaces it"
+        " whole, null removes it; @type cannot change.",
+        body=PartyRolePatch,
+    ),
+    "delete_party_role": Op("Delete a party role (nothing refers to one)."),
     # --- TMF666 account ---
     "list_bill_formats": Op("Bill formats (JSON detailed or JSON summary).", query=LIST),
     "get_bill_format": Op("One bill format.", query=FIELDS),

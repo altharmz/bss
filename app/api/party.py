@@ -127,8 +127,9 @@ def _get(conn: psycopg.Connection, party_type: str, resource: str, raw_id: str) 
 def _delete(
     request: Request, tx: Tx, clock: ClockDep, party_type: str, resource: str, raw_id: str
 ) -> Response:
-    """Only a party nothing refers to: no customer engages it, it owns no account.
-    Customers and accounts take the party FOR KEY SHARE when they refer to it."""
+    """Only a party nothing refers to: no customer or party role engages it, it owns no
+    account. Customers, party roles and accounts take the party FOR KEY SHARE when they
+    refer to it."""
     listing.no_query(request)
     with tx() as conn:
         uid = parse_id(resource, raw_id)
@@ -140,6 +141,7 @@ def _delete(
             uid,
             {
                 "customer": ("customer", "party_id"),
+                "partyRole": ("party_role", "engaged_party_id"),
                 "financialAccount": ("financial_account", "party_id"),
             },
         )
