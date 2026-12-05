@@ -11,10 +11,10 @@ export default defineConfig({
   timeout: 30_000,
   retries: 0,
   // The local app admits BSS_MAX_IN_FLIGHT (the DB pool, 10) requests at once and answers
-  // more with 503; a card opens with ~15 parallel reads, so browsers opening cards together
-  // tripped it (six workers, then four; #617). Two keep the run near 3.5 min: the
-  // numbered transfer (~3 min, mostly waiting for the worker) on one, the rest on the other.
-  workers: 2,
+  // more with 503 `overloaded`; browsers opening cards together reach it. The UI client
+  // resends such a read (src/api/client.ts), so nothing shows, and e2e/problems.ts does not
+  // count a refusal the client resends (#618; #617 had capped the run at two workers).
+  workers: 4,
   reporter: 'list',
   use: { baseURL: process.env.E2E_BASE_URL ?? 'http://web-preview:4173' },
   projects: [

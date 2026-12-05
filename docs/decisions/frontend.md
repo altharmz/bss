@@ -820,9 +820,10 @@ self-hosted (`@fontsource`), no CDN at runtime. Every dependency needs a stated 
   44 px on the card, Balance actions' Requested, Messages' Time, the Subscribers Balance,
   Billing runs' Failed, Prepaid commands' Command and Products' Status widened in their
   TSX column lists; the catalog inspector's price wraps before its period and a Reports
-  month still running puts "(to <day>)" on a caption line. The e2e runs on 2 Playwright
-  workers: the app's request bound (`BSS_MAX_IN_FLIGHT`, the DB pool) answered card reads
-  with 503 when 6 or 4 browsers opened cards at once (#618 tracks the cause).
+  month still running puts "(to <day>)" on a caption line. The e2e ran on 2 Playwright
+  workers because card reads met 503s when 6 or 4 browsers opened cards at once; #618
+  found those were refusals the client resends and runs it on 4 again (below, "Reads
+  under the request bound").
 - **A Segmented label stays on one line** (#621). `.bss-seg` and its buttons are
   `flex: none` with `white-space: nowrap`, and `.bss-toolbar` wraps (`flex-wrap: wrap`):
   a toolbar without room moves a whole control onto its own row instead of squeezing its
@@ -1123,6 +1124,19 @@ refused, and the card showed both as final panel errors.
   warning, and leaving during backoff. The fetch stub now rejects on abort as `fetch`
   does, and `setup.ts` resets the slots after each test, because a `pending` stub holds
   its slot.
+- **The e2e counts only what the operator sees (2026-12-05, #618).** Several browsers
+  opening cards together (parallel Playwright workers, two operators) reach the bound;
+  the client resends the refused reads and the card loads with no error, but the specs'
+  watchers counted every 5xx response and every console error, and Chromium logs each
+  refused load as one. The specs failed on 6 and 4 workers and #617 capped them at 2.
+  No product change: the shared watcher (`e2e/problems.ts`, used by the smoke and
+  cell-overflow specs) treats a `503` with `Retry-After` and `code: "overloaded"`, and
+  the console line Chromium logs for it, as no problem, unless the same URL is refused
+  `OVERLOAD_RETRIES + 1` times in a row (the client has given up and the panel shows the
+  error). Any other 5xx and console error still fails. `e2e/overload.spec.ts`: every
+  card read refused once loads with no alert and no problem; a read refused every time
+  shows its 503 and the watcher reports it; four browsers opening the same card at once
+  load with no problem. The e2e runs on 4 workers again.
 
 ## Sidebar by TMF domain and DB area (2026-11-20, issue #414)
 

@@ -2,6 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { signIn } from './auth';
 import { cellOverflows } from './layout';
+import { watch } from './problems';
 
 // #617: nothing in a table cell spills past the cell's own box into the next column. A
 // grid track has a fixed width, so a long name, amount, date or pill overruns it unless it
@@ -49,10 +50,9 @@ for (const width of [1280, 1600]) {
       page.getByRole('heading', { name: 'Billing accounts', exact: true }),
     ).toBeVisible();
     const problems: string[] = [];
-    // a panel that failed to load hides its rows: the check would pass on nothing
-    page.on('response', (response) => {
-      if (response.status() >= 500) problems.push(`${response.status()} ${response.url()}`);
-    });
+    // a panel that failed to load hides its rows: the check would pass on nothing (a read
+    // the client resends after an overload 503 is not a failure: e2e/problems.ts)
+    const watched = watch(page);
     const audit = async (where: string) => {
       await settled(page);
       for (const p of await cellOverflows(page)) problems.push(`${where}: ${p}`);
@@ -145,6 +145,7 @@ for (const width of [1280, 1600]) {
     }
     await page.goto('/wholesale');
     await eachTab(page, 'main', '/wholesale', audit);
+    problems.push(...(await watched.problems()).filter((p) => !p.startsWith('console:')));
     expect(problems).toEqual([]);
   });
 }
