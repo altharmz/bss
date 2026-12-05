@@ -1319,6 +1319,28 @@ APIs of TMFC035 Permissions Management. Compared with the published contracts
 `partyRole.partyRoleSpecification`; [#640](https://github.com/altharmz/bss/issues/640) the hub
 and `PartyRole*`/`PartyRoleSpecification*` events on the shared outbox.
 
+**`partyRole` served (#638).** TMF669 v5.0.0 is vendored and `partyRole` served at
+`/tmf-api/partyRoleManagement/v5` (`app/api/party_role.py`, migration `0108`, table
+`party_role`): `POST`, `GET` list and by id, `PATCH` (the four patch formats), `DELETE`.
+
+- `@type` is stored (`role_type`, CHECK in the discriminator's five types), `PartyRole`
+  when omitted. It cannot change in a PATCH (422): the five types share one schema, so a
+  change would only relabel the record, and no other resource here changes type either.
+  `Customer` is a 422 naming TMF629; any other value a 422.
+- `name` (non-empty), `role`, `status` and `engaged_party_id` are columns, as the list filters
+  them (`name`, `status`, `role`, `@type`, `engagedParty.id`); `status` is free text, as
+  TMF669 has no status enum. The other attributes are the `details` documents, checked
+  against `PartyRole_FVO`/`_MVO` like the customer's; `account` is stored as sent, unlike
+  the customer's server-derived list, because no BSS account links to a party role.
+- `engagedParty` is required on create and may change in a PATCH (nothing depends on it); the
+  role takes the party FOR KEY SHARE, and the party's DELETE counts `partyRole` among its
+  references (409).
+- `DELETE` is always a 204: nothing references a party role. No events until #640, so the
+  TMF669 hub test is skipped like the other hub-less APIs (`tests/apiclient.py` `NO_HUB`).
+- The MCP tools follow from the routes; the admin UI screen is
+  [#649](https://github.com/altharmz/bss/issues/649), and until it lands the five tools are
+  on `tests/ui-mcp-allowlist.txt`.
+
 ## TMF633 service catalog (2026-12-05, #605)
 
 The ODA map ([tmf-conformance.md](../tmf-conformance.md)) lists TMF633 Service Catalog

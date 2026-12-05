@@ -69,6 +69,13 @@ APIS = (
     ),
     Api("tmf632-party", "TMF632 Party Management", "/tmf-api/partyManagement/v5", "TMF632", "v5"),
     Api(
+        "tmf669-party-role",
+        "TMF669 Party Role Management",
+        "/tmf-api/partyRoleManagement/v5",
+        "TMF669",
+        "v5",
+    ),
+    Api(
         "tmf637-product-inventory",
         "TMF637 Product Inventory",
         "/tmf-api/productInventory/v5",
@@ -218,6 +225,7 @@ HANDLERS = {
     "/tmf-api/productOrderingManagement/v5": "app/api/ordering.py",
     "/tmf-api/customer/v5": "app/api/customer.py",
     "/tmf-api/partyManagement/v5": "app/api/party.py",
+    "/tmf-api/partyRoleManagement/v5": "app/api/party_role.py",
     "/tmf-api/productInventory/v5": "app/api/inventory.py",
     "/tmf-api/accountManagement/v5": "app/api/account.py",
     "/tmf-api/payment/v4": "app/api/payment.py",
@@ -262,7 +270,14 @@ HANDLERS = {
 
 # Table -> area of the ER diagram. Every table must be listed (and nothing else).
 AREAS = {
-    "party": ("party", "customer", "billing_account", "financial_account", "party_account"),
+    "party": (
+        "party",
+        "customer",
+        "party_role",
+        "billing_account",
+        "financial_account",
+        "party_account",
+    ),
     "catalog": (
         "product_specification",
         "product_offering",

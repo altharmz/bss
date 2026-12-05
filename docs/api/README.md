@@ -10,6 +10,7 @@ One page per API, generated from `app.openapi()` (what the app really serves) an
 | [TMF622 Product Ordering Management](tmf622-product-ordering.md) | v5 | `/tmf-api/productOrderingManagement/v5` | 10 | [`spec/TMF622-ProductOrdering-v5.0.0.oas.yaml`](../../spec/TMF622-ProductOrdering-v5.0.0.oas.yaml) |
 | [TMF629 Customer Management](tmf629-customer.md) | v5 | `/tmf-api/customer/v5` | 8 | [`spec/TMF629-Customer_Management-v5.0.1.oas.yaml`](../../spec/TMF629-Customer_Management-v5.0.1.oas.yaml) |
 | [TMF632 Party Management](tmf632-party.md) | v5 | `/tmf-api/partyManagement/v5` | 12 | [`spec/TMF632-Party_Management-v5.0.0.oas.yaml`](../../spec/TMF632-Party_Management-v5.0.0.oas.yaml) |
+| [TMF669 Party Role Management](tmf669-party-role.md) | v5 | `/tmf-api/partyRoleManagement/v5` | 5 | [`spec/TMF669-Party_Role_Management-v5.0.0.oas.yaml`](../../spec/TMF669-Party_Role_Management-v5.0.0.oas.yaml) |
 | [TMF637 Product Inventory](tmf637-product-inventory.md) | v5 | `/tmf-api/productInventory/v5` | 7 | [`spec/TMF637-ProductInventory-v5.0.0.oas.yaml`](../../spec/TMF637-ProductInventory-v5.0.0.oas.yaml) |
 | [TMF666 Account Management](tmf666-account.md) | v5 | `/tmf-api/accountManagement/v5` | 38 | [`spec/TMF666-Account_Management-v5.0.0.oas.yaml`](../../spec/TMF666-Account_Management-v5.0.0.oas.yaml) |
 | [TMF676 Payment Management](tmf676-payment.md) | v4 | `/tmf-api/payment/v4` | 8 | [`spec/TMF676-Payment-v4.0.0.swagger.json`](../../spec/TMF676-Payment-v4.0.0.swagger.json) |
@@ -30,7 +31,7 @@ One page per API, generated from `app.openapi()` (what the app really serves) an
 | [BSS API extensions](bss-extensions.md) | v1 | `/tmf-api/bss/v1` | 6 | [`spec/extensions/bss-extensions.oas.yaml`](../../spec/extensions/bss-extensions.oas.yaml) |
 | [Service endpoints](service.md) | - | - | 3 | - |
 
-314 operations in total.
+319 operations in total.
 
 ## Conventions
 

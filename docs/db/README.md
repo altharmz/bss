@@ -2,12 +2,13 @@
 
 # Database reference
 
-PostgreSQL schema at Alembic head **0107**, read from `pg_catalog` of a throwaway database migrated to head (`tests/docs_collect.py`). Descriptions are the tables' and columns' `COMMENT`s (migration `alembic/versions/0005_schema_comments.py`). Migrations live in [`alembic/versions/`](../../alembic/versions/); the schema rules behind them are explained in [domain.md](../domain.md).
+PostgreSQL schema at Alembic head **0108**, read from `pg_catalog` of a throwaway database migrated to head (`tests/docs_collect.py`). Descriptions are the tables' and columns' `COMMENT`s (migration `alembic/versions/0005_schema_comments.py`). Migrations live in [`alembic/versions/`](../../alembic/versions/); the schema rules behind them are explained in [domain.md](../domain.md).
 
 | Table | Area | Description |
 |---|---|---|
 | [`party`](party.md) | party | SID Party (TMF632 individual / organization): a person or an organization, told apart by party_type. |
 | [`customer`](customer.md) | party | SID Customer (TMF629 customer): the role a party plays towards us. The party is fixed at creation. |
+| [`party_role`](party_role.md) | party | TMF669 party roles other than the customer (TMF629): records only, they gate nothing in orders, billing or access. |
 | [`billing_account`](billing_account.md) | party | SID BillingAccount (TMF666 billingAccount, served as the BssBillingAccount extension): one customer, one currency, one bill cycle day. The balance is not stored: payments (done) minus all ABRs. |
 | [`financial_account`](financial_account.md) | party | TMF666 financial accounts: a party's receivables across its billing accounts. |
 | [`party_account`](party_account.md) | party | TMF666 party and settlement accounts: records only, no ledger, never billed. |
@@ -121,6 +122,7 @@ flowchart LR
   subgraph area_party["Party, customer, account (TMF632, TMF629, TMF666)"]
     party[party]
     customer[customer]
+    party_role[party_role]
     billing_account[billing_account]
     financial_account[financial_account]
     party_account[party_account]
@@ -358,6 +360,7 @@ flowchart LR
   party_interaction_item -->|"product_id"| product
   party_interaction_item -->|"trouble_ticket_id"| trouble_ticket
   party_interaction_note -->|"interaction_id"| party_interaction
+  party_role -->|"engaged_party_id"| party
   payment -->|"billing_account_id"| billing_account
   payment_command -->|"billing_account_id"| billing_account
   payment_command -->|"payment_id"| payment
@@ -472,6 +475,19 @@ erDiagram
     text schema_location
     jsonb details
   }
+  party_role {
+    uuid id PK
+    text role_type
+    text name
+    text role
+    text status
+    uuid engaged_party_id FK
+    jsonb details
+    text base_type
+    text schema_location
+    timestamptz created_at
+    timestamptz updated_at
+  }
   billing_account {
     uuid id PK
     timestamptz created_at
@@ -544,6 +560,7 @@ erDiagram
   party ||--o{ customer : "party_id"
   party ||--o{ financial_account : "party_id"
   party ||--o{ party_account : "party_id"
+  party ||--o{ party_role : "engaged_party_id"
 ```
 
 Tables from other areas are shown with their key only: [`bill_format`](bill_format.md), [`billing_cycle_specification`](billing_cycle_specification.md).

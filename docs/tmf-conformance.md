@@ -31,6 +31,7 @@ bill PDF and serving the billing account extension schema are outside these coun
 | [TMF654 Prepay Balance Management](api/tmf654-prepay-balance.md) | 4.0.0 | 28 | 40 | 12 |
 | [TMF666 Account Management](api/tmf666-account.md) | 5.0.0 | 37 | 65 | 28 |
 | [TMF667 Document Management](api/tmf667-document.md) | 5.0.0 | 2 | 29 | 11 |
+| [TMF669 Party Role Management](api/tmf669-party-role.md) | 5.0.0 | 5 | 20 | 8 |
 | [TMF670 Payment Method Management](api/tmf670-payment-method.md) | 4.0.0 | 7 | 11 | 4 |
 | [TMF676 Payment Management](api/tmf676-payment.md) | 4.0.0 | 8 | 16 | 8 |
 | [TMF677 Usage Consumption](api/tmf677-usage-consumption.md) | 5.0.0 | 2 | 16 | 5 |
@@ -98,14 +99,14 @@ API. **Unverified** means the directory does not publish the component's require
 | [TMFC008 Service Inventory](https://www.tmforum.org/oda/directory/components-map/production/TMFC008) 1.3.0 | `app/api/service_inventory.py` | TMF638 partial | TMF633 missing |
 | [TMFC012 Resource Inventory](https://www.tmforum.org/oda/directory/components-map/x/TMFC012) 2.3.0 | `app/api/resource_inventory.py`, `app/worker/ports.py` | TMF639 served | TMF634 missing |
 | [TMFC013 Service Balance Management](https://www.tmforum.org/oda/directory/components-map/production/TMFC013) | `app/api/balance.py` and balance-action routers. Related BSS API is TMF654 | Unverified | Unverified |
-| [TMFC022 Party Privacy Management](https://www.tmforum.org/oda/directory/components-map/x/TMFC022) 1.1.0 | `app/api/privacy.py` | TMF644 partial | TMF632 served, TMF669 missing |
+| [TMFC022 Party Privacy Management](https://www.tmforum.org/oda/directory/components-map/x/TMFC022) 1.1.0 | `app/api/privacy.py` | TMF644 partial | TMF632 served, TMF669 partial |
 | [TMFC023 Party Interaction Management](https://www.tmforum.org/oda/directory/components-map/x/TMFC023) 1.1.2 | `app/api/interaction.py` | TMF683 partial | None listed |
-| [TMFC024 Billing Account Management](https://www.tmforum.org/oda/directory/components-map/x/TMFC024) 2.1.1 | `app/api/account.py`, `accounts.py`, `presentation.py` | TMF666 served | TMF632 served, TMF669 missing |
-| [TMFC028 Party Management](https://www.tmforum.org/oda/directory/components-map/x/TMFC028) 2.2.0 | `app/api/party.py`, `app/api/customer.py` | TMF632 served | TMF669 missing |
+| [TMFC024 Billing Account Management](https://www.tmforum.org/oda/directory/components-map/x/TMFC024) 2.1.1 | `app/api/account.py`, `accounts.py`, `presentation.py` | TMF666 served | TMF632 served, TMF669 partial |
+| [TMFC028 Party Management](https://www.tmforum.org/oda/directory/components-map/x/TMFC028) 2.2.0 | `app/api/party.py`, `app/api/customer.py`, `app/api/party_role.py` | TMF632 served | TMF669 partial |
 | [TMFC029 Payment Management](https://www.tmforum.org/oda/directory/components-map/party-management/TMFC029) 1.3.2 | `app/api/payment.py`, `app/api/payment_method.py`, `app/api/refunds.py` | TMF670 and TMF676 served | None listed |
-| [TMFC030 Bill Generation Management](https://www.tmforum.org/oda/directory/components-map/x/TMFC030) 2.1.0 | `app/billing/`, `app/worker/`, `app/api/bill.py`, `app/api/on_demand.py` | TMF678 served | TMF666 and TMF632 served. TMF669 missing |
+| [TMFC030 Bill Generation Management](https://www.tmforum.org/oda/directory/components-map/x/TMFC030) 2.1.0 | `app/billing/`, `app/worker/`, `app/api/bill.py`, `app/api/on_demand.py` | TMF678 served | TMF666 and TMF632 served. TMF669 partial |
 | [TMFC031 Bill Calculation](https://www.tmforum.org/oda/directory/components-map/x/TMFC031) 3.1.0 | `app/billing/`, `app/worker/`, `app/api/bill.py` | TMF678 served | TMF666 and TMF637 served |
-| [TMFC035 Permissions Management](https://www.tmforum.org/oda/directory/components-map/party-management/TMFC035) 1.2.1 | `app/users.py`, `app/auth.py`, `app/api/roles.py` | TMF669 and TMF672 missing | TMF632 served |
+| [TMFC035 Permissions Management](https://www.tmforum.org/oda/directory/components-map/party-management/TMFC035) 1.2.1 | `app/users.py`, `app/auth.py`, `app/api/roles.py` | TMF669 partial, TMF672 missing | TMF632 served |
 | [TMFC040 Product Usage Management](https://www.tmforum.org/oda/directory/components-map/x/TMFC040) 1.2.0 | `app/api/usage.py`, `app/api/consumption.py` | TMF635 and TMF677 partial | TMF632 served |
 | [TMFC047 Party Problem Management](https://www.tmforum.org/oda/directory/components-map/party-management/TMFC047) | `app/api/trouble_ticket.py`. Related BSS API is TMF621 | Unverified | Unverified |
 | [TMFC051 Document Management](https://www.tmforum.org/oda/directory/components-map/party-management/TMFC051) | `app/api/bill.py`. Related BSS API is TMF667 | Unverified | Unverified |
@@ -117,8 +118,10 @@ closed by [#595](https://github.com/altharmz/bss/issues/595) and
 
 ### Follow-up issues
 
-- TMF669 party roles: [#638](https://github.com/altharmz/bss/issues/638),
-  [#639](https://github.com/altharmz/bss/issues/639) and [#640](https://github.com/altharmz/bss/issues/640).
+- TMF669 party roles: `partyRole` is served as records ([#638](https://github.com/altharmz/bss/issues/638));
+  partial until `partyRoleSpecification` ([#639](https://github.com/altharmz/bss/issues/639)), the hub
+  and events ([#640](https://github.com/altharmz/bss/issues/640)) land; the admin UI screen is
+  [#649](https://github.com/altharmz/bss/issues/649).
   TMF672 is not vendored now ([decision](decisions/tmf-api.md#tmf669-party-roles-and-tmf672-permissions-2026-12-05-604)).
 - TMF633 service catalog: [#642](https://github.com/altharmz/bss/issues/642) serves the built-in
   `mobileLine` specification read-only ([decision](decisions/tmf-api.md#tmf633-service-catalog-2026-12-05-605)).

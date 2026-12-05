@@ -50,6 +50,7 @@ SPEC_FILES = {
     "TMF678": "TMF678-CustomerBill-v5.0.0.oas.yaml",
     "TMF667": "TMF667-Document_Management-v5.0.0.oas.yaml",
     "TMF644": "TMF644-Privacy-v5.0.0.oas.yaml",
+    "TMF669": "TMF669-Party_Role_Management-v5.0.0.oas.yaml",
     # ours: the internal API for the admin UI (not vendored, not TMF)
     "INTERNAL": "internal/bss-internal.oas.yaml",
     "BSS_EXTENSIONS": "extensions/bss-extensions.oas.yaml",
