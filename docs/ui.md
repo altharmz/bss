@@ -772,6 +772,35 @@ settlement account; a customer with billing accounts shows **Remove billing acco
 `GET .../billingAccount?fields=name,relatedParty`, and
 `GET .../financialAccount|partyAccount|settlementAccount?fields=relatedParty`.
 
+### Party roles (`ui.partyRoles`, `ui.partyRoles.specifications`) - `screens/PartyRoles.tsx`
+
+Route `/party-roles`, sidebar **Customers > Party roles** (title "TMF669 partyRole"), next to
+Parties (#649). TMF669 party roles are records: a person or organization in a role other than
+customer; they gate nothing. Two sections (Segmented **Roles** | **Specifications**):
+
+- **Roles** (`ui.partyRoles.list`): name, `@type` (PartyRole, Supplier, Producer, Consumer,
+  BusinessPartner), role, status, the engaged party (a link to Parties) and the specification,
+  50 per page, newest first. Filters on the server: `@type` (Segmented), status (exact, as the
+  API filters) and engaged party (a party search Combobox, `ui.partyRoles.partyFilter`, cleared
+  by its x). **New party role** and a row open one dialog (`ui.partyRoles.form`; a row reads the
+  role by id): name, `@type` (a select on create; read-only after, it cannot change), role,
+  status (free text: TMF669 defines no values), engaged party (the party search), specification
+  (a select of the specifications, None clears it: `partyRoleSpecification: null`) and
+  description. Create sends the type, `engagedParty` (`PartyRef` with its `@referredType`) and
+  only the filled free-text fields; Save sends a merge patch of the changed fields, a cleared one
+  as null. **Delete** in the dialog asks inline (`ui.partyRoles.deleteConfirm`, Yes / No): nothing
+  references a role, 204. A party engaged by a role is still offered Delete on Parties; the
+  server's 409 shows there.
+- **Specifications** (`ui.partyRoles.specifications`): name, version, lifecycle status, status,
+  description. **New specification** and a row open the dialog (`ui.partyRoles.specificationForm`,
+  read by id): name (required), description, version, lifecycle status and status, free text.
+  **Delete** asks inline; while a role refers to it the server's 409 shows in the dialog.
+
+400/409/422 text shows in the dialog and the values stay; after an uncertain result it offers
+Refresh (the Financial accounts dialogs' write state). API: `GET|POST|PATCH|DELETE
+/tmf-api/partyRoleManagement/v5/partyRole|partyRoleSpecification`, `GET /internal/v1/party`
+(the party search).
+
 ### Financial accounts writes (`ui.financialAccounts.new|edit|delete`) - `screens/FinancialForms.tsx`
 
 Ledger v2 slice 3b2b2b2: inline information, warning and validation messages use shared Notes with their existing text and markers.

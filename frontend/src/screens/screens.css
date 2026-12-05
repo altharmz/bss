@@ -1867,3 +1867,8 @@
   width: 100%;
   resize: vertical;
 }
+
+/* Party roles (issue 649): the engaged party filter's search box in the toolbar */
+.party-role-party-filter {
+  width: 260px;
+}

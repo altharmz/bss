@@ -783,6 +783,27 @@ items:
   - {id: ui.catalog.deleteJob, area: ui, stage: 5, title: "Delete a job record"}
   - {id: ui.parties, area: ui, stage: 5, title: "Parties screen (Customers > Parties): individuals, organizations"}
   - {id: ui.customers, area: ui, stage: 5, title: "Customers screen (Customers > Customers, #457): TMF629 customers with engaged party and billing accounts"}
+  - {id: ui.partyRoles, area: ui, stage: 5, title: "Party roles screen (Customers > Party roles, #649): TMF669 partyRole and partyRoleSpecification"}
+  - {id: ui.partyRoles.list, area: ui, stage: 5, title: "Party roles list: name, @type, role, status, engaged party, specification"}
+  - {id: ui.partyRoles.rolesTab, area: ui, stage: 5, title: "Party roles: Roles section"}
+  - {id: ui.partyRoles.specificationsTab, area: ui, stage: 5, title: "Party roles: Specifications section"}
+  - {id: ui.partyRoles.partyFilter, area: ui, stage: 5, title: "Party roles: engaged party filter"}
+  - {id: ui.partyRoles.partyFilterClear, area: ui, stage: 5, title: "Party roles: clear the engaged party filter"}
+  - {id: ui.partyRoles.previous, area: ui, stage: 5, title: "Party roles: previous page"}
+  - {id: ui.partyRoles.next, area: ui, stage: 5, title: "Party roles: next page"}
+  - {id: ui.partyRoles.new, area: ui, stage: 5, title: "New party role action"}
+  - {id: ui.partyRoles.form, area: ui, stage: 5, title: "Party role create and edit dialog (read by id)"}
+  - {id: ui.partyRoles.type, area: ui, stage: 5, title: "Party role @type choice (create only)"}
+  - {id: ui.partyRoles.party, area: ui, stage: 5, title: "Party role engaged party combobox"}
+  - {id: ui.partyRoles.specification, area: ui, stage: 5, title: "Party role specification choice (none clears it)"}
+  - {id: ui.partyRoles.delete, area: ui, stage: 5, title: "Delete a party role"}
+  - {id: ui.partyRoles.deleteConfirm, area: ui, stage: 5, title: "Inline confirmation of a party role delete"}
+  - {id: ui.partyRoles.specifications, area: ui, stage: 5, title: "Party role specifications list: name, version, lifecycle status, status"}
+  - {id: ui.partyRoles.specifications.previous, area: ui, stage: 5, title: "Party role specifications: previous page"}
+  - {id: ui.partyRoles.specifications.next, area: ui, stage: 5, title: "Party role specifications: next page"}
+  - {id: ui.partyRoles.newSpecification, area: ui, stage: 5, title: "New party role specification action"}
+  - {id: ui.partyRoles.specificationForm, area: ui, stage: 5, title: "Party role specification create and edit dialog (read by id)"}
+  - {id: ui.partyRoles.deleteSpecification, area: ui, stage: 5, title: "Delete a party role specification (the server's 409 while a role refers to it)"}
   - {id: ui.parties.previous, area: ui, stage: 5, title: "Parties: previous page"}
   - {id: ui.parties.next, area: ui, stage: 5, title: "Parties: next page"}
   - {id: ui.parties.individuals, area: ui, stage: 5, title: "Parties tab: individuals with customers and subscribers"}

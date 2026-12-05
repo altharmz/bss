@@ -127,7 +127,7 @@ closed by [#595](https://github.com/altharmz/bss/issues/595) and
 - TMF669 party roles: `partyRole` ([#638](https://github.com/altharmz/bss/issues/638)) and
   `partyRoleSpecification` ([#639](https://github.com/altharmz/bss/issues/639)) are served as records;
   their hub and events came with [#640](https://github.com/altharmz/bss/issues/640); the admin
-  UI screen for both is [#649](https://github.com/altharmz/bss/issues/649).
+  UI's Party roles screen for both came with [#649](https://github.com/altharmz/bss/issues/649).
   TMF672 is not vendored now ([decision](decisions/tmf-api.md#tmf669-party-roles-and-tmf672-permissions-2026-12-05-604)).
 - TMF641 service ordering boundary [#607](https://github.com/altharmz/bss/issues/607).
   Vendoring and network command item validation are already tracked in

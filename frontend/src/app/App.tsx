@@ -14,6 +14,7 @@ import { BalancesScreen } from '../screens/Balances';
 import { BillsScreen } from '../screens/GlobalBills';
 import { CustomersScreen } from '../screens/Customers';
 import { PartiesScreen } from '../screens/Parties';
+import { PartyRolesScreen } from '../screens/PartyRoles';
 import { SettingsScreen } from '../screens/Settings';
 import { FinancialAccountsScreen } from '../screens/FinancialAccounts';
 import { NotFoundScreen } from '../screens/placeholders';
@@ -101,6 +102,8 @@ function Screen() {
       return <FinancialAccountsScreen />;
     case 'parties':
       return <PartiesScreen />;
+    case 'partyRoles':
+      return <PartyRolesScreen />;
     case 'customers':
       return <CustomersScreen />;
     case 'settings':

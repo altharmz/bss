@@ -25,6 +25,7 @@ const ALL_ROUTES: Record<RouteName, true> = {
   prepaidCommands: true,
   financialAccounts: true,
   parties: true,
+  partyRoles: true,
   customers: true,
   settings: true,
   payments: true,
@@ -74,12 +75,14 @@ describe('sidebar navigation data', () => {
     ]);
   });
 
-  // TEST-CHANGE (#457): the Customers section follows the account hierarchy
+  // TEST-CHANGE (#457): the Customers section follows the account hierarchy; (#649) Party
+  // roles sits next to Parties
   it('lists Customers down the account hierarchy and Catalog alone', () => {
     const labels = (key: string) =>
       NAV.find((section) => section.key === key)?.items.map((item) => [item.label, item.href]);
     expect(labels('customers')).toEqual([
       ['Parties', '/parties'],
+      ['Party roles', '/party-roles'],
       ['Financial accounts', '/financial-accounts'],
       ['Customers', '/customers'],
       ['Billing accounts', '/billing-accounts'],

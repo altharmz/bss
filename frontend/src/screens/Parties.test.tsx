@@ -625,6 +625,23 @@ describe('party and customer dialogs', () => {
     expect(writes(fetchMock)).toEqual([['DELETE', `${PARTY}/individual/${OLGA}`, null]]);
   });
 
+  it('shows the server 409 when a party role (TMF669) engages the party (#649)', async () => {
+    // the Parties list does not load roles: Delete is offered and the server refuses
+    backend({
+      [`GET ${PARTY}/individual/${OLGA}`]: () => json(INDIVIDUALS[1]),
+      [`DELETE ${PARTY}/individual/${OLGA}`]: () =>
+        tmfError(409, 'individual is referenced by 1 partyRole: delete those first'),
+    });
+    await open();
+    fireEvent.click(await screen.findByText('Olga Kuznetsova'));
+    const dialog = await screen.findByRole('dialog', { name: 'Olga Kuznetsova' });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Delete' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Yes' }));
+    const alert = await within(dialog).findByRole('alert');
+    expect(alert.textContent).toContain('1 partyRole');
+    expect(screen.getByRole('dialog', { name: 'Olga Kuznetsova' })).toBe(dialog);
+  });
+
   it('hides Delete when the data shows a dependency', async () => {
     backend({
       [`GET ${PARTY}/individual/${IVAN}`]: () => json(INDIVIDUALS[0]),

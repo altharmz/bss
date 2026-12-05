@@ -3394,3 +3394,73 @@ def test_service_address_writes_as_the_ui_sends_them(api, db_conn):
     assert removed.status_code == 200, removed.text
     assert [c["contactType"] for c in removed.json()["contact"]] == ["billing"]
     assert mirrored() is None
+
+
+def test_ui_party_role_writes(api):
+    """The Party roles screen's bodies pinned by PartyRoles.test.tsx (#649), verbatim: a
+    specification and a role created, the role patched (a cleared role and specification
+    are null), the specification patched, the 409 while a role refers to it, the deletes."""
+    base = "/tmf-api/partyRoleManagement/v5"
+    org = apidata.organization(api)
+    olga = apidata.individual(api, "Olga", "Kuznetsova")
+
+    made = api.post_raw(
+        f"{base}/partyRoleSpecification",
+        '{"name":"Distributor","version":"2","lifecycleStatus":"draft"}',
+    )
+    assert made.status_code == 201, made.text
+    spec = made.json()
+    assert (spec["name"], spec["version"], spec["lifecycleStatus"]) == ("Distributor", "2", "draft")
+    listed = api.get(f"{base}/partyRoleSpecification?fields=name&offset=0&limit=100")
+    assert listed.status_code == 200 and spec["id"] in {s["id"] for s in listed.json()}
+
+    created = api.post_raw(
+        f"{base}/partyRole",
+        '{"@type":"Supplier","name":"Handset supplier","engagedParty":{"id":"'
+        + org["id"]
+        + '","@type":"PartyRef","@referredType":"Organization"},"role":"handset vendor",'
+        '"status":"approved","description":"Ships the demo handsets",'
+        '"partyRoleSpecification":{"id":"' + spec["id"] + '","@type":"PartyRoleSpecificationRef"}}',
+    )
+    assert created.status_code == 201, created.text
+    role = created.json()
+    assert role["@type"] == "Supplier" and role["engagedParty"]["id"] == org["id"]
+    assert role["partyRoleSpecification"]["id"] == spec["id"]
+    assert role["description"] == "Ships the demo handsets"
+    plain = api.post_raw(
+        f"{base}/partyRole",
+        '{"@type":"PartyRole","name":"Agent","engagedParty":{"id":"'
+        + olga["id"]
+        + '","@type":"PartyRef","@referredType":"Individual"}}',
+    )
+    assert plain.status_code == 201, plain.text
+    filtered = api.get(
+        f"{base}/partyRole?%40type=Supplier&status=approved&engagedParty.id={org['id']}"
+        "&offset=0&limit=50"
+    ).json()
+    assert [r["id"] for r in filtered] == [role["id"]]
+
+    refused = api.delete(spec["href"])
+    assert refused.status_code == 409, refused.text
+
+    patched = api.patch_raw(
+        role["href"],
+        '{"role":null,"status":"suspended","engagedParty":{"id":"'
+        + olga["id"]
+        + '","@type":"PartyRef","@referredType":"Individual"},"partyRoleSpecification":null}',
+    )
+    assert patched.status_code == 200, patched.text
+    body = api.get(role["href"]).json()
+    assert "role" not in body and "partyRoleSpecification" not in body
+    assert body["status"] == "suspended" and body["engagedParty"]["id"] == olga["id"]
+    cleared = api.patch_raw(role["href"], '{"description":null}')
+    assert cleared.status_code == 200, cleared.text
+    assert "description" not in api.get(role["href"]).json()
+
+    spec_patched = api.patch_raw(spec["href"], '{"description":null,"lifecycleStatus":"retired"}')
+    assert spec_patched.status_code == 200, spec_patched.text
+    assert api.get(spec["href"]).json()["lifecycleStatus"] == "retired"
+
+    assert api.delete(role["href"]).status_code == 204
+    assert api.delete(plain.json()["href"]).status_code == 204
+    assert api.delete(spec["href"]).status_code == 204

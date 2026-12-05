@@ -120,6 +120,7 @@ for (const width of [1280, 1600]) {
       '/billing-accounts',
       '/customers',
       '/parties',
+      '/party-roles',
       '/orders',
       '/products',
       '/numbers',
