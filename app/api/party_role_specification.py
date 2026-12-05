@@ -5,6 +5,9 @@ A party role specification describes a type of party role (supplier, reseller, .
 roles refer to one through `partyRoleSpecification`, resolved here; a specification a role
 refers to cannot be deleted. Like the roles, it gates nothing: `permissionSpecificationSet`
 refers to TMF672, which is not served, and is stored as sent.
+
+Every write emits its TMF669 event in its transaction (docs/decisions/events.md): Create,
+Delete, and from a PATCH a StateChange (`lifecycleStatus`) and/or AttributeValueChange.
 """
 
 from typing import Any, Literal
@@ -40,6 +43,7 @@ from app.api.deletes import delete_row, refuse_if_referenced
 from app.api.deps import ClockDep, JsonBody, MergePatchBody, Tx
 from app.api.errors import not_found, unprocessable
 from app.api.tmfjson import TmfJSONResponse
+from app.events import emit
 from app.repository._sql import (
     Lock,
     Row,
@@ -224,6 +228,7 @@ def create_party_role_specification(
         )
         new = _body(row)
         check_server_set(server_set, new)
+        emit.created(conn, API, RESOURCE, new, at=now)
     return created(listing.select_fields(new, fields))
 
 
@@ -238,9 +243,12 @@ def patch_party_role_specification(
         PartyRoleSpecificationPatch, body, DOCUMENTS, API, f"{TYPE}_MVO"
     )
     not_null(data, "name")
+    now = clock.now()
     with tx() as conn:
         row = _get(conn, specification_id, "update")
-        check_server_set(server_set, _body(row))
+        before = _body(row)
+        check_server_set(server_set, before)
+        old = emit.before(conn, API, RESOURCE, lambda: before)
         sent = columns(data, exclude=DOCUMENT_FIELDS) | meta_columns(data)
         changes = {key: value for key, value in sent.items() if row[key] != value}
         if documents:
@@ -248,13 +256,16 @@ def patch_party_role_specification(
             if details != row["details"]:
                 changes["details"] = jsonb(details)
         if changes:
-            row = update_by_id(conn, TABLE, row["id"], changes | {"updated_at": clock.now()})
+            row = update_by_id(conn, TABLE, row["id"], changes | {"updated_at": now})
         patched = _body(row)
+        emit.changed(conn, API, RESOURCE, old, patched, at=now, state="lifecycleStatus")
     return TmfJSONResponse(listing.select_fields(patched, fields))
 
 
 @router.delete(ITEM, status_code=204, response_class=Response)
-def delete_party_role_specification(specification_id: str, request: Request, tx: Tx) -> Response:
+def delete_party_role_specification(
+    specification_id: str, request: Request, tx: Tx, clock: ClockDep
+) -> Response:
     """Only a specification no party role refers to (references stored as sent before #639
     are not counted: they were never resolved)."""
     listing.no_query(request)
@@ -267,4 +278,5 @@ def delete_party_role_specification(specification_id: str, request: Request, tx:
             RESOURCE, row["id"], counts, "change their partyRoleSpecification first"
         )
         delete_row(conn, TABLE, row["id"])
+        emit.deleted(conn, API, RESOURCE, lambda: _body(row), at=clock.now())
     return Response(status_code=204)

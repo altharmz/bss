@@ -1335,8 +1335,9 @@ and `PartyRole*`/`PartyRoleSpecification*` events on the shared outbox.
 - `engagedParty` is required on create and may change in a PATCH (nothing depends on it); the
   role takes the party FOR KEY SHARE, and the party's DELETE counts `partyRole` among its
   references (409).
-- `DELETE` is always a 204: nothing references a party role. No events until #640, so the
-  TMF669 hub test is skipped like the other hub-less APIs (`tests/apiclient.py` `NO_HUB`).
+- `DELETE` is always a 204: nothing references a party role. The hub and events came with
+  [#640](https://github.com/altharmz/bss/issues/640)
+  ([events.md](events.md#tmf669-party-role-events-2026-12-05-issue-640)).
 - The MCP tools follow from the routes; the admin UI screen is
   [#649](https://github.com/altharmz/bss/issues/649), and until it lands the five tools are
   on `tests/ui-mcp-allowlist.txt`.
@@ -1363,7 +1364,7 @@ and `PartyRole*`/`PartyRoleSpecification*` events on the shared outbox.
   `details`; the migration does not resolve or drop them (their ids need not be UUIDs or name a
   stored specification). Such a reference is returned as stored and does not hold a
   specification; sending the attribute again (a ref or null) replaces it with a resolved one.
-- No authorization gate beyond the session, like `partyRole`; no events until #640. The
+- No authorization gate beyond the session, like `partyRole`; events as `partyRole`'s (#640). The
   MCP tools follow from the routes; the specifications' UI is part of #649 (the five tools
   are on the allowlist until then).
 

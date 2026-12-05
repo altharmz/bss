@@ -35,4 +35,10 @@
   which is not served, and grants nothing. List filters: `name`, `lifecycleStatus`, `status`,
   `version`; newest first. DELETE is a 409 while a party role refers to the specification
   (`::test_a_referenced_specification_cannot_be_deleted`).
-- Not served yet: the hub and events (#640).
+- `POST /hub` and `DELETE /hub/{id}` subscribe to the events, sent in the writing
+  transaction with the body GET answers: `PartyRoleCreateEvent` and
+  `PartyRoleSpecificationCreateEvent`, the `...DeleteEvent`s (the body before the delete), and
+  from a PATCH a StateChange (a role's `status`, a specification's `lifecycleStatus`) and/or
+  AttributeValueChange (any other attribute); a PATCH that changes nothing sends none
+  ([events.md](../decisions/events.md#tmf669-party-role-events-2026-12-05-issue-640),
+  `tests/tmf/test_party_role_events.py`).

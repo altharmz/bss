@@ -16,6 +16,7 @@ BASES: dict[str, str] = {
     "TMF638": "/tmf-api/serviceInventory/v5",
     "TMF644": "/tmf-api/privacyManagement/v5",
     "TMF666": "/tmf-api/accountManagement/v5",
+    "TMF669": "/tmf-api/partyRoleManagement/v5",
     "TMF676": "/tmf-api/payment/v4",
     "TMF670": "/tmf-api/paymentMethod/v4",
     "TMF678": "/tmf-api/customerBillManagement/v5",
@@ -103,6 +104,10 @@ EVENT_TYPES: dict[str, frozenset[str]] = {
             "SettlementAccount",
         )
     ),
+    # Party roles and their specifications are records written through the API: every write
+    # emits (docs/decisions/events.md). The role's state is its `status`, the specification's
+    # its `lifecycleStatus`.
+    "TMF669": frozenset(_crud("PartyRole", "PartyRoleSpecification")),
     "TMF676": frozenset(
         {
             "PaymentAttributeValueChangeEvent",
