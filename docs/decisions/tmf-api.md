@@ -1341,6 +1341,32 @@ and `PartyRole*`/`PartyRoleSpecification*` events on the shared outbox.
   [#649](https://github.com/altharmz/bss/issues/649), and until it lands the five tools are
   on `tests/ui-mcp-allowlist.txt`.
 
+**`partyRoleSpecification` served (#639).** Migration `0109` adds
+`party_role_specification` and `party_role.specification_id`
+(`app/api/party_role_specification.py`): `POST`, `GET` list and by id, `PATCH`, `DELETE`.
+
+- `name` (non-empty), `description`, `version`, `lifecycleStatus` and `status` are columns;
+  the last two are free text, as TMF669 defines no values for either. `lastUpdate` is the
+  row's `updated_at` (server-set: sent, it must equal the current value). There is no
+  `creationDate`, as `EntitySpecification` has none. The other attributes (`validFor`,
+  `isBundle`, `specCharacteristic`, `attachment`, `targetEntitySchema`, `relatedParty`,
+  `constraint`, `entitySpecRelationship`, `agreementSpecification`,
+  `permissionSpecificationSet`) are `details` documents checked against
+  `PartyRoleSpecification_FVO`/`_MVO`. `permissionSpecificationSet` refers to TMF672, which is
+  not served (see above), so it is stored as sent and grants nothing. `@type` is
+  `PartyRoleSpecification` only (the `EntitySpecification` base is not served).
+- **The reference is resolved.** `partyRole.partyRoleSpecification` is a column, written only
+  for an existing specification (422 otherwise), taken FOR KEY SHARE; the response renders it
+  from the specification (current name and href), and the specification's `DELETE` is a 409
+  while a role refers to it. The list filters `partyRoleSpecification.id`.
+- **References stored before stay as sent.** Roles written under #638 kept the reference in
+  `details`; the migration does not resolve or drop them (their ids need not be UUIDs or name a
+  stored specification). Such a reference is returned as stored and does not hold a
+  specification; sending the attribute again (a ref or null) replaces it with a resolved one.
+- No authorization gate beyond the session, like `partyRole`; no events until #640. The
+  MCP tools follow from the routes; the specifications' UI is part of #649 (the five tools
+  are on the allowlist until then).
+
 ## TMF633 service catalog (2026-12-05, #605)
 
 The ODA map ([tmf-conformance.md](../tmf-conformance.md)) lists TMF633 Service Catalog

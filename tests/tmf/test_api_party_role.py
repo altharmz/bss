@@ -25,6 +25,7 @@ def create(api, party: dict, **over) -> dict:
 
 def test_a_party_role_round_trips_its_attributes(api):
     org = apidata.organization(api)
+    spec = api.post(f"{BASE}/partyRoleSpecification", {"name": "Supplier"}).json()
     sent = {
         "@type": "Supplier",
         "name": "Handset supplier",
@@ -33,11 +34,7 @@ def test_a_party_role_round_trips_its_attributes(api):
         "status": "approved",
         "statusReason": "contract signed",
         "engagedParty": {"id": org["id"], "@type": "PartyRef"},
-        "partyRoleSpecification": {
-            "@type": "PartyRoleSpecificationRef",
-            "id": "supplier-spec",
-            "name": "Supplier",
-        },
+        "partyRoleSpecification": {"@type": "PartyRoleSpecificationRef", "id": spec["id"]},
         "characteristic": [{"@type": "StringCharacteristic", "name": "tier", "value": "gold"}],
         "contactMedium": [
             {"@type": "EmailContactMedium", "contactType": "orders", "emailAddress": "o@x.test"}
@@ -57,7 +54,13 @@ def test_a_party_role_round_trips_its_attributes(api):
         assert role[name] == sent[name], name
     assert role["characteristic"] == sent["characteristic"]
     assert role["contactMedium"] == sent["contactMedium"]
-    assert role["partyRoleSpecification"] == sent["partyRoleSpecification"]
+    assert role["partyRoleSpecification"] == {
+        "id": spec["id"],
+        "href": spec["href"],
+        "name": "Supplier",
+        "@type": "PartyRoleSpecificationRef",
+        "@referredType": "PartyRoleSpecification",
+    }
     assert api.get(role["href"]).json() == role
     assert api.get(role["href"], params={"fields": "role"}).json() == {
         "id": role["id"],

@@ -3,7 +3,8 @@
 
 A party role is an `engagedParty` (a TMF632 individual or organization) in a role other than
 customer: a supplier, a business partner, ... It gates nothing in orders, billing or access.
-The customer stays TMF629's (TMF669's PartyRole discriminator has no Customer type).
+The customer stays TMF629's (TMF669's PartyRole discriminator has no Customer type). Its
+`partyRoleSpecification` is resolved to a stored one (party_role_specification.py).
 """
 
 from typing import Any
@@ -36,6 +37,14 @@ from app.api.deletes import delete_row
 from app.api.deps import ClockDep, JsonBody, MergePatchBody, Tx
 from app.api.errors import not_found, unprocessable
 from app.api.party import party_href, party_name
+from app.api.party_role_specification import (
+    TABLE as SPECIFICATION_TABLE,
+)
+from app.api.party_role_specification import (
+    PartyRoleSpecificationRef,
+    reference_body,
+    specification_id,
+)
 from app.api.tmfjson import TmfJSONResponse
 from app.repository import parties
 from app.repository._sql import (
@@ -59,8 +68,9 @@ router = APIRouter(prefix=BASE)
 
 # The PartyRole discriminator's mapping; Customer is TMF629's
 TYPES = ("PartyRole", "Supplier", "Producer", "Consumer", "BusinessPartner")
-# Documents to us: stored as sent (checked against the spec), no behaviour. The
-# partyRoleSpecification ref is resolved by its own slice (#639).
+# Documents to us: stored as sent (checked against the spec), no behaviour.
+# partyRoleSpecification is resolved (#639); one stored as sent before stays in details.
+SPECIFICATION = "partyRoleSpecification"
 DOCUMENTS = (
     "account",
     "agreement",
@@ -68,19 +78,19 @@ DOCUMENTS = (
     "contactMedium",
     "creditProfile",
     "description",
-    "partyRoleSpecification",
     "paymentMethod",
     "relatedParty",
     "statusReason",
     "validFor",
 )
-ATTRIBUTES = ("name", "role", "status", "engagedParty", *DOCUMENTS)
+ATTRIBUTES = ("name", "role", "status", "engagedParty", SPECIFICATION, *DOCUMENTS)
 FILTERS = {
     "name": ("name", listing.as_str),
     "status": ("status", listing.as_str),
     "role": ("role", listing.as_str),
     "@type": ("role_type", listing.as_str),
     "engagedParty.id": ("engaged_party_id", listing.as_uuid),
+    "partyRoleSpecification.id": ("specification_id", listing.as_uuid),
 }
 
 PartyRoleDocuments = documents_model("PartyRoleDocuments", API, DOCUMENTS)
@@ -91,6 +101,7 @@ class PartyRoleCreate(PartyRoleDocuments):
     engaged_party: Ref  # Individual or Organization: checked against the party
     role: str | None = None
     status: str | None = None  # free text: TMF669 defines no status values
+    party_role_specification: PartyRoleSpecificationRef | None = None
 
 
 class PartyRolePatch(PartyRoleDocuments):
@@ -98,6 +109,7 @@ class PartyRolePatch(PartyRoleDocuments):
     engaged_party: Ref | None = None
     role: str | None = None
     status: str | None = None
+    party_role_specification: PartyRoleSpecificationRef | None = None
 
 
 def party_role_href(uid: Any) -> str:
@@ -105,12 +117,21 @@ def party_role_href(uid: Any) -> str:
 
 
 def _bodies(conn: psycopg.Connection, rows: list[Row]) -> list[dict[str, Any]]:
-    """A page of party roles: their parties are read for the whole page at once."""
+    """A page of party roles: their parties and specifications are read for the whole page
+    at once."""
     party = rows_by_id(conn, "party", [row["engaged_party_id"] for row in rows])
-    return [_body(row, party[row["engaged_party_id"]]) for row in rows]
+    specification = rows_by_id(
+        conn,
+        SPECIFICATION_TABLE,
+        [row["specification_id"] for row in rows if row["specification_id"] is not None],
+    )
+    return [
+        _body(row, party[row["engaged_party_id"]], specification.get(row["specification_id"]))
+        for row in rows
+    ]
 
 
-def _body(row: Row, party: Row) -> dict[str, Any]:
+def _body(row: Row, party: Row, specification: Row | None) -> dict[str, Any]:
     return (
         without_nulls(
             {
@@ -132,6 +153,8 @@ def _body(row: Row, party: Row) -> dict[str, Any]:
             )
         }
         | row["details"]
+        # a resolved reference; else one stored as sent before #639 is in details
+        | ({} if specification is None else {SPECIFICATION: reference_body(specification)})
         | meta_body(row)
     )
 
@@ -204,9 +227,9 @@ def create_party_role(body: JsonBody, request: Request, tx: Tx, clock: ClockDep)
         row = returning(
             conn,
             "INSERT INTO party_role"
-            " (id, role_type, name, role, status, engaged_party_id, details, base_type,"
-            " schema_location, created_at, updated_at)"
-            " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) RETURNING *",
+            " (id, role_type, name, role, status, engaged_party_id, specification_id, details,"
+            " base_type, schema_location, created_at, updated_at)"
+            " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) RETURNING *",
             (
                 uid or uuid4(),
                 role_type,
@@ -214,6 +237,7 @@ def create_party_role(body: JsonBody, request: Request, tx: Tx, clock: ClockDep)
                 data.role,
                 data.status,
                 data.engaged_party.id,
+                specification_id(conn, data.party_role_specification),
                 jsonb(merge_documents({}, documents)),
                 data.at_base_type,
                 data.at_schema_location,
@@ -248,8 +272,13 @@ def patch_party_role(
         if data.engaged_party is not None:
             _engaged_party(conn, data.engaged_party)
             changes["engaged_party_id"] = data.engaged_party.id
-        if documents:
-            changes["details"] = merge_documents(row["details"], documents)
+        details = row["details"]
+        if "party_role_specification" in data.model_fields_set:
+            changes["specification_id"] = specification_id(conn, data.party_role_specification)
+            # sent again: the reference stored as sent before #639 is replaced
+            details = {k: v for k, v in details.items() if k != SPECIFICATION}
+        if documents or details != row["details"]:
+            changes["details"] = merge_documents(details, documents)
         changes = {key: value for key, value in changes.items() if row[key] != value}
         if "details" in changes:
             changes["details"] = jsonb(changes["details"])

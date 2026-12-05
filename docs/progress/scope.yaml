@@ -321,6 +321,7 @@ items:
   - {id: db.party, area: db, stage: 1, table: party, title: "Parties: individuals and organizations (TMF632)"}
   - {id: db.customer, area: db, stage: 1, table: customer, title: "Customers (TMF629)"}
   - {id: db.party_role, area: db, stage: 5, table: party_role, title: "Party roles other than the customer (TMF669), records only"}
+  - {id: db.party_role_specification, area: db, stage: 5, table: party_role_specification, title: "Party role specifications (TMF669), records only"}
   - {id: db.billing_account, area: db, stage: 1, table: billing_account, title: "Billing accounts (TMF666)"}
   - {id: db.product_order, area: db, stage: 1, table: product_order, title: "Product orders (TMF622)"}
   - {id: db.product_order_item, area: db, stage: 1, table: product_order_item, title: "Product order items (TMF622)"}
@@ -398,6 +399,11 @@ items:
   - {id: api.tmf669.partyRole.create, area: api, stage: 5, method: POST, path: /tmf-api/partyRoleManagement/v5/partyRole, title: "Create a party role (Supplier, Producer, Consumer, BusinessPartner, PartyRole)"}
   - {id: api.tmf669.partyRole.patch, area: api, stage: 5, method: PATCH, path: "/tmf-api/partyRoleManagement/v5/partyRole/{role_id}", title: "Patch a party role"}
   - {id: api.tmf669.partyRole.delete, area: api, stage: 5, method: DELETE, path: "/tmf-api/partyRoleManagement/v5/partyRole/{role_id}", title: "Delete a party role"}
+  - {id: api.tmf669.partyRoleSpecification.list, area: api, stage: 5, method: GET, path: /tmf-api/partyRoleManagement/v5/partyRoleSpecification, title: "List party role specifications"}
+  - {id: api.tmf669.partyRoleSpecification.get, area: api, stage: 5, method: GET, path: "/tmf-api/partyRoleManagement/v5/partyRoleSpecification/{specification_id}", title: "Get a party role specification"}
+  - {id: api.tmf669.partyRoleSpecification.create, area: api, stage: 5, method: POST, path: /tmf-api/partyRoleManagement/v5/partyRoleSpecification, title: "Create a party role specification"}
+  - {id: api.tmf669.partyRoleSpecification.patch, area: api, stage: 5, method: PATCH, path: "/tmf-api/partyRoleManagement/v5/partyRoleSpecification/{specification_id}", title: "Patch a party role specification"}
+  - {id: api.tmf669.partyRoleSpecification.delete, area: api, stage: 5, method: DELETE, path: "/tmf-api/partyRoleManagement/v5/partyRoleSpecification/{specification_id}", title: "Delete a party role specification nothing refers to"}
 
   # ---------------- api: TMF629 customer ----------------
   - {id: api.tmf629.customer.list, area: api, stage: 2, method: GET, path: /tmf-api/customer/v5/customer, title: "List customers"}

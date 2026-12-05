@@ -46,6 +46,10 @@ from app.api.on_demand import DemandCreate
 from app.api.ordering import CancelIn, OrderIn, OrderPatch
 from app.api.party import IndividualCreate, IndividualPatch, OrganizationCreate, OrganizationPatch
 from app.api.party_role import PartyRoleCreate, PartyRolePatch
+from app.api.party_role_specification import (
+    PartyRoleSpecificationCreate,
+    PartyRoleSpecificationPatch,
+)
 from app.api.payment import PaymentCreate
 from app.api.payment_method import PaymentMethodCreate, PaymentMethodPatch
 from app.api.presentation import FormatCreate, FormatPatch, MediaCreate, MediaPatch
@@ -460,7 +464,8 @@ OPERATIONS: dict[str, Op] = {
     # --- TMF669 party role ---
     "list_party_roles": Op(
         "Party roles other than customer (supplier, partner, ...): records only, they gate"
-        " nothing. Filters name, status, role, @type, engagedParty.id.",
+        " nothing. Filters name, status, role, @type, engagedParty.id,"
+        " partyRoleSpecification.id.",
         query=LIST,
     ),
     "get_party_role": Op("One party role.", query=FIELDS),
@@ -469,15 +474,36 @@ OPERATIONS: dict[str, Op] = {
         " @type PartyRole (default), Supplier, Producer, Consumer or BusinessPartner"
         " (customers are create_customer); optional role, status (free text) and the other"
         " TMF669 attributes (contactMedium, characteristic, validFor, ...) checked against"
-        " the spec.",
+        " the spec; partyRoleSpecification must be an existing specification.",
         body=PartyRoleCreate,
     ),
     "patch_party_role": Op(
-        "Change a party role's attributes or engagedParty; an attribute sent replaces it"
+        "Change a party role's attributes, engagedParty or partyRoleSpecification; an"
+        " attribute sent replaces it"
         " whole, null removes it; @type cannot change.",
         body=PartyRolePatch,
     ),
     "delete_party_role": Op("Delete a party role (nothing refers to one)."),
+    "list_party_role_specifications": Op(
+        "Party role specifications (the types of party roles), newest first. Filters name,"
+        " lifecycleStatus, status, version.",
+        query=LIST,
+    ),
+    "get_party_role_specification": Op("One party role specification.", query=FIELDS),
+    "create_party_role_specification": Op(
+        "Record a party role specification: name; optional description, version,"
+        " lifecycleStatus and status (free text) and the other TMF669 attributes"
+        " (specCharacteristic, validFor, permissionSpecificationSet, ...) checked against the"
+        " spec.",
+        body=PartyRoleSpecificationCreate,
+    ),
+    "patch_party_role_specification": Op(
+        "Change a party role specification; an attribute sent replaces it whole, null removes it.",
+        body=PartyRoleSpecificationPatch,
+    ),
+    "delete_party_role_specification": Op(
+        "Delete a party role specification (409 while a party role refers to it)."
+    ),
     # --- TMF666 account ---
     "list_bill_formats": Op("Bill formats (JSON detailed or JSON summary).", query=LIST),
     "get_bill_format": Op("One bill format.", query=FIELDS),

@@ -31,7 +31,7 @@ bill PDF and serving the billing account extension schema are outside these coun
 | [TMF654 Prepay Balance Management](api/tmf654-prepay-balance.md) | 4.0.0 | 28 | 40 | 12 |
 | [TMF666 Account Management](api/tmf666-account.md) | 5.0.0 | 37 | 65 | 28 |
 | [TMF667 Document Management](api/tmf667-document.md) | 5.0.0 | 2 | 29 | 11 |
-| [TMF669 Party Role Management](api/tmf669-party-role.md) | 5.0.0 | 5 | 20 | 8 |
+| [TMF669 Party Role Management](api/tmf669-party-role.md) | 5.0.0 | 10 | 20 | 8 |
 | [TMF670 Payment Method Management](api/tmf670-payment-method.md) | 4.0.0 | 7 | 11 | 4 |
 | [TMF676 Payment Management](api/tmf676-payment.md) | 4.0.0 | 8 | 16 | 8 |
 | [TMF677 Usage Consumption](api/tmf677-usage-consumption.md) | 5.0.0 | 2 | 16 | 5 |
@@ -118,10 +118,10 @@ closed by [#595](https://github.com/altharmz/bss/issues/595) and
 
 ### Follow-up issues
 
-- TMF669 party roles: `partyRole` is served as records ([#638](https://github.com/altharmz/bss/issues/638));
-  partial until `partyRoleSpecification` ([#639](https://github.com/altharmz/bss/issues/639)), the hub
-  and events ([#640](https://github.com/altharmz/bss/issues/640)) land; the admin UI screen is
-  [#649](https://github.com/altharmz/bss/issues/649).
+- TMF669 party roles: `partyRole` ([#638](https://github.com/altharmz/bss/issues/638)) and
+  `partyRoleSpecification` ([#639](https://github.com/altharmz/bss/issues/639)) are served as records;
+  partial until the hub and events ([#640](https://github.com/altharmz/bss/issues/640)) land; the admin
+  UI screen for both is [#649](https://github.com/altharmz/bss/issues/649).
   TMF672 is not vendored now ([decision](decisions/tmf-api.md#tmf669-party-roles-and-tmf672-permissions-2026-12-05-604)).
 - TMF633 service catalog: [#642](https://github.com/altharmz/bss/issues/642) serves the built-in
   `mobileLine` specification read-only ([decision](decisions/tmf-api.md#tmf633-service-catalog-2026-12-05-605)).
