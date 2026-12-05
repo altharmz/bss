@@ -21,12 +21,14 @@ TMF669 party roles other than the customer (TMF629): records only, they gate not
 | `schema_location` | `text` | yes |  |  |
 | `created_at` | `timestamp with time zone` | no |  |  |
 | `updated_at` | `timestamp with time zone` | no |  |  |
+| `specification_id` | `uuid` | yes |  | The partyRoleSpecification, resolved on write. A referenced specification cannot be deleted; a reference stored before 0109 stays in details as sent. |
 
 ## Foreign keys
 
 | Columns | References | Name |
 |---|---|---|
 | `engaged_party_id` | [`party`](party.md) (id) | `party_role_engaged_party_id_fkey` |
+| `specification_id` | [`party_role_specification`](party_role_specification.md) (id) | `party_role_specification_id_fkey` |
 
 ## Constraints
 
@@ -43,3 +45,4 @@ TMF669 party roles other than the customer (TMF629): records only, they gate not
 | `party_role_created_idx` | `CREATE INDEX party_role_created_idx ON party_role USING btree (created_at, id)` | no |
 | `party_role_engaged_party_idx` | `CREATE INDEX party_role_engaged_party_idx ON party_role USING btree (engaged_party_id)` | no |
 | `party_role_pkey` | `CREATE UNIQUE INDEX party_role_pkey ON party_role USING btree (id)` | yes |
+| `party_role_specification_ref_idx` | `CREATE INDEX party_role_specification_ref_idx ON party_role USING btree (specification_id) WHERE (specification_id IS NOT NULL)` | no |

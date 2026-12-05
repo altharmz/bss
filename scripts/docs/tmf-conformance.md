@@ -94,10 +94,10 @@ closed by [#595](https://github.com/altharmz/bss/issues/595) and
 
 ### Follow-up issues
 
-- TMF669 party roles: `partyRole` is served as records ([#638](https://github.com/altharmz/bss/issues/638));
-  partial until `partyRoleSpecification` ([#639](https://github.com/altharmz/bss/issues/639)), the hub
-  and events ([#640](https://github.com/altharmz/bss/issues/640)) land; the admin UI screen is
-  [#649](https://github.com/altharmz/bss/issues/649).
+- TMF669 party roles: `partyRole` ([#638](https://github.com/altharmz/bss/issues/638)) and
+  `partyRoleSpecification` ([#639](https://github.com/altharmz/bss/issues/639)) are served as records;
+  partial until the hub and events ([#640](https://github.com/altharmz/bss/issues/640)) land; the admin
+  UI screen for both is [#649](https://github.com/altharmz/bss/issues/649).
   TMF672 is not vendored now ([decision](decisions/tmf-api.md#tmf669-party-roles-and-tmf672-permissions-2026-12-05-604)).
 - TMF633 service catalog: [#642](https://github.com/altharmz/bss/issues/642) serves the built-in
   `mobileLine` specification read-only ([decision](decisions/tmf-api.md#tmf633-service-catalog-2026-12-05-605)).

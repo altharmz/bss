@@ -108,7 +108,10 @@ for _base, (_spec, _resources) in APIS.items():
 # APIs whose responses are checked but that have no /hub (and so no generic hub tests)
 NO_HUB = {
     # the TMF669 hub and events are #640
-    "/tmf-api/partyRoleManagement/v5": ("TMF669", {"partyRole": "PartyRole"}),
+    "/tmf-api/partyRoleManagement/v5": (
+        "TMF669",
+        {"partyRole": "PartyRole", "partyRoleSpecification": "PartyRoleSpecification"},
+    ),
     "/tmf-api/document/v5": ("TMF667", {"document": "Document_RES"}),
     "/tmf-api/productUsageManagement/v5": ("TMF635", {"productUsage": "ProductUsage"}),
     "/tmf-api/usageConsumption/v5": (
