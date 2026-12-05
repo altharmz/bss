@@ -314,3 +314,43 @@ def test_party_status_is_a_state_with_its_own_event(api, db_conn):
     assert api.post(CUSTOMER, apidata.customer_body(org, name="Romashka")).status_code == 201
     with pytest.raises(Exception, match="party_status_of_its_type"):
         db_conn.execute("UPDATE party SET status = 'deceased' WHERE id = %s", (org["id"],))
+
+
+def test_customer_patch_takes_subclassed_documents(api, db_conn):
+    """TMF629 v5.0.1's Extensible_MVO declares no attributes, so every _MVO built on it
+    refused the @type its own discriminator selects by (#622): read as Extensible."""
+    from app.notify import recipients
+
+    cust = apidata.customer(api)
+    characteristic = [{"@type": "StringCharacteristic", "name": "segment", "value": "gold"}]
+    patched = api.patch(
+        cust["href"], {"contactMedium": CONTACT_MEDIA, "characteristic": characteristic}
+    )
+    assert patched.status_code == 200, patched.text
+    assert patched.json()["contactMedium"] == CONTACT_MEDIA
+    assert api.get(cust["href"]).json()["characteristic"] == characteristic
+    # a TMF681 message to the customer finds the customer-level address
+    contact = recipients.for_customer(db_conn, cust["id"])
+    assert contact is not None and contact.emails == ["jane@example.org"]
+    # the subclass still decides what is known, and the base refuses what it lacks
+    for medium, message in (
+        ({"@type": "EmailContactMedium", "phoneNumber": "1"}, "contactMedium.0.phoneNumber"),
+        ({"@type": "PigeonContactMedium", "emailAddress": "a@b"}, "contactMedium.0.emailAddress"),
+    ):
+        refused = api.patch(cust["href"], {"contactMedium": [medium]})
+        assert refused.status_code == 400, refused.text
+        assert f"{message}: unknown attribute" in refused.json()["message"]
+
+
+@pytest.mark.parametrize("api_name", sorted(specschema.SPEC_FILES))
+def test_every_type_discriminated_schema_knows_its_type(api_name):
+    """A schema whose subclass is chosen by @type must accept @type, in every vendored
+    spec and in create (_FVO) and patch (_MVO) alike (#622)."""
+    missing = [
+        name
+        for name, schema in specschema.schemas(api_name).items()
+        if schema.get("discriminator", {}).get("propertyName") == "@type"
+        and "oneOf" not in schema
+        and "@type" not in specschema.properties(api_name, name)
+    ]
+    assert missing == []
