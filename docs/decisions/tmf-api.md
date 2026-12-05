@@ -221,6 +221,13 @@ Slice 4 of "Following TMF", the plan approved by the human (2026-10-18, "go"). M
   examples use such names (TMF629's Customer_Create_example sends `relatedParty` as
   `RelatedPartyRefOrPartyRoleRef`), and the base still refuses what it does not
   declare. A `oneOf` has no base: its `@type` must be one it maps (422).
+- **TMF629's empty `Extensible_MVO`** (2026-12-05, #622). TMF629 v5.0.1 alone ships an
+  `Extensible_MVO` with no attributes, so its _MVO documents (`ContactMedium_MVO`,
+  `Characteristic_MVO`, `RelatedPartyOrPartyRole_MVO`, ...) refused the `@type` their
+  own discriminator selects by: a customer's contact media could not be patched. The
+  checker reads it as `Extensible`, as TMF629's _FVO and every other v5 spec's _MVO do
+  (`@type` known and required, as in a TMF632 PATCH). The vendored file is untouched; a
+  test locks that every `@type`-discriminated schema of every spec knows `@type`.
 - **The spec ships in the image** (`Dockerfile`: `COPY spec/*.yaml spec/*.json`,
   ~2.5 MB; `PyYAML` pinned in `requirements.txt`, it was already in `constraints.txt`).
   The human chose this over a generated extract under `app/`. Slices 5-10 reuse the

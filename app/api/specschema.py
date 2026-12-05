@@ -56,7 +56,20 @@ def schemas(api: str) -> dict[str, Schema]:
     text = path.read_text()
     if path.suffix == ".json":
         return json.loads(text)["definitions"]
-    return yaml.load(text, Loader=yaml.CSafeLoader)["components"]["schemas"]
+    found = yaml.load(text, Loader=yaml.CSafeLoader)["components"]["schemas"]
+    _read_empty_extensible_mvo_as_extensible(found)
+    return found
+
+
+def _read_empty_extensible_mvo_as_extensible(found: dict[str, Schema]) -> None:
+    """TMF629 v5.0.1 alone ships an `Extensible_MVO` that declares no attributes, so the
+    _MVO schemas built on it (ContactMedium_MVO, Characteristic_MVO, ...) would refuse
+    the `@type` their own discriminator selects by. Every other v5 spec builds its _MVO
+    schemas on `Extensible`, and so does TMF629's _FVO: read it as `Extensible` (#622,
+    docs/decisions/tmf-api.md, "Party and customer attributes")."""
+    mvo = found.get("Extensible_MVO")
+    if mvo is not None and "properties" not in mvo and "Extensible" in found:
+        found["Extensible_MVO"] = found["Extensible"]
 
 
 def _resolve(api: str, schema: Schema) -> Schema:
