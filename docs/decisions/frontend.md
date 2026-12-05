@@ -1137,6 +1137,15 @@ refused, and the card showed both as final panel errors.
   card read refused once loads with no alert and no problem; a read refused every time
   shows its 503 and the watcher reports it; four browsers opening the same card at once
   load with no problem. The e2e runs on 4 workers again.
+- **The e2e signs the admin in once per worker (2026-12-05, #655).** The app takes 20
+  sign-in attempts a minute per address (`limit_login`), and the ~30 sign-ins of a full
+  run all come from the one e2e container: a burst passed 20, the app answered 429, and
+  a late test (Users smoke, sidebar 1920) stayed on the sign-in page. The throttle is
+  unchanged. `signIn` (`e2e/auth.ts`) signs the admin in through the form once per worker
+  process; later tests in that worker add the session cookie to their own context and
+  reload, and fall back to the form if the session has ended. The `user` role always uses
+  the form (its test changes the password and signs out). `signIn` waits for the sign-in
+  answer and fails on anything but 200, so a refused sign-in shows its status.
 
 ## Sidebar by TMF domain and DB area (2026-11-20, issue #414)
 
