@@ -1338,9 +1338,11 @@ and `PartyRole*`/`PartyRoleSpecification*` events on the shared outbox.
 - `DELETE` is always a 204: nothing references a party role. The hub and events came with
   [#640](https://github.com/altharmz/bss/issues/640)
   ([events.md](events.md#tmf669-party-role-events-2026-12-05-issue-640)).
-- The MCP tools follow from the routes; the admin UI screen is
-  [#649](https://github.com/altharmz/bss/issues/649), and until it lands the five tools are
-  on `tests/ui-mcp-allowlist.txt`.
+- The MCP tools follow from the routes; the admin UI's Party roles screen (Customers > Party
+  roles, `/party-roles`) calls all five since
+  [#649](https://github.com/altharmz/bss/issues/649) ([ui.md](../ui.md)), so they left
+  `tests/ui-mcp-allowlist.txt`. A party engaged by a role is still offered Delete on Parties
+  (the Parties list does not load roles); the server's 409 shows in its dialog.
 
 **`partyRoleSpecification` served (#639).** Migration `0109` adds
 `party_role_specification` and `party_role.specification_id`
@@ -1365,8 +1367,8 @@ and `PartyRole*`/`PartyRoleSpecification*` events on the shared outbox.
   stored specification). Such a reference is returned as stored and does not hold a
   specification; sending the attribute again (a ref or null) replaces it with a resolved one.
 - No authorization gate beyond the session, like `partyRole`; events as `partyRole`'s (#640). The
-  MCP tools follow from the routes; the specifications' UI is part of #649 (the five tools
-  are on the allowlist until then).
+  MCP tools follow from the routes; the specifications are the Party roles screen's
+  Specifications section (#649), and the role dialog picks one (None sends null).
 
 ## TMF633 service catalog (2026-12-05, #605)
 

@@ -67,16 +67,6 @@ get_trouble_ticket_specification: the Cases UI has no template detail view
 create_trouble_ticket_specification: the admin UI has no template editor
 patch_trouble_ticket_specification: the admin UI has no template editor
 delete_trouble_ticket_specification: template management has no admin screen
-list_party_roles: the Party roles screen is issue 649
-get_party_role: the Party roles screen is issue 649
-create_party_role: the Party roles screen is issue 649
-patch_party_role: the Party roles screen is issue 649
-delete_party_role: the Party roles screen is issue 649
-list_party_role_specifications: the Party roles screen is issue 649
-get_party_role_specification: the Party roles screen is issue 649
-create_party_role_specification: the Party roles screen is issue 649
-patch_party_role_specification: the Party roles screen is issue 649
-delete_party_role_specification: the Party roles screen is issue 649
 get_hub_ticket: the internal eventSubscription list covers every hub
 create_usage_consumption_report: the usage tab displays the live allowance summary and does not create snapshots
 get_usage_consumption_report: the usage tab displays current usage rather than saved reports

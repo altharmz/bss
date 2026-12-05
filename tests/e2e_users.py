@@ -98,6 +98,29 @@ def overflow_rows(client, clock):
         {"@type": "Individual", "givenName": given, "familyName": family},
     )
     name = f"{given} {family} {tag}"
+    # a party role and its specification with long values for the Party roles screen (#649)
+    roles = "/tmf-api/partyRoleManagement/v5"
+    specification = post(
+        f"{roles}/partyRoleSpecification",
+        {
+            "name": f"{OVERFLOW_OFFERING} partner {tag}",
+            "version": "2026.12-extended",
+            "lifecycleStatus": "inStudyPendingApproval",
+            "status": "approvedWithConditions",
+            "description": f"{OVERFLOW_OFFERING} partner programme for regional resellers",
+        },
+    )
+    post(
+        f"{roles}/partyRole",
+        {
+            "@type": "BusinessPartner",
+            "name": f"{name} regional reseller",
+            "engagedParty": {"id": party["id"]},
+            "role": "regional reseller and handset distributor",
+            "status": "approvedWithConditions",
+            "partyRoleSpecification": {"id": specification["id"]},
+        },
+    )
     customer = post(CUSTOMER, apidata.customer_body(party, name=name, status="Active"))
     account = post(ACCOUNT, apidata.account_body(customer, name=f"{name} main", currency=currency))
     today = clock.now().date()

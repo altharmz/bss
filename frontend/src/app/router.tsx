@@ -34,6 +34,7 @@ export type Route =
   | { name: 'prepaidCommands' }
   | { name: 'financialAccounts' }
   | { name: 'parties' }
+  | { name: 'partyRoles' }
   | { name: 'customers' }
   | { name: 'settings'; tab: SettingsTab }
   | { name: 'payments' }
@@ -101,6 +102,7 @@ export function parseRoute(path: string): Route {
     return { name: 'financialAccounts' };
   }
   if (path === '/parties' || path === '/parties/') return { name: 'parties' };
+  if (path === '/party-roles' || path === '/party-roles/') return { name: 'partyRoles' };
   if (path === '/customers' || path === '/customers/') return { name: 'customers' };
   if (path === '/settings/logging' || path === '/settings/logging/') return { name: 'logging' };
   const settings = SETTINGS.exec(path);
@@ -162,6 +164,8 @@ export function hrefOf(route: Exclude<Route, { name: 'notFound' }>): string {
       return '/financial-accounts';
     case 'parties':
       return '/parties';
+    case 'partyRoles':
+      return '/party-roles';
     case 'customers':
       return '/customers';
     case 'settings':

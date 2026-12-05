@@ -41,6 +41,7 @@ const SCREENS = [
   '/billing-accounts',
   '/customers',
   '/parties',
+  '/party-roles',
   '/orders',
   '/products',
   '/numbers',

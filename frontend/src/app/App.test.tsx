@@ -100,6 +100,7 @@ describe('routes', () => {
     ['/billing-runs', { name: 'billingRuns' }],
     ['/financial-accounts', { name: 'financialAccounts' }],
     ['/parties', { name: 'parties' }],
+    ['/party-roles', { name: 'partyRoles' }],
     // TEST-CHANGE (#467): Billing settings and Prepaid lifecycle are Settings tabs; the old
     // paths no longer parse, currentPath replaces them (below)
     ['/settings', { name: 'settings', tab: 'billing' }],
@@ -261,6 +262,7 @@ describe('shell', () => {
     const links = within(nav).getAllByRole('link');
     expect(links.map((a) => a.getAttribute('href'))).toEqual([
       '/parties',
+      '/party-roles',
       '/financial-accounts',
       '/customers',
       '/billing-accounts',
@@ -283,6 +285,7 @@ describe('shell', () => {
       '/users',
       '/settings/logging',
     ]);
+    // TEST-CHANGE (#649): Party roles (TMF669) joins Customers after Parties.
     // TEST-CHANGE (#467): Wholesale and Settings (Billing settings, Prepaid lifecycle) moved
     // to System. TEST-CHANGE (#457): seven labelled sections in TMF / ODA domain order (#414), Customers
     // down the account hierarchy and Catalog alone, each item under its label
@@ -292,6 +295,7 @@ describe('shell', () => {
     expect(labels).toEqual([
       '# Customers',
       '/parties',
+      '/party-roles',
       '/financial-accounts',
       '/customers',
       '/billing-accounts',

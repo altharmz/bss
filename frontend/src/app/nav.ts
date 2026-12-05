@@ -37,6 +37,12 @@ export const NAV: NavSection[] = [
         tmf: 'TMF632 individual/organization',
       },
       {
+        label: 'Party roles',
+        href: '/party-roles',
+        routes: ['partyRoles'],
+        tmf: 'TMF669 partyRole',
+      },
+      {
         label: 'Financial accounts',
         href: '/financial-accounts',
         routes: ['financialAccounts'],

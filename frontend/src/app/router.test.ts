@@ -26,6 +26,7 @@ const LINKS: [Linkable, string][] = [
   [{ name: 'prepaidCommands' }, '/prepaid-commands'],
   [{ name: 'financialAccounts' }, '/financial-accounts'],
   [{ name: 'parties' }, '/parties'],
+  [{ name: 'partyRoles' }, '/party-roles'],
   [{ name: 'customers' }, '/customers'],
   ...(Object.keys(SETTINGS_TABS) as SettingsTab[]).map((tab): [Linkable, string] => [
     { name: 'settings', tab },
@@ -68,6 +69,7 @@ describe('hrefOf', () => {
       prepaidCommands: true,
       financialAccounts: true,
       parties: true,
+      partyRoles: true,
       customers: true,
       settings: true,
       payments: true,
