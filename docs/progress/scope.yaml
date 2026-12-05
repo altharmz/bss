@@ -133,6 +133,8 @@ items:
   - {id: db.subscriber_number, area: db, stage: 5, table: subscriber_number, title: "Subscriber-number inventory (TMF639)"}
   - {id: api.tmf638.service.list, area: api, stage: 5, method: GET, path: "/tmf-api/serviceInventory/v5/service", title: "TMF638 GET /service"}
   - {id: api.tmf638.service.get, area: api, stage: 5, method: GET, path: "/tmf-api/serviceInventory/v5/service/{service_id}", title: "TMF638 GET /service/{id}"}
+  - {id: api.tmf633.serviceSpecification.list, area: api, stage: 5, method: GET, path: "/tmf-api/serviceCatalogManagement/v4/serviceSpecification", title: "TMF633 GET /serviceSpecification (the built-in mobileLine, read-only)"}
+  - {id: api.tmf633.serviceSpecification.get, area: api, stage: 5, method: GET, path: "/tmf-api/serviceCatalogManagement/v4/serviceSpecification/{specification_id}", title: "TMF633 GET /serviceSpecification/{id}"}
   - {id: api.tmf638.hub.create, area: api, stage: 5, method: POST, path: "/tmf-api/serviceInventory/v5/hub", title: "TMF638 POST /hub"}
   - {id: api.tmf638.hub.delete, area: api, stage: 5, method: DELETE, path: "/tmf-api/serviceInventory/v5/hub/{hub_id}", title: "TMF638 DELETE /hub/{id}"}
   - {id: db.number_assignment, area: db, stage: 5, table: number_assignment, title: "Effective-dated number assignment history"}

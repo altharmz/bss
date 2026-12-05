@@ -189,6 +189,16 @@ OPERATIONS: dict[str, Op] = {
         query=LIST,
     ),
     "get_service": Op("One mobile-line service with its confirmed network state.", query=FIELDS),
+    "list_service_specifications": Op(
+        "TMF633 service specifications: the one built-in mobileLine specification (read-only),"
+        " which declares every characteristic a TMF638 service returns. Filters id, name,"
+        " lifecycleStatus.",
+        query=LIST,
+    ),
+    "get_service_specification": Op(
+        "One service specification (mobileLine): its specCharacteristic and resource refs.",
+        query=FIELDS,
+    ),
     "list_resources": Op(
         "Subscriber numbers and SIMs (IMSI); filter by value, administrativeState, usageState,"
         " allocationStatus, or for SIMs simState, simType and batchNumber.",

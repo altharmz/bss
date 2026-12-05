@@ -621,6 +621,7 @@ def get_arguments(world: dict[str, Any]) -> dict[str, dict[str, Any]]:
     by_id = {
         "get_resource": {"resource_id": world["number"]["id"]},
         "get_service": {"service_id": world["product"]["id"]},
+        "get_service_specification": {"specification_id": "mobileLine"},
         "list_services": {"filters": {"id": world["product"]["id"], "state": "designed"}},
         "get_bucket": {"bucket_id": str(world["bucket"]["id"])},
         "get_topup_balance": {"topup_id": world["topup"]["id"]},

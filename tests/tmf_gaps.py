@@ -68,12 +68,19 @@ SPECS = (
     "TMF683",
     "TMF621",
     "TMF679",
+    "TMF633",
 )
 # Resources (first path segment) whose operations are not implemented yet: each is one
 # "endpoint absent" line, and the attribute probes skip it. Remove a resource here when
 # its routes land, which enables those probes.
-PENDING: dict[str, frozenset[str]] = {}
-READ_ONLY = {"TMF638": frozenset({"service"})}
+PENDING: dict[str, frozenset[str]] = {
+    # one built-in specification needs no publication structure, jobs or hub
+    # (docs/decisions/tmf-api.md, "TMF633 service catalog")
+    "TMF633": frozenset(
+        {"serviceCatalog", "serviceCategory", "serviceCandidate", "importJob", "exportJob", "hub"}
+    ),
+}
+READ_ONLY = {"TMF638": frozenset({"service"}), "TMF633": frozenset({"serviceSpecification"})}
 NESTED = "nested"
 PARTS = (*SPECS, NESTED)
 # probe_nested_reads' lines: one level into a response attribute

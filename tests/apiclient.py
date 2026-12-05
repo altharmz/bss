@@ -121,6 +121,10 @@ NO_HUB = {
         "TMF681",
         {"communicationMessage": "CommunicationMessage"},
     ),
+    "/tmf-api/serviceCatalogManagement/v4": (
+        "TMF633",
+        {"serviceSpecification": "ServiceSpecification"},
+    ),
 }
 # Our internal API (spec/internal/bss-internal.oas.yaml): spec path -> response schema
 # (of the items, for a list).
