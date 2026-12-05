@@ -67,6 +67,56 @@ TMF633 POST /serviceCandidate endpoint absent
 TMF633 POST /serviceCatalog endpoint absent
 TMF633 POST /serviceCategory endpoint absent
 TMF633 POST /serviceSpecification read-only endpoint (405)
+# TMF634 serves two built-in specifications, msisdn and imsi, defined in code: writes are 405;
+# the catalog, category, candidate, import/export jobs and the hub are not served (two
+# specifications need no publication structure and change only with a deploy); category,
+# relationships, features, attachments, parties, intent, external identifiers, validity, target
+# schema and lastUpdate have no source; the declared characteristics take any string.
+TMF634 DELETE /exportJob/{id} endpoint absent
+TMF634 DELETE /hub/{id} endpoint absent
+TMF634 DELETE /importJob/{id} endpoint absent
+TMF634 DELETE /resourceCandidate/{id} endpoint absent
+TMF634 DELETE /resourceCatalog/{id} endpoint absent
+TMF634 DELETE /resourceCategory/{id} endpoint absent
+TMF634 DELETE /resourceSpecification/{id} read-only endpoint (405)
+TMF634 GET /exportJob endpoint absent
+TMF634 GET /exportJob/{id} endpoint absent
+TMF634 GET /importJob endpoint absent
+TMF634 GET /importJob/{id} endpoint absent
+TMF634 GET /resourceCandidate endpoint absent
+TMF634 GET /resourceCandidate/{id} endpoint absent
+TMF634 GET /resourceCatalog endpoint absent
+TMF634 GET /resourceCatalog/{id} endpoint absent
+TMF634 GET /resourceCategory endpoint absent
+TMF634 GET /resourceCategory/{id} endpoint absent
+TMF634 GET /resourceSpecification/{id} missing attachment
+TMF634 GET /resourceSpecification/{id} missing category
+TMF634 GET /resourceSpecification/{id} missing externalIdentifier
+TMF634 GET /resourceSpecification/{id} missing featureSpecification
+TMF634 GET /resourceSpecification/{id} missing intentSpecification
+TMF634 GET /resourceSpecification/{id} missing lastUpdate
+TMF634 GET /resourceSpecification/{id} missing relatedParty
+TMF634 GET /resourceSpecification/{id} missing resourceSpecCharacteristic.charSpecRelationship
+TMF634 GET /resourceSpecification/{id} missing resourceSpecCharacteristic.characteristicValueSpecification
+TMF634 GET /resourceSpecification/{id} missing resourceSpecCharacteristic.extensible
+TMF634 GET /resourceSpecification/{id} missing resourceSpecCharacteristic.id
+TMF634 GET /resourceSpecification/{id} missing resourceSpecCharacteristic.isUnique
+TMF634 GET /resourceSpecification/{id} missing resourceSpecCharacteristic.regex
+TMF634 GET /resourceSpecification/{id} missing resourceSpecCharacteristic.validFor
+TMF634 GET /resourceSpecification/{id} missing resourceSpecRelationship
+TMF634 GET /resourceSpecification/{id} missing targetResourceSchema
+TMF634 GET /resourceSpecification/{id} missing validFor
+TMF634 PATCH /resourceCandidate/{id} endpoint absent
+TMF634 PATCH /resourceCatalog/{id} endpoint absent
+TMF634 PATCH /resourceCategory/{id} endpoint absent
+TMF634 PATCH /resourceSpecification/{id} read-only endpoint (405)
+TMF634 POST /exportJob endpoint absent
+TMF634 POST /hub endpoint absent
+TMF634 POST /importJob endpoint absent
+TMF634 POST /resourceCandidate endpoint absent
+TMF634 POST /resourceCatalog endpoint absent
+TMF634 POST /resourceCategory endpoint absent
+TMF634 POST /resourceSpecification read-only endpoint (405)
 # TMF638 derives mobile-line services from confirmed network commands and product orders.
 # Writes are refused; events follow confirmed network commands (/hub). Unavailable lifecycle metadata,
 # and associations have no source in the derived view; serviceSpecification is TMF633's mobileLine.

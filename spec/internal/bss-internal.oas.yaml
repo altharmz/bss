@@ -1137,22 +1137,6 @@ paths:
         '409': {$ref: '#/components/responses/Error'}
         '422': {$ref: '#/components/responses/Error'}
         '503': {$ref: '#/components/responses/Error'}
-  /resourceSpecification/{id}:
-    get:
-      summary: Resolve the built-in specification referenced by a TMF639 resource.
-      parameters:
-        - name: id
-          in: path
-          required: true
-          schema: {type: string}
-      responses:
-        '200':
-          description: The MSISDN or IMSI specification
-          content:
-            application/json:
-              schema: {$ref: '#/components/schemas/BuiltinResourceSpecification'}
-        '400': {$ref: '#/components/responses/Error'}
-        '404': {$ref: '#/components/responses/Error'}
   /number/pool:
     post:
       summary: Request numbers of an area code from the carrier (issue 189).
@@ -2795,16 +2779,6 @@ components:
             reserved: {type: integer, minimum: 0}
             active: {type: integer, minimum: 0}
             retired: {type: integer, minimum: 0}
-    BuiltinResourceSpecification:
-      type: object
-      additionalProperties: false
-      required: ['@type', id, href, name, version]
-      properties:
-        '@type': {type: string, enum: [ResourceSpecification]}
-        id: {type: string, enum: [msisdn, imsi]}
-        href: {type: string}
-        name: {type: string}
-        version: {type: string}
     NumberPool:
       type: object
       additionalProperties: false

@@ -138,6 +138,8 @@ items:
   - {id: api.tmf638.hub.create, area: api, stage: 5, method: POST, path: "/tmf-api/serviceInventory/v5/hub", title: "TMF638 POST /hub"}
   - {id: api.tmf638.hub.delete, area: api, stage: 5, method: DELETE, path: "/tmf-api/serviceInventory/v5/hub/{hub_id}", title: "TMF638 DELETE /hub/{id}"}
   - {id: db.number_assignment, area: db, stage: 5, table: number_assignment, title: "Effective-dated number assignment history"}
+  - {id: api.tmf634.resourceSpecification.list, area: api, stage: 5, method: GET, path: "/tmf-api/resourceCatalog/v5/resourceSpecification", title: "TMF634 GET /resourceSpecification (the built-in msisdn and imsi, read-only)"}
+  - {id: api.tmf634.resourceSpecification.get, area: api, stage: 5, method: GET, path: "/tmf-api/resourceCatalog/v5/resourceSpecification/{specification_id}", title: "TMF634 GET /resourceSpecification/{id}"}
   - {id: api.tmf639.hub.create, area: api, stage: 5, method: POST, path: "/tmf-api/resourceInventory/v5/hub", title: "TMF639 POST /hub"}
   - {id: api.tmf639.hub.get, area: api, stage: 5, method: GET, path: "/tmf-api/resourceInventory/v5/hub/{hub_id}", title: "TMF639 GET /hub/{id}"}
   - {id: api.tmf639.hub.delete, area: api, stage: 5, method: DELETE, path: "/tmf-api/resourceInventory/v5/hub/{hub_id}", title: "TMF639 DELETE /hub/{id}"}
@@ -991,7 +993,6 @@ excluded:
   - {id: api.internal.logging.put, area: api, method: PUT, path: /internal/v1/logging, reason: "changing the log level or starting DEBUG is an administrator settings action, not a model tool"}
   - {id: api.internal.service.logLevel, area: api, method: GET, path: /internal/v1/service/log-level, reason: "the connector's own poll of the runtime log level (service credential only), never a tool"}
   - {id: api.internal.number.pool, area: api, method: POST, path: /internal/v1/number/pool, reason: "requesting numbers from the carrier is an operator UI action (189b), not a model tool"}
-  - {id: api.internal.resourceSpecification.get, area: api, method: GET, path: "/internal/v1/resourceSpecification/{specification_id}", reason: "resolves the href in TMF639 resource specification references"}
   - {id: api.internal.port.list, area: api, method: GET, path: /internal/v1/port, reason: "port requests are an operator UI view (189b); the MCP connector does not handle porting"}
   - {id: api.internal.port.get, area: api, method: GET, path: "/internal/v1/port/{port_id}", reason: "port requests are an operator UI view (189b)"}
   - {id: api.internal.port.in, area: api, method: POST, path: /internal/v1/port/in, reason: "a port-in carries the losing carrier's PIN and account data: an operator UI action, not a model tool"}

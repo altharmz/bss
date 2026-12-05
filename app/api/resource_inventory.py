@@ -36,20 +36,82 @@ from app.repository._sql import delete_by_id, jsonb
 API = "TMF639"
 BASE = "/tmf-api/resourceInventory/v5"
 router = APIRouter(prefix=BASE)
-SPECIFICATION_BASE = "/internal/v1/resourceSpecification"
+# The built-in resource specifications, served read-only by TMF634 (app/api/resource_catalog.py;
+# docs/decisions/tmf-api.md, "TMF634 resource catalog"). Defined here, next to the view that
+# applies them, so a new server-set characteristic cannot go undeclared.
+SPECIFICATION_BASE = "/tmf-api/resourceCatalog/v5/resourceSpecification"
+# where the reference pointed before TMF634; an echoed old reference is still accepted
+LEGACY_SPECIFICATION_BASE = "/internal/v1/resourceSpecification"
 SPECIFICATION_NAMES = {"msisdn": "MSISDN", "imsi": "IMSI"}
+SPECIFICATION_VERSION = "1.0"
+SPECIFICATION_DESCRIPTIONS = {
+    "msisdn": "A subscriber number (E.164 digits without formatting) that a line is reached at.",
+    "imsi": (
+        "A SIM's IMSI (14 or 15 digits); a typed SIM is a physical card (a PhysicalResource"
+        " whose serialNumber is the ICCID) or an eSIM profile."
+    ),
+}
 ICCID = re.compile(r"^89[0-9]{16,18}$")
+# every characteristic the server sets on a resource of the kind, with its description
+# (all StringCharacteristic): the iccid column and a typed SIM's stock columns
+SERVER_CHARACTERISTICS: dict[str, dict[str, str]] = {
+    "msisdn": {},
+    "imsi": {
+        "iccid": "The SIM card's ICCID (18 to 20 digits starting with 89).",
+        "simType": "physical or esim.",
+        "simState": "The SIM's stock state: in_stock, reserved, active or retired.",
+        "smdpAddress": "An eSIM profile's SM-DP+ address, while it is reserved or active.",
+        "matchingId": "An eSIM profile's matching ID, while it is reserved or active.",
+        "activationCode": "An eSIM profile's LPA activation code, while it is reserved or active.",
+    },
+}
 
 
 def specification(kind):
+    """The TMF639 `resourceSpecification` reference of a resource of the kind."""
     return {
         "id": kind,
         "href": f"{SPECIFICATION_BASE}/{kind}",
         "name": SPECIFICATION_NAMES[kind],
-        "version": "1.0",
+        "version": SPECIFICATION_VERSION,
         "@type": "ResourceSpecificationRef",
         "@referredType": "ResourceSpecification",
     }
+
+
+def specification_body(kind):
+    """The TMF634 ResourceSpecification of the kind."""
+    return {
+        "id": kind,
+        "href": f"{SPECIFICATION_BASE}/{kind}",
+        "@type": "ResourceSpecification",
+        "name": SPECIFICATION_NAMES[kind],
+        "description": SPECIFICATION_DESCRIPTIONS[kind],
+        "version": SPECIFICATION_VERSION,
+        "lifecycleStatus": "Active",
+        "isBundle": False,
+        "resourceSpecCharacteristic": [
+            {
+                "name": name,
+                "description": description,
+                "valueType": "string",
+                "configurable": False,
+                "minCardinality": 0,
+                "maxCardinality": 1,
+                "@type": "CharacteristicSpecification",
+            }
+            for name, description in SERVER_CHARACTERISTICS[kind].items()
+        ],
+    }
+
+
+def current_specification_ref(sent):
+    """An echoed reference carrying the pre-TMF634 internal href names the same
+    specification: compared as if it carried the current one."""
+    if isinstance(sent, dict) and sent.get("id") in SPECIFICATION_NAMES:
+        if sent.get("href") == f"{LEGACY_SPECIFICATION_BASE}/{sent['id']}":
+            return sent | {"href": f"{SPECIFICATION_BASE}/{sent['id']}"}
+    return sent
 
 
 # Descriptive documents carry no provisioning or assignment behaviour.
@@ -250,6 +312,8 @@ def metadata(data, previous=None):
 def server_values(body, *, patch=False):
     names = ("id", "href", *SIM_SET) if patch else ("href",)
     values = take_server_set(body, (*names, *SERVER_SET))
+    if "resourceSpecification" in values:
+        values["resourceSpecification"] = current_specification_ref(values["resourceSpecification"])
     # Check nested structure even though these fields are compared rather than stored.
     return specschema.check(API, "PhysicalResource" if patch else "LogicalResource_FVO", values)
 

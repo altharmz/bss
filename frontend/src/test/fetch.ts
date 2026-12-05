@@ -97,6 +97,25 @@ function networkDefault(key: string): Handler | undefined {
   return undefined;
 }
 
+// The number detail shows its TMF634 resource specification (#644); a test that is not
+// about it gets the built-in one without characteristics.
+function resourceSpecificationDefault(key: string): Handler | undefined {
+  const kind = /^GET \/tmf-api\/resourceCatalog\/v5\/resourceSpecification\/(msisdn|imsi)$/.exec(
+    key,
+  );
+  if (kind)
+    return () =>
+      json({
+        id: kind[1],
+        '@type': 'ResourceSpecification',
+        name: kind[1] === 'imsi' ? 'IMSI' : 'MSISDN',
+        version: '1.0',
+        lifecycleStatus: 'Active',
+        resourceSpecCharacteristic: [],
+      });
+  return undefined;
+}
+
 // The postpaid subscriber card's dunning panel and the bill dialog's delivery line (#386)
 // load with the card and the dialog; a test that is not about them gets "not in dunning" and
 // "not emailed".
@@ -151,6 +170,7 @@ export function stubFetch(routes: Record<string, Handler>) {
       (prefix ? routes[prefix] : undefined) ??
       paymentPanelDefault(key) ??
       networkDefault(key) ??
+      resourceSpecificationDefault(key) ??
       dunningDefault(key);
     if (!handler) {
       unexpected.push(key);

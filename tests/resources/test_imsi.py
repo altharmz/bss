@@ -104,7 +104,7 @@ def test_imsi_resource_crud_filter_and_iccid(api):
     sim = made(api, iccid=ICCID)
     assert sim["resourceSpecification"] == {
         "id": "imsi",
-        "href": "/internal/v1/resourceSpecification/imsi",
+        "href": "/tmf-api/resourceCatalog/v5/resourceSpecification/imsi",
         "name": "IMSI",
         "version": "1.0",
         "@type": "ResourceSpecificationRef",

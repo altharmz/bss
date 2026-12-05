@@ -24,6 +24,7 @@ bill PDF and serving the billing account extension schema are outside these coun
 | [TMF629 Customer Management](api/tmf629-customer.md) | 5.0.1 | 8 | 12 | 4 |
 | [TMF632 Party Management](api/tmf632-party.md) | 5.0.0 | 12 | 20 | 8 |
 | [TMF633 Service Catalog Management](api/tmf633-service-catalog.md) | 4.0.0 | 2 | 43 | 13 |
+| [TMF634 Resource Catalog Management](api/tmf634-resource-catalog.md) | 5.0.0 | 2 | 52 | 22 |
 | [TMF635 Product Usage Management](api/tmf635-product-usage.md) | 5.0.0 | 3 | 15 | 3 |
 | [TMF637 Product Inventory](api/tmf637-product-inventory.md) | 5.0.0 | 7 | 12 | 5 |
 | [TMF638 Service Inventory](api/tmf638-service-inventory.md) | 5.0.0 | 4 | 12 | 5 |
@@ -61,7 +62,9 @@ main boundaries.
 - TMF638 is a [read-only view of provisioned services](decisions/network.md).
   TMF633 serves its one built-in `mobileLine` specification read-only
   ([service catalog decision](decisions/tmf-api.md#tmf633-service-catalog-2026-12-05-605)).
-  TMF639 covers [subscriber-number and SIM inventory](decisions/numbers.md).
+  TMF639 covers [subscriber-number and SIM inventory](decisions/numbers.md); TMF634 serves
+  its built-in `msisdn` and `imsi` specifications read-only
+  ([resource catalog decision](decisions/tmf-api.md#tmf634-resource-catalog-2026-12-05-606)).
   Pool and porting workflows use internal interfaces. TMF654 follows the
   [prepaid balance rules](decisions/prepaid.md).
 - TMF635 and TMF677 follow the [usage decisions](decisions/usage.md), including
@@ -100,7 +103,7 @@ API. **Unverified** means the directory does not publish the component's require
 | [TMFC003 Product Order Delivery Orchestration And Management](https://www.tmforum.org/oda/directory/components-map/party-management/TMFC003) 2.0.0 | `app/ordering/`, `app/worker/`, `app/network/` | None listed | TMF620, TMF622 and TMF637 served. TMF641 missing |
 | [TMFC005 Product Inventory](https://www.tmforum.org/oda/directory/components-map/x/TMFC005) 1.0.4 | `app/api/inventory.py`, `app/ordering/` | TMF637 served | TMF620 served |
 | [TMFC008 Service Inventory](https://www.tmforum.org/oda/directory/components-map/production/TMFC008) 1.3.0 | `app/api/service_inventory.py`, `app/api/service_catalog.py` | TMF638 partial | TMF633 partial |
-| [TMFC012 Resource Inventory](https://www.tmforum.org/oda/directory/components-map/x/TMFC012) 2.3.0 | `app/api/resource_inventory.py`, `app/worker/ports.py` | TMF639 served | TMF634 missing |
+| [TMFC012 Resource Inventory](https://www.tmforum.org/oda/directory/components-map/x/TMFC012) 2.3.0 | `app/api/resource_inventory.py`, `app/api/resource_catalog.py`, `app/worker/ports.py` | TMF639 served | TMF634 partial |
 | [TMFC013 Service Balance Management](https://www.tmforum.org/oda/directory/components-map/production/TMFC013) | `app/api/balance.py` and balance-action routers. Related BSS API is TMF654 | Unverified | Unverified |
 | [TMFC022 Party Privacy Management](https://www.tmforum.org/oda/directory/components-map/x/TMFC022) 1.1.0 | `app/api/privacy.py` | TMF644 partial | TMF632 served, TMF669 served |
 | [TMFC023 Party Interaction Management](https://www.tmforum.org/oda/directory/components-map/x/TMFC023) 1.1.2 | `app/api/interaction.py` | TMF683 partial | None listed |
@@ -126,8 +129,6 @@ closed by [#595](https://github.com/altharmz/bss/issues/595) and
   their hub and events came with [#640](https://github.com/altharmz/bss/issues/640); the admin
   UI screen for both is [#649](https://github.com/altharmz/bss/issues/649).
   TMF672 is not vendored now ([decision](decisions/tmf-api.md#tmf669-party-roles-and-tmf672-permissions-2026-12-05-604)).
-- TMF634 resource catalog: [#644](https://github.com/altharmz/bss/issues/644) serves the built-in
-  `msisdn` and `imsi` specifications read-only ([decision](decisions/tmf-api.md#tmf634-resource-catalog-2026-12-05-606)).
 - TMF641 service ordering boundary [#607](https://github.com/altharmz/bss/issues/607).
   Vendoring and network command item validation are already tracked in
   [#592](https://github.com/altharmz/bss/issues/592).

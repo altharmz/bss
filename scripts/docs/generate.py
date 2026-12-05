@@ -134,6 +134,13 @@ APIS = (
         "v4",
     ),
     Api(
+        "tmf634-resource-catalog",
+        "TMF634 Resource Catalog Management",
+        "/tmf-api/resourceCatalog/v5",
+        "TMF634",
+        "v5",
+    ),
+    Api(
         "tmf639-resource-inventory",
         "TMF639 Resource Inventory",
         "/tmf-api/resourceInventory/v5",
@@ -223,6 +230,7 @@ HANDLERS = {
     "/tmf-api/serviceInventory/v5": "app/api/service_inventory.py",
     "/tmf-api/serviceCatalogManagement/v4": "app/api/service_catalog.py",
     "/tmf-api/resourceInventory/v5": "app/api/resource_inventory.py",
+    "/tmf-api/resourceCatalog/v5": "app/api/resource_catalog.py",
     "/tmf-api/productCatalogManagement/v5/category": "app/api/classification.py",
     "/tmf-api/productCatalogManagement/v5/productCatalog": "app/api/classification.py",
     "/tmf-api/payment/v4/refund": "app/api/refunds.py",

@@ -26,7 +26,7 @@ from app.api.inventory import order_href, product_href
 from app.api.listing import page_response, parse_page, split_page
 from app.api.resource_inventory import API as RESOURCE_API
 from app.api.resource_inventory import BASE as RESOURCE_BASE
-from app.api.resource_inventory import SPECIFICATION_NAMES, resource_body, specification
+from app.api.resource_inventory import resource_body
 from app.api.tmfjson import TmfJSONResponse
 from app.config import settings
 from app.events import emit
@@ -46,16 +46,6 @@ MAX_POOL = 100
 Text = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)]
 Zip = Annotated[str, StringConstraints(pattern=r"^[0-9]{5}(-[0-9]{4})?$")]
 Pin = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=40)]
-
-
-@router.get("/resourceSpecification/{specification_id}")
-def get_resource_specification(specification_id: str, request: Request) -> TmfJSONResponse:
-    no_query(request)
-    if specification_id not in SPECIFICATION_NAMES:
-        raise not_found("resource specification", specification_id)
-    body = specification(specification_id)
-    body["@type"] = body.pop("@referredType")
-    return TmfJSONResponse(body)
 
 
 class PortIn(TmfModel):

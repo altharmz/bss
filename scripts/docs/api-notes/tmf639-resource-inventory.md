@@ -1,8 +1,11 @@
 ## Behaviour and deviations
 
 - Subscriber numbers and plain IMSIs are `LogicalResource` instances. The built-in
-  specification references (`msisdn`, `imsi`) include a name, version and href, served
-  by `GET /internal/v1/resourceSpecification/{id}`. Supplied values are unique per
+  specification references (`msisdn`, `imsi`) include a name, version and href to the
+  TMF634 `/tmf-api/resourceCatalog/v5/resourceSpecification/{id}`, which declares the
+  characteristics the server sets. A write that echoes a reference with the old
+  `/internal/v1/resourceSpecification/{id}` href is accepted as the same specification;
+  the answer carries the TMF634 href. Supplied values are unique per
   specification. An MSISDN has 8..15 ASCII digits with a nonzero first digit. An IMSI
   has 14 or 15 ASCII digits.
 - POST creates only `LogicalResource`. `@type: Resource` (the base type the `Resource_FVO`

@@ -125,6 +125,10 @@ NO_HUB = {
         "TMF633",
         {"serviceSpecification": "ServiceSpecification"},
     ),
+    "/tmf-api/resourceCatalog/v5": (
+        "TMF634",
+        {"resourceSpecification": "ResourceSpecification"},
+    ),
 }
 # Our internal API (spec/internal/bss-internal.oas.yaml): spec path -> response schema
 # (of the items, for a list).
@@ -169,7 +173,6 @@ INTERNAL: dict[str, str] = {
     "/sim/batch": "SimBatch",
     "/sim/esim-generate": "SimBatch",
     "/number/pool": "NumberPool",
-    "/resourceSpecification/{id}": "BuiltinResourceSpecification",
     "/usage/summary": "UsageSummary",
     "/report/kpi": "KpiReport",
     "/security/pin/{id}": "AccountPin",

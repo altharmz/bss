@@ -51,6 +51,7 @@ Additional contracts for mobile services, subscriber numbers and prepaid.
 | `TMF638-Service_Inventory_Management-v5.0.0.oas.yaml` | Service Inventory | 5.0.0 | [TMF638_ServiceInventory](https://github.com/tmforum-apis/TMF638_ServiceInventory/blob/50fc82942e423c81896362d1ab9847f7c918cf7f/TMF638-Service_Inventory_Management-v5.0.0.oas.yaml) | `50fc82942e423c81896362d1ab9847f7c918cf7f` |
 | `TMF639-Resource_Inventory_Management-v5.0.0.oas.yaml` | Resource Inventory | 5.0.0 | [TMF639_ResourceInventory](https://github.com/tmforum-apis/TMF639_ResourceInventory/blob/2693a854940de3c6e15b1aade24f981d94b75d3a/TMF639-Resource_Inventory_Management-v5.0.0.oas.yaml) | `2693a854940de3c6e15b1aade24f981d94b75d3a` |
 | `TMF633-ServiceCatalog-v4.0.0.swagger.json` | Service Catalog | 4.0.0 | [TMF633_ServiceCatalog](https://github.com/tmforum-apis/TMF633_ServiceCatalog/blob/59fd9d082059df75652ca4be408d6a702487a571/TMF633-ServiceCatalog-v4.0.0.swagger.json) | `59fd9d082059df75652ca4be408d6a702487a571` |
+| `TMF634-Resource_Catalog_Management-v5.0.0.oas.yaml` | Resource Catalog | 5.0.0 | [TMF634_ResourceCatalog](https://github.com/tmforum-apis/TMF634_ResourceCatalog/blob/9711751fe23dcb2c6e91bb427f9c6b1e3eb1ddeb/TMF634-Resource_Catalog_Management-v5.0.0.oas.yaml) | `9711751fe23dcb2c6e91bb427f9c6b1e3eb1ddeb` |
 | `TMF654-PrepayBalance-v4.0.0.swagger.json` | Prepay Balance | 4.0.0 | [TMF654_PrepayBalanceManagement](https://github.com/tmforum-apis/TMF654_PrepayBalanceManagement/blob/562e655d14d796b8380b4e244a5b601f69d60b64/TMF654-PrepayBalance-v4.0.0.swagger.json) | `562e655d14d796b8380b4e244a5b601f69d60b64` |
 
 ## Test oracles (no API served)
@@ -97,6 +98,7 @@ run `make spec-verify-upstream`.
 | `TMF641-ServiceOrdering-v4.2.0.swagger.json` | `d76fc108d68a3b195a8a1459e5134ba35c9d601a` |
 | `TMF669-Party_Role_Management-v5.0.0.oas.yaml` | `d059ca0d0c8fac645b9a0585d947d67db6d60b0b` |
 | `TMF633-ServiceCatalog-v4.0.0.swagger.json` | `2c13072b205a9a1aa00bcbaf88a5fd1924528f69` |
+| `TMF634-Resource_Catalog_Management-v5.0.0.oas.yaml` | `83e9da84936803aa4d637fc0d40b720d81bd49e7` |
 
 ## Known upstream typos
 

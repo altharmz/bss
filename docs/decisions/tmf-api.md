@@ -1384,7 +1384,7 @@ release, the repository has no v5):
 | Reference from the product | TMF620 `productSpecification.serviceSpecification` | stored as sent; a line is recognised by its network profile characteristics, not by this reference |
 | Catalog, category, candidate | `serviceCatalog`, `serviceCategory`, `serviceCandidate` group specifications for publication | nothing to group: one specification |
 | Import/export, hub | `importJob`, `exportJob`, hub and listeners | none |
-| Resource specifications | `serviceSpecification.resourceSpecification` refers to TMF634 | built-in `msisdn` and `imsi` at `GET /internal/v1/resourceSpecification/{id}` ([numbers.md](numbers.md#tmf639-resource-metadata-issue-549)); TMF634 is #606 |
+| Resource specifications | `serviceSpecification.resourceSpecification` refers to TMF634 | built-in `msisdn` and `imsi`, served by TMF634 since #644 ([numbers.md](numbers.md#tmf639-resource-metadata-issue-549)) |
 
 **Decision.**
 
@@ -1481,3 +1481,15 @@ the latest release, base path `{apiRoot}/resourceCatalog/v5`):
 `msisdn` and `imsi` read-only, moves the TMF639 `href` with the legacy href accepted on write,
 removes the internal endpoint, and adds the MCP tools and a read-only UI view. TMFC012's
 dependency becomes TMF634 partial.
+
+**Delivered (#644).** `app/api/resource_catalog.py` at `/tmf-api/resourceCatalog/v5`; the
+bodies come from `resource_inventory.specification_body()`, whose
+`resourceSpecCharacteristic` is `SERVER_CHARACTERISTICS` (on `imsi` the `iccid` column and the
+SIM stock characteristics; a test fails when the TMF639 view sets a characteristic that is not
+declared there). `resource_inventory.server_values()` reads an echoed reference carrying the
+old internal href as the current one before comparing it. The internal endpoint, its
+`BuiltinResourceSpecification` schema and its MCP exclusion are gone. MCP has
+`list_resource_specifications` and `get_resource_specification`; the number detail in the
+admin UI shows the kind's specification and the characteristics it declares (the list tool is
+on `tests/ui-mcp-allowlist.txt`). `lastUpdate` is not returned (no stored change time). The
+gaps the probe finds are accepted deviations in `tests/tmf-gaps.txt`.
