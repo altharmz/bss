@@ -1,5 +1,6 @@
-import { expect, test, type Locator, type Page } from '@playwright/test';
+import { expect, test, type Locator } from '@playwright/test';
 import { identity, signIn } from './auth';
+import { watch } from './problems';
 
 // The e2e smoke over the seeded local stack (make seed): the built UI in a real browser,
 // the real API behind it. Billing data stays read-only; authentication uses disposable
@@ -9,23 +10,10 @@ import { identity, signIn } from './auth';
 // Robert Taylor). That is accepted because this suite runs against a disposable seeded stack
 // (make web-e2e seeds it first; make clean && make up && make seed gives a fresh one).
 
-/** Everything that would mean the page is broken although it rendered. */
-function watch(page: Page): string[] {
-  const problems: string[] = [];
-  page.on('console', (message) => {
-    if (message.type() === 'error') problems.push(`console: ${message.text()}`);
-  });
-  page.on('pageerror', (error) => problems.push(`page error: ${error.message}`));
-  page.on('response', (response) => {
-    if (response.status() >= 500) problems.push(`${response.status()} ${response.url()}`);
-  });
-  return problems;
-}
-
 test('subscribers, a card with its first-charge preview, the catalog', async ({ page }) => {
   await page.goto('/');
   await signIn(page);
-  const problems = watch(page);
+  const watched = watch(page);
   await expect(page).toHaveURL(/\/billing-accounts$/);
   const context = (await (await page.request.get('/internal/v1/context')).json()) as {
     businessDate: string;
@@ -164,7 +152,7 @@ test('subscribers, a card with its first-charge preview, the catalog', async ({ 
   );
   await expect(page.getByRole('dialog')).toHaveCount(0);
 
-  expect(problems).toEqual([]);
+  expect(await watched.problems()).toEqual([]);
 });
 
 // A numbered offering needs a subscriber number before Add is enabled (the seed is numbered).
@@ -186,7 +174,7 @@ test('prepaid: Robert Taylor tops up and orders, Linda Harris waits for funds, c
   await page.goto('/billing-accounts');
   await signIn(page);
   await expect(page.getByRole('heading', { name: 'Billing accounts', exact: true })).toBeVisible();
-  const problems = watch(page);
+  const watched = watch(page);
 
   // 1. the card: KPIs and balance action rows, one detail
   await page.getByRole('row').filter({ hasText: 'Robert Taylor' }).click();
@@ -267,7 +255,7 @@ test('prepaid: Robert Taylor tops up and orders, Linda Harris waits for funds, c
   await expect(
     page.locator('[data-ui="ui.prepaidCommands"]').getByRole('row').nth(1),
   ).toBeVisible();
-  expect(problems).toEqual([]);
+  expect(await watched.problems()).toEqual([]);
 });
 
 test('refund dialog opens on an account with unused credit without recording a payout', async ({
@@ -276,7 +264,7 @@ test('refund dialog opens on an account with unused credit without recording a p
   await page.goto('/billing-accounts');
   await signIn(page);
   await expect(page.getByRole('heading', { name: 'Billing accounts', exact: true })).toBeVisible();
-  const problems = watch(page);
+  const watched = watch(page);
   const response = await page.request.get('/tmf-api/accountManagement/v5/billingAccount?limit=100');
   expect(response.ok()).toBe(true);
   const accounts = (await response.json()) as {
@@ -308,7 +296,7 @@ test('refund dialog opens on an account with unused credit without recording a p
   await expect(dialog.getByRole('button', { name: 'Record refund' })).toBeEnabled();
   await dialog.getByText('Close', { exact: true }).click();
   await expect(dialog).toBeHidden();
-  expect(problems).toEqual([]);
+  expect(await watched.problems()).toEqual([]);
 });
 
 test('the API is reached on the same origin, as JSON', async ({ request }) => {
