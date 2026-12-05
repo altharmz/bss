@@ -19,9 +19,57 @@
 
 # accepted deviations: gaps kept on purpose, each with its reason (docs/decisions/tmf-api.md,
 # "The last gaps"). The probe still finds them; the lock is exact.
+# TMF633 serves one built-in specification, mobileLine, defined in code: writes are 405; the
+# catalog, category, candidate, import/export jobs and the hub are not served (one specification
+# needs no publication structure and changes only with a deploy); relationships, constraints,
+# attachments, parties, levels, validity, target schema and lastUpdate have no source.
+TMF633 DELETE /exportJob/{id} endpoint absent
+TMF633 DELETE /hub/{id} endpoint absent
+TMF633 DELETE /importJob/{id} endpoint absent
+TMF633 DELETE /serviceCandidate/{id} endpoint absent
+TMF633 DELETE /serviceCatalog/{id} endpoint absent
+TMF633 DELETE /serviceCategory/{id} endpoint absent
+TMF633 DELETE /serviceSpecification/{id} read-only endpoint (405)
+TMF633 GET /exportJob endpoint absent
+TMF633 GET /exportJob/{id} endpoint absent
+TMF633 GET /importJob endpoint absent
+TMF633 GET /importJob/{id} endpoint absent
+TMF633 GET /serviceCandidate endpoint absent
+TMF633 GET /serviceCandidate/{id} endpoint absent
+TMF633 GET /serviceCatalog endpoint absent
+TMF633 GET /serviceCatalog/{id} endpoint absent
+TMF633 GET /serviceCategory endpoint absent
+TMF633 GET /serviceCategory/{id} endpoint absent
+TMF633 GET /serviceSpecification/{id} missing attachment
+TMF633 GET /serviceSpecification/{id} missing constraint
+TMF633 GET /serviceSpecification/{id} missing entitySpecRelationship
+TMF633 GET /serviceSpecification/{id} missing featureSpecification
+TMF633 GET /serviceSpecification/{id} missing lastUpdate
+TMF633 GET /serviceSpecification/{id} missing relatedParty
+TMF633 GET /serviceSpecification/{id} missing serviceLevelSpecification
+TMF633 GET /serviceSpecification/{id} missing serviceSpecRelationship
+TMF633 GET /serviceSpecification/{id} missing specCharacteristic.charSpecRelationship
+TMF633 GET /serviceSpecification/{id} missing specCharacteristic.extensible
+TMF633 GET /serviceSpecification/{id} missing specCharacteristic.id
+TMF633 GET /serviceSpecification/{id} missing specCharacteristic.isUnique
+TMF633 GET /serviceSpecification/{id} missing specCharacteristic.regex
+TMF633 GET /serviceSpecification/{id} missing specCharacteristic.validFor
+TMF633 GET /serviceSpecification/{id} missing targetEntitySchema
+TMF633 GET /serviceSpecification/{id} missing validFor
+TMF633 PATCH /serviceCandidate/{id} endpoint absent
+TMF633 PATCH /serviceCatalog/{id} endpoint absent
+TMF633 PATCH /serviceCategory/{id} endpoint absent
+TMF633 PATCH /serviceSpecification/{id} read-only endpoint (405)
+TMF633 POST /exportJob endpoint absent
+TMF633 POST /hub endpoint absent
+TMF633 POST /importJob endpoint absent
+TMF633 POST /serviceCandidate endpoint absent
+TMF633 POST /serviceCatalog endpoint absent
+TMF633 POST /serviceCategory endpoint absent
+TMF633 POST /serviceSpecification read-only endpoint (405)
 # TMF638 derives mobile-line services from confirmed network commands and product orders.
 # Writes are refused; events follow confirmed network commands (/hub). Unavailable lifecycle metadata,
-# associations, and specification catalog links have no source in the derived view.
+# and associations have no source in the derived view; serviceSpecification is TMF633's mobileLine.
 TMF638 DELETE /service/{id} read-only endpoint (405)
 TMF638 GET /service/{id} missing description
 TMF638 GET /service/{id} missing externalIdentifier
@@ -41,8 +89,6 @@ TMF638 GET /service/{id} missing serviceCharacteristic.id
 TMF638 GET /service/{id} missing serviceDate
 TMF638 GET /service/{id} missing serviceOrderItem
 TMF638 GET /service/{id} missing serviceRelationship
-TMF638 GET /service/{id} missing serviceSpecification.href
-TMF638 GET /service/{id} missing serviceSpecification.version
 TMF638 GET /service/{id} missing startMode
 TMF638 GET /service/{id} missing supportingResource.name
 TMF638 GET /service/{id} missing supportingService

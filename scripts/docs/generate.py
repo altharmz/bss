@@ -127,6 +127,13 @@ APIS = (
         "v5",
     ),
     Api(
+        "tmf633-service-catalog",
+        "TMF633 Service Catalog Management",
+        "/tmf-api/serviceCatalogManagement/v4",
+        "TMF633",
+        "v4",
+    ),
+    Api(
         "tmf639-resource-inventory",
         "TMF639 Resource Inventory",
         "/tmf-api/resourceInventory/v5",
@@ -214,6 +221,7 @@ HANDLERS = {
     "/tmf-api/usageConsumption/v5": "app/api/consumption.py",
     "/tmf-api/serviceInventory/v5/hub": "app/api/hub.py",
     "/tmf-api/serviceInventory/v5": "app/api/service_inventory.py",
+    "/tmf-api/serviceCatalogManagement/v4": "app/api/service_catalog.py",
     "/tmf-api/resourceInventory/v5": "app/api/resource_inventory.py",
     "/tmf-api/productCatalogManagement/v5/category": "app/api/classification.py",
     "/tmf-api/productCatalogManagement/v5/productCatalog": "app/api/classification.py",

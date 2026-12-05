@@ -269,9 +269,12 @@ The latest confirmed request supplies the profile, MSISDN, IMSI, ICCID, E911 add
 and data pool fields it carried. For a confirmed SIM swap the target IMSI and ICCID
 take precedence. The line's assignment history resolves those identifiers to
 TMF639 resource references, including after deactivation. The billing account
-identifies the related customer. The fixed `mobileLine` specification is a reference
-without a catalog URI; #642 serves it read-only through TMF633 and adds the `href`
-([tmf-api.md](tmf-api.md#tmf633-service-catalog-2026-12-05-605)).
+identifies the related customer. `serviceSpecification` refers to the built-in
+`mobileLine` specification that TMF633 serves read-only (`href`, `version` `1.0`; #642,
+[tmf-api.md](tmf-api.md#tmf633-service-catalog-2026-12-05-605)). It is defined in
+`app/api/service_catalog.py` next to this view, and its `specCharacteristic` declares every
+characteristic the view can return (a test fails when a new profile name or identifier is not
+declared).
 
 The view uses existing data and needs no migration. Service writes return 405.
 Product orders and their resulting network confirmations drive the lifecycle.

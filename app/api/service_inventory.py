@@ -7,12 +7,13 @@ from app.api.common import parse_id, ref, utc, without_nulls
 from app.api.deps import Tx
 from app.api.errors import not_found
 from app.api.resource_inventory import BASE as RESOURCE_BASE
+from app.api.service_catalog import MOBILE_LINE, specification_ref
 from app.api.tmfjson import TmfJSONResponse
 from app.repository import services
 
 BASE = "/tmf-api/serviceInventory/v5"
 router = APIRouter(prefix=BASE)
-SERVICE_TYPE = "mobileLine"
+SERVICE_TYPE = MOBILE_LINE
 ATTRIBUTES = (
     "category",
     "serviceType",
@@ -86,12 +87,7 @@ def service_body(row):
                     ),
                 }
             ],
-            "serviceSpecification": {
-                "id": SERVICE_TYPE,
-                "name": SERVICE_TYPE,
-                "@type": "ServiceSpecificationRef",
-                "@referredType": "ServiceSpecification",
-            },
+            "serviceSpecification": specification_ref(),
         }
     )
 

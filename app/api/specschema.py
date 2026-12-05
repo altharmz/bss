@@ -46,6 +46,7 @@ SPEC_FILES = {
     "TMF679": "TMF679-Product_Offering_Qualification-v5.0.0.oas.yaml",
     "TMF677": "TMF677-Usage_Consumption-v5.0.0.oas.yaml",
     "TMF669": "TMF669-Party_Role_Management-v5.0.0.oas.yaml",
+    "TMF633": "TMF633-ServiceCatalog-v4.0.0.swagger.json",
 }
 
 Schema = dict[str, Any]

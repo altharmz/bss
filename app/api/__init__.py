@@ -1,4 +1,5 @@
-"""TMF Open API surface (v5; TMF676 Payment and TMF654 Prepay Balance are v4).
+"""TMF Open API surface (v5; TMF676 Payment, TMF654 Prepay Balance and TMF633 Service Catalog
+are v4).
 See docs/decisions/tmf-api.md.
 
 Each API is one module with its router, request models and row -> body mapping. Handlers
@@ -37,6 +38,7 @@ from app.api import (
     refunds,
     reserve,
     resource_inventory,
+    service_catalog,
     service_inventory,
     topup,
     transfer,
@@ -69,6 +71,7 @@ def install(app: FastAPI) -> None:
         ordering,
         resource_inventory,
         service_inventory,
+        service_catalog,
         balance,
         topup,
         adjust,

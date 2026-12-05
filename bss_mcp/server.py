@@ -63,9 +63,9 @@ INSTRUCTIONS = (
     "bss: a demo billing and customer system on the TMF Open APIs (no real data). Each tool"
     ' is one API operation. Amounts are decimal strings ("19.99"), never JSON numbers.'
     " Tools that change data need the write scope."
-    " There are 283 tools with write scope (138 with read scope): TMF620 catalog,"
+    " There are 285 tools with write scope (140 with read scope): TMF620 catalog,"
     " TMF632 party, TMF669 party roles, TMF629 customer, TMF666 accounts, TMF676 payments,"
-    " TMF670 saved cards, TMF637 inventory,"
+    " TMF670 saved cards, TMF637 inventory, TMF633 service specification,"
     " TMF638 mobile services, TMF639 subscriber numbers, TMF654 prepaid balances, TMF635 usage,"
     " TMF681 customer messages, TMF644 marketing consent reads,"
     " TMF683 interaction notes, TMF621 cases, TMF679 eligibility checks,"

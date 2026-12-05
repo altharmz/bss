@@ -1412,6 +1412,17 @@ release, the repository has no v5):
 the `mobileLine` specification, gives the TMF638 reference its `href` and `version`, and adds
 the MCP tools and a read-only UI view. TMFC008's dependency becomes TMF633 partial.
 
+**Delivered (#642).** `app/api/service_catalog.py` at `/tmf-api/serviceCatalogManagement/v4`:
+`specCharacteristic` is built from `app/network/profile.py` `PROFILE` (flags as `integer`
+with the values 0 and 1) and the line identifiers TMF638 reads (`LINE_IDENTIFIERS`), so a
+profile name cannot be added without being declared; `resourceSpecification` uses
+`resource_inventory.specification()`, so #644 moves its `href` with TMF639's. `lastUpdate` is
+not returned (no stored change time; the wall clock would make it the request time). The
+admin UI has no TMF638 service screen (the product and network command views show lines), so
+there is no specification view either: `list_service_specifications` and
+`get_service_specification` are on `tests/ui-mcp-allowlist.txt` with `list_services` and
+`get_service`. The gaps the probe finds are accepted deviations in `tests/tmf-gaps.txt`.
+
 ## TMF634 resource catalog (2026-12-05, #606)
 
 The ODA map ([tmf-conformance.md](../tmf-conformance.md)) lists TMF634 Resource Catalog

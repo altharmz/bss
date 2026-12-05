@@ -8,6 +8,8 @@ side of a TMF637 product and uses the same ID. The product links to the service 
 - Confirmed network commands supply the state, characteristics and confirmation dates.
   The latest effective request supplies identifiers, including the target SIM on a swap.
   `supportingResource` links those identifiers to the line's TMF639 resources.
+- `serviceSpecification` refers to the built-in TMF633 `mobileLine` specification (`href`,
+  `version` `1.0`), which declares every characteristic a service can return.
 - Service writes return 405. Product orders drive the network changes.
 - `POST /hub` and `DELETE /hub/{id}` subscribe to the service events, sent when the network
   confirms a command: `ServiceCreateEvent` for an activation, `ServiceStateChangeEvent` and
