@@ -68,6 +68,12 @@ export const HUB_APIS: [HubApi, ...HubApi[]] = [
     base: '/tmf-api/accountManagement/v5',
   },
   {
+    id: 'TMF669',
+    name: 'Party Role Management',
+    version: 'v5',
+    base: '/tmf-api/partyRoleManagement/v5',
+  },
+  {
     id: 'TMF670',
     name: 'Payment Method Management',
     version: 'v4',
@@ -234,6 +240,16 @@ export const EVENT_TYPES: Record<string, string[]> = {
     'SettlementAccountCreateEvent',
     'SettlementAccountDeleteEvent',
     'SettlementAccountStateChangeEvent',
+  ],
+  TMF669: [
+    'PartyRoleAttributeValueChangeEvent',
+    'PartyRoleCreateEvent',
+    'PartyRoleDeleteEvent',
+    'PartyRoleSpecificationAttributeValueChangeEvent',
+    'PartyRoleSpecificationCreateEvent',
+    'PartyRoleSpecificationDeleteEvent',
+    'PartyRoleSpecificationStateChangeEvent',
+    'PartyRoleStateChangeEvent',
   ],
   TMF670: [
     'PaymentMethodAttributeValueChangeEvent',

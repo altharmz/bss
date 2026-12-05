@@ -225,6 +225,7 @@ HANDLERS = {
     "/tmf-api/productOrderingManagement/v5": "app/api/ordering.py",
     "/tmf-api/customer/v5": "app/api/customer.py",
     "/tmf-api/partyManagement/v5": "app/api/party.py",
+    "/tmf-api/partyRoleManagement/v5/hub": "app/api/hub.py",
     "/tmf-api/partyRoleManagement/v5": "app/api/party_role.py",
     "/tmf-api/partyRoleManagement/v5/partyRoleSpecification": "app/api/party_role_specification.py",
     "/tmf-api/productInventory/v5": "app/api/inventory.py",

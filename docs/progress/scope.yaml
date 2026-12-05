@@ -404,6 +404,8 @@ items:
   - {id: api.tmf669.partyRoleSpecification.create, area: api, stage: 5, method: POST, path: /tmf-api/partyRoleManagement/v5/partyRoleSpecification, title: "Create a party role specification"}
   - {id: api.tmf669.partyRoleSpecification.patch, area: api, stage: 5, method: PATCH, path: "/tmf-api/partyRoleManagement/v5/partyRoleSpecification/{specification_id}", title: "Patch a party role specification"}
   - {id: api.tmf669.partyRoleSpecification.delete, area: api, stage: 5, method: DELETE, path: "/tmf-api/partyRoleManagement/v5/partyRoleSpecification/{specification_id}", title: "Delete a party role specification nothing refers to"}
+  - {id: api.tmf669.hub.create, area: api, stage: 5, method: POST, path: "/tmf-api/partyRoleManagement/v5/hub", title: "TMF669 POST /hub"}
+  - {id: api.tmf669.hub.delete, area: api, stage: 5, method: DELETE, path: "/tmf-api/partyRoleManagement/v5/hub/{hub_id}", title: "TMF669 DELETE /hub/{id}"}
 
   # ---------------- api: TMF629 customer ----------------
   - {id: api.tmf629.customer.list, area: api, stage: 2, method: GET, path: /tmf-api/customer/v5/customer, title: "List customers"}

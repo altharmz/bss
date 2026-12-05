@@ -180,6 +180,30 @@ comes from `create_privacy_agreement`, in its transaction, from facts it stores:
   `tests/care/test_privacy_events.py` (payloads validated against the listener schemas,
   delivery and a retry to a local listener).
 
+## TMF669 party role events (2026-12-05, issue #640)
+
+TMF669 `POST /hub` and `DELETE /hub/{id}` (v5 `Hub`; the spec has no `GET /hub/{id}`) join
+the shared hubs (`create_hub_party_role`, `delete_hub_party_role`), so TMF669 hubs are on the
+Integrations screen, in MCP and in the operator list. Party roles and their specifications
+are records written only through the TMF669 API
+([tmf-api.md](tmf-api.md#tmf669-party-roles-and-tmf672-permissions-2026-12-05-604)), so
+every event comes from those handlers, in the writing transaction, with the body GET answers:
+
+- **Create:** `PartyRoleCreateEvent`, `PartyRoleSpecificationCreateEvent`.
+- **PATCH** compares the body before and after, as every CRUD resource does
+  (`emit.changed`): the state attribute differing is a StateChange (a role's `status`, a
+  specification's `lifecycleStatus`, as the issue names; the specification's free-text
+  `status` is an ordinary attribute), any other attribute an AttributeValueChange, both
+  when both changed, none when nothing did (`lastUpdate` alone is not a change).
+- **Delete:** `PartyRoleDeleteEvent`, `PartyRoleSpecificationDeleteEvent`, with the body just
+  before the delete. A specification still referred to is a 409 and sends nothing.
+- **Derived names do not emit:** a role renders its party's and specification's current name;
+  renaming either changes what a role GET answers but is not a write of the role, so it sends
+  no `PartyRole` event (the party's or specification's own event says it).
+- A refused write (400, 404, 409, 422) rolls back and sends nothing. Tests:
+  `tests/tmf/test_party_role_events.py` (payloads validated against the listener schemas,
+  delivery to a local listener).
+
 ## Operator list of hubs (slice 23)
 
 TMF has no hub list, so operators get `GET /internal/v1/eventSubscription` (ours, read only, live

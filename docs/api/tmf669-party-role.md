@@ -4,13 +4,15 @@
 
 - Base path here: `/tmf-api/partyRoleManagement/v5`
 - Contract: [`spec/TMF669-Party_Role_Management-v5.0.0.oas.yaml`](../../spec/TMF669-Party_Role_Management-v5.0.0.oas.yaml) - Party Role Management version 5.0.0; the spec's server URL is `https://serverRoot`
-- Operations exposed: 10
+- Operations exposed: 12
 
 
 ## Operations
 
 | Method | Path | Parameters | Request schema | Success | Code |
 |---|---|---|---|---|---|
+| POST | `/tmf-api/partyRoleManagement/v5/hub` | query: `fields`; body: `application/json` | `Hub_FVO` | 201 `Hub` | [`app/api/hub.py`](../../app/api/hub.py) |
+| DELETE | `/tmf-api/partyRoleManagement/v5/hub/{hub_id}` | path: `hub_id` | - | 204 (no body) | [`app/api/hub.py`](../../app/api/hub.py) |
 | GET | `/tmf-api/partyRoleManagement/v5/partyRole` | query: `offset`, `limit` (max 100), `fields`; filters (equality): `@type`, `engagedParty.id`, `name`, `partyRoleSpecification.id`, `role`, `status` | - | 200 `array of PartyRole` | [`app/api/party_role.py`](../../app/api/party_role.py) |
 | POST | `/tmf-api/partyRoleManagement/v5/partyRole` | query: `fields`; body: `application/json` | `PartyRole_FVO` | 201 `PartyRole` | [`app/api/party_role.py`](../../app/api/party_role.py) |
 | DELETE | `/tmf-api/partyRoleManagement/v5/partyRole/{role_id}` | path: `role_id` | - | 204 (no body) | [`app/api/party_role.py`](../../app/api/party_role.py) |
@@ -27,7 +29,7 @@ Schema names refer to `components/schemas` (or `definitions`) of [`spec/TMF669-P
 
 ## Coverage of the spec
 
-- Resources of the spec that are **not implemented**: `/hub`, `/listener` (`/listener/*` is the client's side: hubs subscribe, this service sends).
+- Resources of the spec that are **not implemented**: `/listener` (`/listener/*` is the client's side: hubs subscribe, this service sends).
 
 
 ## Behaviour and deviations
@@ -67,7 +69,13 @@ Schema names refer to `components/schemas` (or `definitions`) of [`spec/TMF669-P
   which is not served, and grants nothing. List filters: `name`, `lifecycleStatus`, `status`,
   `version`; newest first. DELETE is a 409 while a party role refers to the specification
   (`::test_a_referenced_specification_cannot_be_deleted`).
-- Not served yet: the hub and events (#640).
+- `POST /hub` and `DELETE /hub/{id}` subscribe to the events, sent in the writing
+  transaction with the body GET answers: `PartyRoleCreateEvent` and
+  `PartyRoleSpecificationCreateEvent`, the `...DeleteEvent`s (the body before the delete), and
+  from a PATCH a StateChange (a role's `status`, a specification's `lifecycleStatus`) and/or
+  AttributeValueChange (any other attribute); a PATCH that changes nothing sends none
+  ([events.md](../decisions/events.md#tmf669-party-role-events-2026-12-05-issue-640),
+  `tests/tmf/test_party_role_events.py`).
 
 In these notes `::test_name` is a test in the test file named last before it. Hand-written: [`scripts/docs/api-notes/tmf669-party-role.md`](../../scripts/docs/api-notes/tmf669-party-role.md).
 

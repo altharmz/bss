@@ -5,6 +5,9 @@ A party role is an `engagedParty` (a TMF632 individual or organization) in a rol
 customer: a supplier, a business partner, ... It gates nothing in orders, billing or access.
 The customer stays TMF629's (TMF669's PartyRole discriminator has no Customer type). Its
 `partyRoleSpecification` is resolved to a stored one (party_role_specification.py).
+
+Every write emits its TMF669 event in its transaction (docs/decisions/events.md): Create,
+Delete, and from a PATCH a StateChange (`status`) and/or AttributeValueChange.
 """
 
 from typing import Any
@@ -46,6 +49,7 @@ from app.api.party_role_specification import (
     specification_id,
 )
 from app.api.tmfjson import TmfJSONResponse
+from app.events import emit
 from app.repository import parties
 from app.repository._sql import (
     Lock,
@@ -247,6 +251,7 @@ def create_party_role(body: JsonBody, request: Request, tx: Tx, clock: ClockDep)
         )
         new = _bodies(conn, [row])[0]
         check_server_set(server_set, new)
+        emit.created(conn, API, RESOURCE, new, at=now)
     return created(listing.select_fields(new, fields))
 
 
@@ -259,9 +264,12 @@ def patch_party_role(
     server_set = take_server_set(body, ("id", "href"))
     data, documents = parse_documented(PartyRolePatch, body, DOCUMENTS, API, "PartyRole_MVO")
     not_null(data, "name", "engaged_party")
+    now = clock.now()
     with tx() as conn:
         row = _get(conn, role_id, "update")
-        check_server_set(server_set, _bodies(conn, [row])[0])
+        before = _bodies(conn, [row])[0]
+        check_server_set(server_set, before)
+        old = emit.before(conn, API, RESOURCE, lambda: before)
         if role_type is not None and role_type != row["role_type"]:
             raise unprocessable(f"@type cannot change (this party role is a {row['role_type']})")
         changes: dict[str, Any] = {
@@ -283,16 +291,20 @@ def patch_party_role(
         if "details" in changes:
             changes["details"] = jsonb(changes["details"])
         if changes:
-            row = update_by_id(conn, TABLE, row["id"], changes | {"updated_at": clock.now()})
+            row = update_by_id(conn, TABLE, row["id"], changes | {"updated_at": now})
         patched = _bodies(conn, [row])[0]
+        emit.changed(conn, API, RESOURCE, old, patched, at=now, state="status")
     return TmfJSONResponse(listing.select_fields(patched, fields))
 
 
 @router.delete(ITEM, status_code=204, response_class=Response)
-def delete_party_role(role_id: str, request: Request, tx: Tx) -> Response:
-    """Nothing in the BSS references a party role, so any one can go."""
+def delete_party_role(role_id: str, request: Request, tx: Tx, clock: ClockDep) -> Response:
+    """Nothing in the BSS references a party role, so any one can go. Its Delete event
+    carries the role as it was."""
     listing.no_query(request)
     with tx() as conn:
         row = _get(conn, role_id, "update")
         delete_row(conn, TABLE, row["id"])
+        # built from the row read above; its party and specification are still there
+        emit.deleted(conn, API, RESOURCE, lambda: _bodies(conn, [row])[0], at=clock.now())
     return Response(status_code=204)
