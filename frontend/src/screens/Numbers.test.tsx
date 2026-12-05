@@ -7,7 +7,7 @@ import { ProductNumber } from './ProductNumber';
 import { CrumbsProvider } from '../app/context';
 import { RouterProvider } from '../app/router';
 import { json, stubFetch, tmfError, type Handler } from '../test/fetch';
-import { NUMBERS } from '../api/numbers';
+import { NUMBERS, RESOURCE_SPECIFICATIONS } from '../api/numbers';
 import { orderAdd, PATHS } from '../api/bss';
 import { ToastProvider } from '../ui/kit';
 import { expectUi } from '../test/expectUi';
@@ -473,6 +473,38 @@ describe('number inventory', () => {
         },
       ],
     });
+  });
+
+  it('shows the TMF634 specification of the resource kind in the detail (#644)', async () => {
+    const sim = {
+      ...stock,
+      id: 'sim1',
+      name: 'IMSI 001010123456789',
+      value: '001010123456789',
+      resourceSpecification: { id: 'imsi', '@type': 'ResourceSpecificationRef' },
+    };
+    const { fetchMock } = stubFetch({
+      ...inventoryOf([sim]),
+      [`GET ${PATHS.products}?realizingResource.id=sim1&offset=0&limit=100`]: () =>
+        json([], { total: 0 }),
+      [`GET ${RESOURCE_SPECIFICATIONS}/imsi`]: () =>
+        json({
+          id: 'imsi',
+          '@type': 'ResourceSpecification',
+          name: 'IMSI',
+          version: '1.0',
+          lifecycleStatus: 'Active',
+          resourceSpecCharacteristic: [{ name: 'iccid' }, { name: 'simType' }],
+        }),
+    });
+    inventory();
+    fireEvent.click(await screen.findByRole('button', { name: sim.value }));
+    const detail = screen.getByRole('dialog');
+    expect(await within(detail).findByText('IMSI 1.0 (Active)')).toBeTruthy();
+    expect(within(detail).getByText('iccid, simType')).toBeTruthy();
+    expect(fetchMock.mock.calls.map(([url]) => String(url))).toContain(
+      `${RESOURCE_SPECIFICATIONS}/imsi`,
+    );
   });
 
   it('changes the SIM with the complete resulting set', async () => {

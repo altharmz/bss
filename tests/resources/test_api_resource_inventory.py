@@ -30,7 +30,7 @@ def test_number_crud_and_immutable_identity(api):
     assert created["allocationStatus"] == "available"
     assert created["resourceSpecification"] == {
         "id": "msisdn",
-        "href": "/internal/v1/resourceSpecification/msisdn",
+        "href": "/tmf-api/resourceCatalog/v5/resourceSpecification/msisdn",
         "name": "MSISDN",
         "version": "1.0",
         "@type": "ResourceSpecificationRef",
@@ -128,24 +128,27 @@ def test_post_foreign_or_null_type_stays_a_400(api, resource_type):
 
 @pytest.mark.parametrize("kind", ["msisdn", "imsi"])
 def test_builtin_specification_resolves_and_accepts_matching_reference(api, kind):
-    href = f"/internal/v1/resourceSpecification/{kind}"
+    href = f"/tmf-api/resourceCatalog/v5/resourceSpecification/{kind}"
     target = api.get(href)
     assert target.status_code == 200
     data = target.json()
-    assert data == {
-        "@type": "ResourceSpecification",
-        "id": kind,
-        "href": href,
-        "name": kind.upper(),
-        "version": "1.0",
+    assert (data["@type"], data["id"], data["href"], data["name"], data["version"]) == (
+        "ResourceSpecification",
+        kind,
+        href,
+        kind.upper(),
+        "1.0",
+    )
+    ref = {key: data[key] for key in ("id", "href", "name", "version")} | {
+        "@type": "ResourceSpecificationRef",
+        "@referredType": data["@type"],
     }
-    ref = data | {"@type": "ResourceSpecificationRef", "@referredType": data["@type"]}
     posted = api.post(URL, {"resourceSpecification": ref})
     assert posted.status_code == 201, posted.text
     assert posted.json()["resourceSpecification"] == ref
     assert api.patch(posted.json()["href"], {"resourceSpecification": ref}).status_code == 200
     assert api.post(URL, {"resourceSpecification": ref | {"version": "2.0"}}).status_code == 422
-    assert api.get("/internal/v1/resourceSpecification/other").status_code == 404
+    assert api.get("/tmf-api/resourceCatalog/v5/resourceSpecification/other").status_code == 404
 
 
 def test_resource_identifiers_are_canonical_on_create_and_patch(api):

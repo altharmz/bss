@@ -1,3 +1,4 @@
+import type { components as T634 } from './generated/tmf634';
 import type { components as T639 } from './generated/tmf639';
 import type { components as T637 } from './generated/tmf637';
 import {
@@ -31,6 +32,31 @@ export type ResourceKind = 'msisdn' | 'imsi';
 
 export function kindOf(n: { resourceSpecification?: { id?: string } }): ResourceKind {
   return n.resourceSpecification?.id === 'imsi' ? 'imsi' : 'msisdn';
+}
+
+export const RESOURCE_SPECIFICATIONS = '/tmf-api/resourceCatalog/v5/resourceSpecification';
+export type ResourceSpecification = T634['schemas']['ResourceSpecification'];
+
+/** The TMF634 specification of a resource kind (read-only, built in; #644). */
+export function loadResourceSpecification(
+  kind: ResourceKind,
+  signal: AbortSignal,
+): Promise<ResourceSpecification> {
+  return getJson<ResourceSpecification>(`${RESOURCE_SPECIFICATIONS}/${kind}`, signal);
+}
+
+/** "IMSI 1.0 (Active)" and the characteristics it declares, for the number detail. */
+export function describeSpecification(spec: ResourceSpecification): [string, string][] {
+  const names = (spec.resourceSpecCharacteristic ?? []).map((c) => c.name).filter(Boolean);
+  return [
+    [
+      'Specification',
+      `${spec.name ?? spec.id ?? ''} ${spec.version ?? ''}${
+        spec.lifecycleStatus ? ` (${spec.lifecycleStatus})` : ''
+      }`.trim(),
+    ],
+    ...(names.length ? [['Declared characteristics', names.join(', ')] as [string, string]] : []),
+  ];
 }
 
 export function iccidOf(n: NumberBody): string | undefined {

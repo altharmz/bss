@@ -11,6 +11,7 @@ list_services: the admin UI reads subscriber lines from the product inventory
 get_service: the subscriber detail uses product and network command reads
 list_service_specifications: the admin UI shows no TMF638 service, so no service specification
 get_service_specification: the admin UI shows no TMF638 service, so no service specification
+list_resource_specifications: the number detail reads its one specification (get_resource_specification); two fixed kinds need no list
 
 # Reads whose data the UI already has from the list or from a screen's own call.
 get_bill: the Bills screens read the list rows and a bill's rates; no separate bill detail read

@@ -5,6 +5,8 @@ import { useState } from 'react';
 import {
   createNumber,
   deleteNumber,
+  describeSpecification,
+  loadResourceSpecification,
   iccidOf,
   kindOf,
   type ResourceKind,
@@ -279,6 +281,10 @@ function NumberDetail({
   const products = useResource(`number-products:${number.id}`, (signal) =>
     loadNumberProducts(number.id, signal),
   );
+  const kind = kindOf(number);
+  const specification = useResource(`resource-specification:${kind}`, (signal) =>
+    loadResourceSpecification(kind, signal),
+  );
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState('');
   const [uncertain, setUncertain] = useState(false);
@@ -334,7 +340,8 @@ function NumberDetail({
         <KeyValue
           items={[
             ['Name', number.name ?? '—'],
-            ['Kind', kindOf(number) === 'imsi' ? 'IMSI' : 'MSISDN'],
+            ['Kind', kind === 'imsi' ? 'IMSI' : 'MSISDN'],
+            ...(specification.status === 'ok' ? describeSpecification(specification.data) : []),
             ...(iccidOf(number) ? [['ICCID', iccidOf(number) as string] as [string, string]] : []),
             ['Allocation', number.allocationStatus ?? '—'],
             ['Usage', number.usageState ?? '—'],

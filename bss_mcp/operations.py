@@ -91,7 +91,6 @@ EXCLUDED = {
     ("PUT", "/internal/v1/logging"),
     ("GET", "/internal/v1/service/log-level"),
     ("POST", "/internal/v1/number/pool"),
-    ("GET", "/internal/v1/resourceSpecification/{specification_id}"),
     ("GET", "/internal/v1/port"),
     ("GET", "/internal/v1/port/{port_id}"),
     ("POST", "/internal/v1/port/in"),
@@ -197,6 +196,16 @@ OPERATIONS: dict[str, Op] = {
     ),
     "get_service_specification": Op(
         "One service specification (mobileLine): its specCharacteristic and resource refs.",
+        query=FIELDS,
+    ),
+    "list_resource_specifications": Op(
+        "TMF634 resource specifications: the built-in msisdn and imsi specifications"
+        " (read-only), each declaring the characteristics the server sets on its TMF639"
+        " resources. Filters id, name, lifecycleStatus.",
+        query=LIST,
+    ),
+    "get_resource_specification": Op(
+        "One resource specification (msisdn or imsi): its resourceSpecCharacteristic.",
         query=FIELDS,
     ),
     "list_resources": Op(
