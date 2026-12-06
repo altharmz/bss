@@ -891,3 +891,23 @@ Decisions from the #59 session review (#144, #157):
 - **Subagents** work in the task worktree and are not polled in a loop. Codex records a
   subagent thread as its own session file that also holds its parent's `session_meta`; the
   telemetry parser identifies the session by the first one.
+
+## Agent instructions are checks first (2026-12-06, #665)
+
+A rule an agent must follow is a check when a check can catch it, and prose only when it
+cannot. Prose that restates a check, a target's behaviour or code is removed; the always
+loaded CLAUDE.md keeps only judgment the checks cannot make. The audit, each assertion's
+category and disposition, and the blind experiment that decides how small CLAUDE.md gets
+are in [instruction-audit.md](../instruction-audit.md).
+
+Checks added for rules that had only prose:
+
+- `make commit` refuses a change to a migration already on origin/master, and a commit that
+  removes a test or adds an unconditional skip, xfail or `.only` without `TEST-CHANGE:` in
+  its message (task_git.commit_policy). Over the last 400 master commits it would have
+  flagged 45; 42 carried the marker, the other 3 removed a test without it. A merge
+  resolution is not checked (its diff carries master's changes).
+- tests/ops/test_write_boundaries.py: only app/ordering creates or ends products, only the
+  billing code and worker create ABRs and bills, and only their repositories insert them.
+- scripts/test_dependency_pins.py: requirements, constraints and package.json stay pinned.
+- The guard blocks host `npm`, `npx`, `node`, `pnpm`, `yarn`: Node runs only in containers.

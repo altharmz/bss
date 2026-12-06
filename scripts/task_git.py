@@ -5,6 +5,7 @@
 
 import json
 import os
+import re
 import runpy
 import shlex
 import subprocess
@@ -120,6 +121,72 @@ def selected_files():
     return selected
 
 
+MASTER = "refs/remotes/origin/master"
+TEST_FILE = re.compile(r"^(tests/.*\.py|scripts/test_[^/]*\.py|frontend/.*\.(test|spec)\.tsx?)$")
+TEST_NAME = re.compile(r"^\s*(?:async\s+)?def\s+(test_\w+)|^\s*(?:it|test)\(\s*(['\"`])(.+?)\2")
+DISABLED = re.compile(
+    r"pytest\.mark\.(skip|xfail)\b|pytest\.(skip|xfail)\(|unittest\.skip\b"
+    r"|\b(it|test|describe)\.(skip|only|todo)\(|\bx(it|describe)\("
+)
+
+
+def test_names(lines):
+    names = set()
+    for line in lines:
+        match = TEST_NAME.match(line)
+        if match:
+            names.add(match.group(1) or match.group(3))
+    return names
+
+
+def weakened_tests(diff):
+    """What a unified diff of test files removes or disables: test names that are gone
+    (a test moved between the selected files keeps its name; a renamed one does not) and
+    added skip/xfail/only.
+    Conditional skips (skipif, skipIf, skipUnless) are for environments, not counted."""
+    removed = [line[1:] for line in diff if line.startswith("-") and not line.startswith("---")]
+    added = [line[1:] for line in diff if line.startswith("+") and not line.startswith("+++")]
+    found = [f"removes {name}" for name in sorted(test_names(removed) - test_names(added))]
+    found += [f"disables a test: {line.strip()}" for line in added if DISABLED.search(line)]
+    return found
+
+
+def git_ok(root, *args):
+    return (
+        subprocess.run(["git", "-C", str(root), *args], capture_output=True).returncode  # noqa: S603
+        == 0
+    )
+
+
+def commit_policy(root, selected, message):
+    """The commit rules of CLAUDE.md that a commit can check: a migration already on master
+    is immutable, and a commit that removes or disables a test says why with TEST-CHANGE:.
+    A merge resolution is left alone: its diff against HEAD carries master's changes."""
+    if git_ok(root, "rev-parse", "-q", "--verify", "MERGE_HEAD"):
+        return []
+    problems = []
+    if git_ok(root, "rev-parse", "-q", "--verify", MASTER):
+        problems += [
+            f"{name} is already on master, where migrations are immutable; "
+            "add a new revision instead"
+            for name in selected
+            if name.startswith(MIGRATIONS) and git_ok(root, "cat-file", "-e", f"{MASTER}:{name}")
+        ]
+    tests = [name for name in selected if TEST_FILE.match(name)]
+    if tests and "TEST-CHANGE:" not in message:
+        diff = query(root, "diff", "HEAD", "--no-renames", "--", *tests).decode(errors="replace")
+        found = weakened_tests(diff.splitlines())
+        if found:
+            problems.append(
+                "this commit removes or disables tests ("
+                + "; ".join(found[:5])
+                + (" and more" if len(found) > 5 else "")
+                + "); never weaken a test to pass. If the requirements changed, add "
+                "'TEST-CHANGE: <reason>' to the message"
+            )
+    return problems
+
+
 def commit(root):
     dry_run = os.environ.get("DRY_RUN", "0")
     require(dry_run in {"0", "1"}, "DRY_RUN must be 0 or 1")
@@ -154,6 +221,8 @@ def commit(root):
     # An unmerged index has stages 1/2/3, not a partially staged source version.
     # Explicit FILES authorizes staging the user's edited conflict resolution.
     unstaged = [name for name in selected if name not in staged or name in unmerged]
+    problems = commit_policy(root, selected, message)
+    require(not problems, "; ".join(problems))
     if dry_run == "1":
         print("task commit: dry run validated; index, HEAD and hooks unchanged")
         return None
