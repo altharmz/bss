@@ -268,13 +268,24 @@ def activity(client, path, session):
             message = row.get("message") if isinstance(row.get("message"), dict) else {}
             if kind == "user" and row.get("isMeta"):
                 continue  # Injected context (caveats, reminders), neither prompt nor work.
+            origin = row.get("origin") if isinstance(row.get("origin"), dict) else None
+            if kind == "user" and origin and origin.get("kind") == "task-notification":
+                # A background-task notification is queued, often while the session is
+                # idle; when it wakes the model, the reply that follows opens the turn.
+                continue
             if kind == "user":
                 content = message.get("content")
                 tool_result = isinstance(content, list) and any(
                     isinstance(b, dict) and b.get("type") == "tool_result" for b in content
                 )
+                # Newer transcripts say who sent a record (human, peer session, ...);
+                # older ones have no origin and keep the structural rule.
                 prompt = not (
-                    agent or tool_result or row.get("isCompactSummary") or "toolUseResult" in row
+                    agent
+                    or tool_result
+                    or row.get("isCompactSummary")
+                    or "toolUseResult" in row
+                    or (origin is not None and origin.get("kind") != "human")
                 )
                 end = row.get("toolEndsTurn") is True
             elif kind == "assistant":

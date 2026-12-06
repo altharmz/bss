@@ -89,6 +89,13 @@ Other commands: `make telemetry-watch TASK=<task>` (retry the final tail),
 `RESET=1` (with `TASK=`, usually with `CLIENT= SESSION_ID=`) drops that task's bindings and
 samples and re-attributes it from the source files, which are never changed. The prepaid
 epic (#183-#194) was re-attributed this way, one subagent per issue.
+A plain `make telemetry-collect TASK=<task>` (no `RESET`) re-reads every window of the task,
+which is enough after a fix to how prompts or turns are counted. After #656 the
+orchestrated tasks #618, #622, #638, #639, #640, #642 and #644 were re-collected this way:
+`human_prompts` went from 2, 1, 3, 1, 0, 2, 3 to 0 each (the notifications had counted),
+and `agent_active_seconds` from 1351, 559, 2990, 1000, 765, 1671, 3564 to 1024, 557, 1431,
+993, 765, 1102, 1798 (idle notifications had opened turns that ran to the next reply);
+tokens and coverage did not change.
 
 ## Reporting
 
@@ -103,11 +110,15 @@ Effectiveness, per task:
 - `friction`: failed attempts per lifecycle target (`commit`, `create-pr`, `sync-task`, ...);
   `check-pr` counts only when CI failed, not while it is pending.
 - `human_prompts`: real user prompts inside the bound windows (Claude user records that are
-  not tool results or injected context, Codex `task_started`, Kimi `turn.prompt`); a
-  subagent has none. A count only, never text.
+  not tool results or injected context and, when the record has an `origin`, whose
+  `origin.kind` is `human`, so peer messages and background-task notifications are not
+  prompts; Codex `task_started`, Kimi `turn.prompt`); a subagent has none. A count only,
+  never text.
 - `agent_active_seconds`: summed turn time inside the windows (a turn runs from its first
-  record to its turn end, tool runs included). Parallel agents add up, so it can exceed
-  wall time; `time_to_merge_seconds` is the wall time.
+  record to its turn end, tool runs included). A Claude `task-notification` record does not
+  open a turn: it is often queued while the session is idle, and when it wakes the model
+  the reply opens the turn. Parallel agents add up, so it can exceed wall time;
+  `time_to_merge_seconds` is the wall time.
 - `facts`: from GitHub, captured at `task-completed` and refreshed with
   `make telemetry-facts [TASK=]` (`scripts/task_facts.py`): PR additions, deletions, files
   and commits, issue labels, the board's Priority field (`priority`, null when empty;

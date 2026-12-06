@@ -780,6 +780,46 @@ class CollectionTests(unittest.TestCase):
         self.assertEqual(agent_prompts, [])
         self.assertEqual(len(agent_turns), 2)
 
+    def test_activity_ignores_task_notifications_and_peer_messages_as_prompts(self):
+        # An orchestrating session: one human prompt, then subagent notifications
+        # (some wake the model, some only queue while it is idle) and a peer message.
+        def user(second, kind, **extra):
+            return dict(
+                type="user",
+                timestamp=when(second),
+                sessionId=SID,
+                origin=dict(kind=kind),
+                message=dict(content=PRIVATE),
+                **extra,
+            )
+
+        def assistant(second, stop):
+            return dict(
+                type="assistant",
+                timestamp=when(second),
+                sessionId=SID,
+                message=dict(id=f"m{second}", model="m", stop_reason=stop, content=PRIVATE),
+            )
+
+        rows = [
+            user(10, "human", turnOrigin="human"),
+            assistant(20, "end_turn"),  # 10s
+            user(30, "task-notification", turnOrigin="task_notification"),
+            assistant(32, "tool_use"),
+            assistant(35, "end_turn"),  # 3s, from the reply the notification woke
+            user(40, "task-notification"),  # idle notification, no turn
+            user(50, "peer", turnOrigin="peer"),
+            assistant(52, "end_turn"),  # 2s
+            dict(type="user", timestamp=when(55), sessionId=SID, message=dict(content=PRIVATE)),
+            assistant(59, "end_turn"),  # older transcript without origin: a prompt, 4s
+        ]
+        path = self.source("claude", rows)
+        prompts, turns = collect.activity("claude", path, SID)
+        self.assertEqual(prompts, [timestamp(when(10)), timestamp(when(55))])
+        self.assertEqual(
+            collect.window_activity(prompts, turns, timestamp(when(0)), None), (2, 19000)
+        )
+
     def test_activity_for_codex_and_kimi(self):
         prompts, turns = collect.activity("codex", self.source("codex"), SID)
         self.assertEqual(prompts, [])
