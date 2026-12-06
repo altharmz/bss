@@ -100,7 +100,7 @@ API. **Unverified** means the directory does not publish the component's require
 |---|---|---|---|
 | [TMFC001 Product Catalog Management](https://www.tmforum.org/oda/directory/components-map/production/TMFC001) 2.2.2 | `app/api/catalog.py`, `catalog_jobs.py`, `prices.py` | TMF620 served | None listed |
 | [TMFC002 Product Order Capture And Validation](https://www.tmforum.org/oda/directory/components-map/x/TMFC002) 2.1.0 | `app/api/ordering.py`, `app/api/qualification.py`, `app/ordering/` | TMF622 served | TMF620 served, TMF637 served |
-| [TMFC003 Product Order Delivery Orchestration And Management](https://www.tmforum.org/oda/directory/components-map/party-management/TMFC003) 2.0.0 | `app/ordering/`, `app/worker/`, `app/network/` | None listed | TMF620, TMF622 and TMF637 served. TMF641 missing |
+| [TMFC003 Product Order Delivery Orchestration And Management](https://www.tmforum.org/oda/directory/components-map/party-management/TMFC003) 2.0.0 | `app/ordering/`, `app/worker/`, `app/network/` | None listed | TMF620, TMF622 and TMF637 served. TMF641 missing: consumed, not served ([decision](decisions/tmf-api.md#tmf641-service-ordering-boundary-2026-12-06-607)) |
 | [TMFC005 Product Inventory](https://www.tmforum.org/oda/directory/components-map/x/TMFC005) 1.0.4 | `app/api/inventory.py`, `app/ordering/` | TMF637 served | TMF620 served |
 | [TMFC008 Service Inventory](https://www.tmforum.org/oda/directory/components-map/production/TMFC008) 1.3.0 | `app/api/service_inventory.py`, `app/api/service_catalog.py` | TMF638 partial | TMF633 partial |
 | [TMFC012 Resource Inventory](https://www.tmforum.org/oda/directory/components-map/x/TMFC012) 2.3.0 | `app/api/resource_inventory.py`, `app/api/resource_catalog.py`, `app/worker/ports.py` | TMF639 served | TMF634 partial |
@@ -129,6 +129,6 @@ closed by [#595](https://github.com/altharmz/bss/issues/595) and
   their hub and events came with [#640](https://github.com/altharmz/bss/issues/640); the admin
   UI's Party roles screen for both came with [#649](https://github.com/altharmz/bss/issues/649).
   TMF672 is not vendored now ([decision](decisions/tmf-api.md#tmf669-party-roles-and-tmf672-permissions-2026-12-05-604)).
-- TMF641 service ordering boundary [#607](https://github.com/altharmz/bss/issues/607).
-  Vendoring and network command item validation are already tracked in
-  [#592](https://github.com/altharmz/bss/issues/592).
+- TMF641 is consumed from the network partner, not served ([decision](decisions/tmf-api.md#tmf641-service-ordering-boundary-2026-12-06-607)):
+  asynchronous network command answers [#660](https://github.com/altharmz/bss/issues/660), then a
+  TMF641 client adapter [#661](https://github.com/altharmz/bss/issues/661).

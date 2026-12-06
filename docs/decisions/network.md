@@ -60,6 +60,10 @@ its order) and `service.state` is left out when a command sets none (`change_pro
 keep their old shape: they are resent unchanged. The other request fields (`msisdn`,
 `profile`, ...) are the adapter's envelope, not TMF641. TMF640 stays unvendored.
 
+The BSS consumes TMF641 from the network partner and does not serve it (#607,
+[tmf-api.md](tmf-api.md#tmf641-service-ordering-boundary-2026-12-06-607)): asynchronous
+answers are #660, a TMF641 client adapter #661.
+
 ## Answers
 
 - **Confirmed**: the command is `confirmed`.
