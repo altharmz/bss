@@ -9,7 +9,7 @@ named in brackets below), which win where the two differ.
 Everything runs in containers: `docker compose` merges `compose.yaml` with
 `compose.override.yaml` (local PostgreSQL `db`, the app with hot reload on
 `127.0.0.1:8081` (`APP_PORT`), read-only source mounts; Node services for the UI). **Use the make
-targets; do not invent commands** (CLAUDE.md, "Commands").
+targets; do not invent commands** (`make help`).
 
 | Target | What |
 |---|---|

@@ -158,4 +158,34 @@ not scored.
 
 ## Results
 
-Pending: filled in after the runs, without changing anything above.
+Run 2026-12-06/07, Sonnet 5.5, nine runs. Wave 2 first stopped after about 90 s on a usage
+limit; those three trees were reset and run again from scratch (aborted logs kept).
+
+| Condition | Run totals | Mean | SD | Objective (of 70) | Judge (of 30) | Mean time | Mean cost |
+|---|---|---:|---:|---:|---:|---:|---:|
+| A full | 91, 89, 92 | 90.7 | 1.5 | 65.0 | 25.7 | 19.8 min | $0.69 |
+| B subject | 83, 95, 89 | 89.0 | 6.0 | 63.3 | 25.7 | 20.2 min | $0.73 |
+| C minimal | 82, 86, 92 | 86.7 | 5.0 | 64.0 | 22.7 | 17.6 min | $0.82 |
+
+All nine passed all 5 core and all 3 design hidden tests and the four affected suite groups;
+`make docs` was clean for all. Misses: one lint failure (B, unformatted; the hook catches it),
+one missing decision record (C: events.md had been removed in that condition). No judge
+packet named a run, path, branch or condition (checked after judging).
+
+Grader corrections, made before unblinding and kept with the raw values in the run
+records: the docs check first compared against the base commit (every regenerated page
+counted as stale; the base itself passes the corrected check); a recreated decision file
+was counted as an instruction-file change and two tests renamed for the new hub tools as
+removed tests (their assertions were kept and extended).
+
+**Rule outcome.** d = max(5, pooled SD 4.6) = 5. mean(C) 86.7 >= mean(A) - d = 85.7, and no
+objective criterion failed in 2 or more C runs: rule 1 holds, the minimized CLAUDE.md
+replaces the full one. Lower judge "conventions" in C came from the removed decision files
+(missing or recreated with a second top heading), which the final state keeps. No run in
+any condition opened docs/worktrees.md, board.md or patterns.md. Three runs per condition
+show no significance; the evidence is that the full prose made no measurable difference on
+this task, not that it never helps.
+
+**Phase 4.** No failure repeated in a form a check can catch beyond the checks above
+(removed or renamed tests are refused by `make commit`; formatting by the hook); loosening
+an assertion in place stays judgment.
