@@ -1495,3 +1495,50 @@ old internal href as the current one before comparing it. The internal endpoint,
 admin UI shows the kind's specification and the characteristics it declares (the list tool is
 on `tests/ui-mcp-allowlist.txt`). `lastUpdate` is not returned (no stored change time). The
 gaps the probe finds are accepted deviations in `tests/tmf-gaps.txt`.
+
+## TMF641 service ordering boundary (2026-12-06, #607)
+
+The ODA map ([tmf-conformance.md](../tmf-conformance.md)) lists TMF641 Service Ordering
+Management as a mandatory dependent API of TMFC003 Product Order Delivery Orchestration And
+Management. In ODA the API is exposed by the service order component (TMFC007 Service Order
+Management) and **consumed** by TMFC003, which decomposes a product order into service orders.
+TMF641 v4.2.0 (the latest release, no v5) is vendored as a test oracle since #592
+([network.md](network.md#tmf641-as-a-test-oracle-2026-12-04-issue-592)). Compared with it:
+
+| Concept | TMF contract | BSS today |
+|---|---|---|
+| Service order | `serviceOrder` (`ServiceOrder_Create` requires `serviceOrderItem`; `externalId`, `requestedStartDate`, `relatedParty`, ...), CRUD at the provider | one `network_command` per product order item and kind: the order the BSS sends, built once and retained; its `serviceOrderItem` validates against the vendored schema, the rest of the request is the adapter's envelope (`msisdn`, `profile`, ...) |
+| Lifecycle | `ServiceOrderStateType`: `acknowledged`, `pending`, `held`, `inProgress`, then `completed`, `failed`, `rejected`, `cancelled`, `partial`; cancellation states | the adapter's `send` answers at once: confirmed, `NetworkRefused` (final) or `NetworkTemporary` (retry with backoff, then `exhausted`); no state between sent and final |
+| Idempotency | none in the API; `externalId` carries the consumer's reference | the command id is the key, the stub answers a repeated key with its first answer |
+| Cancellation | `cancelServiceOrder` (task resource with its own states) | `cancelProductOrder` cancels unsent commands only and refuses (409) once one is confirmed |
+| Events | `ServiceOrderStateChangeEvent`, `...AttributeValueChangeEvent`, `...MilestoneEvent`, `...JeopardyEvent`, `...InformationRequiredEvent`, cancel events; the provider publishes, the consumer listens | none from the network; the BSS publishes TMF622, TMF637 and TMF638 events from the confirmations ([events.md](events.md)) |
+| Specification | `serviceOrderSpecification` | none: the item refers to the `mobileLine` service, whose specification TMF633 serves ([above](#tmf633-service-catalog-2026-12-05-605)) |
+
+**Decision.**
+
+- **The BSS consumes TMF641 and does not serve it.** The BSS plays TMFC003: the product order
+  (TMF622) is the customer's request, and each network command is the service order it hands
+  to fulfilment. The fulfilment side is the network partner (a stub today, T-Mobile's
+  wholesale interface later, #203), which holds the order's real state. Serving `/serviceOrder`
+  from the BSS would make it claim TMFC007: either a second way to change lines that bypasses
+  product orders (orders alone create or end products), or a read-only mirror of
+  `network_command` that repeats the internal API and TMF638 and that no consumer asks for.
+- **What the boundary needs is lifecycle, not routes.** A TMF641 provider, and any real carrier,
+  answers a create with `acknowledged` and finishes later. The first slice,
+  [#660](https://github.com/altharmz/bss/issues/660), makes the adapter able to answer
+  "accepted" and the worker poll a provider reference until `completed` or `failed`, in the way
+  port-in already works (`submit_port_in`, `port_in_status`); a final answer runs today's
+  confirmation and refusal path unchanged. Polling comes first because it needs no inbound
+  endpoint; a `ServiceOrderStateChangeEvent` listener is added only if the partner pushes.
+- **A TMF641 client adapter follows**, [#661](https://github.com/altharmz/bss/issues/661)
+  (waits on #660): `BSS_NETWORK_ADAPTER=tmf641` posts a `ServiceOrder_Create` with
+  `externalId` = the command key, looks an order up by `externalId` before resending after a
+  lost answer, and maps the states (`completed` confirmed; `failed`, `rejected`, `cancelled`
+  refused with `errorMessage.code`; the rest open). It is useful only if the partner, or an
+  MVNE in front of it, speaks TMF641; T-Mobile's interface is not public, so #203 may still
+  need its own adapter behind the same interface. When #661 lands TMFC003's dependency reads
+  "TMF641 consumed".
+- **Not now**: `cancelServiceOrder` (a sent command is not cancelled; the order refuses 409, as
+  today once a command is confirmed), `partial` (one item per service order), milestone,
+  jeopardy and information-required events (recorded provider states only), and
+  `serviceOrderSpecification`. Revisit when the partner's documents arrive.
