@@ -15,7 +15,7 @@ Durable outbound provisioning command of one prepaid order item; sent by the bil
 | `product_order_item_id` | `uuid` | yes |  |  |
 | `product_id` | `uuid` | yes |  |  |
 | `kind` | `text` | no |  | activate (add), suspend, restore (resume), deactivate (terminate), change_profile (offering change), swap_sim (the line moves to another SIM or eSIM), update_e911 (a new E911 address alone). |
-| `state` | `text` | no | `'pending'::text` | pending (to send, or retried after a temporary error), confirmed, refused (final: the network said no), exhausted (temporary errors used up the automatic attempts; an operator retries), cancelled (the order was cancelled first). |
+| `state` | `text` | no | `'pending'::text` | pending (to send, or retried after a temporary error), acknowledged (sent and accepted by the network, which answers later: polled until completed or failed, never resent), confirmed, refused (final: the network said no), exhausted (temporary errors used up the automatic attempts, or an accepted command got no final answer in time; an operator retries: sends again, or asks again when the network accepted it), cancelled (the order was cancelled first). |
 | `due_date` | `date` | no |  |  |
 | `profile` | `jsonb` | no |  | The offering's effective network profile at acceptance, sent unchanged. |
 | `request` | `jsonb` | yes |  | The request as first sent (TMF641-shaped, line identifiers resolved); every retry resends it unchanged. |
@@ -28,6 +28,9 @@ Durable outbound provisioning command of one prepaid order item; sent by the bil
 | `confirmed_at` | `timestamp with time zone` | yes |  |  |
 | `purpose` | `text` | no | `'order'::text` | order: the command of its order item; passEnd: the change_profile on the day a pass (an add-on with passDays) ends before its plan period, with the plan profile and the add-ons still live; dataPool: the change_profile that tells a pool member the pool's new size (no order). |
 | `data_pool` | `jsonb` | yes |  | The data pool the command carried: {id (the billing account), mb (the pool size), periodStart}; set at the first send of a member's activate or change_profile, and on every dataPool command. Null for a line outside a pool. |
+| `provider_reference` | `text` | yes |  | The network's reference of an accepted command (asked for its state); null when it was answered at once or never accepted. |
+| `provider_state` | `text` | yes |  | The last TMF641 ServiceOrderStateType the network reported for an accepted command (held and pending are only recorded). |
+| `acknowledged_at` | `timestamp with time zone` | yes |  | When the network accepted the command, or an operator retry asked again: the answer timeout runs from here. |
 
 ## Foreign keys
 
@@ -41,6 +44,7 @@ Durable outbound provisioning command of one prepaid order item; sent by the bil
 
 | Name | Kind | Definition |
 |---|---|---|
+| `network_command_accepted` | check | `CHECK ((((provider_reference IS NULL) = (acknowledged_at IS NULL)) AND ((provider_reference IS NULL) = (provider_state IS NULL)) AND ((state <> 'acknowledged'::text) OR (provider_reference IS NOT NULL))))` |
 | `network_command_attempts_check` | check | `CHECK ((attempts >= 0))` |
 | `network_command_check` | check | `CHECK (((state = 'refused'::text) = (refusal_code IS NOT NULL)))` |
 | `network_command_check1` | check | `CHECK (((state = 'confirmed'::text) = (confirmed_at IS NOT NULL)))` |
@@ -50,9 +54,11 @@ Durable outbound provisioning command of one prepaid order item; sent by the bil
 | `network_command_pass_end_is_profile` | check | `CHECK (((purpose = 'order'::text) OR (kind = 'change_profile'::text)))` |
 | `network_command_pool_carries_pool` | check | `CHECK (((purpose <> 'dataPool'::text) OR ((data_pool IS NOT NULL) AND (product_id IS NOT NULL))))` |
 | `network_command_profile_check` | check | `CHECK ((jsonb_typeof(profile) = 'object'::text))` |
+| `network_command_provider_reference_check` | check | `CHECK ((provider_reference <> ''::text))` |
+| `network_command_provider_state_check` | check | `CHECK ((provider_state = ANY (ARRAY['acknowledged'::text, 'rejected'::text, 'pending'::text, 'held'::text, 'inProgress'::text, 'cancelled'::text, 'completed'::text, 'failed'::text, 'partial'::text, 'assessingCancellation'::text, 'pendingCancellation'::text])))` |
 | `network_command_purpose_check` | check | `CHECK ((purpose = ANY (ARRAY['order'::text, 'passEnd'::text, 'dataPool'::text])))` |
 | `network_command_request_check` | check | `CHECK ((jsonb_typeof(request) = 'object'::text))` |
-| `network_command_state_check` | check | `CHECK ((state = ANY (ARRAY['pending'::text, 'confirmed'::text, 'refused'::text, 'exhausted'::text, 'cancelled'::text])))` |
+| `network_command_state_check` | check | `CHECK ((state = ANY (ARRAY['pending'::text, 'confirmed'::text, 'refused'::text, 'exhausted'::text, 'cancelled'::text, 'acknowledged'::text])))` |
 | `network_command_pkey` | primary key | `PRIMARY KEY (id)` |
 | `network_command_item_purpose_key` | unique | `UNIQUE (product_order_item_id, purpose)` |
 
@@ -60,10 +66,12 @@ Durable outbound provisioning command of one prepaid order item; sent by the bil
 
 | Name | Definition | Backs a constraint |
 |---|---|---|
+| `network_command_acknowledged_idx` | `CREATE INDEX network_command_acknowledged_idx ON network_command USING btree (acknowledged_at, id) WHERE (state = 'acknowledged'::text)` | no |
 | `network_command_created_at_id_idx` | `CREATE INDEX network_command_created_at_id_idx ON network_command USING btree (created_at DESC, id)` | no |
 | `network_command_due_idx` | `CREATE INDEX network_command_due_idx ON network_command USING btree (due_date, id) WHERE (state = 'pending'::text)` | no |
 | `network_command_exhausted_idx` | `CREATE INDEX network_command_exhausted_idx ON network_command USING btree (created_at) WHERE (state = 'exhausted'::text)` | no |
 | `network_command_item_purpose_key` | `CREATE UNIQUE INDEX network_command_item_purpose_key ON network_command USING btree (product_order_item_id, purpose)` | yes |
+| `network_command_open_idx` | `CREATE INDEX network_command_open_idx ON network_command USING btree (created_at) WHERE (state = ANY (ARRAY['pending'::text, 'acknowledged'::text]))` | no |
 | `network_command_order_idx` | `CREATE INDEX network_command_order_idx ON network_command USING btree (product_order_id)` | no |
 | `network_command_pkey` | `CREATE UNIQUE INDEX network_command_pkey ON network_command USING btree (id)` | yes |
 | `network_command_product_idx` | `CREATE INDEX network_command_product_idx ON network_command USING btree (product_id) WHERE (product_id IS NOT NULL)` | no |

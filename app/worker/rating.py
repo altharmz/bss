@@ -115,7 +115,7 @@ def send_bars(
                 )
                 bars.freeze_request(conn, bar["id"], request)
             try:
-                adapter().send(str(bar["id"]), bar["kind"], request)
+                answer = adapter().send(str(bar["id"]), bar["kind"], request)
             except NetworkRefused as refused:
                 bars.refuse(conn, bar["id"], code=refused.code, reason=refused.reason)
             except NetworkTemporary as error:
@@ -123,8 +123,16 @@ def send_bars(
             except Exception as error:  # noqa: BLE001 - unknown outcome: send again later
                 log.exception("usage bar %s", bar["id"])
                 bars.temporary(conn, bar, error=str(error) or type(error).__name__, now=now)
-            else:
-                bars.confirm(conn, bar["id"], now=now)
+            else:  # an accepted bar counts as done: bars are not polled (usage.md)
+                if answer is not None and answer.state == "failed":
+                    bars.refuse(
+                        conn,
+                        bar["id"],
+                        code=answer.code or "networkFailed",
+                        reason=answer.reason or "the network could not complete the command",
+                    )
+                else:
+                    bars.confirm(conn, bar["id"], now=now)
         sent.append(due["id"])
         if heartbeat is not None:
             heartbeat()

@@ -104,5 +104,6 @@ closed by [#595](https://github.com/altharmz/bss/issues/595) and
   UI's Party roles screen for both came with [#649](https://github.com/altharmz/bss/issues/649).
   TMF672 is not vendored now ([decision](decisions/tmf-api.md#tmf669-party-roles-and-tmf672-permissions-2026-12-05-604)).
 - TMF641 is consumed from the network partner, not served ([decision](decisions/tmf-api.md#tmf641-service-ordering-boundary-2026-12-06-607)):
-  asynchronous network command answers [#660](https://github.com/altharmz/bss/issues/660), then a
-  TMF641 client adapter [#661](https://github.com/altharmz/bss/issues/661).
+  asynchronous network command answers came with [#660](https://github.com/altharmz/bss/issues/660)
+  ([decision](decisions/network.md#asynchronous-answers-2026-12-07-issue-660)); a TMF641 client
+  adapter is [#661](https://github.com/altharmz/bss/issues/661).

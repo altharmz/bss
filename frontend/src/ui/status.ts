@@ -70,6 +70,7 @@ export const STATUS_MAP = {
   },
   network: {
     pending: ['queued', 'Pending'],
+    acknowledged: ['pending', 'Acknowledged'],
     confirmed: ['live', 'Confirmed'],
     refused: ['failed', 'Refused'],
     exhausted: ['failed', 'Exhausted'],

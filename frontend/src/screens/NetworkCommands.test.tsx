@@ -46,4 +46,32 @@ describe('network commands', () => {
     expect(within(expectUi('ui.network.commands')).getByText('Activate')).toBeTruthy();
     expect(reads).toBe(2);
   });
+
+  it('shows the network state of an accepted command and that it is not sent again', async () => {
+    stubFetch({
+      [LIST]: () =>
+        json([
+          {
+            ...COMMAND,
+            state: 'acknowledged',
+            confirmedAt: null,
+            providerReference: 'SO-77',
+            providerState: 'inProgress',
+            acknowledgedAt: '2026-08-01T09:00:01Z',
+          },
+        ]),
+    });
+    render(
+      <SystemContextProvider value={CONTEXT}>
+        <NetworkCommands owner={{ productId: P1 }} />
+      </SystemContextProvider>,
+    );
+    const note = await screen.findByText(/never sends it again/);
+    expect(note.closest('[data-ui="ui.network.acknowledged"]')).toBeTruthy();
+    const command = expectUi('ui.network.command');
+    expect(within(command).getByText('Acknowledged')).toBeTruthy();
+    expect(within(command).getByText('inProgress')).toBeTruthy();
+    expect(within(command).getByText('SO-77')).toBeTruthy();
+    expect(within(command).queryByRole('button', { name: 'Retry' })).toBeNull();
+  });
 });

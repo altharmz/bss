@@ -1,8 +1,11 @@
 """Send the network commands of order items and gate the orders on the answers.
 
 `process_network` sends each due command through the adapter (app/integrations/network):
-confirmed, refused (final) or a temporary error (retried with backoff, `exhausted` after
-`network_max_attempts`; an operator then retries it). The order's own command is posted
+confirmed, refused (final), accepted (`acknowledged`: the network answers later, so each
+wake-up first asks its state until it is completed or failed, never sending it again) or a
+temporary error (retried with backoff, `exhausted` after `network_max_attempts`, or when an
+accepted command has no final answer after `network_answer_timeout_hours`; an operator then
+retries it). The order's own command is posted
 only when every network command of the order is confirmed (`gate`). A refusal fails the
 order and leaves the products as they were before it (`refuse_order`); an activate that
 the network refuses ends the product at its start date with its hold released and no
@@ -10,7 +13,7 @@ charge posted. See docs/decisions/network.md.
 """
 
 import logging
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from typing import Any
 from uuid import UUID
 from zoneinfo import ZoneInfo
@@ -21,7 +24,13 @@ from app.billing import data_pool
 from app.clock import Clock
 from app.config import settings
 from app.events import emit
-from app.integrations.network import NetworkRefused, NetworkTemporary, adapter
+from app.integrations.network import (
+    OPEN_STATES,
+    CommandStatus,
+    NetworkRefused,
+    NetworkTemporary,
+    adapter,
+)
 from app.network import e911
 from app.network import usage as usage_rules
 from app.ordering import numbers as number_orders
@@ -146,10 +155,13 @@ def process_network(
     checkpoint: Checkpoint | None = None,
     heartbeat: Heartbeat | None = None,
 ) -> list[UUID]:
-    """Send every due command once. Returns the ids attempted."""
+    """Ask the state of every accepted command, then send every due command once. Returns
+    the ids sent (the questions are not counted)."""
     ensure_ownership(conn)
     now = clock.now()
     attempted = []
+    if not poll_accepted(conn, now, checkpoint=checkpoint, heartbeat=heartbeat):
+        return attempted
     end_passes(conn, now.astimezone(tz).date(), now)
     sync_pools(conn, now.astimezone(tz).date(), now)
     for due in network.due(conn, now.astimezone(tz).date(), now):
@@ -165,40 +177,127 @@ def process_network(
                 request = line_request(conn, cmd, pool)
                 network.freeze_request(conn, cmd["id"], request, pool)
             try:
-                adapter().send(str(cmd["id"]), cmd["kind"], request)
+                status = _checked(adapter().send(str(cmd["id"]), cmd["kind"], request))
             except NetworkRefused as refused:
                 network.refuse(conn, cmd["id"], code=refused.code, reason=refused.reason, now=now)
             except NetworkTemporary as error:
-                network.temporary(
-                    conn,
-                    cmd["id"],
-                    error=str(error) or "temporary network error",
-                    max_attempts=settings.network_max_attempts,
-                    now=now,
-                )
+                _temporary(conn, cmd, str(error) or "temporary network error", now)
             except Exception as error:  # noqa: BLE001 - unknown outcome: send again later
                 log.exception("network command %s", cmd["id"])
-                network.temporary(
-                    conn,
-                    cmd["id"],
-                    error=str(error) or type(error).__name__,
-                    max_attempts=settings.network_max_attempts,
-                    now=now,
-                )
+                _temporary(conn, cmd, str(error) or type(error).__name__, now)
             else:
-                line = cmd["product_id"]
-                service = None if line is None else emit.service_before(conn, line, cmd["kind"])
-                network.confirm(conn, cmd["id"], now=now)
-                if cmd["kind"] == "activate" and line is not None:
-                    sims.activate_reserved(conn, line, now)
-                if cmd["kind"] == "update_e911":  # the line takes what the network has
-                    products.set_e911_address(conn, line, request["e911Address"])
-                if line is not None:  # TMF638: only a confirmation changes the service
-                    emit.service(conn, line, cmd["kind"], service, at=now)
+                if status.state in OPEN_STATES:
+                    network.accept(
+                        conn,
+                        cmd["id"],
+                        reference=status.reference,
+                        provider_state=status.state,
+                        now=now,
+                    )
+                else:
+                    _final(conn, cmd, request, status, now, polled=False)
         attempted.append(cmd["id"])
         if heartbeat is not None:
             heartbeat()
     return attempted
+
+
+def poll_accepted(
+    conn: psycopg.Connection,
+    now: datetime,
+    *,
+    checkpoint: Checkpoint | None = None,
+    heartbeat: Heartbeat | None = None,
+) -> bool:
+    """Ask the network the state of each accepted command (not backing off): a final answer
+    confirms or refuses it as an answer to a send would; an open one is recorded and changes
+    nothing, unless the command was accepted `network_answer_timeout_hours` ago, when it is
+    `exhausted`. A temporary error backs off as for a send; nothing is ever sent again.
+    False when the checkpoint stopped it."""
+    timeout = timedelta(hours=settings.network_answer_timeout_hours)
+    for due in network.to_poll(conn, now):
+        if checkpoint is not None and checkpoint():
+            return False
+        with conn.transaction():
+            cmd = network.get(conn, due["id"], lock=True)
+            if cmd["state"] != "acknowledged":
+                continue
+            try:
+                status = _checked(
+                    adapter().command_status(str(cmd["id"]), cmd["provider_reference"])
+                )
+            except NetworkRefused as refused:
+                status = CommandStatus("failed", code=refused.code, reason=refused.reason)
+            except NetworkTemporary as error:
+                status = None
+                _temporary(conn, cmd, str(error) or "temporary network error", now)
+            except Exception as error:  # noqa: BLE001 - unknown answer: ask again later
+                status = None
+                log.exception("network command status %s", cmd["id"])
+                _temporary(conn, cmd, str(error) or type(error).__name__, now)
+            if status is not None and status.state in OPEN_STATES:
+                network.still_open(conn, cmd["id"], status.state)
+                if cmd["acknowledged_at"] + timeout <= now:
+                    network.give_up(
+                        conn,
+                        cmd["id"],
+                        error=f"no final answer from the network after {timeout}",
+                        now=now,
+                    )
+            elif status is not None:
+                _final(conn, cmd, cmd["request"], status, now, polled=True)
+        if heartbeat is not None:
+            heartbeat()
+    return True
+
+
+def _checked(status: CommandStatus) -> CommandStatus:
+    """The adapter's answer, refused when it is not one the contract allows (an adapter bug:
+    the outcome is unknown, so the worker tries again later)."""
+    if not isinstance(status, CommandStatus):
+        raise TypeError(f"the network adapter answered {status!r}")
+    if status.state in OPEN_STATES and not status.reference:
+        raise ValueError(f"the network accepted the command ({status.state}) without a reference")
+    if status.state not in (*OPEN_STATES, "completed", "failed"):
+        raise ValueError(f"the network answered an unknown state {status.state!r}")
+    return status
+
+
+def _temporary(conn: psycopg.Connection, cmd: Row, error: str, now: datetime) -> None:
+    network.temporary(
+        conn, cmd["id"], error=error, max_attempts=settings.network_max_attempts, now=now
+    )
+
+
+def _final(
+    conn: psycopg.Connection,
+    cmd: Row,
+    request: dict[str, Any],
+    status: CommandStatus,
+    now: datetime,
+    *,
+    polled: bool,
+) -> None:
+    """A final answer, at once or after polling: the same confirmation or refusal."""
+    if status.state == "failed":
+        network.refuse(
+            conn,
+            cmd["id"],
+            code=status.code or "networkFailed",
+            reason=status.reason or "the network could not complete the command",
+            now=now,
+            polled=polled,
+        )
+        return
+    line = cmd["product_id"]
+    service = None if line is None else emit.service_before(conn, line, cmd["kind"])
+    network.confirm(conn, cmd["id"], now=now, polled=polled)
+    if cmd["kind"] == "activate" and line is not None:
+        sims.activate_reserved(conn, line, now)
+    if cmd["kind"] == "update_e911":  # the line takes what the network has
+        products.set_e911_address(conn, line, request["e911Address"])
+    if line is not None:  # TMF638: only a confirmation changes the service
+        emit.service(conn, line, cmd["kind"], service, at=now)
 
 
 def end_passes(conn: psycopg.Connection, today: date, now: datetime) -> list[UUID]:
@@ -322,7 +421,7 @@ def waiting_for_profile(conn: psycopg.Connection, product_id: UUID) -> bool:
         fetch_one(
             conn,
             "SELECT 1 FROM network_command n WHERE n.product_id = %s AND n.kind = 'change_profile'"
-            " AND n.state IN ('pending', 'exhausted', 'refused') AND EXISTS ("
+            " AND n.state IN ('pending', 'acknowledged', 'exhausted', 'refused') AND EXISTS ("
             "SELECT FROM prepaid_command c WHERE c.id = n.product_order_id"
             " AND c.state <> 'completed')"
             " UNION ALL SELECT 1 FROM product_offering_change ch"

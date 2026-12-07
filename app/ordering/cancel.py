@@ -316,10 +316,15 @@ def _cancel_e911(conn, order, command, request, now):
 
 
 def _network_blocks_cancel(conn, order, command, now) -> None:
-    """A network step in flight is cancelled with the order; one the network confirmed,
-    or an offering change waiting for its change_profile, is not undone."""
+    """A network step in flight is cancelled with the order; one the network confirmed or
+    accepted (it answers later, #660: TMF641 cancelServiceOrder is not used), or an offering
+    change waiting for its change_profile, is not undone."""
     if "profile_changes" in command["request"]:
         raise CancelRefused("an offering change waiting for the network cannot be cancelled")
+    if any(map(network_commands.accepted_by_network, network_commands.of_order(conn, order["id"]))):
+        raise CancelRefused(
+            "the network accepted this order and is completing it: it cannot be cancelled"
+        )
     network_commands.cancel_open(conn, order["id"])
     ports.cancel_for_order(conn, order["id"], now)
     if any(r["state"] == "confirmed" for r in network_commands.of_order(conn, order["id"])):

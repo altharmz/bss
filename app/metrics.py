@@ -160,8 +160,13 @@ AWAITING_FUNDS = (
 QUEUES: dict[str, tuple[str, str | None, str]] = {
     # no status column: done_at IS NULL is pending; a retry request is not a failure
     "worker_request": ("done_at IS NULL", None, "requested_at"),
-    # pending = to send or retried; exhausted = automatic attempts used up, an operator retries
-    "network_command": ("state = 'pending'", "state = 'exhausted'", "created_at"),
+    # pending = to send or retried, acknowledged = accepted, the final answer is awaited;
+    # exhausted = automatic attempts (or the answer timeout) used up, an operator retries
+    "network_command": (
+        "state IN ('pending', 'acknowledged')",
+        "state = 'exhausted'",
+        "created_at",
+    ),
     # pending or sent (the gateway's result is awaited) are open; exhausted as above
     "payment_command": ("state IN ('pending', 'sent')", "state = 'exhausted'", "created_at"),
     # pending = the worker owes an attempt; failedTechnical = last attempt failed, awaiting

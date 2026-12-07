@@ -3206,7 +3206,8 @@ components:
       additionalProperties: false
       required: [id, kind, purpose, state, productOrder, productOrderItem, dataPool, product,
                  dueDate, profile, request, attempts, attemptedAt, nextAttemptAt, lastError,
-                 refusalCode, confirmedAt, createdAt]
+                 refusalCode, confirmedAt, providerReference, providerState, acknowledgedAt,
+                 createdAt]
       properties:
         id: {type: string, format: uuid, description: The idempotency key sent to the network.}
         kind: {type: string, enum: [activate, suspend, restore, deactivate, change_profile, swap_sim, update_e911]}
@@ -3230,9 +3231,13 @@ components:
             mb: {type: integer, minimum: 0, description: The pool size in MB.}
             periodStart: {type: string, format: date}
         state:
-          description: Internal state, not a TMF enum.
+          description: >-
+            Internal state, not a TMF enum. acknowledged - sent and accepted by the network,
+            which answers later: the worker asks its state until completed or failed and never
+            sends it again (issue 660); exhausted - automatic attempts used up, or an accepted
+            command got no final answer in time.
           type: string
-          enum: [pending, confirmed, refused, exhausted, cancelled]
+          enum: [pending, acknowledged, confirmed, refused, exhausted, cancelled]
         productOrder: {$ref: '#/components/schemas/NullableLink'}
         productOrderItem:
           nullable: true
@@ -3256,6 +3261,21 @@ components:
         lastError: {type: string, nullable: true}
         refusalCode: {type: string, nullable: true}
         confirmedAt: {$ref: '#/components/schemas/NullableDateTime'}
+        providerReference:
+          type: string
+          nullable: true
+          description: The network's reference of a command it accepted; null when it answered at once.
+        providerState:
+          type: string
+          nullable: true
+          description: The last TMF641 ServiceOrderStateType the network reported for an accepted command.
+          enum: [acknowledged, rejected, pending, held, inProgress, cancelled, completed, failed,
+                 partial, assessingCancellation, pendingCancellation, null]
+        acknowledgedAt:
+          type: string
+          nullable: true
+          format: date-time
+          description: When the network accepted the command, or an operator retry asked again.
         createdAt: {type: string, format: date-time}
     CardTopupRequest:
       type: object

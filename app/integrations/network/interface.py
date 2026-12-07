@@ -1,9 +1,12 @@
 """The contract between the BSS and the network.
 
 A command is sent with an idempotency key (the id of the BSS command): the network must
-answer a repeated key with the first answer. `send` returns when the network confirms,
-raises `NetworkRefused` when it refuses (final) and `NetworkTemporary` when the answer is
-not known or the network could not be reached (the BSS retries with the same key).
+answer a repeated key with the first answer. `send` returns a `CommandStatus`: `completed`
+when the network confirms at once, or an open TMF641 state (`acknowledged`, ...) with the
+network's reference when it accepts the command and finishes later; the BSS then asks
+`command_status` until it is `completed` or `failed`. `NetworkRefused` is a refusal (final)
+and `NetworkTemporary` means the answer is not known or the network could not be reached
+(the BSS sends again with the same key, or asks again; it never resends an accepted one).
 """
 
 from dataclasses import dataclass
@@ -29,6 +32,42 @@ class EsimProfile:
     imsi: str
     smdp_address: str
     matching_id: str
+
+
+# TMF641 v4.2.0 ServiceOrderStateType: what the network may say of an accepted command.
+SERVICE_ORDER_STATES = (
+    "acknowledged",
+    "rejected",
+    "pending",
+    "held",
+    "inProgress",
+    "cancelled",
+    "completed",
+    "failed",
+    "partial",
+    "assessingCancellation",
+    "pendingCancellation",
+)
+# The answer is final only when `completed` or `failed`; an adapter maps the provider's other
+# final states (rejected, cancelled, partial) to `failed`.
+FINAL_STATES = ("completed", "failed")
+OPEN_STATES = ("acknowledged", "pending", "held", "inProgress", "assessingCancellation",
+               "pendingCancellation")  # fmt: skip
+
+
+@dataclass(frozen=True)
+class CommandStatus:
+    """The network's answer to a command: `completed` (confirmed), `failed` (refused: `code`,
+    `reason`) or an open state of OPEN_STATES (accepted, not finished: `reference` names the
+    command at the network for `command_status`)."""
+
+    state: str
+    reference: str | None = None
+    code: str | None = None
+    reason: str | None = None
+
+
+COMPLETED = CommandStatus("completed")
 
 
 @dataclass(frozen=True)
@@ -94,7 +133,15 @@ class NetworkTemporary(Exception):
 
 
 class NetworkAdapter(Protocol):
-    def send(self, key: str, command: str, request: dict[str, Any]) -> None: ...
+    def send(self, key: str, command: str, request: dict[str, Any]) -> CommandStatus:
+        """Send a command (idempotent on `key`): `completed`, or an open state with the
+        network's reference when it finishes later."""
+        ...
+
+    def command_status(self, key: str, reference: str) -> CommandStatus:
+        """The state of an accepted command: `completed`, `failed` or still open. A read: it
+        may be asked again. Raises `NetworkTemporary` when the network cannot answer."""
+        ...
 
     def generate_esim_profiles(self, batch: str, count: int) -> list[EsimProfile]:
         """Ask the network for `count` fresh eSIM profiles (an operator request: nothing

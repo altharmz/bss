@@ -487,7 +487,7 @@ items:
   - {id: api.internal.prepaidCommand.retry, area: api, stage: 5, method: POST, path: "/internal/v1/prepaid/command/{command_id}/retry", title: "Return a failedTechnical prepaid command to pending"}
   - {id: api.internal.networkCommand.list, area: api, stage: 5, method: GET, path: /internal/v1/network/command, title: "List network provisioning commands with state, attempts and refusal"}
   - {id: api.internal.networkCommand.get, area: api, stage: 5, method: GET, path: "/internal/v1/network/command/{command_id}", title: "Get a network provisioning command"}
-  - {id: api.internal.networkCommand.retry, area: api, stage: 5, method: POST, path: "/internal/v1/network/command/{command_id}/retry", title: "Return an exhausted network command to pending"}
+  - {id: api.internal.networkCommand.retry, area: api, stage: 5, method: POST, path: "/internal/v1/network/command/{command_id}/retry", title: "Return an exhausted network command to pending, or to acknowledged when the network had accepted it"}
   - {id: api.tmf670.paymentMethod.list, area: api, stage: 5, method: GET, path: /tmf-api/paymentMethod/v4/paymentMethod, title: "List saved cards"}
   - {id: api.tmf670.paymentMethod.get, area: api, stage: 5, method: GET, path: "/tmf-api/paymentMethod/v4/paymentMethod/{method_id}", title: "Get a saved card"}
   - {id: api.tmf670.paymentMethod.create, area: api, stage: 5, method: POST, path: /tmf-api/paymentMethod/v4/paymentMethod, title: "Save a card as a gateway token (a card number is a 400)"}
@@ -863,6 +863,7 @@ items:
   - {id: ui.network.command, area: ui, stage: 5, title: "One network command"}
   - {id: ui.network.retry, area: ui, stage: 5, title: "Retry an exhausted network command"}
   - {id: ui.network.refused, area: ui, stage: 5, title: "A refused network command is final: place a new order"}
+  - {id: ui.network.acknowledged, area: ui, stage: 5, title: "A network command the network accepted shows its network state and reference and is not sent again (issue 660)"}
   - {id: ui.orders.command, area: ui, stage: 5, title: "Link from an in-progress order to its prepaid command"}
   - {id: ui.orders.errors, area: ui, stage: 5, title: "Order dialog rejection reasons"}
   - {id: ui.subscriber.orders, area: ui, stage: 5, title: "Orders link on the subscriber card"}
@@ -892,6 +893,7 @@ items:
   - {id: worker.prepaidLifecycle, area: worker, stage: 5, title: "An unfunded prepaid line follows grace, suspension and deactivation by business date through internal orders; a top-up brings it back; the deactivated number is aged"}
   - {id: worker.simInventory, area: worker, stage: 5, title: "Activation picks a SIM or eSIM from stock; a SIM swap moves the line to another SIM when the network confirms"}
   - {id: worker.networkProvisioning, area: worker, stage: 5, title: "Prepaid order items send their network command and complete only when the network confirms"}
+  - {id: worker.networkAsyncAnswers, area: worker, stage: 5, title: "A network command the network accepts (acknowledged) is polled, never resent, until completed or failed; no final answer in time exhausts it (issue 660)"}
   - {id: worker.e911Address, area: worker, stage: 5, title: "A Wi-Fi calling line has a validated E911 address (sent, else the service address), sent to the network; a change is an order, sent as update_e911 and taken on confirmation"}
   - {id: worker.taxEngine, area: worker, stage: 5, title: "Prepaid charges are taxed by the tax engine for the account's service address; an unavailable engine retries and books nothing"}
   - {id: worker.paymentGateway, area: worker, stage: 5, title: "Card charges go to the payment gateway and the balance rises only when it confirms; automatic top-up below a threshold"}
