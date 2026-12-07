@@ -1,6 +1,6 @@
 """The record of a passing full backend run, and what it says about a PR (#395, #476).
 
-CLAUDE.md requires `make test` before a PR that touches billing, migrations or the API.
+docs/worktrees.md requires `make test` before a PR that touches billing, migrations or the API.
 Nothing showed whether it had run, so a resumed session ran it again (11 minutes). Now a
 passing full run records `{head, tree, passed_at}` in the worktree's ignored state, next to
 the testmon record (RECORD): `tree` names the content the run tested, `head` the commit it

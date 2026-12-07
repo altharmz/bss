@@ -14,6 +14,10 @@ allow	make new-priority-task TITLE=x BODY="never run docker volume prune or head
 allow	python3 - <<'PY'\nprint("docker network prune")\nPY
 allow	cat <<'EOF'\ngit push --force\nEOF
 allow	grep -rn "docker volume rm" docs/
+allow	make web-test
+allow	docker compose exec web npm ci
+allow	grep -rn npm frontend/package.json
+allow	gh issue comment 1 --body "run npm ci in the container"
 block	cat .env
 block	cat ".env"
 block	head -3 .env.prod
@@ -41,3 +45,8 @@ block	sh -c "git push --force origin master"
 block	echo ok && docker volume rm x
 block	bash <<'EOF'\ndocker system prune\nEOF
 block	git commit -m "message" --no-verify
+block	npm ci
+block	cd frontend && npx vitest run
+block	node -e 'console.log(1)'
+block	CI=1 npm test
+block	sudo npm install -g x

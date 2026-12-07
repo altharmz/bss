@@ -40,6 +40,14 @@ RULES = [
         None,
         "destructive docker cleanup is not allowed - other containers share this host.",
     ),
+    # --- Node runs only in containers: a host install writes host-native binaries into
+    # frontend/node_modules, which the UI containers mount ---
+    (
+        r"(?:^|[;&|(]|\bsudo\s+|\bxargs\s+|\benv\s+)\s*(?:[A-Z_]+=\S*\s+)*"
+        r"(?:npm|npx|node|pnpm|yarn|corepack)(?:\s|$)",
+        None,
+        "Node runs only in containers; use the make web-* targets (make help).",
+    ),
     # --- history on the remote is never rewritten ---
     (
         r"git(\s+-\S+)*\s+push(\s[^;&|]*)?\s(--force|--force-with-lease|--force-if-includes"

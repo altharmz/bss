@@ -7,6 +7,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+import task_git
 from task_runtime import InvalidRuntime
 from test_task_quality import QualityTests
 
@@ -498,6 +499,81 @@ class GitTests(unittest.TestCase):
         self.assertEqual(self.command().returncode, 0)
         self.call(["git", "config", "remote.origin.pushurl", str(self.base / "unexpected.git")])
         self.assertNotEqual(self.command("sync-task").returncode, 0)
+
+    def commit_as(self, message, files):
+        result = self.command(files=files) if message is None else None
+        if message is not None:
+            self.env["FILES"] = json.dumps(files)
+            self.env["MESSAGE"] = message
+            result = self.call([shutil.which("make"), "commit"], check=False)
+        return result
+
+    def test_commit_refuses_changing_a_migration_on_master(self):
+        versions = self.work / "alembic/versions"
+        versions.mkdir(parents=True)
+        (versions / "0001_first.py").write_text("revision = '0001'\n")
+        self.call(["git", "add", "alembic"])
+        self.call(["git", "commit", "-m", "first migration"])
+        self.call(["git", "push", "origin", "HEAD:refs/heads/master"])
+        self.call(["git", "fetch", "origin", "master:refs/remotes/origin/master"])
+        (versions / "0001_first.py").write_text("revision = '0001'  # edited\n")
+        result = self.commit_as(None, ["alembic/versions/0001_first.py"])
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("immutable", result.stderr)
+        (versions / "0001_first.py").unlink()
+        self.assertNotEqual(self.commit_as(None, ["alembic/versions/0001_first.py"]).returncode, 0)
+        self.call(["git", "checkout", "--", "alembic"])
+        (versions / "0002_next.py").write_text("revision = '0002'\n")
+        result = self.commit_as(None, ["alembic/versions/0002_next.py"])
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_commit_refuses_a_removed_or_skipped_test_without_test_change(self):
+        tests = self.work / "tests"
+        tests.mkdir()
+        (tests / "test_a.py").write_text(
+            "def test_one():\n    pass\n\n\ndef test_two():\n    pass\n"
+        )
+        self.call(["git", "add", "tests"])
+        self.call(["git", "commit", "-m", "tests"])
+        (tests / "test_a.py").write_text("def test_one():\n    pass\n")
+        result = self.commit_as(None, ["tests/test_a.py"])
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("removes test_two", result.stderr)
+        self.assertIn("TEST-CHANGE", result.stderr)
+        (tests / "test_a.py").write_text(
+            "import pytest\n\n\n@pytest.mark.skip\ndef test_one():\n    pass\n\n\n"
+            "def test_two():\n    pass\n"
+        )
+        self.assertNotEqual(self.commit_as(None, ["tests/test_a.py"]).returncode, 0)
+        # Adding a test, or saying why one goes, commits.
+        (tests / "test_a.py").write_text("def test_one():\n    pass\n")
+        result = self.commit_as("Drop two\n\nTEST-CHANGE: two is gone", ["tests/test_a.py"])
+        self.assertEqual(result.returncode, 0, result.stderr)
+        (tests / "test_a.py").write_text(
+            "def test_one():\n    pass\n\n\ndef test_three():\n    pass\n"
+        )
+        self.assertEqual(self.commit_as(None, ["tests/test_a.py"]).returncode, 0)
+
+    def test_weakened_tests_reads_python_and_vitest_diffs(self):
+        diff = [
+            "--- a/tests/test_a.py",
+            "+++ b/tests/test_a.py",
+            "-def test_gone():",
+            "-async def test_moved():",
+            "+async def test_moved():",
+            "+@unittest.skipUnless(shutil.which('rsync'), 'needs rsync')",
+            "+@pytest.mark.skipif(sys.platform == 'win32', reason='posix')",
+            "-  it('keeps a row', () => {",
+            "+  it.skip('keeps a row', () => {",
+            "+  test.only('focus', () => {",
+            "+@pytest.mark.xfail",
+        ]
+        found = task_git.weakened_tests(diff)
+        self.assertIn("removes test_gone", found)
+        self.assertIn("removes keeps a row", found)
+        self.assertNotIn("removes test_moved", found)
+        self.assertEqual(len(found), 5, found)
+        self.assertFalse(any("skipUnless" in item or "skipif" in item for item in found))
 
 
 del QualityTests

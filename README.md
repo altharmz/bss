@@ -72,7 +72,7 @@ VPS is a small server, bss runs next to it under
 strict limits, and PostgreSQL, Caddy and backups belong to the separate **vps-infra**
 project. Images are built locally and shipped (`make deploy`, `scripts/deploy.sh`);
 **never build on the VPS**. Details: [docs/operations.md](docs/operations.md);
-rules: [CLAUDE.md](CLAUDE.md#rules).
+rules: [CLAUDE.md](CLAUDE.md).
 
 ## Repository layout
 
