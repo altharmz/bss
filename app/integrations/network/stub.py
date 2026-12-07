@@ -3,7 +3,10 @@
 Test values (the line's MSISDN): ending `0000` is refused, ending `0001` fails
 temporarily until `recover()` is called for it; a command kind put in `refuse_kinds` is
 refused for every line; a command carrying an E911 address with postcode `00911` (also
-`00911-xxxx`) is refused `e911AddressInvalid`. `generate_esim_profiles` is deterministic in
+`00911-xxxx`) is refused `e911AddressInvalid`. Delayed answers (opt-in; every other line is
+answered at once): ending `0003` the command is `acknowledged`, then `inProgress` on the
+first `command_status`, then `completed` on the second; ending `0004` the same but `failed`
+(`stubFailed`). `generate_esim_profiles` is deterministic in
 the batch name (IMSI `00199...`, ICCID `8999...`, SM-DP+ `smdp.stub.example`). The answer
 to a key is remembered, so a repeated key gets the first answer and counts as one command in
 `received`.
@@ -32,6 +35,8 @@ from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
 from app.integrations.network.interface import (
+    COMPLETED,
+    CommandStatus,
     DeviceCheck,
     EsimProfile,
     NetworkRefused,
@@ -50,6 +55,9 @@ log = logging.getLogger("app.network.usage_load")
 REFUSE_SUFFIX = "0000"
 REFUSED_E911_POSTCODE = "00911"
 TEMPORARY_SUFFIX = "0001"
+DELAYED_SUFFIX = "0003"
+DELAYED_FAILURE_SUFFIX = "0004"
+DELAYED_STATES = ("acknowledged", "inProgress")  # then completed or failed
 PORT_PENDING_SUFFIX = "0001"
 PORT_TEMPORARY_SUFFIX = "0002"
 POOL_SIZE = 100
@@ -66,6 +74,7 @@ class StubNetwork:
         self.received: dict[str, tuple[str, dict[str, Any]]] = {}
         self.attempts: list[str] = []  # every call, repeated keys included
         self.recovered: set[str] = set()
+        self.polls: dict[str, int] = {}  # key of a delayed command -> status questions
         self.refuse_kinds: set[str] = set()
         self.pool_given: dict[str, int] = {}
         self.port_in: dict[str, dict[str, Any]] = {}  # key -> the request submitted
@@ -79,6 +88,7 @@ class StubNetwork:
         self.received.clear()
         self.attempts.clear()
         self.recovered.clear()
+        self.polls.clear()
         self.refuse_kinds.clear()
         self.pool_given.clear()
         self.port_in.clear()
@@ -147,11 +157,11 @@ class StubNetwork:
     def recover(self, msisdn: str) -> None:
         self.recovered.add(msisdn)
 
-    def send(self, key: str, command: str, request: dict[str, Any]) -> None:
+    def send(self, key: str, command: str, request: dict[str, Any]) -> CommandStatus:
         self.attempts.append(key)
         msisdn = request.get("msisdn") or ""
         if key in self.received:
-            return
+            return self._first_answer(key)
         if msisdn.endswith(REFUSE_SUFFIX) or command in self.refuse_kinds:
             raise NetworkRefused(f"stub: the network refused {command} for {msisdn}", "stubRefused")
         postcode = (request.get("e911Address") or {}).get("postcode") or ""
@@ -162,6 +172,28 @@ class StubNetwork:
         if msisdn.endswith(TEMPORARY_SUFFIX) and msisdn not in self.recovered:
             raise NetworkTemporary(f"stub: the network is unavailable for {msisdn}")
         self.received[key] = (command, request)
+        if msisdn.endswith((DELAYED_SUFFIX, DELAYED_FAILURE_SUFFIX)):
+            self.polls[key] = 0
+        return self._first_answer(key)
+
+    def _first_answer(self, key: str) -> CommandStatus:
+        if key in self.polls:
+            return CommandStatus(DELAYED_STATES[0], reference=f"SO-{key}")
+        return COMPLETED
+
+    def command_status(self, key: str, reference: str) -> CommandStatus:
+        """A delayed command moves one state on per question: acknowledged, inProgress, then
+        completed (or failed for a line ending 0004), which it keeps."""
+        if reference != f"SO-{key}" or key not in self.polls:
+            raise KeyError(f"stub: no service order {reference}")
+        self.polls[key] += 1
+        if self.polls[key] < len(DELAYED_STATES):
+            return CommandStatus(DELAYED_STATES[self.polls[key]], reference)
+        if (self.received[key][1].get("msisdn") or "").endswith(DELAYED_FAILURE_SUFFIX):
+            return CommandStatus(
+                "failed", reference, "stubFailed", "stub: the network could not complete it"
+            )
+        return CommandStatus("completed", reference)
 
     def generate_esim_profiles(self, batch: str, count: int) -> list[EsimProfile]:
         digest = int(hashlib.sha256(batch.encode()).hexdigest(), 16)

@@ -14,7 +14,7 @@ from uuid import UUID
 from fastapi import APIRouter, Request
 
 from app.api.common import parse_id, utc
-from app.api.deps import Tx
+from app.api.deps import ClockDep, Tx
 from app.api.errors import bad_request, conflict, not_found
 from app.api.inventory import order_href, product_href
 from app.api.listing import page_response, parse_page
@@ -26,7 +26,7 @@ from app.repository._sql import Row
 BASE = "/internal/v1/network/command"
 router = APIRouter(prefix=BASE)
 
-STATES = ("pending", "confirmed", "refused", "exhausted", "cancelled")
+STATES = ("pending", "acknowledged", "confirmed", "refused", "exhausted", "cancelled")
 
 
 def command_body(row: Row) -> dict[str, Any]:
@@ -52,6 +52,9 @@ def command_body(row: Row) -> dict[str, Any]:
         "lastError": row["last_error"],
         "refusalCode": row["refusal_code"],
         "confirmedAt": None if row["confirmed_at"] is None else utc(row["confirmed_at"]),
+        "providerReference": row["provider_reference"],
+        "providerState": row["provider_state"],
+        "acknowledgedAt": None if row["acknowledged_at"] is None else utc(row["acknowledged_at"]),
         "createdAt": utc(row["created_at"]),
     }
 
@@ -96,7 +99,9 @@ def get_network_command(command_id: str, request: Request, tx: Tx) -> TmfJSONRes
 
 
 @router.post("/{command_id}/retry")
-def retry_network_command(command_id: str, request: Request, tx: Tx) -> TmfJSONResponse:
+def retry_network_command(
+    command_id: str, request: Request, tx: Tx, clock: ClockDep
+) -> TmfJSONResponse:
     no_query(request)
     with tx() as conn:
         row = repo.get(conn, _one(conn, command_id)["id"], lock=True)
@@ -105,5 +110,5 @@ def retry_network_command(command_id: str, request: Request, tx: Tx) -> TmfJSONR
                 f"only an exhausted network command can be retried; this one is {row['state']}"
                 + (" (a refusal is final: place a new order)" if row["state"] == "refused" else "")
             )
-        row = repo.retry(conn, row["id"])
+        row = repo.retry(conn, row["id"], now=clock.now())
     return TmfJSONResponse(command_body(row), status_code=202)

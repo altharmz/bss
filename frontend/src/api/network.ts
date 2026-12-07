@@ -23,6 +23,7 @@ export const NETWORK_KIND_LABEL: Record<NetworkKind, string> = {
 
 export const NETWORK_STATE_LABEL: Record<NetworkState, string> = {
   pending: 'Pending',
+  acknowledged: 'Acknowledged',
   confirmed: 'Confirmed',
   refused: 'Refused',
   exhausted: 'Exhausted',
@@ -38,8 +39,9 @@ export function loadNetworkCommands(owner: NetworkOwner, signal: AbortSignal) {
   return getAll<NetworkCommand>(`${NETWORK}?${query}`, signal);
 }
 
-/** Return an `exhausted` command to pending (202). It never sends: the worker does, on its
- * next tick, with the same key and request. */
+/** Return an `exhausted` command to pending (202), or to acknowledged when the network had
+ * accepted it (#660: the worker asks its state again). It never sends: the worker does, on
+ * its next tick, with the same key and request. */
 export async function retryNetworkCommand(id: string): Promise<NetworkCommand> {
   const response = await request('POST', `${NETWORK}/${id}/retry`);
   return (await response.json()) as NetworkCommand;

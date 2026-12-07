@@ -15,8 +15,9 @@ import { Note } from '../ui/Note';
 
 // The network step of an order or product (docs/decisions/network.md): every command the
 // billing worker sends to the network for an order item, its state, attempts and last
-// error. The one write is Retry of an `exhausted` command; a refusal is final, the fix is a
-// new order. Shown only when there are commands (other offerings send nothing).
+// error. A command the network accepted shows the network's state and reference (#660). The
+// one write is Retry of an `exhausted` command; a refusal is final, the fix is a new order.
+// Shown only when there are commands (other offerings send nothing).
 
 function when(instant: string | null, timeZone: string): string {
   return instant === null
@@ -83,8 +84,16 @@ function NetworkCommandRow({
           ['Due', command.dueDate],
           ['Attempts', String(command.attempts)],
           ['Last attempt', when(command.attemptedAt, context.timeZone)],
-          ...(command.state === 'pending' && command.nextAttemptAt !== null
+          ...((command.state === 'pending' || command.state === 'acknowledged') &&
+          command.nextAttemptAt !== null
             ? [['Next attempt', when(command.nextAttemptAt, context.timeZone)] as [string, string]]
+            : []),
+          ...(command.providerReference
+            ? ([
+                ['Network state', command.providerState ?? '—'],
+                ['Network reference', command.providerReference],
+                ['Accepted', when(command.acknowledgedAt, context.timeZone)],
+              ] as [string, string][])
             : []),
           ...(command.state === 'confirmed'
             ? [['Confirmed', when(command.confirmedAt, context.timeZone)] as [string, string]]
@@ -102,7 +111,19 @@ function NetworkCommandRow({
           The network refused this command. A refusal is final: place a new order.
         </Note>
       )}
+      {command.state === 'acknowledged' && (
+        <Note tone="info" data-ui="ui.network.acknowledged">
+          The network accepted this command and answers later: the billing worker asks for its state
+          and never sends it again.
+        </Note>
+      )}
       {problem !== null && <Note tone="negative">{problem}</Note>}
+      {command.state === 'exhausted' && command.providerReference && (
+        <Note tone="warning">
+          The network accepted this command but gave no final answer in time. Retry asks it again;
+          nothing is sent again.
+        </Note>
+      )}
       {command.state === 'exhausted' && (
         <div>
           <Button

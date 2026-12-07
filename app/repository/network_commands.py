@@ -127,7 +127,8 @@ def cancel_superseded_pool(conn: psycopg.Connection, product_id: UUID, keep: UUI
     """An unsent dataPool command of the line other than `keep` names an old size."""
     conn.execute(
         "UPDATE network_command SET state = 'cancelled' WHERE product_id = %s"
-        " AND purpose = 'dataPool' AND id <> %s AND state IN ('pending', 'exhausted')",
+        " AND purpose = 'dataPool' AND id <> %s AND state IN ('pending', 'exhausted')"
+        " AND provider_reference IS NULL",
         (product_id, keep),
     )
 
@@ -201,23 +202,86 @@ def freeze_request(
     )
 
 
-def confirm(conn: psycopg.Connection, uid: UUID, *, now: datetime) -> Row:
+def confirm(conn: psycopg.Connection, uid: UUID, *, now: datetime, polled: bool = False) -> Row:
+    """Confirmed: by the answer to a send, or `polled` by the final answer to a status question
+    about an accepted command (no send counted; the network's state is `completed`)."""
     return returning(
         conn,
-        "UPDATE network_command SET state = 'confirmed', confirmed_at = %s, attempted_at = %s,"
-        " attempts = attempts + 1, last_error = NULL, next_attempt_at = NULL WHERE id = %s"
-        " RETURNING *",
-        (now, now, uid),
+        "UPDATE network_command SET state = 'confirmed', confirmed_at = %(now)s,"
+        " attempted_at = CASE WHEN %(polled)s THEN attempted_at ELSE %(now)s END,"
+        " attempts = attempts + CASE WHEN %(polled)s THEN 0 ELSE 1 END,"
+        " provider_state = CASE WHEN %(polled)s THEN 'completed' ELSE provider_state END,"
+        " last_error = NULL, next_attempt_at = NULL WHERE id = %(id)s RETURNING *",
+        {"now": now, "polled": polled, "id": uid},
     )
 
 
-def refuse(conn: psycopg.Connection, uid: UUID, *, code: str, reason: str, now: datetime) -> Row:
+def refuse(
+    conn: psycopg.Connection,
+    uid: UUID,
+    *,
+    code: str,
+    reason: str,
+    now: datetime,
+    polled: bool = False,
+) -> Row:
+    """Refused: by the answer to a send, or `polled` by a `failed` final answer."""
     return returning(
         conn,
-        "UPDATE network_command SET state = 'refused', refusal_code = %s, last_error = %s,"
-        " attempted_at = %s, attempts = attempts + 1, next_attempt_at = NULL WHERE id = %s"
+        "UPDATE network_command SET state = 'refused', refusal_code = %(code)s,"
+        " last_error = %(reason)s,"
+        " attempted_at = CASE WHEN %(polled)s THEN attempted_at ELSE %(now)s END,"
+        " attempts = attempts + CASE WHEN %(polled)s THEN 0 ELSE 1 END,"
+        " provider_state = CASE WHEN %(polled)s THEN 'failed' ELSE provider_state END,"
+        " next_attempt_at = NULL WHERE id = %(id)s RETURNING *",
+        {"code": code, "reason": reason, "now": now, "polled": polled, "id": uid},
+    )
+
+
+def accept(
+    conn: psycopg.Connection, uid: UUID, *, reference: str, provider_state: str, now: datetime
+) -> Row:
+    """The network accepted the command and answers later: `acknowledged`, asked for its
+    state with `reference` until it is final; never sent again."""
+    return returning(
+        conn,
+        "UPDATE network_command SET state = 'acknowledged', provider_reference = %s,"
+        " provider_state = %s, acknowledged_at = %s, attempted_at = %s,"
+        " attempts = attempts + 1, last_error = NULL, next_attempt_at = NULL WHERE id = %s"
         " RETURNING *",
-        (code, reason, now, uid),
+        (reference, provider_state, now, now, uid),
+    )
+
+
+def still_open(conn: psycopg.Connection, uid: UUID, provider_state: str) -> Row:
+    """The network answered a status question with an open state: recorded, nothing else."""
+    return returning(
+        conn,
+        "UPDATE network_command SET provider_state = %s, last_error = NULL,"
+        " next_attempt_at = NULL WHERE id = %s RETURNING *",
+        (provider_state, uid),
+    )
+
+
+def give_up(conn: psycopg.Connection, uid: UUID, *, error: str, now: datetime) -> Row:
+    """An accepted command without a final answer in time: `exhausted` (an operator retry
+    asks again with the same reference)."""
+    return returning(
+        conn,
+        "UPDATE network_command SET state = 'exhausted', last_error = %s, next_attempt_at = NULL"
+        " WHERE id = %s RETURNING *",
+        (error, uid),
+    )
+
+
+def to_poll(conn: psycopg.Connection, now: datetime) -> list[Row]:
+    """Accepted commands whose state the worker asks now (not backing off after an error)."""
+    return fetch_all(
+        conn,
+        "SELECT * FROM network_command WHERE state = 'acknowledged'"
+        " AND (next_attempt_at IS NULL OR next_attempt_at <= %s)"
+        " ORDER BY acknowledged_at, id",
+        (now,),
     )
 
 
@@ -243,20 +307,31 @@ def temporary(
     )
 
 
-def retry(conn: psycopg.Connection, uid: UUID) -> Row:
-    """An exhausted command goes back to pending with its identity and request."""
+def retry(conn: psycopg.Connection, uid: UUID, *, now: datetime) -> Row:
+    """An exhausted command goes back with its identity and request: to pending (sent again),
+    or, when the network had accepted it, to acknowledged (asked again with its reference,
+    the answer timeout starting over)."""
     return returning(
         conn,
-        "UPDATE network_command SET state = 'pending', attempts = 0, next_attempt_at = NULL"
+        "UPDATE network_command SET attempts = 0, next_attempt_at = NULL,"
+        " state = CASE WHEN provider_reference IS NULL THEN 'pending' ELSE 'acknowledged' END,"
+        " acknowledged_at = CASE WHEN provider_reference IS NULL THEN NULL ELSE %s END"
         " WHERE id = %s AND state = 'exhausted' RETURNING *",
-        (uid,),
+        (now, uid),
     )
 
 
+def accepted_by_network(row: Row) -> bool:
+    """Sent and accepted (acknowledged, or exhausted waiting for the final answer): the
+    network holds it, so it is neither cancelled nor sent again."""
+    return row["provider_reference"] is not None and row["state"] in ("acknowledged", "exhausted")
+
+
 def cancel_open(conn: psycopg.Connection, order_id: UUID) -> None:
+    """The order's commands not sent yet are cancelled; one the network accepted is not."""
     conn.execute(
-        "UPDATE network_command SET state = 'cancelled'"
-        " WHERE product_order_id = %s AND state IN ('pending', 'exhausted')",
+        "UPDATE network_command SET state = 'cancelled' WHERE product_order_id = %s"
+        " AND state IN ('pending', 'exhausted') AND provider_reference IS NULL",
         (order_id,),
     )
 

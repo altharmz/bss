@@ -60,6 +60,8 @@ class Settings(BaseSettings):
         default="stub", validation_alias=AliasChoices("BSS_NETWORK_ADAPTER", "network_adapter")
     )
     network_max_attempts: int = Field(default=5, ge=1)
+    # An accepted network command without a final answer after this long is exhausted (#660).
+    network_answer_timeout_hours: int = Field(default=24, ge=1)
     # Load tests only (#281, docs/loadtest.md): the stub network produces usage at this daily
     # average in records/s, shaped over the day. 0 = off; anything else needs APP_ENV=test.
     stub_usage_rate: float = Field(

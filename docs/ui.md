@@ -516,9 +516,9 @@ the error is shown. API: `GET .../category`, `POST .../productOfferingPrice`,
 (`frontend/src/screens/*.test.tsx`), and `tests/internal/test_ui_requests.py` replays the same
 bodies against the real API.
 
-### Network provisioning (`ui.network.commands`, `ui.network.command`, `ui.network.retry`, `ui.network.refused`, `ui.catalog.networkProfile`, `ui.catalog.offeringNetworkProfile`) - `screens/NetworkCommands.tsx`
+### Network provisioning (`ui.network.commands`, `ui.network.command`, `ui.network.retry`, `ui.network.refused`, `ui.network.acknowledged`, `ui.catalog.networkProfile`, `ui.catalog.offeringNetworkProfile`) - `screens/NetworkCommands.tsx`
 
-Issue #205 ([decisions](decisions/network.md)). A *Network* section in the order and product dialogs lists the network commands of that order or product (kind, state pill, due, attempts, last attempt, next attempt, last error, refusal code); it is absent when there are none. **Retry** only on an `exhausted` command; a refused one shows that it is final. The specification dialog's *Network profile* section edits the eight profile characteristics; the offering edit dialog narrows each declared value.
+Issue #205 ([decisions](decisions/network.md)). A *Network* section in the order and product dialogs lists the network commands of that order or product (kind, state pill, due, attempts, last attempt, next attempt, last error, refusal code); it is absent when there are none. **Retry** only on an `exhausted` command; a refused one shows that it is final. A command the network accepted (`acknowledged`, #660) shows the network's state, reference and acceptance time and says it is not sent again; an exhausted one the network had accepted says that Retry asks again. The specification dialog's *Network profile* section edits the eight profile characteristics; the offering edit dialog narrows each declared value.
 
 ### Multi-line prepaid (`ui.catalog.multiLineTiers`, `ui.subscriber.multiLineDiscount`, `ui.subscriber.dataPool`) - `screens/Catalog.tsx`, `screens/MultiLine.tsx`, `screens/UsageTab.tsx`
 

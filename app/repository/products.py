@@ -393,7 +393,8 @@ def pending_changes(
     """The products' changes not yet in effect, by day: status changes after `today` (not
     applied), offering changes - postpaid after `today`, prepaid not yet announced (a
     change waiting for a funded renewal can be dated in the past) - and E911 address changes
-    the network has not confirmed (an update_e911 command pending or exhausted, #384). Each
+    the network has not confirmed (an update_e911 command pending, acknowledged or exhausted,
+    #384, #660). Each
     row has `kind`, `product_id`, `date`, `status`, `offering_id`, `offering_name`,
     `order_id` and `details` (the order item's, for an E911 change; else None)."""
     rows = fetch_all(
@@ -410,7 +411,7 @@ def pending_changes(
         FROM network_command c
         JOIN product_order_item i ON i.id = c.product_order_item_id
         WHERE c.product_id = ANY(%(ids)s) AND c.kind = 'update_e911'
-          AND c.state IN ('pending', 'exhausted')
+          AND c.state IN ('pending', 'acknowledged', 'exhausted')
         UNION ALL
         SELECT 'offering', c.product_id, c.change_date, NULL, o.id, o.name, i.product_order_id,
                NULL

@@ -282,7 +282,8 @@ def date_only_retries(
         " AND EXISTS (SELECT FROM billing_account a WHERE a.id = c.billing_account_id"
         " AND a.state = 'Active')"
         " AND NOT EXISTS (SELECT FROM network_command n WHERE n.product_id = p.id"
-        " AND n.kind = 'change_profile' AND n.state IN ('pending', 'exhausted', 'refused')"
+        " AND n.kind = 'change_profile'"
+        " AND n.state IN ('pending', 'acknowledged', 'exhausted', 'refused')"
         " AND EXISTS (SELECT FROM prepaid_command o WHERE o.id = n.product_order_id"
         " AND o.state <> 'completed'))"
         " ORDER BY c.billing_account_id, c.id",

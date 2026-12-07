@@ -203,7 +203,9 @@ below and not barred, a `suspend`; above zero and barred (and not suspended by a
 `restore`. The commands are `usage_bar` rows (one per command, numbered per product; the latest
 is the line's state), sent through the network adapter with the id as idempotency key and the
 retry backoff of the order commands (never exhausted: temporary errors retry every hour at
-most). A refusal is final and recorded (`refused`, nothing is repeated); a line that ended before
+most). A refusal is final and recorded (`refused`, nothing is repeated); a network that
+accepts a bar and answers later (#660) counts as having confirmed it (bars are not polled), a
+`failed` answer as a refusal; a line that ended before
 its command was sent has it `cancelled`. Own table, so order commands, the order gate and the
 lifecycle slice (#188) stay untouched. A balance that a top-up leaves at zero or below keeps the
 line barred. Internal `GET /internal/v1/usage/summary` carries `payAsYouGo` for such a line

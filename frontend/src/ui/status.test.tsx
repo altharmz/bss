@@ -54,6 +54,7 @@ const cases: [StatusKind, string, string, string][] = [
   ['command', 'completed', 'live', 'Completed'],
   ['command', 'failedTechnical', 'failed', 'Failed (technical)'],
   ['network', 'pending', 'queued', 'Pending'],
+  ['network', 'acknowledged', 'pending', 'Acknowledged'],
   ['network', 'confirmed', 'live', 'Confirmed'],
   ['network', 'refused', 'failed', 'Refused'],
   ['network', 'exhausted', 'failed', 'Exhausted'],

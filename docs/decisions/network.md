@@ -62,11 +62,15 @@ keep their old shape: they are resent unchanged. The other request fields (`msis
 
 The BSS consumes TMF641 from the network partner and does not serve it (#607,
 [tmf-api.md](tmf-api.md#tmf641-service-ordering-boundary-2026-12-06-607)): asynchronous
-answers are #660, a TMF641 client adapter #661.
+answers are #660 ([below](#asynchronous-answers-2026-12-07-issue-660)), a TMF641 client
+adapter #661.
 
 ## Answers
 
 - **Confirmed**: the command is `confirmed`.
+- **Accepted** (the network finishes later): the command is `acknowledged` and is polled,
+  never sent again, until the network says `completed` (confirmed) or `failed` (refused);
+  [below](#asynchronous-answers-2026-12-07-issue-660).
 - **Temporary error** (transport, unknown outcome): the worker retries with backoff
   (1, 5, 15, 60 minutes), the item stays `inProgress`. After `network_max_attempts` (5)
   the command is `exhausted`: nothing is sent automatically; the internal
@@ -79,7 +83,8 @@ answers are #660, a TMF641 client adapter #661.
 ## Gating (how the order waits)
 
 The order keeps its `order` prepaid command; the worker posts it only when every network
-command of the order is confirmed (`gate`). Status changes of lines always go through the
+command of the order is confirmed (`gate`). An `acknowledged` command is not confirmed, so its order waits like
+one not sent yet. Status changes of lines always go through the
 dated-command path (`schedule_statuses`), even when dated today, so they wait too.
 Terminations are applied at acceptance as before but credits are posted only after the
 confirmation. An offering change at a renewal on a line no longer completes at once: a
@@ -122,7 +127,8 @@ Decided following TMF under the standing delegation.
 ## Cancellation
 
 `cancelProductOrder` cancels the order's unsent network commands (`cancelled`); an order
-whose command the network already confirmed, or an offering change waiting for its
+whose command the network already confirmed or accepted (`acknowledged`, or `exhausted`
+waiting for its final answer: #660), or an offering change waiting for its
 `change_profile`, is refused (409).
 
 ## Stub test values
@@ -130,8 +136,48 @@ whose command the network already confirmed, or an offering change waiting for i
 The line's MSISDN ending `0000`: refused. Ending `0001`: temporary error until
 `adapter().recover(msisdn)`. `adapter().refuse_kinds` refuses a command kind for every line.
 A command carrying an E911 address with postcode `00911` (also `00911-xxxx`): refused
-`e911AddressInvalid`.
+`e911AddressInvalid`. Delayed answers (#660, opt-in; every other line is answered at once):
+ending `0003`, the command is `acknowledged` (reference `SO-<key>`), the first status
+question answers `inProgress` and the second `completed`; ending `0004`, the same but
+`failed` (`stubFailed`).
 The stub answers a repeated key with the first answer.
+
+## Asynchronous answers (2026-12-07, issue #660)
+
+Decided on #607 under the human's delegation
+([tmf-api.md](tmf-api.md#tmf641-service-ordering-boundary-2026-12-06-607)), following the
+port-in pattern (`submit_port_in`, `port_in_status`). Migration `0110`.
+
+- **Interface.** `send(key, command, request)` returns a `CommandStatus`: `completed`, or an
+  open TMF641 `ServiceOrderStateType` (`acknowledged`, `pending`, `held`, `inProgress`, or a
+  cancellation state) with the network's `reference`. `command_status(key, reference)` answers
+  `completed`, `failed` (with `code` and `reason`) or an open state; an adapter maps the
+  provider's other final states (`rejected`, `cancelled`, `partial`) to `failed`.
+  `NetworkRefused` and `NetworkTemporary` keep their meaning on both calls. An answer outside
+  the contract (an unknown state, or accepted without a reference) is an unknown outcome:
+  retried like a temporary error.
+- **State.** `network_command.state` gains `acknowledged` (sent, accepted, not final), with
+  `provider_reference`, `provider_state` (the last state the network reported) and
+  `acknowledged_at`. Existing rows and states are unchanged.
+- **Worker.** Each wake-up first asks the state of every `acknowledged` command not backing off
+  (`poll_accepted`), then makes and sends the due ones. A final answer runs exactly the path of
+  an answer to a send: confirmation (SIM activation, E911 address, TMF638 events; the order's
+  gate then posts, `pendingActive` -> `active`) or refusal (`refuse_order`, `networkRefused`
+  with the network's code). An open answer is recorded and changes nothing (`held` and
+  `pending` too). A temporary error while asking backs off as for a send (same attempts
+  count and `network_max_attempts`) and never resends the request. A command still open
+  `network_answer_timeout_hours` (default 24) after acceptance is `exhausted`; the operator
+  retry then returns it to `acknowledged` with the same key and reference (the timeout starts
+  over) instead of resending it.
+- **Cancellation and refusal of siblings.** An accepted command (`acknowledged`, or `exhausted`
+  with a reference) is never cancelled: `cancelProductOrder` refuses the order (409; TMF641
+  `cancelServiceOrder` is a later decision), and when another command of the order is refused
+  the accepted one is still polled and its answer recorded, as a sibling confirmed before the
+  refusal is today.
+- **Usage bars** (`usage_bar`, [usage.md](usage.md#barring)) are not polled: an accepted bar
+  counts as sent and a `failed` answer as a refusal.
+- **Read.** The internal API, MCP and the admin UI show `acknowledged`, `providerReference`,
+  `providerState` and `acknowledgedAt`; `state=acknowledged` filters the list.
 
 ## Device (issue #194)
 

@@ -7,6 +7,11 @@ unknown value fails startup (app/config.py) and `adapter()`.
 from app.config import settings
 from app.integrations.network.interface import (
     COMMANDS,
+    COMPLETED,
+    FINAL_STATES,
+    OPEN_STATES,
+    SERVICE_ORDER_STATES,
+    CommandStatus,
     DeviceCheck,
     EsimProfile,
     NetworkAdapter,
@@ -20,6 +25,11 @@ from app.integrations.network.interface import (
 
 __all__ = [
     "COMMANDS",
+    "COMPLETED",
+    "FINAL_STATES",
+    "OPEN_STATES",
+    "SERVICE_ORDER_STATES",
+    "CommandStatus",
     "DeviceCheck",
     "EsimProfile",
     "NetworkAdapter",
