@@ -240,6 +240,24 @@ containers included, and keeps volumes for `remove_leftovers` (which already del
 the network check needed no change. Anything else, such as another project, worktree or
 compose file, still stops the finish with the runtime preserved.
 
+## Finish-task without a PR (2026-12-08, #670)
+
+Some tasks produce nothing for this repository. A promo film, for example, lives in
+`~/projects/bss-promo-video`, and its task needs a slot only for a seeded stack. Such a task
+has no PR, and `make finish-task` refused it ("task PR is missing"), which left the slot
+claimed until the human released it. Now, when the task branch has no PR at all,
+`scripts/task_finish.py` (`without_pr`) finishes the task only if all of these hold:
+
+- the issue is closed (the agent closes it with a comment saying where the result is);
+- the task head is already on `origin/master`, so no commit exists only on the task branch;
+- `origin` has no task branch, or has one at that same head.
+
+The checks run before the board is set to Done. The existing preflight still refuses
+modified, untracked or unknown ignored files, and the cleanup is the same as after a merge.
+A finish without a PR therefore cannot discard work. No flag is needed: anything with
+commits still needs `make create-pr`. Once a PR exists, a merged PR is required as before;
+an open or closed one is still refused.
+
 ## Help output is grouped
 
 Every help comment in the `Makefile` starts with a group tag (`target: ## [group] text`,

@@ -172,12 +172,36 @@ def final_tail_command(task, results):
     return None
 
 
-def completed(root, task, head):
-    data = merged_pr(root, task)
-    require(
-        data["state"] == "MERGED" and data["headRefOid"] == head,
-        "task PR completion/head not confirmed",
+def without_pr(root, task, head):
+    """A task closed without a PR (#670): nothing of it may exist only on its branch.
+
+    Some tasks produce nothing for this repository (a promo film lives outside it). Their
+    issue is closed with a comment, and the slot is finished only when the task head is
+    already on master and no remote task branch holds anything else, so no work is lost.
+    """
+    ancestor = subprocess.run(  # noqa: S603 - fixed read-only Git command
+        ["git", "-C", str(root), "merge-base", "--is-ancestor", head, "origin/master"],
+        capture_output=True,
     )
+    require(
+        ancestor.returncode == 0,
+        "task PR is missing and the task has commits master lacks; run make create-pr",
+    )
+    remote = query(root, "ls-remote", "origin", f"refs/heads/{task}").split()
+    require(
+        not remote or remote[0].decode() == head,
+        "task PR is missing and the remote task branch differs from the task head",
+    )
+    return head
+
+
+def completed(root, task, head):
+    data = task_pr.find_pr(root, task, allow_merged=True)
+    if data is not None:
+        require(
+            data["state"] == "MERGED" and data["headRefOid"] == head,
+            "task PR completion/head not confirmed",
+        )
     issue = task_pr.gh(
         root,
         "issue",
@@ -190,11 +214,17 @@ def completed(root, task, head):
     )
     require(
         issue["number"] == int(task.split("-")[1]) and issue["state"] == "CLOSED",
-        "task issue closure not confirmed; wait for GitHub",
+        "task issue closure not confirmed; wait for GitHub"
+        if data is not None
+        else "task PR is missing; a task without a PR needs its issue closed with a comment",
     )
+    # Refuse before the board changes: a task with unmerged work is not finished.
+    commit = without_pr(root, task, head) if data is None else None
     items = [i for i in issue["projectItems"] if i["title"] == "BSS"]
     if not (len(items) == 1 and items[0]["status"]["name"] == "Done"):
         settle_done(root, task, int(task.split("-")[1]))
+    if data is None:
+        return commit
     commit = task_pr.gh(
         root,
         "pr",
