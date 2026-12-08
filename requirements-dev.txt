@@ -12,7 +12,7 @@ hypothesis==6.168.3
 # make test runs the suite with -n auto; every test has its own cloned database.
 pytest-xdist==3.8.0
 # The pre-commit hook runs only the tests a change affects (make test-changed); the data
-# file is .testmon/.testmondata, see docs/decisions/harness.md.
-pytest-testmon==2.2.0
+# file is .testmon/.testmondata, see docs/decisions/harness.md (2.4+ for xdist, #666).
+pytest-testmon==2.4.1
 # Reads the bill PDFs back in tests (tests/billing/test_bill_pdf.py, #202).
 pypdf==7.1.1
