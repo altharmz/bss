@@ -830,6 +830,46 @@ if a[0] == 'ps' and any(x.startswith('ancestor=') for x in a):
         self.assertTrue(self.secret.exists())
         self.assertNotIn("board_sets", json.loads(self.fixture.read_text()))
 
+    def test_task_without_pr_finishes_when_master_holds_its_head(self):
+        # #670: a task whose output lives outside the repository has no PR.
+        self.state["pr"] = None
+        self.state["issue"]["projectItems"][0]["status"]["name"] = "Doing"
+        outcome = self.finish()
+        self.assertEqual(outcome["status"], "finished")
+        self.assertEqual(outcome["removed"]["branch"], self.task)
+        self.assertFalse(self.work.exists())
+        self.assertFalse(self.active.exists())
+        self.assertEqual(json.loads(self.fixture.read_text())["board_sets"], 1)
+
+    def without_pr_refused(self, message):
+        self.state["pr"] = None
+        self.state["issue"]["projectItems"][0]["status"]["name"] = "Doing"
+        with self.assertRaises(InvalidRuntime) as raised:
+            self.finish()
+        self.assertIn(message, str(raised.exception))
+        self.assertTrue(self.work.exists())
+        self.assertTrue(self.secret.exists())
+        self.assertTrue(self.active.exists())
+        self.assertNotIn("board_sets", json.loads(self.fixture.read_text()))
+
+    def test_task_without_pr_and_with_unmerged_commits_is_preserved(self):
+        (self.work / "work.txt").write_text("unmerged work")
+        self.call(["git", "add", "work.txt"])
+        self.call(["git", "commit", "-q", "-m", "unmerged work"])
+        self.without_pr_refused("commits master lacks; run make create-pr")
+
+    def test_task_without_pr_and_another_remote_branch_tip_is_preserved(self):
+        tree = self.call(["git", "rev-parse", "HEAD^{tree}"]).stdout.strip()
+        other = self.call(["git", "commit-tree", tree, "-p", "HEAD", "-m", "pushed"])
+        self.call(
+            ["git", "push", "-q", "-f", "origin", f"{other.stdout.strip()}:refs/heads/{self.task}"]
+        )
+        self.without_pr_refused("remote task branch differs from the task head")
+
+    def test_task_without_pr_and_an_open_issue_is_preserved(self):
+        self.state["issue"]["state"] = "OPEN"
+        self.without_pr_refused("needs its issue closed with a comment")
+
     def test_late_board_automation_is_replaced_by_setting_done(self):
         # Merge and closure are confirmed; the board never moved the item to Done.
         self.state["issue"]["projectItems"][0]["status"]["name"] = "Doing"
