@@ -413,6 +413,20 @@ worktree that does not ignore `.testmon/`, leaves the old behaviour (the whole s
 Measured 2026-11-11: a fresh worktree seeded from another task's record selected no tests
 in 28 s.
 
+**pytest-testmon 2.4.1, not 2.2.0** (#666). Under xdist, 2.2.0 failed `make test-changed`
+on every change that added a test file ("Different tests were collected between gw0 and
+gwN"). Its controller counted a worker only when it reported ready, so a fast worker that
+had already collected let the controller record the new file's tests
+(`sync_db_fs_tests`) while a slower worker had not started yet. That worker then read the
+new file as unchanged and skipped it. 2.4.x counts each worker before it starts and sends
+every worker the same selection from the controller. We bumped the pin rather than patch
+the plugin from `conftest.py`, because a patch of its internals would be ours to maintain.
+2.4 stores its data in format 15, not 14: on its first run it deletes an older
+`.testmon/.testmondata` or seeded record, so each worktree runs the whole suite once, until
+a `make finish-task` stores a record in the new format.
+`tests/harness/test_testmon_xdist.py` runs a small project with `-n 2 --testmon` that
+holds gw1 back while a test file is added, which forces the race.
+
 **What testmon cannot see** (#344, `scripts/hook_selection.py`). Until 2026-11-14 any staged
 data file sent the commit to the full `make test`: a commit of UI sources, docs and
 `scope.yaml` ran 2,638 backend tests for 11 min 46 s, plus 116 s of harness and deploy suites
