@@ -4,7 +4,8 @@ pytest-testmon 2.2.0 counted an xdist worker only once it reported ready: a fast
 finished collecting before a slow one was ready let the controller record the new file's tests
 (`sync_db_fs_tests`), the slow worker then read them as unchanged and skipped the file, and
 xdist stopped with "Different tests were collected". The project below runs in its own
-directory; its conftest holds gw1 back so the race happens on every run.
+directory with its own testmon data; its conftest holds gw1 back so the race happens on every
+run.
 """
 
 import os
@@ -27,18 +28,26 @@ def pytest_configure(config):
 
 
 def run_pytest(project, **env):
+    # The container's TESTMON_DATAFILE (compose.override.yaml) names the suite's own data:
+    # the inner project must not write there, and in CI that path cannot be opened (#673).
+    inherited = {
+        key: value
+        for key, value in os.environ.items()
+        if not key.startswith(("PYTEST_", "TESTMON_"))
+    }
     return subprocess.run(
         [sys.executable, "-m", "pytest", "-n", "2", "--testmon"],
         cwd=project,
-        env={key: value for key, value in os.environ.items() if not key.startswith("PYTEST_")}
-        | env,
+        env=inherited | env,
         capture_output=True,
         text=True,
         timeout=120,
     )
 
 
-def test_a_new_test_file_is_collected_by_every_worker(tmp_path):
+def test_a_new_test_file_is_collected_by_every_worker(tmp_path, monkeypatch):
+    # As in the nightly CI container: the outer suite's data file cannot be opened (#673)
+    monkeypatch.setenv("TESTMON_DATAFILE", str(tmp_path / "missing" / ".testmondata"))
     (tmp_path / "pytest.ini").write_text("[pytest]\naddopts = -q\n")
     (tmp_path / "conftest.py").write_text(textwrap.dedent(CONFTEST))
     (tmp_path / "test_old.py").write_text("def test_old():\n    assert True\n")

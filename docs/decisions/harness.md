@@ -425,7 +425,12 @@ the plugin from `conftest.py`, because a patch of its internals would be ours to
 `.testmon/.testmondata` or seeded record, so each worktree runs the whole suite once, until
 a `make finish-task` stores a record in the new format.
 `tests/harness/test_testmon_xdist.py` runs a small project with `-n 2 --testmon` that
-holds gw1 back while a test file is added, which forces the race.
+holds gw1 back while a test file is added, which forces the race. That project gets an
+environment without `TESTMON_*` (#673): the container's `TESTMON_DATAFILE`
+(`compose.override.yaml`) names the suite's own data, which the inner project must not
+write. In the nightly CI container that path cannot be opened, so the inner run stopped with
+"unable to open database file". We fixed the test rather than revert #666, because a revert
+would bring back the xdist failure.
 
 **What testmon cannot see** (#344, `scripts/hook_selection.py`). Until 2026-11-14 any staged
 data file sent the commit to the full `make test`: a commit of UI sources, docs and
