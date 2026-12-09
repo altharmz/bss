@@ -6,9 +6,19 @@ heading of that file (GitHub's slug rules). In the agent-facing files (CLAUDE.md
 docs/decisions/harness.md): a `scripts/<file>` named in code must exist, and a
 `make <target>` named in code must be a target of the Makefile. docs/archive/ is history and
 is skipped; generated docs/api and docs/db are not read.
+
+With --issues (`make docs-links ISSUES=1`, online, needs `gh`): an issue reference `#N` in
+an agent-facing file must not name a closed issue as current or planned work. The rule is
+per line: a reference is checked when its line has a planning word (planned, next, open,
+pending, upcoming, follow-up, waits on, blocked by, todo, to do, current, run order, will)
+and none of the history words (closed, done, merged, fixed, delivered); a reference in
+parentheses, such as "(#340)", is a citation and never checked. Everything else is history
+and allowed. Only checked references are looked up, so the run makes few requests.
 """
 
+import json
 import re
+import subprocess
 import sys
 from pathlib import Path
 
@@ -26,6 +36,13 @@ COMMAND_DOCS = (
 FENCE = re.compile(r"^\s*(```|~~~)")
 LINK = re.compile(r"(?<!\!)\[[^\]]*\]\(([^)\s]+)(?:\s+\"[^\"]*\")?\)")
 CODE = re.compile(r"`([^`\n]+)`")
+ISSUE = re.compile(r"(?<![\w/&#(])#(\d+)\b")
+PLANNING = re.compile(
+    r"\b(planned|next|open|pending|upcoming|follow-?ups?|waits? on|blocked by|todo|to do"
+    r"|current(?:ly)?|run order|will)\b",
+    re.IGNORECASE,
+)
+HISTORY = re.compile(r"\b(closed|done|merged|fixed|delivered)\b", re.IGNORECASE)
 
 
 def markdown_files(root):
@@ -79,6 +96,43 @@ def make_targets(root):
     return targets
 
 
+def github_state(number):
+    """OPEN or CLOSED, as gh reports the issue (or pull request) of this repository."""
+    result = subprocess.run(
+        ["gh", "api", f"repos/{{owner}}/{{repo}}/issues/{number}"],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    return json.loads(result.stdout)["state"].upper()
+
+
+def planned_issues(root=ROOT):
+    """(file, line, number) of each issue reference the agent docs name as planned work."""
+    root = Path(root)
+    found = []
+    for path in markdown_files(root):
+        rel = str(path.relative_to(root))
+        if not rel.startswith(COMMAND_DOCS):
+            continue
+        for number, line in prose_lines(path):
+            if PLANNING.search(line) and not HISTORY.search(line):
+                found += [(rel, number, int(n)) for n in ISSUE.findall(line)]
+    return found
+
+
+def check_issues(root=ROOT, state=github_state):
+    states = {}
+    problems = []
+    for rel, number, issue in planned_issues(root):
+        if issue not in states:
+            states[issue] = state(issue)
+        if states[issue] == "CLOSED":
+            problems.append(f"{rel}:{number}: #{issue} is closed but named as planned work")
+    return problems
+
+
 def check(root=ROOT):
     root = Path(root)
     problems = []
@@ -109,8 +163,11 @@ def check(root=ROOT):
     return problems
 
 
-def main():
+def main(argv=None):
+    argv = sys.argv[1:] if argv is None else argv
     problems = check()
+    if "--issues" in argv:
+        problems += check_issues()
     for problem in problems:
         print(problem)
     if problems:

@@ -79,6 +79,44 @@ class DocsLinksTests(unittest.TestCase):
         self.write("docs/archive/old.md", "[x](gone.md) `make removed`\n")
         self.assertEqual(self.problems(), [])
 
+    def test_closed_issue_named_as_planned_work_is_reported(self):
+        self.write(
+            "CLAUDE.md",
+            "Planned code work is listed in run order in epic #43.\n"
+            "The next slice is #60; #61 waits on it.\n",
+        )
+        states = {43: "CLOSED", 60: "OPEN", 61: "CLOSED"}
+        asked = []
+
+        def state(number):
+            asked.append(number)
+            return states[number]
+
+        self.assertEqual(
+            links.check_issues(self.root, state),
+            [
+                "CLAUDE.md:1: #43 is closed but named as planned work",
+                "CLAUDE.md:2: #61 is closed but named as planned work",
+            ],
+        )
+        self.assertEqual(asked, [43, 60, 61])
+
+    def test_history_citations_and_other_docs_are_not_looked_up(self):
+        self.write(
+            "CLAUDE.md",
+            "The epic #43 closed 2026-11-05; the next step was done in #44.\n"
+            "Planned work is on the board (#340).\n"
+            "In #456 one agent edited the column.\n"
+            "See [notes](docs/a.md#next-steps) and `make board`.\n",
+        )
+        self.write("docs/a.md", "# Next steps\n")
+        self.write("docs/other.md", "The next slice is #43.\n")
+
+        def state(number):
+            self.fail(f"looked up #{number}")
+
+        self.assertEqual(links.check_issues(self.root, state), [])
+
     def test_the_repository_itself_is_consistent(self):
         self.assertEqual(links.check(links.ROOT), [])
 
