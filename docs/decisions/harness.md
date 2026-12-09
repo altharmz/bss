@@ -943,3 +943,20 @@ Checks added for rules that had only prose:
   billing code and worker create ABRs and bills, and only their repositories insert them.
 - scripts/test_dependency_pins.py: requirements, constraints and package.json stay pinned.
 - The guard blocks host `npm`, `npx`, `node`, `pnpm`, `yarn`: Node runs only in containers.
+
+## Agent docs name the board, not issue numbers, as planned work (2026-12-09, #664)
+
+CLAUDE.md named epic #43 as the list of planned work a month after the epic closed, and no
+check noticed. The agent-facing files now point at the board (`make board`) for the
+backlog, and `make docs-links ISSUES=1` (`scripts/docs_links.py --issues`) flags a closed
+issue named as current or planned work. It is opt-in because it needs GitHub: the default
+run, which the hook makes on every Markdown commit, stays offline and fast.
+
+The rule is per line and kept simple so it can be read in the script's docstring: a `#N`
+is checked when its line has a planning word (planned, next, open, pending, follow-up,
+waits on, current, run order, will, ...) and none of the history words (closed, done,
+merged, fixed, delivered); a reference in parentheses, such as "(#340)", is a citation.
+Everything else is history. Only checked references are looked up, so a run makes a few
+requests at most. Not a semantic reading of the sentence: a wrapped sentence whose
+planning word is on another line is missed, which is accepted for a rule anyone can
+predict.

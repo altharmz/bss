@@ -542,8 +542,8 @@ docs-check: docs ## [docs] Fail if the committed references differ from a fresh 
 	fi
 	@echo "docs-check: generated references match the code"
 
-docs-links: ## [docs] Check Markdown links, anchors and the make targets and scripts the agent docs name (no Docker)
-	python3 -B scripts/docs_links.py
+docs-links: ## [docs] Check Markdown links, anchors and the make targets and scripts the agent docs name (no Docker; ISSUES=1 also flags closed issues named as planned work, online)
+	python3 -B scripts/docs_links.py $(if $(ISSUES),--issues)
 
 # Every scripts/test_*.py is a suite: a new file cannot be forgotten (test_smoke_retry.py
 # was, while the list was kept by hand). test_telemetry_database.py needs the running
