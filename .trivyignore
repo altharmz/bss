@@ -13,3 +13,5 @@ CVE-2026-124851 exp:2027-01-25
 CVE-2026-107494 exp:2027-02-02
 # accepted 2026-12-04, #627: same openssl QUIC-only DoS, same fix version and base-image state as CVE-2026-107494
 CVE-2026-124709 exp:2027-02-02
+# accepted 2026-12-10, #676 (human's choice over an unpinned apt-get upgrade): Debian glibc libc6/libc-bin 2.41-12+deb13u4, fix 2.41-12+deb13u6 is in trixie-security but not in python:3.12-slim 5e2bdb1b0d54 nor the newest 5b5fe805d367 (+deb13u5); retry the base-image bump when a 3.12-slim ships it
+CVE-2026-136270 exp:2027-02-08
