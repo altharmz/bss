@@ -4,12 +4,14 @@ FastAPI's own validation errors, unknown routes and unhandled exceptions."""
 import logging
 from http import HTTPStatus
 
+import psycopg
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from pydantic import ValidationError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.api.tmfjson import TmfJSONResponse
+from app.config import settings
 
 log = logging.getLogger("app.api")
 
@@ -47,12 +49,16 @@ def unprocessable(message: str) -> TmfError:
 
 
 def error_response(
-    status: int, message: str, headers: dict[str, str] | None = None, code: str | None = None
+    status: int,
+    message: str,
+    headers: dict[str, str] | None = None,
+    code: str | None = None,
+    reason: str | None = None,
 ) -> TmfJSONResponse:
     body = {
         "@type": "Error",
         "code": code or str(status),
-        "reason": HTTPStatus(status).phrase,
+        "reason": reason or HTTPStatus(status).phrase,
         "message": message,
         "status": str(status),
     }
@@ -108,6 +114,30 @@ def install(app: FastAPI) -> None:
         # path and query parameters FastAPI parsed itself; bodies are validated in handlers
         parts = [f"{'.'.join(str(p) for p in e['loc'])}: {e['msg']}" for e in exc.errors()]
         return error_response(400, "; ".join(parts))
+
+    @app.exception_handler(psycopg.errors.QueryCanceled)
+    def _statement_timeout(request: Request, exc: psycopg.errors.QueryCanceled) -> TmfJSONResponse:
+        # postgres cancelled a statement at DB_STATEMENT_TIMEOUT_MS (#679); the transaction
+        # was rolled back and the connection is back in the pool. Answered inside the
+        # middleware, so the request log and X-Request-Id carry it like any other response.
+        from app import metrics  # here: app.metrics imports app.api, which imports this
+
+        route = getattr(request.scope.get("route"), "path", None) or "unmatched"
+        log.warning(
+            "statement timeout on %s %s (route %s): %s",
+            request.method,
+            request.url.path,
+            route,
+            str(exc).strip(),
+        )
+        metrics.STATEMENT_TIMEOUT.labels(route).inc()
+        return error_response(
+            503,
+            f"the request ran a database statement longer than {settings.db_statement_timeout_ms}"
+            " ms and was cancelled; nothing was changed. Narrow the request or retry later",
+            code="statementTimeout",
+            reason="Request took too long",
+        )
 
     @app.exception_handler(Exception)
     def _unhandled(request: Request, exc: Exception) -> TmfJSONResponse:

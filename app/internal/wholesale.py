@@ -16,6 +16,7 @@ from typing import Annotated, Any
 import psycopg
 from fastapi import APIRouter, Depends, Request
 
+from app import db
 from app.api.common import money, operator_of, parse_id, utc
 from app.api.deps import ClockDep, Tx
 from app.api.errors import TmfError, bad_request, conflict, not_found
@@ -33,6 +34,8 @@ router = APIRouter(prefix=BASE, dependencies=[Depends(require_admin_or_service)]
 MAX_BYTES = 64 * 1024 * 1024
 INVOICE_NUMBER = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/-]{0,63}$")
 CENT = Decimal("0.01")
+# the longest one statement of an import may run (#679): see import_wholesale_invoice
+IMPORT_STATEMENT_TIMEOUT_MS = 120_000
 
 
 async def csv_body(request: Request) -> bytes:
@@ -152,6 +155,10 @@ def import_wholesale_invoice(request: Request, body: CsvBody, tx: Tx, clock: Clo
         raise TmfError(422, str(error)) from None
     try:
         with tx() as conn:
+            # 200,000 lines go in with one INSERT, matched to their products in the same
+            # statement: 13.6 s on a workstation with no number matching (#679), longer on
+            # the VPS. Above DB_STATEMENT_TIMEOUT_MS, so this transaction allows 2 minutes.
+            db.allow_statements_up_to(conn, IMPORT_STATEMENT_TIMEOUT_MS)
             row = repo.insert_invoice(
                 conn,
                 invoice_number=number,

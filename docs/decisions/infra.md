@@ -281,6 +281,36 @@ History - the open check before the pool:
   around connect, or a smaller threadpool limit (e.g. 10) - which bounds the worst case
   without a pool's lifecycle issues (`--reload`, per-test databases). Superseded: the pool above was built.
 
+### Statement timeout (2026-12-11, #679)
+
+**Decided:** every statement on the API's pooled connections is bounded by
+`DB_STATEMENT_TIMEOUT_MS` (default 15000; `0` = no bound), passed as
+`options=-c statement_timeout=...` when the pool connects, as the worker passes
+`lock_timeout`. MCP tools reach the database only through the API, so they are bounded too.
+
+- **Why:** one slow statement (an unindexed filter on a large table, a lock wait, a planner
+  regression) held its pooled connection for as long as it ran. With `DB_POOL_SIZE` of
+  them the request bound (below) refused every other request. Only `/metrics` had its own
+  `SET LOCAL statement_timeout = '2s'`, which stays.
+- **Answer:** postgres cancels the statement (`psycopg.errors.QueryCanceled`), the
+  transaction is rolled back and the connection returns to the pool. `app/api/errors.py`
+  answers 503, `code` `statementTimeout`, `reason` "Request took too long", inside the
+  middleware so the request log and `X-Request-Id` carry it. It logs `statement timeout on
+  <method> <path> (route <template>)` and counts `bss_http_statement_timeout_total{route}`;
+  the 503 also counts in `BssHigh5xxRate`, so no new alert.
+- **Not affected:** the worker's connections (`app/worker/db.py`), so the billing run and
+  housekeeping DDL; the log-level poller's own connection.
+- **Longer paths, reviewed:** the wholesale invoice import (`app/internal/wholesale.py`)
+  inserts up to 200,000 lines in one statement, 13.6 s on a workstation with no number
+  matching, so its transaction allows 120 s through `db.allow_statements_up_to`, which only
+  lengthens the bound and adds none when it is `0`. Catalog import and export jobs are
+  capped at 1 MB and run small statements; SIM batches are capped at 5,000 rows; billing
+  runs and catch-ups are queued to the worker; reads such as the KPI report are what the
+  bound is for. None of those needs an override.
+- **Proof:** `tests/ops/test_statement_timeout.py`, with a 100 ms bound: `pg_sleep(1)` in the
+  KPI report's path is a 503 `statementTimeout` with the log line and the counter, the
+  connection serves the next request, and the wholesale import still runs a 0.3 s statement.
+
 ## Shared infrastructure (vps-infra)
 
 On the VPS, Postgres and Caddy are **not ours**. The separate vps-infra project is
