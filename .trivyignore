@@ -3,15 +3,11 @@
 # ahead. Trivy reports an entry again after its expiry date.
 # Decision: docs/decisions/harness.md, "Supply-chain scanning".
 
-# renewed 2026-11-08, #263: Debian zlib1g +b1, fix +deb13u1 not in python:3.12-slim 5e2bdb1b0d54 yet
-CVE-2026-76844 exp:2027-01-07
-# renewed 2026-11-08, #263: Debian zlib1g +b1, fix +deb13u1 not in python:3.12-slim 5e2bdb1b0d54 yet
-CVE-2026-85091 exp:2027-01-07
-# accepted 2026-11-26, #489: Debian libzstd1 1.5.7+dfsg-1, fix +deb13u1 not in python:3.12-slim 5e2bdb1b0d54 nor the newest 191083cdf6c7 (2026-11-24); retry the base-image bump when a 3.12-slim ships it
-CVE-2026-124851 exp:2027-01-25
-# accepted 2026-12-04, #627: Debian openssl 3.5.7-1~deb13u3 (QUIC-only DoS; the app uses no QUIC), fix 3.5.10-1~deb13u1 not in python:3.12-slim 5e2bdb1b0d54 nor the newest 5b5fe805d367 (3.5.9-1~deb13u1); retry the base-image bump when a 3.12-slim ships it
-CVE-2026-107494 exp:2027-02-02
-# accepted 2026-12-04, #627: same openssl QUIC-only DoS, same fix version and base-image state as CVE-2026-107494
-CVE-2026-124709 exp:2027-02-02
-# accepted 2026-12-10, #676 (human's choice over an unpinned apt-get upgrade): Debian glibc libc6/libc-bin 2.41-12+deb13u4, fix 2.41-12+deb13u6 is in trixie-security but not in python:3.12-slim 5e2bdb1b0d54 nor the newest 5b5fe805d367 (+deb13u5); retry the base-image bump when a 3.12-slim ships it
-CVE-2026-136270 exp:2027-02-08
+# renewed 2026-12-11, #678: Debian libzstd1 1.5.7+dfsg-1, fix +deb13u1 not in python:3.12-slim 5b5fe805d367 (the newest, built 2026-11-24, now the Dockerfile base); retry the base-image bump when a 3.12-slim ships it
+CVE-2026-124851 exp:2027-02-09
+# renewed 2026-12-11, #678: Debian openssl 3.5.9-1~deb13u1 (QUIC-only DoS; the app uses no QUIC), fix 3.5.10-1~deb13u1 not in python:3.12-slim 5b5fe805d367 (the newest, now the Dockerfile base); retry the base-image bump when a 3.12-slim ships it
+CVE-2026-107494 exp:2027-02-09
+# renewed 2026-12-11, #678: same openssl QUIC-only DoS, same fix version and base-image state as CVE-2026-107494
+CVE-2026-124709 exp:2027-02-09
+# renewed 2026-12-11, #678 (accepted in #676, human's choice over an unpinned apt-get upgrade): Debian glibc libc6/libc-bin 2.41-12+deb13u5, fix 2.41-12+deb13u6 is in trixie-security but not in python:3.12-slim 5b5fe805d367 (the newest, now the Dockerfile base); retry the base-image bump when a 3.12-slim ships it
+CVE-2026-136270 exp:2027-02-09
