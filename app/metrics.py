@@ -93,6 +93,14 @@ IN_FLIGHT = Gauge(
 )
 APP_METRICS |= {"bss_http_requests_in_progress", "bss_http_rejected_overload"}
 APP_METRICS |= {"bss_http_in_flight"}
+STATEMENT_TIMEOUT = Counter(
+    "bss_http_statement_timeout",
+    "HTTP requests answered 503 because a statement ran past DB_STATEMENT_TIMEOUT_MS, by"
+    " matched route template.",
+    ["route"],
+    registry=None,
+)
+APP_METRICS |= {"bss_http_statement_timeout"}
 
 
 class AppProcesses(Collector):

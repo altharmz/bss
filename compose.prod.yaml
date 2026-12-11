@@ -54,6 +54,8 @@ services:
       # requests in flight per process beyond which the app answers 503 at once (#341);
       # empty = DB_POOL_SIZE (docs/decisions/infra.md, "Request bound")
       BSS_MAX_IN_FLIGHT: ${BSS_MAX_IN_FLIGHT:-}
+      # one API statement's bound, then 503 statementTimeout (#679); 0 = none
+      DB_STATEMENT_TIMEOUT_MS: ${DB_STATEMENT_TIMEOUT_MS:-15000}
       BSS_METRICS_TOKEN: ${BSS_METRICS_TOKEN:-}
       BSS_BUILD: ${TAG:-dev}
       # Rollback drill only: scripts/deploy.sh sets it for the `up` of a release under

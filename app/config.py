@@ -32,6 +32,10 @@ class Settings(BaseSettings):
     # The API's connection pool (app/db.py): at most this many connections to postgres,
     # whatever the number of requests in flight (37 usable on the VPS's postgres).
     db_pool_size: int = Field(default=10, ge=1)
+    # The longest one statement of the API's pooled connections runs before postgres
+    # cancels it (503 statementTimeout, #679); 0 = no bound. The worker's connections and
+    # the billing run are not affected (docs/decisions/infra.md, "DB connection pool").
+    db_statement_timeout_ms: int = Field(default=15000, ge=0)
     # Requests one app process serves at once (app/overload.py, #341); beyond it a 503 at
     # once. Unset = DB_POOL_SIZE: more only wait for a pooled connection and hold memory
     # (measured: docs/decisions/infra.md, "Request bound").
