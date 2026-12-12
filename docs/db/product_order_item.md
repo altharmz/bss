@@ -66,6 +66,7 @@ SID ProductOrderItem (TMF622 productOrderItem): one add or delete of one product
 | `product_order_item_product_id_idx` | `CREATE INDEX product_order_item_product_id_idx ON product_order_item USING btree (product_id)` | no |
 | `product_order_item_product_offering_id_idx` | `CREATE INDEX product_order_item_product_offering_id_idx ON product_order_item USING btree (product_offering_id)` | no |
 | `product_order_item_product_order_id_item_id_key` | `CREATE UNIQUE INDEX product_order_item_product_order_id_item_id_key ON product_order_item USING btree (product_order_id, item_id)` | yes |
+| `product_order_item_quoted_price_id_idx` | `CREATE INDEX product_order_item_quoted_price_id_idx ON product_order_item USING btree (quoted_price_id) WHERE (quoted_price_id IS NOT NULL)` | no |
 
 ## Triggers
 

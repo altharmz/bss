@@ -78,3 +78,4 @@ Durable outbound charge to the payment gateway: sent and retried by the billing 
 | `payment_command_pkey` | `CREATE UNIQUE INDEX payment_command_pkey ON payment_command USING btree (id)` | yes |
 | `payment_command_renewal_idx` | `CREATE INDEX payment_command_renewal_idx ON payment_command USING btree (renewal_command_id) WHERE (renewal_command_id IS NOT NULL)` | no |
 | `payment_command_schedule_installment` | `CREATE UNIQUE INDEX payment_command_schedule_installment ON payment_command USING btree (topup_schedule_id, topup_installment)` | yes |
+| `payment_command_topup_id_idx` | `CREATE INDEX payment_command_topup_id_idx ON payment_command USING btree (topup_id) WHERE (topup_id IS NOT NULL)` | no |

@@ -45,6 +45,7 @@ Durable TMF678 on-demand request consumed by the billing owner.
 
 | Name | Definition | Backs a constraint |
 |---|---|---|
+| `customer_bill_on_demand_billing_account_id_idx` | `CREATE INDEX customer_bill_on_demand_billing_account_id_idx ON customer_bill_on_demand USING btree (billing_account_id)` | no |
 | `customer_bill_on_demand_pending` | `CREATE UNIQUE INDEX customer_bill_on_demand_pending ON customer_bill_on_demand USING btree (billing_account_id) WHERE (state = 'inProgress'::customer_bill_on_demand_state_type)` | no |
 | `customer_bill_on_demand_pkey` | `CREATE UNIQUE INDEX customer_bill_on_demand_pkey ON customer_bill_on_demand USING btree (id)` | yes |
 | `customer_bill_on_demand_state_requested_at_idx` | `CREATE INDEX customer_bill_on_demand_state_requested_at_idx ON customer_bill_on_demand USING btree (state, requested_at)` | no |

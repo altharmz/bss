@@ -51,6 +51,7 @@ TMF637 product recorded without a billing account or an offering (or both): inve
 | `inventory_product_billing_account_idx` | `CREATE INDEX inventory_product_billing_account_idx ON inventory_product USING btree (billing_account_id) WHERE (billing_account_id IS NOT NULL)` | no |
 | `inventory_product_created_at_id_idx` | `CREATE INDEX inventory_product_created_at_id_idx ON inventory_product USING btree (created_at, id)` | no |
 | `inventory_product_pkey` | `CREATE UNIQUE INDEX inventory_product_pkey ON inventory_product USING btree (id)` | yes |
+| `inventory_product_product_offering_id_idx` | `CREATE INDEX inventory_product_product_offering_id_idx ON inventory_product USING btree (product_offering_id) WHERE (product_offering_id IS NOT NULL)` | no |
 
 ## Triggers
 

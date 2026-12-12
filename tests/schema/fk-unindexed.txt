@@ -1,0 +1,22 @@
+# Foreign keys without a covering index, each with the reason it needs none.
+# Locked by tests/schema/test_fk_indexes.py (which defines "covering"): a new unindexed foreign
+# key fails the test, and so does a line that no longer matches one. Format:
+#   child_table.col[,col] -> parent_table  # reason
+# Columns are sorted by name. An index is needed when the parent row can be deleted (or its
+# key updated), or when a query looks children up by the parent; otherwise a reason here.
+# docs/decisions/data-model.md, "Foreign keys without an index" (#680).
+
+app_user_audit.username -> app_user  # users are disabled, never deleted or renamed; nothing reads the audit by user
+applied_customer_billing_rate.usage_command_id -> prepaid_command  # commands are never deleted; rates are read by account and product
+balance_action.receiver_billing_account_id,receiver_bucket_id,receiver_currency -> prepaid_bucket  # buckets are never deleted; received transfers are read by receiver_billing_account_id (indexed)
+billing_run_account.waits_for_run_id -> billing_run  # runs are never deleted (retention deletes only billing_run_account rows); waits are read by run_id
+customer_bill_on_demand.customer_bill_id -> customer_bill  # bills are never deleted; demands are read by id or account
+funding_consumption.billing_account_id,reversal_action_id -> balance_action_reversal  # reversals are never deleted; consumptions are read by action (funding_consumption_once)
+payment_command.payment_id -> payment  # payments are never deleted; commands are read by account, state and time
+port_request.product_id -> product  # products are never deleted; port requests are read by id, order and account
+prepaid_topup_schedule.payment_method_id -> payment_method  # a card removal is a status change, never a DELETE; schedules are read by account
+subscriber_number.sim_batch -> sim_batch  # batches are never deleted; the stock view counts every batch at once
+subscriber_number.sim_product_id -> product  # products are never deleted; a product's SIM is read through the partial unique indexes by sim_state
+usage_charge.product_id -> product  # products are never deleted; charges are read by usage record and account
+usage_pool_threshold.product_id -> product  # products are never deleted; thresholds are read by billing_account_id and reached_at
+worker_request.run_id -> billing_run  # runs are never deleted; a run's pending retry is read through worker_request_pending (open requests only)

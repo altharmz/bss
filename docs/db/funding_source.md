@@ -44,6 +44,7 @@ Credit sources beside payments and credit notes: positive adjustments, received 
 
 | Name | Definition | Backs a constraint |
 |---|---|---|
+| `funding_source_action_id_idx` | `CREATE INDEX funding_source_action_id_idx ON funding_source USING btree (action_id)` | no |
 | `funding_source_billing_account_id_idx` | `CREATE INDEX funding_source_billing_account_id_idx ON funding_source USING btree (billing_account_id)` | no |
 | `funding_source_consumption_id_key` | `CREATE UNIQUE INDEX funding_source_consumption_id_key ON funding_source USING btree (consumption_id)` | yes |
 | `funding_source_id_billing_account_id_key` | `CREATE UNIQUE INDEX funding_source_id_billing_account_id_key ON funding_source USING btree (id, billing_account_id)` | yes |
