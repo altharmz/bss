@@ -34,4 +34,5 @@ Account bill delivery preferences; no external delivery is performed.
 | Name | Definition | Backs a constraint |
 |---|---|---|
 | `account_presentation_media_billing_account_id_media_id_key` | `CREATE UNIQUE INDEX account_presentation_media_billing_account_id_media_id_key ON account_presentation_media USING btree (billing_account_id, media_id)` | yes |
+| `account_presentation_media_media_id_idx` | `CREATE INDEX account_presentation_media_media_id_idx ON account_presentation_media USING btree (media_id)` | no |
 | `account_presentation_media_pkey` | `CREATE UNIQUE INDEX account_presentation_media_pkey ON account_presentation_media USING btree (id)` | yes |

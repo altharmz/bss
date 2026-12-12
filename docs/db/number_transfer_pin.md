@@ -39,3 +39,4 @@ Number Transfer PINs generated on request for a line's number; time-limited and 
 |---|---|---|
 | `number_transfer_pin_pkey` | `CREATE UNIQUE INDEX number_transfer_pin_pkey ON number_transfer_pin USING btree (id)` | yes |
 | `number_transfer_pin_product_idx` | `CREATE INDEX number_transfer_pin_product_idx ON number_transfer_pin USING btree (product_id, created_at)` | no |
+| `number_transfer_pin_subscriber_number_id_idx` | `CREATE INDEX number_transfer_pin_subscriber_number_id_idx ON number_transfer_pin USING btree (subscriber_number_id)` | no |

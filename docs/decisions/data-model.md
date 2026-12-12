@@ -194,3 +194,26 @@ and after in the PR.
   counts since #284: 0.3 ms) and the resource list's `allocationStatus`/`usageState`
   filters, which derive the state of every number before filtering (3.4 s at 115k
   numbers): that needs the state stored or a different filter shape.
+
+## Foreign keys without an index (2026-12-12, #680)
+
+`tests/schema/test_fk_indexes.py` lists every foreign key no index covers, after `alembic
+upgrade head`, and requires the set to equal `tests/schema/fk-unindexed.txt`, where each
+line carries a `# reason`. A new foreign key comes with an index or a reason; a line that no
+longer matches fails too. Migration 0111 indexes the twelve the first run found that needed
+one.
+
+- **Covering:** an index on the child (not an expression index; partial only with a
+  predicate of `<fk column> IS NOT NULL` alone) whose leading columns are the foreign key's
+  columns in any order, or some of them whose referenced parent columns are a unique key of
+  the parent. The second clause covers the same-account composites: `(billing_account_id,
+  customer_bill_id) -> customer_bill` is served by an index on `customer_bill_id`, since
+  the bill's id is its primary key and equality on it finds exactly that bill's children.
+  The strict rule alone listed 76 foreign keys, 50 of them such composites.
+- **Index or reason:** an index when the parent row can be deleted (the DELETE's foreign
+  key check, and the delete guard's reference count, scan the child otherwise) or when a
+  query or list filter looks children up by the parent. Otherwise a reason: the parent is
+  never deleted and its key never changes, and reads go child to parent. Soft deletes
+  (a removed card) are status updates and count as never deleted.
+- **Partitioned tables** are checked on the parent; its partitions inherit the foreign key
+  and the index.
