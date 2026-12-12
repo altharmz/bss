@@ -25,7 +25,7 @@ from psycopg import sql
 
 from alembic import command
 from app.config import settings
-from tests import scratch_db
+from tests import root_logging, scratch_db
 
 pytest_plugins = ["loadtest.plan_capture"] if os.environ.get("BSS_PLAN_CAPTURE_DIR") else []
 
@@ -398,6 +398,15 @@ def _no_account_pin_gate(monkeypatch) -> None:
     tests/care/test_account_security.py turns the gate (BSS_ACCOUNT_PIN_REQUIRED, on by default)
     back on."""
     monkeypatch.setattr(settings, "account_pin_required", False)
+
+
+@pytest.fixture(autouse=True)
+def _root_logging_kept() -> Iterator[None]:
+    """Every test gets the root handlers back as they were: logsetup.configure and alembic
+    replace them, and the next test in the worker then logs without request_id or redaction
+    (tests/root_logging.py, #687)."""
+    with root_logging.kept():
+        yield
 
 
 @pytest.fixture

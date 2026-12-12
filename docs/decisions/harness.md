@@ -726,6 +726,29 @@ proves; a file is named after what it proves, not after the slice that delivered
   public creation and the dispatcher were still off ("without a dispatcher") are gone.
 - Collected tests before and after the move: 3,030 in 186 files.
 
+## Every test gets the root log handlers back (2026-12-12, #687)
+
+**An autouse fixture in `tests/conftest.py` runs every test inside `tests/root_logging.kept()`,
+which puts the root logger's handlers and level back afterwards.** `logsetup.configure` (in a
+test, or through the worker's `main`) and `alembic/env.py`'s `fileConfig` (every migration
+test) replace the handler that `app.main` installs, and that handler's `RequestIdFilter` and
+`RedactFilter` put `request_id` on a record and hide secrets. A test that changed them changed
+every later test in the same xdist worker. The nightly runs of 2026-12-11 and 2026-12-12
+failed in `test_statement_timeout.py::test_a_statement_past_the_bound_is_503_statement_timeout`
+(#679), which asserts `record.request_id`, only because xdist had put it after
+`test_log_level.py::test_nothing_secret_is_logged_when_debug_comes_from_the_database` in the
+same worker. Those two tests, run in that order in one process, reproduce the failure.
+
+- One fixture rather than a fix in each test: a guard that failed any test leaving the app's
+  handler changed found, besides `test_log_level.py`, the worker-`main` test in
+  `test_usage_load.py` and 12 migration tests in 11 files (alembic). Restoring in each of
+  them, and in every future one, is the discipline that already failed.
+- Not fixed in the statement-timeout test: if it installed its own `RequestIdFilter`, it would
+  pass while the redaction filter stayed missing for the tests that check it.
+- `tests/harness/test_root_logging.py` configures the worker's logging and runs alembic's
+  `fileConfig` inside `kept()`, then checks that the app's handler puts `request_id` on a
+  record again. With `kept()` restoring nothing, that test and the reproduction both fail.
+
 ## Redundant tests: removed on data, not on reading (2026-11-23, #425)
 
 A test is removed only when two checks agree, and the PR lists what each removed test
