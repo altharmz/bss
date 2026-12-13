@@ -8,6 +8,7 @@ import { visibleNav } from './nav';
 import { Link, useRouter } from './router';
 import './shell.css';
 import { Avatar, Badge, Icon, Segmented, Tag } from '../ui/kit';
+import { ErrorBoundary, RenderFailed } from '../ui/ErrorBoundary';
 import { readTheme, saveTheme, type Theme } from './theme';
 import { SignOut, useSession } from './session';
 
@@ -166,6 +167,32 @@ export function TopBar({ context }: { context: SystemContext | null }) {
   );
 }
 
+/** The screen inside an error boundary keyed by the path: a render error shows a fallback in
+ * place of the screen, the sidebar and session stay, and navigating away clears it (#695). */
+function ScreenBoundary({ children }: { children: ReactNode }) {
+  const { path, navigate } = useRouter();
+  return (
+    <ErrorBoundary
+      key={path}
+      fallback={(error, reset) => (
+        <RenderFailed
+          title="This screen failed to load"
+          error={error}
+          reloadLabel="Reload screen"
+          onReload={reset}
+          onStart={() => {
+            // on the start screen itself the path does not change: reset as well
+            navigate('/');
+            reset();
+          }}
+        />
+      )}
+    >
+      {children}
+    </ErrorBoundary>
+  );
+}
+
 export function Shell({
   context,
   children,
@@ -178,7 +205,9 @@ export function Shell({
       {context !== null ? <Sidebar context={context} /> : <aside className="bss-sidebar" />}
       <div className="bss-main">
         <TopBar context={context} />
-        <main className="bss-content">{children}</main>
+        <main className="bss-content">
+          <ScreenBoundary>{children}</ScreenBoundary>
+        </main>
       </div>
     </div>
   );

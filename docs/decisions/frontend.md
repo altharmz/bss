@@ -1502,3 +1502,26 @@ The UI of TMF620 percentage discounts (#532, rules in
   read, create with the exact POST and PATCH, a later start, validation, the price dialog with
   its 409), `Orders.test.tsx`, `ProductPage.test.tsx`, `SubscriberCard.prepaid.test.tsx`, and
   `test_ui_requests.py::test_percentage_discount_as_the_ui_sends_it`.
+
+## Render error boundaries (2026-12-13, issue #695)
+
+Before, `frontend/src` had no error boundary: in React 19 an exception thrown while rendering
+any screen unmounts the whole tree, so the operator saw a white page and lost the sidebar.
+
+- **Two boundaries, one class.** `ErrorBoundary` in `src/ui/ErrorBoundary.tsx`
+  (`getDerivedStateFromError`, a thrown non-Error becomes an `Error`) takes a `fallback(error,
+  reset)`. The shell wraps the screen outlet (`<main>`) in one keyed by the router's `path`
+  (now on `useRouter()`), so navigating away clears it; the sidebar, top bar and session stay.
+  `main.tsx` wraps `<App/>` in `AppErrorBoundary` as a last resort for an error outside any
+  screen (session gate, providers, the shell itself).
+- **The fallback** (`RenderFailed`, `ui.shell.renderError`) uses the empty/error state look
+  (`.bss-state` with the alert icon): "This screen failed to load", the error message, and
+  *Reload screen* (re-renders the screen in place) / *Go to start* (the billing account list,
+  resetting too in case that is the screen that failed). The outer one says "The admin app
+  failed to load" and its actions reload the page or open `/`, since it has no router.
+- **Logging:** `console.error` only. There is no remote error reporting endpoint; adding one
+  is out of scope.
+- **Tests:** `App.errorBoundary.test.tsx` (a throwing screen shows the fallback inside the
+  shell, logs it, a sidebar link renders the next screen; Reload screen and Go to start),
+  `ui/ErrorBoundary.test.tsx` (the outer boundary and its actions) and `main.test.tsx` (main
+  renders the outer boundary around the app).

@@ -1,4 +1,4 @@
-import { act, screen } from '@testing-library/react';
+import { act, screen, within } from '@testing-library/react';
 import type { Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { stubFetch, tmfError } from './test/fetch';
@@ -44,5 +44,30 @@ describe('admin entry point', () => {
     const heading = await screen.findByRole('heading', { name: 'Sign in' });
     expect(root.contains(heading)).toBe(true);
     expect(window.location.pathname).toBe('/sign-in');
+  });
+
+  it('wraps the app in the last-resort boundary: a render error outside every screen shows its fallback', async () => {
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const root = document.createElement('div');
+    root.id = 'root';
+    document.body.append(root);
+    vi.resetModules();
+    vi.doMock('./app/App', () => ({
+      App: () => {
+        throw new Error('the app itself failed');
+      },
+    }));
+    try {
+      await act(async () => {
+        await import('./main');
+      });
+      const fallback = await screen.findByRole('alert');
+      expect(root.contains(fallback)).toBe(true);
+      expect(within(fallback).getByText('The admin app failed to load')).toBeTruthy();
+      expect(within(fallback).getByText('the app itself failed')).toBeTruthy();
+    } finally {
+      vi.doUnmock('./app/App');
+      consoleError.mockRestore();
+    }
   });
 });
