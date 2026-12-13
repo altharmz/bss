@@ -311,6 +311,33 @@ History - the open check before the pool:
   KPI report's path is a 503 `statementTimeout` with the log line and the counter, the
   connection serves the next request, and the wholesale import still runs a 0.3 s statement.
 
+### Migration lock timeout (2026-12-13, #693)
+
+**Decided:** `alembic/env.py` sets `lock_timeout` on the migration connection, session-wide,
+before the first migration: `MIGRATION_LOCK_TIMEOUT` (default `5s`; `0` = no bound, for
+local and test use). It applies to `alembic upgrade` and `downgrade` alike, so to a deploy
+and a rollback.
+
+- **Why:** `scripts/deploy.sh` migrates while the old app and worker still serve. Postgres
+  queues lock requests, so an `ALTER TABLE` or a plain `CREATE INDEX` waiting behind one
+  long statement (API statements may run up to `DB_STATEMENT_TIMEOUT_MS`, the worker's
+  longer) holds up every later read and write of that table, for up to deploy.sh's 120 s
+  `MIGRATE_TIMEOUT`: a stall that looks like an outage.
+- **Failing fast:** a migration that cannot get its lock in time fails with `canceling
+  statement due to lock timeout`; the one migration transaction rolls back and the deploy
+  stops before `up` with the old release serving (docs/operations.md, "Deploy"). The human
+  retries the deploy; there is no automatic retry loop, as a lock held that long is worth
+  a look first.
+- **Large tables:** an index on a large table (`usage_record`, `product`, `customer_bill`,
+  `applied_customer_billing_rate`, `payment`) is created with `CREATE INDEX CONCURRENTLY`
+  in its own migration, inside `op.get_context().autocommit_block()`: it takes no lock that
+  blocks writes, and the session-wide `lock_timeout` still bounds its short waits. A plain
+  `CREATE INDEX` there (0111 created 12 that way) blocks writes for the whole build.
+- **Proof:** `tests/schema/test_migration_lock_timeout.py`: `SHOW lock_timeout` inside
+  env.py's connection is `5s` by default and follows the variable; with a `customer` row
+  held `FOR UPDATE` by another session, 0002's `ALTER TABLE customer` fails within the
+  bound, the schema stays at 0001 and the retry after the lock is gone succeeds.
+
 ## Shared infrastructure (vps-infra)
 
 On the VPS, Postgres and Caddy are **not ours**. The separate vps-infra project is
