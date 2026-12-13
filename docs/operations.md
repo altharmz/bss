@@ -99,6 +99,11 @@ What `deploy.sh` does, in order:
    `~/bss/compose*.yaml` are still the running release's; the message says "nothing
    changed on the server; `<tag>` is still serving". (`~/bss/.env` is already the new
    one: it is not kept per release.)
+   A migration waits at most `MIGRATION_LOCK_TIMEOUT` (default 5 s) for a table lock, so
+   it never queues the serving release's requests behind it: when a long statement or
+   transaction holds the table, the migration log ends in `canceling statement due to lock
+   timeout` and the deploy stops with the message above. Nothing was changed, so a retry
+   is safe; deploy again, at a quieter moment if it repeats ([decisions/infra.md](decisions/infra.md#migration-lock-timeout-2026-12-13-693)).
 9. `up` of the new release (its compose files copied from `releases/<tag>/` to `~/bss`) - **the point of no
    return**: from here on a failed check never rolls back by itself; the remaining checks
    still run, then the deploy reports them and asks ([Rollback](#rollback)).

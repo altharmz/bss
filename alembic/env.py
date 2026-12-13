@@ -2,7 +2,7 @@ import os
 import time
 from logging.config import fileConfig
 
-from sqlalchemy import engine_from_config, pool
+from sqlalchemy import engine_from_config, pool, text
 
 from alembic import context
 
@@ -44,6 +44,19 @@ def migration_drill() -> None:
     raise RuntimeError(f"unknown BSS_MIGRATION_DRILL={mode} (fail or slow)")
 
 
+# How long one migration statement waits for a lock before it fails (docs/decisions/infra.md,
+# "Migration lock timeout"). Postgres queues lock requests: an ALTER TABLE waiting behind a
+# long statement blocks every later read and write of that table, so without a bound a
+# deploy's migration could stall the serving release for the whole migrate deadline. A
+# migration that cannot get its lock fails, the transaction rolls back and the deploy stops
+# with the old release serving; retrying is safe. "0" = wait without a bound.
+DEFAULT_LOCK_TIMEOUT = "5s"
+
+
+def lock_timeout() -> str:
+    return os.environ.get("MIGRATION_LOCK_TIMEOUT", "") or DEFAULT_LOCK_TIMEOUT
+
+
 def run_migrations_offline() -> None:
     context.configure(
         url=get_url(),
@@ -67,6 +80,12 @@ def run_migrations_online() -> None:
     with connectable.connect() as connection:
         context.configure(connection=connection, target_metadata=target_metadata)
         with context.begin_transaction():
+            # Session-wide (is_local false): it also holds in an autocommit_block, which
+            # commits the migration transaction (CREATE INDEX CONCURRENTLY).
+            connection.execute(
+                text("SELECT set_config('lock_timeout', :value, false)"),
+                {"value": lock_timeout()},
+            )
             context.run_migrations()
             migration_drill()
 
