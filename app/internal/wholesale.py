@@ -43,13 +43,7 @@ async def csv_body(request: Request) -> bytes:
     content_type = request.headers.get("content-type", "").split(";")[0].strip().lower()
     if content_type != "text/csv":
         raise TmfError(415, "Content-Type must be text/csv")
-    declared = request.headers.get("content-length")
-    if declared and declared.isdigit() and int(declared) > MAX_BYTES:
-        raise TmfError(413, f"the invoice file is larger than {MAX_BYTES // (1024 * 1024)} MB")
-    body = await request.body()
-    if len(body) > MAX_BYTES:
-        raise TmfError(413, f"the invoice file is larger than {MAX_BYTES // (1024 * 1024)} MB")
-    return body
+    return await request.body()
 
 
 CsvBody = Annotated[bytes, Depends(csv_body)]

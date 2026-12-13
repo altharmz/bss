@@ -39,6 +39,7 @@ class Settings(BaseSettings):
     # Requests one app process serves at once (app/overload.py, #341); beyond it a 503 at
     # once. Unset = DB_POOL_SIZE: more only wait for a pooled connection and hold memory
     # (measured: docs/decisions/infra.md, "Request bound").
+    bss_max_body_bytes: int = Field(default=1_048_576, ge=1)
     bss_max_in_flight: int | None = Field(default=None, ge=1)
     # "Today" for billing is the calendar date in this zone (see app/clock.py).
     billing_tz: str = "Europe/Istanbul"

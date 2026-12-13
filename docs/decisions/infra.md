@@ -875,6 +875,22 @@ queue.
 - **Proof:** `make loadtest SCENARIO=prod-shaped` before and after, in
   [loadtest-results.md](../loadtest-results.md#prod-shaped).
 
+## Request body limits (2026-12-13, #715)
+
+A single 150 MB request pushed one process to 807 MB RSS, beyond the container's
+384 MiB budget. Inside the concurrency bound, `BodyLimitMiddleware` rejects oversized
+Content-Length headers before routing and counts actual bytes on every ASGI read.
+This keeps authentication ahead of buffering and covers chunked uploads. Only an early
+413 needs a route lookup for the request log and metrics. The default is 1 MiB
+(`BSS_MAX_BODY_BYTES`). The invoice POST retains its 64 MiB CSV limit. The catalog
+import POST allows the base64 expansion of 1,000,000 bytes plus 4 KiB of job fields.
+
+Before JSON decoding, the body dependencies and decoded catalog import scan for
+more than 64 nested objects and arrays. Quoted delimiters and escaped quotes do
+not affect the count. This avoids parser recursion failures and leaves CSV untouched.
+The API returns TMF errors 413 `bodyTooLarge` and 400 `bodyTooDeep`, including for
+requests forwarded by MCP.
+
 ## Supply-chain scanning (2026-11-08)
 
 Issue #241. Known vulnerabilities in what we ship, with free tooling only: CodeQL, dependency

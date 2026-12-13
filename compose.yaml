@@ -12,3 +12,4 @@ services:
     image: ${IMAGE_NAME:-bss-app}:${TAG:-dev}
     environment:
       APP_ENV: ${APP_ENV:-dev}
+      BSS_MAX_BODY_BYTES: ${BSS_MAX_BODY_BYTES:-1048576}

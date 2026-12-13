@@ -1,5 +1,6 @@
 """FastAPI dependencies shared by every TMF router."""
 
+import json
 from collections.abc import Callable, Iterator
 from contextlib import AbstractContextManager, contextmanager
 from typing import Annotated, Any
@@ -43,11 +44,40 @@ def _content_type(request: Request) -> str:
     return request.headers.get("content-type", "").split(";")[0].strip().lower()
 
 
-async def _object_body(request: Request) -> dict[str, Any]:
+def check_json_depth(raw: bytes) -> None:
+    """Count open containers outside strings, using the same encoding as json.loads."""
     try:
-        data = tmfjson.loads(await request.body())
+        text = raw.decode(json.detect_encoding(raw), "surrogatepass")
+    except UnicodeDecodeError:
+        return  # The JSON parser reports malformed input.
+    depth = 0
+    quoted = escaped = False
+    for char in text:
+        if escaped:
+            escaped = False
+        elif quoted and char == "\\":
+            escaped = True
+        elif char == '"':
+            quoted = not quoted
+        elif not quoted and char in "[{":
+            depth += 1
+            if depth > 64:
+                raise TmfError(400, "JSON nesting exceeds 64 levels", code="bodyTooDeep")
+        elif not quoted and char in "]}":
+            depth -= 1
+
+
+async def _read_json(request: Request) -> Any:
+    raw = await request.body()
+    check_json_depth(raw)
+    try:
+        return tmfjson.loads(raw)
     except tmfjson.InvalidJSON as exc:
         raise bad_request(f"malformed JSON: {exc}") from exc
+
+
+async def _object_body(request: Request) -> dict[str, Any]:
+    data = await _read_json(request)
     if not isinstance(data, dict):
         raise bad_request("the request body must be a JSON object")
     return data
@@ -68,10 +98,7 @@ async def merge_patch_body(request: Request) -> dict[str, Any]:
         return await _object_body(request)
     if content_type not in JSON_PATCH_TYPES:
         raise TmfError(415, f"PATCH accepts {', '.join(PATCH_TYPES)}")
-    try:
-        doc = tmfjson.loads(await request.body())
-    except tmfjson.InvalidJSON as exc:
-        raise bad_request(f"malformed JSON: {exc}") from exc
+    doc = await _read_json(request)
     ops = jsonpatch.operations(doc)
     current = await _current(request)
     return jsonpatch.merge_patch(current, ops, query=content_type == JSON_PATCH_QUERY)

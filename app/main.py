@@ -7,6 +7,7 @@ from fastapi.responses import JSONResponse
 
 from app import api, db, extensions, internal, logsetup, metrics, overload, status
 from app.auth import SelfcareCredentialMiddleware, authenticate
+from app.body_limits import BodyLimitMiddleware
 from app.clock import SystemClock
 from app.config import settings
 
@@ -43,6 +44,7 @@ internal.install(app)
 app.include_router(extensions.router)
 app.include_router(status.router)
 app.include_router(metrics.router)
+app.add_middleware(BodyLimitMiddleware)
 app.add_middleware(overload.InFlightLimitMiddleware)  # inside: rejections logged, counted
 app.add_middleware(SelfcareCredentialMiddleware)
 app.add_middleware(metrics.HttpMetricsMiddleware)
