@@ -117,6 +117,25 @@ class DocsLinksTests(unittest.TestCase):
 
         self.assertEqual(links.check_issues(self.root, state), [])
 
+    def test_a_decision_headings_provenance_is_not_planned_work(self):
+        self.write(
+            "docs/decisions/harness.md",
+            "## Agent docs name the board as planned work (2026-12-09, #664)\n"
+            "## Next steps are tracked (issue #665, epic #666)\n"
+            "This is planned in #667.\n",
+        )
+        asked = []
+
+        def state(number):
+            asked.append(number)
+            return "CLOSED"
+
+        self.assertEqual(
+            links.check_issues(self.root, state),
+            ["docs/decisions/harness.md:3: #667 is closed but named as planned work"],
+        )
+        self.assertEqual(asked, [667])
+
     def test_the_repository_itself_is_consistent(self):
         self.assertEqual(links.check(links.ROOT), [])
 
