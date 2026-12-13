@@ -17,13 +17,21 @@ import psycopg
 from psycopg.types.range import Range
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from app.billing import engine_tax, entitlement, multi_line, settlement
+from app.billing import bucket_keys, engine_tax, entitlement, multi_line, settlement
 from app.billing.core import discount_at, discounted, midnight, price_at, tax_of
 from app.billing.engine_tax import quote_taxes
 from app.billing.model import AppliedTax, DateRange, Price, Product
 from app.billing.multi_line import DiscountQuote
 from app.events import emit
-from app.repository import balance_actions, billing, funding, orders, presentation, products
+from app.repository import (
+    balance_actions,
+    billing,
+    buckets,
+    funding,
+    orders,
+    presentation,
+    products,
+)
 from app.repository import prepaid_commands as commands
 from app.repository._sql import fetch_all, fetch_one, jsonb, returning
 from app.worker.db import holds_ownership
@@ -479,6 +487,16 @@ def post_interval(
             _post_purchase(conn, cmd, account, run, quote, period, total, original, now, today)
             for quote, period, total, original in accepted
         ]
+        buckets.insert_keys(
+            conn,
+            [
+                key
+                for quote, period, _, _ in accepted
+                for key in bucket_keys.interval_keys(
+                    quote.product_id, account.id, account.bill_cycle_day, period.start, period.end
+                )
+            ],
+        )
         if batch:
             funding.convert_bills_for_command(
                 conn,

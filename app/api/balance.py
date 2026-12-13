@@ -21,11 +21,12 @@ from app.api.errors import not_found
 from app.api.inventory import product_href
 from app.api.resource_inventory import BASE as RESOURCE_BASE
 from app.api.tmfjson import TmfJSONResponse
+from app.billing import bucket_keys
 from app.repository import buckets as repo
 from app.repository._sql import Row
 
 API = "TMF654"
-BASE = "/tmf-api/prepayBalanceManagement/v4"
+BASE = bucket_keys.BASE
 router = APIRouter(prefix=BASE)
 # requestedDate and confirmationDate are timestamps of a specific deduction.
 # Both bucket kinds present balances aggregated across operations.
@@ -191,9 +192,17 @@ def list_buckets(request: Request, tx: Tx, clock: ClockDep) -> TmfJSONResponse:
             and kind in (None, "data", "voice", "sms")
             and query.where.get("status", "active") == "active"
         ):
-            derived = allowance_buckets.current(
-                conn, today, BASE, query.where.get("billing_account_id")
-            )
+            account = query.where.get("billing_account_id")
+            if "id" in query.where:  # one derived bucket at most: its account from its key
+                owner = repo.key_account(conn, query.where["id"], today)
+                account = owner if account in (None, owner) else None
+                derived = (
+                    iter(())
+                    if account is None
+                    else allowance_buckets.current(conn, today, BASE, account)
+                )
+            else:
+                derived = allowance_buckets.current(conn, today, BASE, account)
             matches = (
                 body
                 for body in derived
@@ -222,17 +231,20 @@ def get_bucket(bucket_id: str, request: Request, tx: Tx, clock: ClockDep) -> Tmf
         uid = parse_id("bucket", bucket_id)
         row = repo.get(conn, "id", uid)
         if row is None:
+            # a derived allowance bucket: its account from one key lookup (#714), else 404
+            today = clock.today()
+            account = repo.key_account(conn, uid, today) if uid.version == 5 else None
             body = (
-                next(
+                None
+                if account is None
+                else next(
                     (
                         b
-                        for b in allowance_buckets.current(conn, clock.today(), BASE)
+                        for b in allowance_buckets.current(conn, today, BASE, account)
                         if b["id"] == str(uid)
                     ),
                     None,
                 )
-                if uid.version == 5
-                else None
             )
             if body is None:
                 raise not_found("bucket", bucket_id)

@@ -3,29 +3,60 @@
 from decimal import Decimal
 from itertools import groupby
 from operator import itemgetter
-from uuid import NAMESPACE_URL, uuid5
 from zoneinfo import ZoneInfo
 
 from app.api.account import account_href
 from app.api.common import ref
 from app.api.inventory import product_href
 from app.api.resource_inventory import BASE as RESOURCE_BASE
+from app.billing import bucket_keys
 from app.billing.core import midnight
 from app.config import settings
 from app.network import usage
 from app.repository import buckets
 from app.repository._sql import fetch_all
 
+# accounts read per candidate query of the list without an account (#714)
+ACCOUNT_PAGE = 50
+
 
 def current(conn, day, base, account_id=None):
+    """The buckets current on `day`, account by account (by account id): of `account_id`
+    only, or of every account with a funded line, read ACCOUNT_PAGE accounts at a time so a
+    page of the list costs the same whatever the number of funded lines."""
+    if account_id is not None:
+        yield from _accounts(conn, day, base, [account_id])
+        return
+    after = None
+    while True:
+        accounts = [
+            row["billing_account_id"]
+            for row in fetch_all(
+                conn,
+                """SELECT DISTINCT billing_account_id FROM funded_interval
+                   WHERE period @> %s::date
+                   AND (%s::uuid IS NULL OR billing_account_id > %s)
+                   ORDER BY billing_account_id LIMIT %s""",
+                (day, after, after, ACCOUNT_PAGE),
+            )
+        ]
+        if not accounts:
+            return
+        yield from _accounts(conn, day, base, accounts)
+        if len(accounts) < ACCOUNT_PAGE:
+            return
+        after = accounts[-1]
+
+
+def _accounts(conn, day, base, accounts):
     candidates = fetch_all(
         conn,
         """SELECT p.id, p.name, p.billing_account_id FROM product p
-           WHERE EXISTS (SELECT 1 FROM funded_interval f
-                         WHERE f.product_id = p.id AND f.period @> %s::date)
-           AND (%s::uuid IS NULL OR p.billing_account_id = %s)
+           WHERE p.billing_account_id = ANY(%s::uuid[])
+           AND EXISTS (SELECT 1 FROM funded_interval f
+                       WHERE f.product_id = p.id AND f.period @> %s::date)
            ORDER BY p.billing_account_id, p.id""",
-        (day, account_id, account_id),
+        (accounts, day),
     )
     for _, products in groupby(candidates, key=itemgetter("billing_account_id")):
         yield from _account_buckets(conn, day, base, list(products))
@@ -46,8 +77,8 @@ def _account_buckets(conn, day, base, candidates):
             kind, zone = entry["kind"], entry["zone"]
             period = entry["pool"] or summary["period"]
             start, end = period["startDate"], period["endDate"]
-            owner = f"pool/{aid}" if entry["pooled"] else f"product/{pid}"
-            uid = str(uuid5(NAMESPACE_URL, f"{base}/{owner}/{start}/{zone}/{kind}"))
+            owner = bucket_keys.pool_owner(aid) if entry["pooled"] else bucket_keys.line_owner(pid)
+            uid = bucket_keys.bucket_id(base, owner, start, zone, kind)
             if uid not in result:
                 divisor, unit = {
                     "data": (usage.MIB, "MB"),

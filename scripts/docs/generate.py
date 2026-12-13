@@ -370,6 +370,7 @@ AREAS = {
         "funding_consumption",
         "usage_record",
         "usage_consumption_report",
+        "allowance_bucket_key",
         "usage_threshold",
         "usage_pool_threshold",
         "usage_charge",

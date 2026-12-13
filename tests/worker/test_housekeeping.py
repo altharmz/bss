@@ -4,7 +4,7 @@ of at most 5000 rows per transaction, only from 04:00 to 05:30 and never while a
 run is running; the usage_record partitions are made ahead and dropped after 13 months."""
 
 from datetime import date, datetime, time, timedelta
-from uuid import uuid4
+from uuid import NAMESPACE_URL, uuid4, uuid5
 
 import pytest
 
@@ -214,6 +214,17 @@ def qualifications(conn) -> None:
         )  # fmt: skip
 
 
+def bucket_keys(conn, account_id) -> None:
+    """Allowance bucket keys whose period ended two days ago, yesterday and today (#714)."""
+    for name, ended in (("k2", 2), ("k1", 1), ("k0", 0)):
+        end = TODAY - timedelta(days=ended)
+        conn.execute(
+            "INSERT INTO allowance_bucket_key (bucket_id, billing_account_id, period_start,"
+            " period_end) VALUES (%s, %s, %s, %s)",
+            (uuid5(NAMESPACE_URL, name), account_id, end - timedelta(days=30), end),
+        )
+
+
 def test_each_rule_deletes_exactly_its_rows_and_nothing_kept_forever(db_conn, worker):
     world = factories.world(db_conn)
     db_conn.execute(  # the factory's run (which wrote the old charge below) has finished
@@ -229,6 +240,7 @@ def test_each_rule_deletes_exactly_its_rows_and_nothing_kept_forever(db_conn, wo
     worker_requests(db_conn)
     notifications(db_conn)
     qualifications(db_conn)
+    bucket_keys(db_conn, second["id"])
     db_conn.commit()
     kept = counts(db_conn)
 
@@ -282,7 +294,11 @@ def test_each_rule_deletes_exactly_its_rows_and_nothing_kept_forever(db_conn, wo
         "worker_request": 1,
         "notification_message": 1,
         "product_offering_qualification": 1,
+        "allowance_bucket_key": 1,
     }
+    assert sorted(
+        str(r[0]) for r in db_conn.execute("SELECT bucket_id FROM allowance_bucket_key")
+    ) == sorted(str(uuid5(NAMESPACE_URL, name)) for name in ("k1", "k0"))
     assert [
         r[0]
         for r in db_conn.execute(
