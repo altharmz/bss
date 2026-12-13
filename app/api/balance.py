@@ -78,11 +78,26 @@ def bucket_name(account_name: str, currency: str) -> str:
     return f"{account_name} {currency}"
 
 
-def _owner(conn, row: Row, today) -> dict[str, Any]:
-    """What a bucket and its accumulatedBalance share: figures, owner, products, numbers."""
-    figures = repo.figures(conn, row["billing_account_id"])
-    products = repo.live_products(conn, row["billing_account_id"], today)
-    numbers = repo.numbers(conn, [p["id"] for p in products], today)
+def _bodies(conn, rows, today, render):
+    if not rows:
+        return []
+    ids = [row["billing_account_id"] for row in rows]
+    figures = repo.figures(conn, ids)
+    products: dict[Any, list[Row]] = {uid: [] for uid in ids}
+    live = repo.live_products_of(conn, ids, today)
+    for product in live:
+        products[product["billing_account_id"]].append(product)
+    numbers = {n["product_id"]: n for n in repo.numbers(conn, [p["id"] for p in live], today)}
+    bodies = []
+    for row in rows:
+        uid = row["billing_account_id"]
+        lines = products[uid]
+        assigned = [numbers[p["id"]] for p in lines if p["id"] in numbers]
+        bodies.append(render(row, _owner(row, figures[uid], lines, assigned)))
+    return bodies
+
+
+def _owner(row, figures, products, numbers) -> dict[str, Any]:
     return {
         "remaining": figures["ledger"] - figures["reserved"],
         "reserved": figures["reserved"],
@@ -118,8 +133,7 @@ def bucket_href(bucket_id: Any) -> str:
     return f"{BASE}/bucket/{bucket_id}"
 
 
-def bucket_body(conn, row: Row, today) -> dict[str, Any]:
-    owner = _owner(conn, row, today)
+def bucket_body(row: Row, owner: dict[str, Any]) -> dict[str, Any]:
     currency = row["currency"]
     remaining = quantity(owner["remaining"], currency)
     return {
@@ -142,8 +156,7 @@ def bucket_body(conn, row: Row, today) -> dict[str, Any]:
     }
 
 
-def accumulated_body(conn, row: Row, today) -> dict[str, Any]:
-    owner = _owner(conn, row, today)
+def accumulated_body(row: Row, owner: dict[str, Any]) -> dict[str, Any]:
     currency = row["currency"]
     body = {
         "id": str(row["accumulated_balance_id"]),
@@ -185,11 +198,10 @@ def list_buckets(request: Request, tx: Tx, clock: ClockDep) -> TmfJSONResponse:
     today = clock.today()
     with tx() as conn:
         rows, more = repo.page(conn, query.where, query.offset, query.limit)
-        bodies = [bucket_body(conn, row, today) for row in rows]
+        bodies = _bodies(conn, rows, today, bucket_body)
         kind = query.where.get("usage_type")
         if (
-            not more
-            and kind in (None, "data", "voice", "sms")
+            kind in (None, "data", "voice", "sms")
             and query.where.get("status", "active") == "active"
         ):
             account = query.where.get("billing_account_id")
@@ -202,7 +214,9 @@ def list_buckets(request: Request, tx: Tx, clock: ClockDep) -> TmfJSONResponse:
                     else allowance_buckets.current(conn, today, BASE, account)
                 )
             else:
-                derived = allowance_buckets.current(conn, today, BASE, account)
+                derived = allowance_buckets.current(
+                    conn, today, BASE, account, first_page_only=more
+                )
             matches = (
                 body
                 for body in derived
@@ -220,7 +234,8 @@ def list_buckets(request: Request, tx: Tx, clock: ClockDep) -> TmfJSONResponse:
                 )
             take = query.limit + 1 - len(bodies)
             bodies.extend(islice(matches, skip, min(skip + take, 2**63 - 1)))
-            bodies, more = listing.split_page(bodies, query.limit)
+            bodies, extra = listing.split_page(bodies, query.limit)
+            more = more or extra
     return listing.list_response(bodies, more, query)
 
 
@@ -249,7 +264,7 @@ def get_bucket(bucket_id: str, request: Request, tx: Tx, clock: ClockDep) -> Tmf
             if body is None:
                 raise not_found("bucket", bucket_id)
         else:
-            body = bucket_body(conn, row, clock.today())
+            body = _bodies(conn, [row], clock.today(), bucket_body)[0]
     return TmfJSONResponse(listing.select_fields(body, fields))
 
 
@@ -266,7 +281,7 @@ def list_accumulated_balances(request: Request, tx: Tx, clock: ClockDep) -> TmfJ
     today = clock.today()
     with tx() as conn:
         rows, more = repo.page(conn, query.where, query.offset, query.limit)
-        bodies = [accumulated_body(conn, row, today) for row in rows]
+        bodies = _bodies(conn, rows, today, accumulated_body)
     return listing.list_response(bodies, more, query)
 
 
@@ -280,5 +295,5 @@ def get_accumulated_balance(
         row = repo.get(conn, "accumulated_balance_id", uid)
         if row is None:
             raise not_found("accumulatedBalance", balance_id)
-        body = accumulated_body(conn, row, clock.today())
+        body = _bodies(conn, [row], clock.today(), accumulated_body)[0]
     return TmfJSONResponse(listing.select_fields(body, fields))

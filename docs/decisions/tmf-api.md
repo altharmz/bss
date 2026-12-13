@@ -1271,6 +1271,21 @@ accounts with every kind, refused actions and transfers in both directions. Full
 are compared with single-item responses, and the four kind lists with their creation
 responses.
 
+## List query coverage (2026-12-13, #717)
+
+The statement-count guard (#285) classifies every GET without path parameters under
+`/tmf-api/` and `/internal/v1/`. The `measured` decorator supplies each URL to both the
+test and the coverage check. Other routes need a reason in
+`tests/perf/list-queries-exempt.txt`. Missing, obsolete and overlapping entries fail.
+
+Categories load parents and children together and read offering memberships in reverse.
+Catalogs use the same membership query in the forward direction. Monetary buckets and
+accumulated balances load ledger and holds in one snapshot, then products and numbers
+for the page. Allowances use the bounded account batches from #714, including one
+batch of lookahead for a mixed list even if monetary rows fill the page. Additional
+batches can still be needed for deep offsets or sparse matching allowances.
+Single reads share the same rendering and nested ordering as lists.
+
 ## Lists without counts (2026-11-10, #312)
 
 Decided by the human: no list counts its rows. A deliberate deviation from TMF630's

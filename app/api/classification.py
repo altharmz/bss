@@ -119,6 +119,31 @@ def references(resource: str, rows: list[Row]) -> list[dict[str, Any]]:
 
 
 def organization_body(conn: psycopg.Connection, row: Row, category: bool) -> dict[str, Any]:
+    return organization_bodies(conn, [row], category)[0]
+
+
+def organization_bodies(
+    conn: psycopg.Connection, rows: list[Row], category: bool
+) -> list[dict[str, Any]]:
+    ids = [row["id"] for row in rows]
+    parents: dict[UUID, Row] = {}
+    children: dict[UUID, list[Row]] = {uid: [] for uid in ids}
+    if category and rows:
+        family = repo.family(conn, ids, [r["parent_id"] for r in rows if r["parent_id"]])
+        for relative in family:
+            parents[relative["id"]] = relative
+            if relative["parent_id"] in children:
+                children[relative["parent_id"]].append(relative)
+    members = repo.memberships_of(
+        conn, "offering" if category else "catalog", ids, reverse=category
+    )
+    return [
+        _organization(row, category, parents, children[row["id"]], members[row["id"]])
+        for row in rows
+    ]
+
+
+def _organization(row, category, parents, children, members):
     resource = "category" if category else "productCatalog"
     body = without_nulls(
         {
@@ -136,17 +161,11 @@ def organization_body(conn: psycopg.Connection, row: Row, category: bool) -> dic
     if category:
         body["isRoot"] = row["parent_id"] is None
         if row["parent_id"] is not None:
-            parent = repo.get(conn, "category", row["parent_id"])
-            assert parent is not None  # foreign key
-            body["parent"] = references("category", [parent])[0]
-        body["subCategory"] = references(
-            "category", repo.related(conn, "category", "parent_id", row["id"])
-        )
-        body["productOffering"] = references(
-            "productOffering", repo.memberships(conn, "offering", row["id"], reverse=True)
-        )
+            body["parent"] = references("category", [parents[row["parent_id"]]])[0]
+        body["subCategory"] = references("category", children)
+        body["productOffering"] = references("productOffering", members)
     else:
-        body["category"] = references("category", repo.memberships(conn, "catalog", row["id"]))
+        body["category"] = references("category", members)
         if row["catalog_type"] is not None:
             body["catalogType"] = row["catalog_type"]
         body |= row["details"]
@@ -277,7 +296,7 @@ def list_categories(request: Request, tx: Tx) -> TmfJSONResponse:
         rows, more = select_page(
             conn, "category", where=query.where, offset=query.offset, limit=query.limit
         )
-        items = [organization_body(conn, row, True) for row in rows]
+        items = organization_bodies(conn, rows, True)
     return listing.list_response(items, more, query)
 
 
@@ -373,7 +392,7 @@ def list_catalogs(request: Request, tx: Tx) -> TmfJSONResponse:
         rows, more = select_page(
             conn, "product_catalog", where=query.where, offset=query.offset, limit=query.limit
         )
-        items = [organization_body(conn, row, False) for row in rows]
+        items = organization_bodies(conn, rows, False)
     return listing.list_response(items, more, query)
 
 
