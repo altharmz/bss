@@ -86,6 +86,7 @@ DATA = {
     ),
     "docs/progress/scope.yaml": ("tests/mcp/test_mcp_tools.py",),
     "scripts/ui_mcp_parity.py": ("tests/internal/test_ui_mcp_parity.py",),
+    "tests/tmf-meta-exempt.txt": ("tests/tmf/test_api_tmf_meta.py",),
 }
 # A change to the map itself runs every test in it, and with them the read check.
 SELF = "scripts/hook_selection.py"
