@@ -221,9 +221,8 @@ that value, so a moved branch is refused). Never touched: the `bss-telemetry` pr
 volume, base images and shared layers, the build cache, other projects, anything without the
 exact label or tag, the slot directory and its state. There is still no global prune; the
 code runs as a script child, so the guard keeps blocking manual `docker volume`, `network`
-and `system` cleanup by agents. `make clean-tasks` (list by default, `CONFIRM=1` to remove)
-applies the same function to earlier leftovers of finished tasks and reports abandoned work
-as kept.
+and `system` cleanup by agents. The `clean-tasks` safety net for earlier leftovers was
+removed in the harness audit ([below](#harness-audit-2026-12-13-663)).
 
 ## Finish-task removes the task's load-test stack (2026-11-15, #311)
 
@@ -988,3 +987,33 @@ Everything else is history. Only checked references are looked up, so a run make
 requests at most. Not a semantic reading of the sentence: a wrapped sentence whose
 planning word is on another line is missed, which is accepted for a rule anyone can
 predict.
+
+## Harness audit (2026-12-13, #663)
+
+The harness (scripts, Makefile, workflow docs) is code every agent reads and runs on each
+task, so it was measured before anything was cut: every `scripts/` file and Makefile target
+with its size, last change, callers, and its use in the 20,210 shell commands of the Claude
+and Codex sessions of the last 30 days (the tables are on #663). Almost everything is used:
+the lifecycle targets run hundreds of times a month, and most scripts back one of them. What
+was removed had no use in 30 days and a plain or existing alternative:
+
+- The `clean-tasks` target and its listing code in `scripts/task_cleanup.py` (with its 251-line
+  suite): no run in 30 days, and a run on 2026-12-13 failed on an unrelated `issue-*` branch
+  name. `finish-task` removes a task's leftovers since #131; the removal code it uses stays.
+- The `restart` (= `make down up`) and `shell` targets (one `task-compose exec`): no run.
+- The `telemetry-probe` target and its `--probe` code: no run; `telemetry-collect` reports an
+  unreadable source already.
+- The `telemetry-prices` target: no run; `telemetry-up` and `telemetry-migrate` load the prices.
+
+`docs/worktrees.md` lost what [the decisions](#task-leftovers-are-disposable) and the other
+sections of this file already say (343 to 222 lines), and `docs/board.md` its repetitions
+(155 to 116). Merging modules that share one concern (reporting, the `git`/`gh` helpers, test
+selection) changes code every lifecycle target runs, so it is its own issue (#735).
+
+**Telemetry is kept.** No decision in `docs/decisions/` cites telemetry numbers, and its
+own fixes (#232, #470, #656) are most of its history. It is kept because the human uses
+`make telemetry-summary` (28 runs in 30 days, `telemetry-facts` 17, `telemetry-report` 8)
+for the per-issue cost, time and friction figures, and the per-issue data cannot be
+collected afterwards for sessions whose binding was never recorded. Collection stays
+fail-open, so it costs the workflow nothing when the database is down. Revisit when the
+summary has not been run for a month.

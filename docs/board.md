@@ -2,16 +2,17 @@
 
 How work is tracked on the GitHub Project board. Read this before any board operation
 (creating, moving, claiming, closing an item). The session-start protocol ("continue") is
-in [.claude/commands/continue.md](../.claude/commands/continue.md).
+in [.claude/commands/continue.md](../.claude/commands/continue.md); the task steps are in
+[worktrees.md](worktrees.md#normal-agent-workflow).
 
-GitHub Project **BSS** (private, owner `altharmz`, repo `altharmz/bss`). It tracks
-**issues**: bugs, human-only tasks, ideas and small tasks. All planned work lives in
-issues; the board (`make board`) is the backlog, and `docs/` holds no backlog or slice
-tracker (design and decisions only). Agent-facing docs point at the board, not at an epic
-or a list of issue numbers (`make docs-links ISSUES=1` flags a closed issue named as
-planned work).
+GitHub Project **BSS** (private, owner `altharmz`, repo `altharmz/bss`) tracks **issues**:
+bugs, human-only tasks, ideas and small tasks. All planned work lives in issues; the board
+(`make board`) is the backlog, and `docs/` holds no backlog (design and decisions only).
+Agent-facing docs point at the board, not at an epic or a list of issue numbers
+(`make docs-links ISSUES=1` flags a closed issue named as planned work).
 
-**IDs** (looked up 2026-10-28; `gh project field-list 1 --owner altharmz` if they change):
+**IDs**, for manual recovery only (looked up 2026-10-28; `gh project field-list 1 --owner
+altharmz` if they change):
 
 | What | Value |
 |------|-------|
@@ -27,129 +28,89 @@ Labels: `ops` `vps` `harness` `docs` `gui` `bug` `idea` `blocked` `vpn-adjacent`
 `agent:claude`, `agent:codex` and `agent:kimi`.
 
 **Priority** is the project's single-select Priority field, not a label: `P0` urgent, `P1`
-high, `P2` normal, `P3` low, one value per item; an empty field counts as P3. There are no
-`P0`-`P3` labels ([tracking.md](decisions/tracking.md#board-priority)).
+high, `P2` normal, `P3` low; an empty field counts as P3
+([tracking.md](decisions/tracking.md#board-priority)).
 
 ### Statuses
 
-- **Inbox**: new, not triaged; scope, priority or value still unclear. Never start work
-  from Inbox without the human's OK.
+- **Inbox**: new, not triaged. Never start work from Inbox without the human's OK.
 - **Ready**: triaged, with a clear goal, acceptance criteria as a task-list checklist,
-  labels and no open blockers. Take the next item by the Priority field: P0 first, then
-  P1, P2, P3; an empty field counts as P3. Among several with the same priority, take the
-  one highest on the board.
-- **Doing**: actively worked on. An agent may own multiple Doing items when separate
-  worker slots are available. It has an `agent:<client>` owner label (or `needs-human`)
-  and, for code work, a branch `issue-<n>-<slug>`.
-- **Waiting**: blocked by something outside the agent's control (another
-  issue, a VPS step, the human's decision). Every move to Waiting gets a comment
-  `Waiting on: <what> — unblocks when: <condition>`.
-- **Done**: finished and verified against the acceptance criteria. Normally set by the
-  board workflows when a PR with `Fixes #N` is merged or the issue is closed. Close an
-  issue yourself only when it is verified against its acceptance criteria and the board
-  did not already do it (see Merging and closing).
+  labels and no open blockers. `make start-task` takes the next one by Priority (P0 first),
+  then by board position.
+- **Doing**: actively worked on, with an `agent:<client>` owner label (or `needs-human`)
+  and, for code work, a branch `issue-<n>-<slug>`. An agent may own several, one per slot.
+- **Waiting**: blocked by something outside the agent's control (another issue, a VPS step,
+  the human's decision), with a comment `Waiting on: <what> — unblocks when: <condition>`.
+- **Done**: finished and verified. Set by the board workflows when a PR with `Fixes #N` is
+  merged or the issue is closed (item added → Inbox, PR linked → Doing, merged or closed →
+  Done, reopened → Inbox). The workflows are best-effort; the Make helpers add an item or
+  set Done themselves when it is late
+  ([harness.md](decisions/harness.md#github-board-automation)).
 
-### Adding a task ("add a task / bug / idea")
+### Adding and planning
 
-- Search first (`gh issue list --search`); if one exists, comment on it instead.
-- Create the issue with `make add-task TITLE="..." BODY_FILE=/abs/path LABELS="a,b"
-  [PRIORITY=P1|P2|P3]` (a clear title, short context, a task-list checklist and labels;
-  `PRIORITY=` sets the Priority field). It lands in Inbox by default.
-- If the human gave enough detail and said it should be done soon, put it straight into
-  Ready (`STATUS=Ready`) and say where you placed it.
+- **Add** ("add a task / bug / idea"): search first (`gh issue list --search`) and comment
+  on an existing issue instead. Otherwise `make add-task TITLE="..." BODY_FILE=/abs/path
+  LABELS="a,b" [PRIORITY=P1|P2|P3]` with a clear title, short context, a task-list
+  checklist and labels. It lands in Inbox; `STATUS=Ready` when the human gave enough detail
+  and wants it soon (say where you placed it).
+- **Plan** ("plan / prepare X"): refine goal, scope, acceptance criteria, dependencies and
+  labels; split into sub-issues if it is more than one session of work. With an open
+  dependency `make move-task ISSUE=<n> STATUS=Waiting WAITING_ON="..." UNBLOCKS_WHEN="..."`
+  (it posts the comment), otherwise `make move-task ISSUE=<n> STATUS=Ready` and ask where it
+  sits in priority. Do not start implementing unless told to.
 
-### Planning ("plan / prepare X")
+### Priority and order need the human
 
-- Refine the issue: goal, scope, acceptance criteria checklist, dependencies, labels;
-  split into sub-issues if it is more than one session of work.
-- An open dependency: move it to Waiting with the "Waiting on" comment
-  (`make move-task ISSUE=<n> STATUS=Waiting WAITING_ON="..." UNBLOCKS_WHEN="..."` posts
-  it). Otherwise move it to Ready (`make move-task ISSUE=<n> STATUS=Ready`) and ask where
-  it sits in priority. Do not start implementing unless told to.
+Changing an issue's Priority field or its board order needs the human's explicit approval
+in the conversation for that issue and change; a request to implement work does not approve
+it. Then: `make set-priority ISSUE=<n> PRIORITY=<P0..P3> HUMAN_APPROVAL=<n>` or
+`make reorder-task ISSUE=<n> [AFTER=<m>] HUMAN_APPROVAL=<n>` (first on the board, or right
+after `<m>`); both confirm the result on the board. The marker records the agent's
+assertion that the human approved; the script cannot verify the conversation. The same
+holds for `make start-task ... ISSUE=<n> HUMAN_APPROVAL=<n>`, which only bypasses the
+selection order.
 
-### Changing priority with human approval
+`make new-priority-task TITLE=... BODY=... [LABELS=...]` creates an approved P0 issue first
+in Ready and stops (no claim, slot or worktree; start it with `make start-task`). If it
+fails after GitHub created the issue, it names the number: inspect it before retrying.
 
-Changing an existing issue's Priority field or its manual board order requires explicit
-human approval in the conversation for the issue and intended change. A request to
-implement work does not itself approve changing priority or manual board order.
-An explicit human request to work on a specific issue authorizes selecting that issue
-with `make start-task BSS_TASK_OWNER=<client> ISSUE=<n> HUMAN_APPROVAL=<n>`; the matching
-approval marker must refer to that request in the current conversation. It bypasses
-selection order only and leaves priority, board order and every eligibility check
-unchanged (see [worktrees.md](worktrees.md#normal-agent-workflow)). Leave other agents'
-owned work untouched.
-
-An approved priority change is `make set-priority ISSUE=<n> PRIORITY=<P0..P3>
-HUMAN_APPROVAL=<n>`: it sets the issue's Priority field and confirms it on the board. An approved
-board order change is `make reorder-task ISSUE=<n> [AFTER=<m>] HUMAN_APPROVAL=<n>`: the
-item moves first on the board, or directly after issue `<m>`, and the new order is
-confirmed. The `HUMAN_APPROVAL` marker records the agent's assertion that the human
-approved this change; the script cannot verify the conversation, so the approval
-requirement rests on the agent, as the human-review rules do. Use `make start-task` to
-claim/start work.
-
-`make new-priority-task TITLE=... BODY=... [LABELS=...]` creates an explicitly approved
-issue with Priority P0 first in Ready and stops. It does not claim ownership, check slot availability,
-create a worktree or credentials, or start runtime. Start it later through the independent
-`make start-task BSS_TASK_OWNER=<client>` selection/claim workflow. A creation failure
-after GitHub created the issue identifies its number; inspect it before retrying to
-avoid duplicates.
-
-### needs-human items
-
-Never move a `needs-human` item to Doing for yourself. You may prepare it (exact commands,
-checklist, expected results) as a comment, then leave it in Ready for the human. When the
-human confirms it is done, close it (see Merging and closing).
-
-Board automation (auto-add, item closed, pull request merged) is best-effort; the Make
-helpers add an item or set Done themselves when it is late. See
-[harness.md](decisions/harness.md#github-board-automation).
+Never move a `needs-human` item to Doing yourself. You may prepare it (exact commands,
+checklist, expected results) as a comment and leave it in Ready; when the human confirms it
+is done, close it. Leave other agents' owned work untouched.
 
 ### Merging and closing
 
-All work goes on a branch and a PR; the steps are in
-[worktrees.md](worktrees.md#normal-agent-workflow). An agent merges its own PR and closes an
-issue (`gh issue close`) once it is verified against the acceptance criteria and the board
-did not already close it. Never work on an item owned by another agent. CI red: fix it on the
-same branch; if you cannot, move the item to Waiting with a `Waiting on:` comment and leave
-the PR open.
+All work goes on a branch and a PR. An agent merges its own PR with `make merge-task` and
+closes an issue (`gh issue close`) only when it is verified against the acceptance criteria
+and the board did not already close it. CI red: fix it on the same branch; if you cannot,
+move the item to Waiting and leave the PR open.
 
-**Never self-merge without explicit approval** (these wait for the human's review and explicit approval in the
-conversation; an earlier approval of the work or the allow list does not count):
+**Never self-merge without explicit approval** of the concrete PR at its exact current head
+in the current conversation (an earlier approval or the allow list does not count; new
+commits need renewed approval):
 
-- an item, or a PR, labelled `needs-human`;
+- an item or PR labelled `needs-human`;
 - a PR that touches a file that grants permissions, runs code or defines policy: `CLAUDE.md`,
-  `AGENTS.md`, `.claude/settings.json`, `.claude/hooks/`, `.codex/`, `scripts/pre-commit.sh` or
-  `.github/workflows/`. Other `docs/` and `.claude/` files (this file, `.claude/commands/`) are
-  not gated.
+  `AGENTS.md`, `.claude/settings.json`, `.claude/hooks/`, `.codex/`, `scripts/pre-commit.sh`
+  or `.github/workflows/`. Other `docs/` and `.claude/` files are not gated.
 
-Approval must name the concrete PR at its exact current head in the current conversation;
-new commits require renewed approval. How to pass it:
-[worktrees.md](worktrees.md#task-pull-requests-and-readiness).
-
+How to pass the approval: [worktrees.md](worktrees.md#task-pull-requests-and-readiness).
 **Never**, for any PR: `gh pr merge --admin`, merging with failing or pending checks, a
-direct push to `master`, a force-push. No hook checks labels, paths, `--admin` or API
-merges, so these rules rest on you; `make merge-task` is the only supported way to merge,
-and the guard blocks force pushes.
+direct push to `master`, a force-push. No hook checks labels, paths or API merges, so these
+rules rest on you; the guard blocks force pushes.
 
 **Red master.** If `master` goes red (the nightly full run; pushes to `master` start no
 run), the first step of the next "continue" is: revert the offending PR (on a branch, as a
 PR), note it on the `Nightly CI failed:` issue the run opened (open one if it is missing),
-then carry on in the normal order. The revert PR follows the same flow.
+then carry on in the normal order.
 
-**Repo setting.** The repository allows squash merges only and deletes merged branches
-(`gh repo edit --enable-squash-merge --enable-merge-commit=false
---enable-rebase-merge=false --delete-branch-on-merge`); this is the human's setting, not an agent's.
+**Repo setting** (the human's): squash merges only, merged branches deleted.
 
 ### Mechanics
 
-For explicitly requested board triage or administration (not normal startup:
-`make start-task` claims work), the board snapshot is `make board` (open items by status
-with their Priority field
-in board order; `JSON=1` adds item ids and positions). Fetch only relevant issue bodies,
-with explicit JSON fields (the human-readable view can query deprecated Projects classic
-fields and fail): `gh issue view <n> --json number,title,body,labels,comments`. Manual
-`gh project` commands are for recovery only, with the IDs above.
-
-Board workflows do: item added → Inbox, PR linked →
-Doing, PR merged / item closed → Done, item reopened → Inbox.
+For explicitly requested board triage (not normal startup), `make board` shows the open
+items by status with their Priority in board order (`JSON=1` adds item ids and positions).
+Fetch issue bodies with explicit JSON fields (the human-readable view can query deprecated
+Projects classic fields and fail): `gh issue view <n> --json number,title,body,labels,comments`.
+Manual `gh project` commands are for recovery only, with the IDs above.

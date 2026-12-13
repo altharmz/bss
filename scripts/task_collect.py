@@ -7,7 +7,6 @@ export those records: only the allowlisted usage/identity projection leaves the 
 # Validated SQL identifiers/values, no shell or provider API calls.
 # ruff: noqa: S608
 import argparse
-import hashlib
 import json
 import os
 import re
@@ -973,7 +972,6 @@ NO_WORKTREE = (
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--task", default=os.environ.get("BSS_COLLECT_TASK"))
-    parser.add_argument("--probe", action="store_true")
     parser.add_argument("--watch", action="store_true")
     args = parser.parse_args()
     try:
@@ -982,28 +980,6 @@ def main():
         session = os.environ.get("BSS_COLLECT_SESSION") or (
             detected_session if client == detected else None
         )
-        if args.probe:
-            if client not in CLIENTS or not session:
-                raise ValueError("probe requires a client and session")
-            items, ended, reason = project(client, locate(client, session), session)
-            projection = json.dumps(items, sort_keys=True, separators=(",", ":"))
-            result = dict(
-                client=client,
-                source=CLIENTS[client],
-                session_id=session,
-                observed_samples=len(items),
-                observed_turn_ends=len(ended),
-                reason=reason,
-                tokens={
-                    k: sum(r[k] for r in items)
-                    if items and all(r[k] is not None for r in items)
-                    else None
-                    for k in TOKENS
-                },
-                projection_sha256=hashlib.sha256(projection.encode()).hexdigest(),
-            )
-            print(json.dumps(result, sort_keys=True))
-            return int(not items or reason is not None)
         task = args.task
         if task:
             explicit_client = os.environ.get("BSS_COLLECT_CLIENT")
