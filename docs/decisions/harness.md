@@ -929,8 +929,8 @@ outside a deploy, so a UI broken on `master` some other way (a lockfile change, 
 change selected differently, a hook skipped on a merge) stayed red until the next UI commit
 found it. The job `ui` runs `make web-install`, `web-lint`, `web-test` (both time zones, as
 `CI` is set) and `web-build` in a disposable task worktree like `check`'s, on the schedule
-and `workflow_dispatch` only: about 5 minutes a night, roughly 150 minutes a month,
-while a run on every pull request would not fit the budget. The three checks each run
+and `workflow_dispatch` only: 9 minutes in the trial run on the branch, roughly 270 minutes
+a month (the issue guessed 3), while a run on every pull request would not fit the budget. The three checks each run
 after a good install, so one red check does not hide the others. `nightly-report` needs it,
 so a red `ui` opens or comments on the `Nightly CI failed:` issue. The web container runs
 as the image's `node` user (uid 1000), so the job hands it `frontend/` (`chown`) before the

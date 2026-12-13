@@ -16,11 +16,6 @@ on:
     # 01:30 UTC = 04:30 Istanbul, outside working hours. Scheduled runs use master.
     - cron: "30 1 * * *"
   workflow_dispatch:
-    inputs:
-      fail_ui:
-        description: "TRIAL #696 (reverted before merge): fail the ui job on purpose"
-        type: boolean
-        default: false
 
 # A newer push to the same pull request supersedes the running check. A nightly or manual
 # full run is never cancelled and has its own group, so it neither waits for nor cancels a
@@ -34,8 +29,6 @@ permissions:
 
 jobs:
   check:
-    # TRIAL #696 (reverted before merge): no full suite in the trial runs
-    if: false
     runs-on: ubuntu-latest
     timeout-minutes: 60
     defaults:
@@ -139,7 +132,7 @@ jobs:
 
   # The UI checks, nightly and on demand only (#696): the commit hook runs them when
   # frontend/ or spec/ changes, and this catches a UI that reached master red anyway (a
-  # lockfile change, a hook skipped on a merge). About 5 minutes; never on a pull request
+  # lockfile change, a hook skipped on a merge). About 9 minutes; never on a pull request
   # (#366, the CI budget).
   ui:
     if: github.event_name != 'pull_request'
@@ -175,16 +168,13 @@ jobs:
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
       - run: make web-build
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
-      # TRIAL #696 (reverted before merge): a deliberate failure
-      - run: exit 1
-        if: inputs.fail_ui
 
   # A failed nightly run opens an issue, or comments on the one still open, so a red master
   # is not found by chance. The only job that may write, and only issues; it checks out
   # nothing and runs no code from the repository. The issue lands in the board's Inbox like
   # any new issue.
   nightly-report:
-    if: (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && failure()
+    if: github.event_name == 'schedule' && failure()
     needs: [check, harness, ui]
     runs-on: ubuntu-latest
     timeout-minutes: 5

@@ -91,10 +91,7 @@ class CiWorkflowTests(unittest.TestCase):
         self.assertEqual(writes, ["issues: write"])
 
     def test_the_nightly_report_runs_only_after_a_failed_scheduled_run(self):
-        self.assertEqual(  # TRIAL #696 (reverted before merge)
-            value(REPORT, "if"),
-            "(github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && failure()",
-        )
+        self.assertEqual(value(REPORT, "if"), "github.event_name == 'schedule' && failure()")
         self.assertEqual(value(REPORT, "needs"), "[check, harness, ui]")
         # every job it needs is named in the issue when it did not succeed
         text = "\n".join(REPORT)
