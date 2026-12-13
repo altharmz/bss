@@ -104,6 +104,16 @@ Slice 1 of "Following TMF", the three choices approved by the human. Migration `
   trigger made that a 500). Resources only the server makes
   (bills, ABRs, bill cycles) select them without a value. `@type` stays one the spec
   names for the resource: client subclasses are not defined by the specs.
+- **Every POST operation is classified for the meta test** (#697): the bug class "a
+  valid body refused, or a 500, because of its meta attributes" (#602, #609-#612, #622)
+  is closed by construction. `test_every_post_operation_is_covered_by_the_meta_test`
+  lists every served `POST` collection operation of `/tmf-api` from the app's routes;
+  each is a key of `CREATES` in tests/tmf/test_api_tmf_meta.py (POST with `@type` set
+  to the spec's discriminator, `@baseType` and `@schemaLocation`; read, list, `fields=`
+  and PATCH return them as sent; a client may choose the id) or a line of
+  `tests/tmf-meta-exempt.txt` with a `# reason` (hubs, the internal extension, resources
+  covered by their own test, and the ones still to move, #744). A new operation fails
+  the test until classified, a stale line fails it too.
 - **A client may choose the `id`** on every POST whose spec schema has one
   (Addressable_FVO): a UUID not in use (409 if taken, 422 if not a UUID - ours are
   UUIDs, a restriction of the spec's string). `claim_id` serializes two requests for

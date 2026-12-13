@@ -6,15 +6,21 @@ carry the order's account, and a customer's engagedParty may change while the cu
 has no billing account."""
 
 from datetime import date
+from pathlib import Path
 from typing import Any
 
 import pytest
 
+from app.main import app
+from app.routes import routes
 from tests import apidata
 from tests.apidata import CATALOG, CUSTOMER, NIL, ORDER, PARTY, PAYMENT, PRODUCT
 from tests.builders.billing.billing_db import at
+from tests.builders.catalog.api_catalog import make_spec, offering_body, price_body
 
 ACCOUNTS = "/tmf-api/accountManagement/v5"
+ROLES = "/tmf-api/partyRoleManagement/v5"
+EXEMPT = Path(__file__).resolve().parents[1] / "tmf-meta-exempt.txt"
 REFUND = "/tmf-api/payment/v4/refund"
 META = {"@baseType": "Party", "@schemaLocation": "https://example.org/x.schema.json"}
 
@@ -34,6 +40,15 @@ def _owner(party: dict[str, Any]) -> list[dict[str, Any]]:
             "@type": "RelatedPartyRefOrPartyRoleRef",
         }
     ]
+
+
+def _engaged(party: dict[str, Any]) -> dict[str, Any]:
+    return {"id": party["id"], "@referredType": party["@type"]}
+
+
+def _as_customer(customer: dict[str, Any]) -> list[dict[str, Any]]:
+    ref = {"id": customer["id"], "@type": "PartyRoleRef", "@referredType": "Customer"}
+    return [{"role": "customer", "partyOrPartyRole": ref}]
 
 
 # resource -> (collection URL, a valid create body; `api` given for what it references)
@@ -69,16 +84,81 @@ CREATES = {
         ORDER,
         lambda api: apidata.order_body(apidata.account(api), apidata.add_item(_orderable(api))),
     ),
+    "settlementAccount": (
+        f"{ACCOUNTS}/settlementAccount",
+        lambda api: {"name": "S", "relatedParty": _owner(apidata.organization(api))},
+    ),
+    "partyRoleSpecification": (f"{ROLES}/partyRoleSpecification", lambda api: {"name": "Agent"}),
+    "productOfferingPrice": (f"{CATALOG}/productOfferingPrice", lambda api: price_body()),
+    "productOffering": (f"{CATALOG}/productOffering", lambda api: offering_body(make_spec(api))),
+    "partyRole": (
+        f"{ROLES}/partyRole",
+        lambda api: {"name": "Supplier", "engagedParty": _engaged(apidata.organization(api))},
+    ),
+    "troubleTicket": (
+        "/tmf-api/troubleTicket/v5/troubleTicket",
+        lambda api: {
+            "description": "No data since yesterday",
+            "severity": "major",
+            "ticketType": "incident",
+            "relatedParty": _as_customer(apidata.customer(api)),
+        },
+    ),
+    "partyInteraction": (
+        "/tmf-api/partyInteractionManagement/v5/partyInteraction",
+        lambda api: {
+            "direction": "inbound",
+            "reason": "Asked about the last bill",
+            "status": "inProgress",  # a completed interaction only takes more notes
+            "relatedChannel": [{"role": "interaction", "channel": {"id": "phone"}}],
+            "relatedParty": _as_customer(apidata.customer(api)),
+        },
+    ),
 }
+
+
+def _served_creates() -> set[str]:
+    """Every POST collection operation of /tmf-api the app serves."""
+    return {
+        route.path
+        for route, _ in routes(app)
+        if "POST" in route.methods
+        and route.path.startswith("/tmf-api/")
+        and not route.path.endswith("}")
+    }
+
+
+def _exempt() -> dict[str, str]:
+    out = {}
+    for line in EXEMPT.read_text().splitlines():
+        if not line.strip() or line.startswith("#"):
+            continue
+        path, sep, reason = line.partition("#")
+        assert sep and reason.strip(), f"tmf-meta-exempt.txt: {line!r} has no # reason"
+        out[path.strip()] = reason.strip()
+    return out
+
+
+def test_every_post_operation_is_covered_by_the_meta_test():
+    """A new POST operation fails here until it is a key of CREATES (and so gets the meta
+    and id tests) or a line of tests/tmf-meta-exempt.txt with a reason (#697)."""
+    covered = {url for url, _ in CREATES.values()}
+    exempt = _exempt()
+    served = _served_creates()
+    assert not covered & set(exempt), "in CREATES and exempt"
+    assert sorted(served - covered - set(exempt)) == [], "classify these POST operations"
+    assert sorted(set(exempt) - served) == [], "stale tmf-meta-exempt.txt lines"
+    assert sorted(covered - served) == [], "CREATES lists an operation not served"
 
 
 @pytest.mark.parametrize("resource", sorted(CREATES))
 def test_base_type_and_schema_location_are_stored_returned_and_patchable(api, resource):
     url, body = CREATES[resource]
-    created = api.post(url, {**body(api), **META})
+    kind = resource[0].upper() + resource[1:]  # the spec's discriminator value
+    created = api.post(url, {**body(api), **META, "@type": kind})
     assert created.status_code == 201, created.text
     new = created.json()
-    assert {k: new[k] for k in META} == META
+    assert {k: new[k] for k in META} == META and new["@type"] == kind
     assert api.get(new["href"]).json() == new
     listed = [item for item in api.get(f"{url}?limit=100").json() if item["id"] == new["id"]]
     assert listed == [new]
