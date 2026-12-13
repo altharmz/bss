@@ -45,6 +45,8 @@ from app.api.deps import get_clock
 from app.clock import Clock, SystemClock
 from app.config import settings
 from app.status import freshness
+from app.worker.db import CONNECTION as WORKER_CONNECTION
+from app.worker.db import OWNERSHIP_KEY
 
 log = logging.getLogger("app.metrics")
 
@@ -207,6 +209,28 @@ def queue_query(name: str) -> str:
 
 BILLING_STATUSES = ("ok", "running", "stale", "failed", "none")
 
+# The billing worker has no endpoint (#692): the scrape sees it in the database it shares.
+# Connected = some session of this database holds the ownership lock (a bigint advisory key
+# shows up as classid = high 32 bits, objid = low 32 bits, objsubid = 1; app/worker/db.py).
+# Stalled = the oldest statement still running on a worker connection (application_name),
+# measured on the database's own clock, 0 when the worker is idle.
+WORKER_QUERY = """
+SELECT
+  EXISTS (
+    SELECT FROM pg_locks
+     WHERE locktype = 'advisory' AND granted AND classid = %(high)s AND objid = %(low)s
+       AND objsubid = 1
+       AND database = (SELECT oid FROM pg_database WHERE datname = current_database())),
+  (SELECT coalesce(max(extract(epoch FROM clock_timestamp() - query_start)), 0)::float
+     FROM pg_stat_activity
+    WHERE datname = current_database() AND application_name = %(app)s AND state = 'active')
+"""
+WORKER_PARAMS = {
+    "high": OWNERSHIP_KEY >> 32,
+    "low": OWNERSHIP_KEY & 0xFFFFFFFF,
+    "app": WORKER_CONNECTION["application_name"],
+}
+
 
 class DbCollector(Collector):
     """Database-backed series, read at scrape time. One read-only transaction with a 2 s
@@ -265,6 +289,9 @@ class DbCollector(Collector):
             ).fetchone()
             # the safety net of a missing partition (#282): should stay empty, so cheap
             default_rows = conn.execute("SELECT count(*) FROM usage_record_default").fetchone()
+            worker_connected, worker_statement = conn.execute(
+                WORKER_QUERY, WORKER_PARAMS
+            ).fetchone()
             conn.rollback()
 
         families = []
@@ -322,6 +349,18 @@ class DbCollector(Collector):
         )
         unpartitioned.add_metric([], default_rows[0])
         families.append(unpartitioned)
+
+        connected = GaugeMetricFamily(
+            "bss_worker_connected",
+            "1 when a billing worker session holds the ownership lock, else 0.",
+        )
+        connected.add_metric([], 1 if worker_connected else 0)
+        running = GaugeMetricFamily(
+            "bss_worker_active_statement_seconds",
+            "Age of the oldest statement running on a billing worker connection; 0 when idle.",
+        )
+        running.add_metric([], worker_statement)
+        families += [connected, running]
         return families
 
 

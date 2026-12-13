@@ -67,6 +67,20 @@ groups:
         annotations:
           summary: Usage records reached the DEFAULT partition; a monthly usage_record partition is missing.
 
+      - alert: BssWorkerDown
+        expr: bss_worker_connected == 0
+        for: 10m
+        labels: {severity: critical}
+        annotations:
+          summary: No billing worker has held the ownership lock for 10 minutes.
+
+      - alert: BssWorkerStalled
+        expr: bss_worker_active_statement_seconds > 1800
+        for: 5m
+        labels: {severity: critical}
+        annotations:
+          summary: A statement of the billing worker has been running for over 30 minutes.
+
       - alert: BssMcpErrors
         expr: |
           sum(rate(bss_mcp_tool_calls_total{outcome=~"server_error|timeout"}[15m])) > 0

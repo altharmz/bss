@@ -1,9 +1,11 @@
 """GET /metrics: token access, HTTP series, database series (issue #240)."""
 
+import threading
 from datetime import date, timedelta
 from decimal import Decimal as D
 from unittest.mock import patch
 
+import psycopg
 import pytest
 from fastapi.testclient import TestClient
 
@@ -12,6 +14,7 @@ from app.config import settings
 from app.main import app
 from app.repository import network_commands
 from app.repository import prepaid_commands as commands
+from app.worker import db as worker_db
 from tests import factories
 from tests.builders.prepaid.prepaid_commands import enqueue
 
@@ -33,6 +36,8 @@ FAMILIES = (
     "bss_products",
     "bss_usage_record_default_rows",
     "bss_prepaid_commands_awaiting_funds",
+    "bss_worker_connected",
+    "bss_worker_active_statement_seconds",
 )
 
 
@@ -167,6 +172,81 @@ def test_a_usage_record_without_its_months_partition_shows_in_the_default_gauge(
     assert sample(client.get("/metrics", headers=AUTH).text, "bss_usage_record_default_rows") == 1
 
 
+def fresh(client) -> str:
+    """A scrape past the 30 s cache."""
+    client.clock.set(client.clock.now() + timedelta(seconds=metrics.CACHE_SECONDS + 1))
+    return client.get("/metrics", headers=AUTH).text
+
+
+def test_worker_connected_follows_the_ownership_lock(client, migrated_db_url):
+    """#692: the worker has no endpoint; the scrape sees its session hold the lock."""
+    assert sample(client.get("/metrics", headers=AUTH).text, "bss_worker_connected") == 0
+    worker = worker_db.connect(migrated_db_url)
+    try:
+        assert sample(fresh(client), "bss_worker_connected") == 0  # connected, not owner
+        assert worker_db.acquire_ownership(worker)
+        assert sample(fresh(client), "bss_worker_connected") == 1
+    finally:
+        worker.close()  # releases the lock
+    assert sample(fresh(client), "bss_worker_connected") == 0
+
+
+def sleep_in_background(conn: psycopg.Connection, seconds: float) -> threading.Thread:
+    thread = threading.Thread(target=conn.execute, args=(f"SELECT pg_sleep({seconds})",))
+    thread.start()
+    return thread
+
+
+def wait_for(check, what: str) -> None:
+    for _ in range(100):
+        if check():
+            return
+        threading.Event().wait(0.05)
+    raise AssertionError(f"timed out waiting for {what}")
+
+
+def test_a_long_statement_on_a_worker_connection_shows_its_age(client, db_conn, migrated_db_url):
+    """#692: an idle worker is 0, another application's long statement does not count, and a
+    statement still running on a bss-worker connection counts from its start."""
+
+    def active(app: str) -> bool:
+        found = db_conn.execute(
+            "SELECT EXISTS (SELECT FROM pg_stat_activity WHERE datname = current_database()"
+            " AND application_name = %s AND state = 'active')",
+            (app,),
+        ).fetchone()[0]
+        db_conn.rollback()  # pg_stat_activity is a snapshot per transaction
+        return found
+
+    worker = worker_db.connect(migrated_db_url)
+    other = psycopg.connect(migrated_db_url, autocommit=True, application_name="bss-other")
+    try:
+        assert worker_db.acquire_ownership(worker)
+        assert sample(client.get("/metrics", headers=AUTH).text, "bss_worker_connected") == 1
+        assert sample(fresh(client), "bss_worker_active_statement_seconds") == 0
+
+        sleeping = sleep_in_background(other, 2)
+        wait_for(lambda: active("bss-other"), "the other sleep")
+        assert sample(fresh(client), "bss_worker_active_statement_seconds") == 0
+        sleeping.join()
+
+        sleeping = sleep_in_background(worker, 3)
+        ages: list[float] = []
+        wait_for(
+            lambda: (
+                ages.append(sample(fresh(client), "bss_worker_active_statement_seconds"))
+                or ages[-1] >= 1
+            ),
+            "a second of the worker's sleep",
+        )
+        assert 1 <= ages[-1] < 3, ages
+        sleeping.join()
+        assert sample(fresh(client), "bss_worker_active_statement_seconds") == 0
+    finally:
+        worker.close()
+        other.close()
+
+
 def test_database_failure_gives_db_up_zero_and_no_other_database_series(client):
     with patch("app.metrics.db.connection", side_effect=RuntimeError("down")):
         text = client.get("/metrics", headers=AUTH).text
@@ -174,6 +254,7 @@ def test_database_failure_gives_db_up_zero_and_no_other_database_series(client):
     assert "bss_queue_pending{" not in text
     assert "bss_products{" not in text
     assert "bss_billing_last_run_status{" not in text
+    assert sample(text, "bss_worker_connected") is None
 
 
 def test_a_scrape_sums_the_counters_of_every_app_process(client):
