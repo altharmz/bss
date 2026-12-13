@@ -71,6 +71,10 @@ Decisions as taken (plan D1-D6 agreed with the human):
 - **Static tokens**: `bss_st_` + 32 random bytes, SHA-256 in SQLite, names
   `^[a-z0-9][a-z0-9._-]{0,47}$` (so `mcp:<name>` fits the operator pattern), unique.
 - **Rate limit** in memory, token bucket per principal (one process; a restart refills).
+  Bounded (#698): a bucket refilled to capacity equals no bucket, so a `take` drops those
+  at most every 60 s, and past 50,000 keys the least recently touched go first (the
+  `mem_limit` is 192m and IPv6 source addresses are nearly free). Limits unchanged;
+  dropping a still-refilling bucket at the cap only refills it early for that key.
   **Body limit** read in full before anything else on every route.
 - **Audit** names its fields explicitly - there is no way to pass a body or token to it.
 
