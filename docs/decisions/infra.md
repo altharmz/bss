@@ -297,7 +297,8 @@ History - the open check before the pool:
   answers 503, `code` `statementTimeout`, `reason` "Request took too long", inside the
   middleware so the request log and `X-Request-Id` carry it. It logs `statement timeout on
   <method> <path> (route <template>)` and counts `bss_http_statement_timeout_total{route}`;
-  the 503 also counts in `BssHigh5xxRate`, so no new alert.
+  the 503 also counts in `BssHigh5xxRate`. Since #694 `BssStatementTimeouts` also fires per
+  route ([Metrics](#metrics-2026-11-07), "Overload and statement-timeout alerts").
 - **Not affected:** the worker's connections (`app/worker/db.py`), so the billing run and
   housekeeping DDL; the log-level poller's own connection.
 - **Longer paths, reviewed:** the wholesale invoice import (`app/internal/wholesale.py`)
@@ -588,6 +589,24 @@ OpenMetrics check) scrapes `GET /metrics` on the app and on mcp; the kit is in
   empty result then only means missing series), absence rules (no data = OK) report a scrape
   missing for 15 minutes. Not chosen: `keep_firing_for` (it delays genuine recoveries too), a
   03:00 silence (it hides real failures), threshold changes.
+- **Overload and statement-timeout alerts (2026-12-13, issue #694):** `BssHigh5xxRate` needs
+  more than 5% of at least 20 requests in 10 minutes, so a steady trickle of 503 `overloaded`
+  or one route that always times out stayed under it. Two warning rules, in `alerts.yml` and
+  `grafana-cloud-rules.yaml`: `BssOverloadRejections`, any increase of
+  `bss_http_rejected_overload_total` over 10 minutes, for 10 minutes (the counter has no
+  labels and exists at 0 from start, so the Grafana query needs no anchor); and
+  `BssStatementTimeouts`, any increase of `bss_http_statement_timeout_total` over 15 minutes
+  by route, for 5 minutes, with the route in the summary (one timeout keeps the 15-minute
+  increase above 0 longer than the 5 minutes, so it fires). In Grafana the per-route query
+  is anchored with an unlabelled `0 * sum(increase(bss_http_requests_total[15m]))`: a
+  route's series exists only after its first timeout, and without the anchor an app restart
+  (every route series gone) would be no data and keep a firing route firing; with it the
+  gone route resolves as a missing series. Known limit, accepted: `increase` cannot see the
+  step from no series to 1, so a route's first timeout after a restart is not counted; a
+  route that keeps timing out fires from its second. Pre-creating a zero series per route
+  template was not chosen (hundreds of permanent series for the scraper). The kit's test
+  takes the app's family names from `APP_METRICS` too, since a labelled counter has no
+  family before its first increment.
 
 ## Rollback on choice (2026-12-04)
 
@@ -851,7 +870,8 @@ queue.
   request is logged and counted (status 503, route `unmatched`: no route has matched yet).
 - **Metrics:** `bss_http_rejected_overload_total` (counter) and `bss_http_in_flight` (the
   admitted requests, a `livesum` gauge; `bss_http_requests_in_progress` also counts the
-  rejected ones while they are answered). Rejections also count in `BssHigh5xxRate`.
+  rejected ones while they are answered). Rejections also count in `BssHigh5xxRate`, and
+  since #694 in their own alert `BssOverloadRejections` ([Metrics](#metrics-2026-11-07)).
 - **Proof:** `make loadtest SCENARIO=prod-shaped` before and after, in
   [loadtest-results.md](../loadtest-results.md#prod-shaped).
 

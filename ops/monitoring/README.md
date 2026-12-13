@@ -56,6 +56,13 @@ after 10 minutes at 0), and `bss_worker_active_statement_seconds` is the age of 
 statement running on a `bss-worker` connection, 0 when idle (`BssWorkerStalled` above 30
 minutes for 5 minutes). Both are cached 30 s with the other database series.
 
+Two 503s are counted apart and alert on their own, since a steady trickle stays under
+`BssHigh5xxRate`'s 5%: `BssOverloadRejections` (any `bss_http_rejected_overload_total`
+increase over 10 minutes, for 10 minutes: requests refused at `BSS_MAX_IN_FLIGHT`) and
+`BssStatementTimeouts` (any `bss_http_statement_timeout_total` increase over 15 minutes, per
+route, for 5 minutes; the route is in the summary). Both are warnings. A route's first timeout
+after an app restart creates its series and is not counted by `increase`; the second fires.
+
 ## Grafana Cloud rules: missing data is not a recovery
 
 The VPS reboots at 03:00 and the app's series are missing for about three minutes. The rules
