@@ -65,7 +65,7 @@ from app.api.common import (
     with_meta,
     without_nulls,
 )
-from app.api.deps import ClockDep, JsonBody, Tx
+from app.api.deps import ClockDep, JsonBody, Tx, check_json_depth
 from app.api.errors import TmfError, not_found, unprocessable
 from app.api.tmfjson import TmfJSONResponse
 from app.events import emit
@@ -290,6 +290,9 @@ def read_data_url(url: str) -> Any:
         raw = base64.b64decode(encoded, validate=True)
     except (binascii.Error, ValueError):
         raise unprocessable("url: the data is not valid base64") from None
+    if len(raw) > MAX_DOCUMENT_BYTES:
+        raise unprocessable(f"the document is larger than {MAX_DOCUMENT_BYTES} bytes")
+    check_json_depth(raw)
     try:
         return tmfjson.loads(raw)
     except tmfjson.InvalidJSON as exc:

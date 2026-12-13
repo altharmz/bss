@@ -283,6 +283,17 @@ and the 13-month window holds about 790M records, about 33 GB of dump, before re
 drops the oldest month. So the usage window, not the subscriber count, sets the nightly
 dump's size and time; the rest of the database at 100k dumps to about 300 MB.
 
+## API request limits
+
+The app accepts up to `BSS_MAX_BODY_BYTES=1048576` bytes per request by default.
+Set a positive integer in bytes. Two POST routes have fixed limits independent of this
+setting. Wholesale invoices accept 64 MiB of CSV. Catalog import jobs accept 1,337,432
+bytes including the base64 URL and job fields, with a 1,000,000-byte decoded document.
+
+For HTTP 413 `bodyTooLarge`, reduce the request size. For HTTP 400 `bodyTooDeep`,
+reduce JSON nesting to at most 64 arrays and objects, counting the root. Check the
+request log and `bss_http_requests_total` by method, route and status.
+
 ## Monitoring
 
 | Signal | Where | Meaning |
