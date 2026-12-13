@@ -364,3 +364,34 @@ nothing. The usage feed and every notification waited for it.
   (8.7 min on the next date with the default command budget); the three passes 24 min ->
   3.9 min. Products, lifecycle attempts, zero-balance dates and messages hash the same
   ([loadtest-results.md](../loadtest-results.md#midnight-full-review-404)).
+
+## Worker liveness in metrics (2026-12-13, #692)
+
+Docker healthchecks restart nothing, and the alerts that would notice a dead or hung
+worker indirectly fire late: `BssBillingRunStale` after 26 h, `BssQueueStuck` after 1 h and
+only when something is queued. A worker stuck on one statement after the midnight run went
+unseen until the next night (it has `lock_timeout` 30 s but, by design, no
+`statement_timeout`).
+
+- **No worker endpoint and no schema change.** `DbCollector` (app/metrics.py) reads the
+  worker's session from the database it shares with the app, in the same read-only
+  scrape transaction, cached 30 s with the other database series; on a failed read only
+  `bss_db_up 0` is exported, as before.
+- **`bss_worker_connected`**: 1 when a granted advisory lock on `OWNERSHIP_KEY` exists in
+  this database (`pg_locks`, classid/objid/objsubid as `holds_ownership` reads it), else 0.
+  The worker takes the lock at every tick and never releases it, so 0 means no worker
+  process, or one that cannot reach the database. Filtering on the database keeps each
+  test clone (and any other database on the server) apart.
+- **`bss_worker_active_statement_seconds`**: the age of the oldest `active` statement of a
+  `bss-worker` session (`application_name` from `CONNECTION`) in this database, measured on
+  the database's clock (`clock_timestamp() - query_start`), 0 when idle. `pg_stat_activity`
+  shows another session's state and query start only to the same role (or
+  `pg_read_all_stats`); the app and the worker use one role.
+- **Alerts** in `ops/monitoring/alerts.yml` and `grafana-cloud-rules.yaml`, both critical:
+  `BssWorkerDown` (connected 0 for 10 min: a restart or a 03:00 reboot stays below it) and
+  `BssWorkerStalled` (over 1800 s for 5 min: above the longest statement of the daily run
+  at 100k, [loadtest-results.md](../loadtest-results.md)). Applying the Grafana rules
+  stays the human's step (`make grafana-rules-apply`).
+- **Tests** (tests/ops/test_metrics.py): connected follows the lock (a connection without
+  the lock is 0, the lock 1, closing it 0); an idle worker is 0, a `pg_sleep` on another
+  application's connection is still 0, one on a worker connection shows its age.

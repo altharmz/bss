@@ -544,7 +544,8 @@ OpenMetrics check) scrapes `GET /metrics` on the app and on mcp; the kit is in
   billing freshness, and the full `_SIGNALLED` scan of `app/repository/prepaid_commands.py` is
   too heavy for a scrape.
 - **Worker:** no endpoint (no HTTP server there); its health shows in the queue and billing
-  series. No pushgateway.
+  series. No pushgateway. Since #692 the app's scrape also reads the worker's session
+  ([worker.md](worker.md#worker-liveness-in-metrics-2026-12-13-692)).
 - **MCP series:** fed from `bss_mcp.audit.audit`, so the audit log and the counters agree. The
   duration histogram has no tool label; OAuth results are a bounded set.
 - **Build:** compose passes `BSS_BUILD: ${TAG:-dev}` to app, worker and mcp; `scripts/deploy.sh`

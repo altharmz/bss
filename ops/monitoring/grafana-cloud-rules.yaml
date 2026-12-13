@@ -103,6 +103,25 @@ rules:
     severity: warning
     summary: Usage records reached the DEFAULT partition; a monthly usage_record partition is missing.
 
+  # new on the stack (#692): the worker has no endpoint, the app's scrape sees its session
+  - uid: bss-worker-down
+    title: BssWorkerDown
+    expr: bss_worker_connected
+    threshold: {lt: 1}
+    for: 10m
+    no_data: KeepLast
+    severity: critical
+    summary: No billing worker has held the ownership lock for 10 minutes.
+
+  - uid: bss-worker-stalled
+    title: BssWorkerStalled
+    expr: bss_worker_active_statement_seconds
+    threshold: {gt: 1800}  # 30 minutes
+    for: 5m
+    no_data: KeepLast
+    severity: critical
+    summary: A statement of the billing worker has been running for over 30 minutes.
+
   - uid: 0c5e58b7-f864-5bb7-a489-4f3f8fba1bc5
     title: BssMcpErrors
     expr: |
