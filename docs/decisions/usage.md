@@ -282,6 +282,38 @@ At its end the bucket leaves the current view. A new funded period has its own I
 without a grant contributes no buckets. A bucket aggregates usage for the period, so the
 timestamps for requesting and confirming a specific deduction are absent.
 
+**Finding a derived bucket by its id (2026-12-13, #714).** The id is a uuid5 of
+`{base}/{owner}/{start}/{zone}/{kind}` (`app/billing/bucket_keys.py`) and cannot be read
+back to its owner, so `GET /bucket/{id}` used to derive the buckets of every funded line
+until it found the id: about 19 statements per line for every 404, ~1.9M at 100k lines,
+none long enough for the statement timeout. Approved plan on the issue:
+
+- **`allowance_bucket_key`** (migration 0112): `bucket_id` (PK), `billing_account_id`,
+  `product_id` (NULL for a pool bucket), `period_start`, `period_end`. Funding an interval
+  (`app/billing/prepaid.py`, one statement per command) stores the nine line ids (every zone
+  x kind: an id whose allowance is 0 never resolves to a body, so add-ons and passes need no
+  write of their own) and the pool id of **every pool period the interval overlaps**. A
+  second write of an id keeps the later end. The migration backfills the intervals that had
+  not ended before yesterday, with a frozen copy of the derivation.
+- **Deviation from the plan:** the plan also wrote pool keys from the usage path
+  (`_note_pool`) for a pool period that begins between two member intervals. The pool
+  period follows the account's bill cycle day, which is set at creation and never changes,
+  so the funding write already knows every pool period the interval overlaps; a usage-path
+  write would also have missed a pool period without usage. No usage-path write.
+- **GET:** the stored monetary bucket, else (v5 ids only) one primary-key lookup of a key
+  whose period covers today; a miss is a 404 at once, a hit derives that account's buckets
+  only. The list's `id` filter resolves the same way. Per request that is the stored-bucket
+  read and the key lookup on top of the session and transaction statements every request
+  costs (the issue's "at most 5" counted only the former; the test pins "one more than a v4
+  id that is never derived", equal with 1 and 50 funded lines).
+- **List without `partyAccount.id`:** the accounts with a funded interval today are read
+  50 at a time (keyset on `billing_account_id`), then their products, instead of every
+  funded product in one query; a page stops once full. A deep `offset` still derives the
+  buckets of every account before it (offset paging).
+- **Retention:** a key whose period ended before yesterday is deleted by the worker's
+  housekeeping ([data-model.md](data-model.md#retention-2026-11-11-282)): the bucket left
+  the current view at its end, so the table holds about eleven rows per live line.
+
 A TMF677 report captures those quantities at creation and retains them for retrieval by ID.
 Its `@baseType` and `@schemaLocation` are stored as sent in the report body and returned,
 as on every resource a client creates ([tmf-api](tmf-api.md), slice 1); an empty value is a 422

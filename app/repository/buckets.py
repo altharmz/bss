@@ -113,3 +113,40 @@ def offset_after_monetary(conn, where, offset):
         else:
             high = middle
     return offset - low
+
+
+# --- allowance bucket keys (#714; app/billing/bucket_keys.py) ---
+
+
+def insert_keys(conn: psycopg.Connection, keys: list[tuple]) -> None:
+    """Store the keys (bucket_id, billing_account_id, product_id, period_start, period_end)
+    in one statement. A key stored before keeps the later of the two ends."""
+    if not keys:
+        return
+    # one row per id (lines of one account share their pool's): ON CONFLICT DO UPDATE may
+    # not touch a row twice in one statement
+    latest: dict = {}
+    for key in keys:
+        if key[0] not in latest or key[4] > latest[key[0]][4]:
+            latest[key[0]] = key
+    columns = list(zip(*latest.values(), strict=True))
+    conn.execute(
+        "INSERT INTO allowance_bucket_key"
+        " (bucket_id, billing_account_id, product_id, period_start, period_end)"
+        " SELECT * FROM unnest(%s::uuid[], %s::uuid[], %s::uuid[], %s::date[], %s::date[])"
+        " ON CONFLICT (bucket_id) DO UPDATE"
+        " SET period_end = greatest(allowance_bucket_key.period_end, EXCLUDED.period_end)",
+        [list(column) for column in columns],
+    )
+
+
+def key_account(conn: psycopg.Connection, bucket_id: UUID, day: date) -> UUID | None:
+    """The account of the derived bucket `bucket_id` if its period covers `day`: one
+    primary-key lookup."""
+    row = fetch_one(
+        conn,
+        "SELECT billing_account_id FROM allowance_bucket_key"
+        " WHERE bucket_id = %s AND period_start <= %s AND period_end > %s",
+        (bucket_id, day, day),
+    )
+    return None if row is None else row["billing_account_id"]

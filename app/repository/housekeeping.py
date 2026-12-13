@@ -22,6 +22,7 @@ EVENT_DAYS = 90  # events no delivery refers to any more
 WORKER_REQUEST_DAYS = 90  # done requests
 NOTIFICATION_MONTHS = 13
 QUALIFICATION_DAYS = 30  # TMF679 answers: they expire the day they are given (#429)
+BUCKET_KEY_DAYS = 1  # allowance bucket keys after their period's end (#714)
 USAGE_MONTHS = 13  # usage_record partitions
 USAGE_AHEAD_MONTHS = 2  # partitions made ahead of the current month
 
@@ -157,6 +158,18 @@ def delete_qualifications(
     )
 
 
+def delete_bucket_keys(conn: psycopg.Connection, *, today: date, batch: int, **_: object) -> int:
+    """Allowance bucket keys whose period ended before yesterday: the bucket left the
+    current view at its end, so its id no longer resolves (#714)."""
+    return _count(
+        conn,
+        "DELETE FROM allowance_bucket_key WHERE bucket_id IN"
+        " (SELECT bucket_id FROM allowance_bucket_key WHERE period_end < %(cut)s"
+        "   ORDER BY period_end LIMIT %(batch)s)",
+        {"cut": today - timedelta(days=BUCKET_KEY_DAYS), "batch": batch},
+    )
+
+
 # in this order: deliveries before events, so an event freed today goes today
 RULES: tuple[tuple[str, Callable[..., int]], ...] = (
     ("billing_run_account", delete_run_outcomes),
@@ -167,6 +180,7 @@ RULES: tuple[tuple[str, Callable[..., int]], ...] = (
     ("worker_request", delete_worker_requests),
     ("notification_message", delete_notifications),
     ("product_offering_qualification", delete_qualifications),
+    ("allowance_bucket_key", delete_bucket_keys),
 )
 
 

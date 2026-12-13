@@ -2,7 +2,7 @@
 
 # Database reference
 
-PostgreSQL schema at Alembic head **0111**, read from `pg_catalog` of a throwaway database migrated to head (`tests/docs_collect.py`). Descriptions are the tables' and columns' `COMMENT`s (migration `alembic/versions/0005_schema_comments.py`). Migrations live in [`alembic/versions/`](../../alembic/versions/); the schema rules behind them are explained in [domain.md](../domain.md).
+PostgreSQL schema at Alembic head **0112**, read from `pg_catalog` of a throwaway database migrated to head (`tests/docs_collect.py`). Descriptions are the tables' and columns' `COMMENT`s (migration `alembic/versions/0005_schema_comments.py`). Migrations live in [`alembic/versions/`](../../alembic/versions/); the schema rules behind them are explained in [domain.md](../domain.md).
 
 | Table | Area | Description |
 |---|---|---|
@@ -79,6 +79,7 @@ PostgreSQL schema at Alembic head **0111**, read from `pg_catalog` of a throwawa
 | [`funding_consumption`](funding_consumption.md) | billing | Exact source amounts consumed by debits, outgoing transfer principal and credit reversals. |
 | [`usage_record`](usage_record.md) | billing | One usage record from the network feed (TMF635 ProductUsage): data, voice or SMS used on a line, stored once per network record id and matched to the product that held the number on the event date. Partitioned by month of event_date; partitions older than 13 months are dropped by the worker's housekeeping (rated amounts stay in usage_charge and the ABRs). |
 | [`usage_consumption_report`](usage_consumption_report.md) | billing | Usage allowance snapshots returned by TMF677, keyed by report ID. |
+| [`allowance_bucket_key`](allowance_bucket_key.md) | billing | The account of each derived TMF654 allowance bucket id a funded interval can make current (#714): written when the interval is funded, read by GET /bucket/{id}; housekeeping deletes keys whose period ended before yesterday. |
 | [`usage_threshold`](usage_threshold.md) | billing | An allowance threshold (80% or 100%) reached by a line in a plan period: one row is one event, once per product, period and allowance. The notifications slice reads it. |
 | [`usage_pool_threshold`](usage_pool_threshold.md) | billing | A data pool threshold (80% or 100%) reached by an account in a pool period: one row is one event, once per account, period and threshold. The notifications slice reads it. |
 | [`usage_charge`](usage_charge.md) | billing | The rating of one usage record of a pay-as-you-go line: the pass that rated it (a usage command), the usage price applied and the ABR that charged its line, kind and day. The primary key is what keeps a record from ever being charged twice. Without a price (the offering has none for the kind) or with a zero price there is no charge (abr_id null). |
@@ -202,6 +203,7 @@ flowchart LR
     funding_consumption[funding_consumption]
     usage_record[usage_record]
     usage_consumption_report[usage_consumption_report]
+    allowance_bucket_key[allowance_bucket_key]
     usage_threshold[usage_threshold]
     usage_pool_threshold[usage_pool_threshold]
     usage_charge[usage_charge]
@@ -253,6 +255,8 @@ flowchart LR
   end
   account_presentation_media -->|"billing_account_id"| billing_account
   account_presentation_media -->|"media_id"| bill_presentation_media
+  allowance_bucket_key -->|"billing_account_id"| billing_account
+  allowance_bucket_key -->|"product_id"| product
   app_session -->|"username"| app_user
   app_user_audit -->|"username"| app_user
   applied_customer_billing_rate -->|"balance_action_id"| balance_action
@@ -1508,6 +1512,13 @@ erDiagram
     uuid id PK
     jsonb body
   }
+  allowance_bucket_key {
+    uuid bucket_id PK
+    uuid billing_account_id FK
+    uuid product_id FK
+    date period_start
+    date period_end
+  }
   usage_threshold {
     uuid product_id PK,FK
     date period_start PK
@@ -1589,6 +1600,7 @@ erDiagram
   bill_presentation_media ||--o{ account_presentation_media : "media_id"
   billing_account |o--o{ usage_record : "billing_account_id"
   billing_account ||--o{ account_presentation_media : "billing_account_id"
+  billing_account ||--o{ allowance_bucket_key : "billing_account_id"
   billing_account ||--o{ applied_customer_billing_rate : "billing_account_id, currency"
   billing_account ||--o{ bill_allocation : "billing_account_id, currency"
   billing_account ||--o{ customer_bill : "billing_account_id, currency"
@@ -1657,6 +1669,7 @@ erDiagram
   prepaid_command ||--o{ prepaid_funding_shortfall : "command_id"
   prepaid_command ||--o{ usage_charge : "command_id"
   prepaid_topup_schedule |o--o{ payment_command : "topup_schedule_id"
+  product |o--o{ allowance_bucket_key : "product_id"
   product |o--o{ applied_customer_billing_rate : "product_id, billing_account_id"
   product |o--o{ network_command : "product_id"
   product |o--o{ usage_record : "product_id"
