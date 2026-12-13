@@ -39,6 +39,20 @@ groups:
         annotations:
           summary: The 95th percentile request latency is above 2 s over 10 minutes.
 
+      - alert: BssOverloadRejections
+        expr: sum(increase(bss_http_rejected_overload_total[10m])) > 0
+        for: 10m
+        labels: {severity: warning}
+        annotations:
+          summary: The app refused requests at its in-flight bound (503 overloaded) for 10 minutes.
+
+      - alert: BssStatementTimeouts
+        expr: sum by (route) (increase(bss_http_statement_timeout_total[15m])) > 0
+        for: 5m
+        labels: {severity: warning}
+        annotations:
+          summary: "Requests to {{ $labels.route }} ran past the statement timeout (503 statementTimeout)."
+
       - alert: BssBillingRunStale
         expr: bss_billing_last_run_age_seconds > 26 * 3600
         for: 5m

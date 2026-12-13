@@ -18,8 +18,11 @@ SUFFIXES = ("_total", "_bucket", "_count", "_sum", "_created")
 
 def exported() -> set[str]:
     """Every family the two registries produce, collected live (the database series need a
-    database with a billing run, or the age series is omitted)."""
-    names = set()
+    database with a billing run, or the age series is omitted). The app's own families are
+    taken from APP_METRICS too: a labelled counter such as bss_http_statement_timeout has no
+    family until its first increment."""
+    names = set(app_metrics.APP_METRICS)
+    names.update(name + suffix for name in app_metrics.APP_METRICS for suffix in SUFFIXES)
     for registry in (app_metrics.REGISTRY, mcp_metrics.REGISTRY):
         for family in registry.collect():
             names.add(family.name)
@@ -85,3 +88,38 @@ def test_grafana_rules_never_read_missing_data_as_recovery():
         assert not FILTER.search(expr), (title, expr)
         assert set(rule["threshold"]) <= {"gt", "lt"}, title
         assert rule["summary"], title
+
+
+def test_overload_rejections_and_statement_timeouts_alert_in_both_files():
+    """Issue #694: a steady trickle of 503 `overloaded`, or one route whose statements keep
+    timing out, stays under BssHigh5xxRate's 5% rate; each counter has its own rule."""
+    prometheus = {
+        r["alert"]: r
+        for r in yaml.safe_load((KIT / "alerts.yml").read_text())["groups"][0]["rules"]
+    }
+    grafana = {r["title"]: r for r in grafana_rules()}
+
+    overload = prometheus["BssOverloadRejections"]
+    assert " ".join(overload["expr"].split()) == (
+        "sum(increase(bss_http_rejected_overload_total[10m])) > 0"
+    )
+    assert (overload["for"], overload["labels"]["severity"]) == ("10m", "warning")
+    rule = grafana["BssOverloadRejections"]
+    assert rule["expr"].strip() == "sum(increase(bss_http_rejected_overload_total[10m]))"
+    assert (rule["threshold"], rule["for"], rule["severity"]) == ({"gt": 0}, "10m", "warning")
+
+    timeouts = prometheus["BssStatementTimeouts"]
+    assert " ".join(timeouts["expr"].split()) == (
+        "sum by (route) (increase(bss_http_statement_timeout_total[15m])) > 0"
+    )
+    assert timeouts["labels"]["severity"] == "warning"
+    assert "{{ $labels.route }}" in timeouts["annotations"]["summary"]
+    rule = grafana["BssStatementTimeouts"]
+    first = rule["expr"].strip().splitlines()[0]
+    assert first == "sum by (route) (increase(bss_http_statement_timeout_total[15m]))"
+    assert (rule["threshold"], rule["for"], rule["severity"]) == (
+        {"gt": 0},
+        timeouts["for"],
+        "warning",
+    )
+    assert "{{ $labels.route }}" in rule["summary"]

@@ -66,6 +66,31 @@ rules:
     severity: warning
     summary: The 95th percentile request latency is above 2 s over 10 minutes.
 
+  # new on the stack (#694): the two 503s the app counts apart from BssHigh5xxRate's rate.
+  # The overload counter has no labels and exists at 0 from start, so it needs no anchor.
+  - uid: bss-overload-rejections
+    title: BssOverloadRejections
+    expr: sum(increase(bss_http_rejected_overload_total[10m]))
+    threshold: {gt: 0}
+    for: 10m
+    no_data: KeepLast
+    severity: warning
+    summary: The app refused requests at its in-flight bound (503 overloaded) for 10 minutes.
+
+  # One instance per route. A route's series exists only after its first timeout, so the
+  # unlabelled 0 keeps the result non-empty while requests arrive: a route whose series is
+  # gone (a restart) then resolves as a missing series instead of keeping its last state.
+  - uid: bss-statement-timeouts
+    title: BssStatementTimeouts
+    expr: |
+      sum by (route) (increase(bss_http_statement_timeout_total[15m]))
+        or 0 * sum(increase(bss_http_requests_total[15m]))
+    threshold: {gt: 0}
+    for: 5m
+    no_data: KeepLast
+    severity: warning
+    summary: "Requests to {{ $labels.route }} ran past the statement timeout (503 statementTimeout)."
+
   - uid: 01f5fc75-b5b3-5c33-8287-2dfd1fe28407
     title: BssBillingRunStale
     expr: bss_billing_last_run_age_seconds
