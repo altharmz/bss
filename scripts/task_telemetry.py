@@ -357,7 +357,7 @@ def load_prices():
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=["up", "down", "migrate", "health", "prices"])
+    parser.add_argument("action", choices=["up", "down", "migrate", "health"])
     args = parser.parse_args()
     try:
         if args.action in {"up", "down"}:
@@ -367,7 +367,7 @@ def main():
         if args.action in {"up", "migrate"}:
             for migration in sorted((ROOT / "scripts/telemetry").glob("*.sql")):
                 sql(migration.read_text())
-        if args.action in {"up", "migrate", "prices"}:
+        if args.action in {"up", "migrate"}:
             load_prices()
         if args.action == "health":
             sql("SELECT 1 / count(*) FROM schema_versions WHERE version = 6;")

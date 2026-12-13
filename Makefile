@@ -21,7 +21,7 @@ TAG ?= $(shell git rev-parse --short HEAD 2>/dev/null || date +%Y%m%d%H%M%S)
 # Hypothesis examples per property test (tests/conftest.py): dev = 50, ci = 200 (verify).
 HYPOTHESIS_PROFILE ?= dev
 
-.PHONY: help help-ops up down restart logs ps psql shell deployed progress wait-local test test-smoke test-changed lint fmt smoke deploy rollback check verify tunnel ssh clean migrate worker-once remote hooks spec-verify-upstream seed web-install deploy-web-install web-dev web-build web-lint web-test web-types web-fmt web-e2e web-shots docs docs-check mcp-smoke mcp-token-create mcp-tokens mcp-token-revoke
+.PHONY: help help-ops up down logs ps psql deployed progress wait-local test test-smoke test-changed lint fmt smoke deploy rollback check verify tunnel ssh clean migrate worker-once remote hooks spec-verify-upstream seed web-install deploy-web-install web-dev web-build web-lint web-test web-types web-fmt web-e2e web-shots docs docs-check mcp-smoke mcp-token-create mcp-tokens mcp-token-revoke
 
 help: ## [task] Show the common targets (GROUP=<name> for one group, GROUP=all for every group)
 	@python3 -B scripts/make_help.py "$(firstword $(MAKEFILE_LIST))" "$(GROUP)"
@@ -82,16 +82,11 @@ up: ## [stack] Start the local stack (app + postgres, hot reload)
 down: ## [stack] Stop the local stack (volumes are kept)
 	./scripts/task-compose --profile '*' down
 
-restart: down up ## [stack] Restart the local stack
-
 logs: ## [stack] Last 5 minutes of app logs
 	./scripts/task-compose logs --since=5m --tail=200 app
 
 ps: ## [stack] Container status, including health
 	./scripts/task-compose ps
-
-shell: ## [stack] Shell inside the running app container
-	./scripts/task-compose exec app /bin/bash
 
 psql: ## [stack] psql in the local database, through compose exec (the db port is not published)
 	./scripts/task-compose exec db sh -c 'exec psql -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"'
@@ -560,15 +555,10 @@ runtime-check: ## [test] The harness script tests (every scripts/test_*.py but t
 deploy-check: ## [test] The deploy script's tests (scripts/test_deploy_rollback.py), no Docker or network; the commit hook runs them when the deploy or smoke scripts, the compose files or the Makefile change
 	$(LOCKED) python3 -B scripts/run_suites.py $(DEPLOY_SUITES)
 
-.PHONY: telemetry-collect telemetry-probe telemetry-watch
+.PHONY: telemetry-collect telemetry-watch
 telemetry-watch: export BSS_COLLECT_TASK = $(TASK)
 telemetry-watch: ## [telemetry] Retry final usage after an ended session (optional TASK=; bounded to two minutes)
 	python3 -B scripts/task_collect.py --watch
-
-telemetry-probe: export BSS_COLLECT_CLIENT = $(CLIENT)
-telemetry-probe: export BSS_COLLECT_SESSION = $(SESSION_ID)
-telemetry-probe: ## [telemetry] Verify a real client source without attributing historical usage to an issue
-	python3 -B scripts/task_collect.py --probe
 
 telemetry-collect: export BSS_COLLECT_TASK = $(TASK)
 telemetry-collect: export BSS_COLLECT_CLIENT = $(CLIENT)
@@ -589,7 +579,7 @@ telemetry-facts: export BSS_FACTS_TASK = $(TASK)
 telemetry-facts: ## [telemetry] Capture or refresh GitHub facts (PR size, labels, epic, follow-ups) for merged tasks (optional TASK=)
 	python3 -B scripts/task_facts.py $(if $(TASK),--task "$$BSS_FACTS_TASK",)
 
-.PHONY: telemetry-up telemetry-down telemetry-migrate telemetry-health telemetry-test telemetry-prices
+.PHONY: telemetry-up telemetry-down telemetry-migrate telemetry-health telemetry-test
 telemetry-test: ## [telemetry] Test the running telemetry schema (all test data rolled back)
 	python3 -B scripts/test_telemetry_database.py
 
@@ -599,11 +589,8 @@ telemetry-up: ## [telemetry] Start shared persistent telemetry storage and apply
 telemetry-down: ## [telemetry] Stop shared telemetry storage, preserving its volume
 	python3 -B scripts/task_telemetry.py down
 
-telemetry-migrate: ## [telemetry] Apply versioned telemetry schema migrations
+telemetry-migrate: ## [telemetry] Apply versioned telemetry schema migrations and reload the model prices (scripts/telemetry/prices.json)
 	python3 -B scripts/task_telemetry.py migrate
-
-telemetry-prices: ## [telemetry] Load the hand-maintained model list prices (scripts/telemetry/prices.json)
-	python3 -B scripts/task_telemetry.py prices
 
 telemetry-health: ## [telemetry] Check shared telemetry database and schema
 	python3 -B scripts/task_telemetry.py health
@@ -630,7 +617,7 @@ wait-local:
 runtime-context:
 	@./scripts/task-compose --check
 
-up down restart logs ps shell psql mcp-smoke mcp-token-create mcp-tokens mcp-token-revoke test test-smoke test-changed seed worker-once migrate lint fmt web-install web-dev web-build web-lint web-test web-types web-fmt web-e2e web-shots smoke progress docs clean wait-local: | runtime-context
+up down logs ps psql mcp-smoke mcp-token-create mcp-tokens mcp-token-revoke test test-smoke test-changed seed worker-once migrate lint fmt web-install web-dev web-build web-lint web-test web-types web-fmt web-e2e web-shots smoke progress docs clean wait-local: | runtime-context
 
 .PHONY: commit push
 commit: export MESSAGE := $(MESSAGE)
@@ -656,11 +643,6 @@ create-pr: ## [task] Publish the task branch and create or confirm its PR
 
 check-pr: export HUMAN_APPROVAL := $(HUMAN_APPROVAL)
 check-pr: ## [task] Report task PR readiness, including human review gates (never merges)
-	@python3 -B scripts/task.py $@
-
-.PHONY: clean-tasks
-clean-tasks: export CONFIRM := $(CONFIRM)
-clean-tasks: ## [task] List leftovers (volumes, images, branches, credentials) of finished tasks; CONFIRM=1 removes them. Primary only
 	@python3 -B scripts/task.py $@
 
 .PHONY: merge-task finish-task

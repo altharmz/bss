@@ -83,8 +83,7 @@ pass (`task_collect.catch_up`). Open tasks and `session_open` windows are never 
 It prints one line when it completes something; a failure is a one-line warning and never
 blocks `start-task`.
 
-Other commands: `make telemetry-watch TASK=<task>` (retry the final tail),
-`make telemetry-probe CLIENT= SESSION_ID=` (validate a source without attributing it) and
+Other commands: `make telemetry-watch TASK=<task>` (retry the final tail) and
 `CLOSE=1` on `telemetry-collect` to end all sessions of a task finished outside the lifecycle.
 `RESET=1` (with `TASK=`, usually with `CLIENT= SESSION_ID=`) drops that task's bindings and
 samples and re-attributes it from the source files, which are never changed. The prepaid
@@ -133,8 +132,7 @@ coverage or pricing; rollups add tokens only from fully covered rows and cost on
 fully priced ones, and show how many issues each sum covers.
 
 **Cost** is computed at report time from `model_prices`, loaded from
-`scripts/telemetry/prices.json` by `make telemetry-prices` (also on `telemetry-up` and
-`telemetry-migrate`). It is the API-equivalent list price, not what a subscription is billed.
+`scripts/telemetry/prices.json` by `make telemetry-up` and `make telemetry-migrate`. It is the API-equivalent list price, not what a subscription is billed.
 `input_tokens` is inclusive, so uncached input = input - cache reads - cache writes; cache
 writes (`cache_creation_tokens`) are priced separately. A sample with an unknown model,
 date or cache-write count is unpriced: `cost_complete` is false and `unpriced_models` names

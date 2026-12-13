@@ -41,7 +41,6 @@ TARGETS = {
     "check-pr": ("task_pr", ["check-pr"], {"HUMAN_APPROVAL", "WAIT"}),
     "merge-task": ("task_finish", ["merge-task"], {"HUMAN_APPROVAL"}),
     "finish-task": ("task_finish", ["finish-task"], {"SLOT"}),
-    "clean-tasks": ("task_cleanup", [], {"CONFIRM"}),
     "format": ("task_quality", ["format"], set()),
     "review-task": ("task_quality", ["review-task"], set()),
     "show-task": ("task_quality", ["show-task"], set()),
