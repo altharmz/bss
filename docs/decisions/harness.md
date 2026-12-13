@@ -887,8 +887,9 @@ Docker, 15 minutes at most), runs `make docs-links` on every run and
 `make runtime-check`, `make deploy-check` and `make hook-cases` on pull requests that change
 `scripts/`, `.claude/`, `.codex/`, `.github/workflows/`, the `Makefile` or `compose.prod.yaml`
 (a changed-files step); it is the backstop for the local commit
-hook, and the nightly full run covers the harness tests through `make test`. The web
-checks (`web-lint`, `web-test`, `web-e2e`) are not in CI. Branch protection is the human's.
+hook, and the nightly full run covers the harness tests through `make test`. A third job,
+`ui`, runs nightly and on demand only (below). `web-e2e` is not in CI. Branch protection is
+the human's.
 
 **No run on a push to `master`** (2026-11-15, #366). `make merge-task` merges only a green
 pull request that is not behind `master` (`base-behind`, `scripts/test_task_finish.py`), and
@@ -911,7 +912,7 @@ run everything.
 
 **A failed nightly run opens an issue** (2026-11-15, #366). Without the push run, the
 nightly run is the only one on `master`, and a red one was found only by looking. The job
-`nightly-report` runs after a scheduled run in which `check` or `harness` failed: it opens
+`nightly-report` runs after a scheduled run in which `check`, `harness` or `ui` failed: it opens
 `Nightly CI failed: <date>` (label `bug`) with the run's URL, the jobs that did not
 succeed and the commits since the last successful scheduled run, or comments on the open
 issue with that title if there is one. It is the only job with a write permission
@@ -921,6 +922,19 @@ writes to GitHub issues only; the issue reaches the board's Inbox like any new i
 an empty Priority field: the run's token cannot write the owner's project, so triage sets
 it (#468; the `P1` label it used to add no longer exists).
 `scripts/test_ci_workflow.py` holds the triggers and the permissions.
+
+**The UI checks run nightly** (2026-12-13, #696). The commit hook runs `make web-lint` and
+`make web-test` only when `frontend/` or `spec/` changes, and nothing ran `make web-build`
+outside a deploy, so a UI broken on `master` some other way (a lockfile change, a `spec/`
+change selected differently, a hook skipped on a merge) stayed red until the next UI commit
+found it. The job `ui` runs `make web-install`, `web-lint`, `web-test` (both time zones, as
+`CI` is set) and `web-build` in a disposable task worktree like `check`'s, on the schedule
+and `workflow_dispatch` only: 9 minutes in the trial run on the branch, roughly 270 minutes
+a month (the issue guessed 3), while a run on every pull request would not fit the budget. The three checks each run
+after a good install, so one red check does not hide the others. `nightly-report` needs it,
+so a red `ui` opens or comments on the `Nightly CI failed:` issue. The web container runs
+as the image's `node` user (uid 1000), so the job hands it `frontend/` (`chown`) before the
+generated types and `frontend/dist` are written there.
 
 The supply-chain scan (`.github/workflows/security.yml`, the `Security` workflow) is an
 infrastructure decision: [infra.md](infra.md#supply-chain-scanning-2026-11-08).
