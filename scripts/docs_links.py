@@ -12,8 +12,10 @@ an agent-facing file must not name a closed issue as current or planned work. Th
 per line: a reference is checked when its line has a planning word (planned, next, open,
 pending, upcoming, follow-up, waits on, blocked by, todo, to do, current, run order, will)
 and none of the history words (closed, done, merged, fixed, delivered); a reference in
-parentheses, such as "(#340)", is a citation and never checked. Everything else is history
-and allowed. Only checked references are looked up, so the run makes few requests.
+parentheses, such as "(#340)", is a citation and never checked, and so is a heading's
+trailing group, such as a decision's "(2026-12-09, #664)", which records where it came from.
+Everything else is history and allowed. Only checked references are looked up, so the run
+makes few requests.
 """
 
 import json
@@ -43,6 +45,7 @@ PLANNING = re.compile(
     re.IGNORECASE,
 )
 HISTORY = re.compile(r"\b(closed|done|merged|fixed|delivered)\b", re.IGNORECASE)
+PROVENANCE = re.compile(r"^(#{1,6}\s.*?)\s*\([^()]*\)\s*$")
 
 
 def markdown_files(root):
@@ -117,6 +120,7 @@ def planned_issues(root=ROOT):
         if not rel.startswith(COMMAND_DOCS):
             continue
         for number, line in prose_lines(path):
+            line = PROVENANCE.sub(r"\1", line)
             if PLANNING.search(line) and not HISTORY.search(line):
                 found += [(rel, number, int(n)) for n in ISSUE.findall(line)]
     return found
