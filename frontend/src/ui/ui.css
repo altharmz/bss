@@ -328,6 +328,11 @@
 .bss-state .icon {
   color: var(--color-negative);
 }
+/* the two ways out of a render error (ErrorBoundary.tsx) */
+.bss-state .actions {
+  display: flex;
+  gap: var(--space-sm);
+}
 
 /* --- Ledger controls --- */
 .bss-btn {

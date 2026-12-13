@@ -517,6 +517,7 @@ items:
   - {id: ui.shell.businessDate, area: ui, stage: 5, title: "Business-date chip and context-based drift"}
   - {id: ui.shell.operator, area: ui, stage: 5, title: "Operator footer menu trigger"}
   - {id: ui.shell.theme, area: ui, stage: 5, title: "Theme choice (System / Light / Dark) in the operator menu"}
+  - {id: ui.shell.renderError, area: ui, stage: 5, title: "A screen that fails to render shows a fallback inside the shell; the app has a last-resort one (#695)"}
   - {id: ui.notFound, area: ui, stage: 5, title: "Page not found: heading, a sentence and a link to Subscribers"}
   - {id: ui.users.denied, area: ui, stage: 5, title: "Users: not allowed for non-administrators"}
   - {id: ui.system.denied, area: ui, stage: 5, title: "System screens (Integrations, Wholesale, Settings, Logging): not allowed for non-administrators (#467)"}

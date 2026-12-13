@@ -187,6 +187,8 @@ export function hrefOf(route: Exclude<Route, { name: 'notFound' }>): string {
 
 interface RouterValue {
   route: Route;
+  /** The current path: the shell keys its error boundary by it (#695). */
+  path: string;
   navigate: (href: string) => void;
 }
 
@@ -227,7 +229,7 @@ export function RouterProvider({ children }: { children: ReactNode }) {
     window.scrollTo(0, 0);
   }, []);
 
-  const value = useMemo(() => ({ route: parseRoute(path), navigate }), [path, navigate]);
+  const value = useMemo(() => ({ route: parseRoute(path), path, navigate }), [path, navigate]);
   return <RouterContext.Provider value={value}>{children}</RouterContext.Provider>;
 }
 
