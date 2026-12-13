@@ -36,6 +36,7 @@ SID ProductOffering (TMF620 productOffering): a sellable offer built on one spec
 |---|---|---|
 | `product_offering_base_type_check` | check | `CHECK ((length(base_type) > 0))` |
 | `product_offering_code_format` | check | `CHECK ((code ~ '^[A-Z0-9][A-Z0-9_-]{0,31}$'::text))` |
+| `product_offering_code_length` | check | `CHECK ((length(code) <= 255))` |
 | `product_offering_details_check` | check | `CHECK ((jsonb_typeof(details) = 'object'::text))` |
 | `product_offering_schema_location_check` | check | `CHECK ((length(schema_location) > 0))` |
 | `product_offering_valid_for_check` | check | `CHECK (((NOT isempty(valid_for)) AND (NOT lower_inf(valid_for)) AND lower_inc(valid_for) AND (NOT upper_inc(valid_for))))` |

@@ -263,6 +263,8 @@ def create_usage(body: JsonBody, request: Request, tx: Tx, clock: ClockDep) -> T
     if len(identifiers) != 1:
         raise unprocessable("exactly one externalIdentifier (the network's record id) is required")
     record_id = identifiers[0]["id"]
+    if len(record_id) > 255:
+        raise bad_request("externalIdentifier.0.id must be at most 255 characters")
     traits = _characteristics(documents.get("usageCharacteristic") or [])
     try:
         event_at = (

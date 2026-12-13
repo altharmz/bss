@@ -32,6 +32,7 @@ SID Customer (TMF629 customer): the role a party plays towards us. The party is 
 |---|---|---|
 | `customer_base_type_check` | check | `CHECK ((length(base_type) > 0))` |
 | `customer_details_check` | check | `CHECK ((jsonb_typeof(details) = 'object'::text))` |
+| `customer_name_length` | check | `CHECK ((length(name) <= 255))` |
 | `customer_schema_location_check` | check | `CHECK ((length(schema_location) > 0))` |
 | `customer_pkey` | primary key | `PRIMARY KEY (id)` |
 

@@ -21,11 +21,12 @@ def keyed(api, order, key, **kwargs):
     return api.post(ORDER, order, headers={"Idempotency-Key": key}, **kwargs)
 
 
-def test_same_key_and_body_replays_one_order_and_one_command(api, db_conn):
+@pytest.mark.parametrize("key", ["retry-1", "x" * 255])
+def test_same_key_and_body_replays_one_order_and_one_command(api, db_conn, key):
     off, acc = shop(api, db_conn)
     order = body(api, off, acc)
-    first = keyed(api, order, "retry-1")
-    again = keyed(api, order, "retry-1")
+    first = keyed(api, order, key)
+    again = keyed(api, order, key)
     assert first.status_code == again.status_code == 201
     assert again.json() == first.json()
     assert again.headers["Location"] == first.headers["Location"]

@@ -28,6 +28,7 @@ Stored success response of a request carrying an Idempotency-Key, per operator, 
 |---|---|---|
 | `idempotency_key_check` | check | `CHECK (((tombstoned_at IS NULL) OR (tombstoned_at >= created_at)))` |
 | `idempotency_key_key_check` | check | `CHECK ((key ~ '^[\x21-\x7e]{1,255}$'::text))` |
+| `idempotency_key_key_length` | check | `CHECK ((length(key) <= 255))` |
 | `idempotency_key_method_check` | check | `CHECK ((method = ANY (ARRAY['POST'::text, 'PATCH'::text, 'DELETE'::text])))` |
 | `idempotency_key_operator_check` | check | `CHECK ((operator <> ''::text))` |
 | `idempotency_key_request_hash_check` | check | `CHECK ((request_hash ~ '^[0-9a-f]{64}$'::text))` |

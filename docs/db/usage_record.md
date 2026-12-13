@@ -48,6 +48,7 @@ Partitioned by `RANGE (event_date)`; the partitions are not listed (they are cre
 | `usage_record_kind_check` | check | `CHECK ((kind = ANY (ARRAY['data'::text, 'voice'::text, 'sms'::text])))` |
 | `usage_record_msisdn_check` | check | `CHECK ((msisdn ~ '^[1-9][0-9]{7,14}$'::text))` |
 | `usage_record_network_record_id_check` | check | `CHECK ((network_record_id <> ''::text))` |
+| `usage_record_network_record_id_length` | check | `CHECK ((length(network_record_id) <= 255))` |
 | `usage_record_quantity_check` | check | `CHECK ((quantity > 0))` |
 | `usage_record_status_check` | check | `CHECK ((status = ANY (ARRAY['notRated'::text, 'rated'::text, 'rejected'::text])))` |
 | `usage_record_pkey` | primary key | `PRIMARY KEY (id, event_date)` |

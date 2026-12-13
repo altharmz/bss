@@ -35,6 +35,7 @@ A saved card as a gateway token (TMF670 tokenizedCard). The BSS never receives o
 | Name | Kind | Definition |
 |---|---|---|
 | `payment_method_check` | check | `CHECK (((NOT is_default) OR (status = 'active'::text)))` |
+| `payment_method_gateway_token_length` | check | `CHECK ((length(gateway_token) <= 255))` |
 | `payment_method_last_four_check` | check | `CHECK ((last_four ~ '^[0-9]{4}$'::text))` |
 | `payment_method_status_check` | check | `CHECK ((status = ANY (ARRAY['active'::text, 'removed'::text])))` |
 | `payment_method_pkey` | primary key | `PRIMARY KEY (id)` |

@@ -23,6 +23,7 @@ from pydantic import AwareDatetime, Field
 
 from app.api import care, listing, specschema
 from app.api.common import (
+    IndexedText,
     TimePeriod,
     TmfModel,
     check_server_set,
@@ -95,7 +96,7 @@ class ItemRelatedPartyIn(TmfModel):
 
 
 class InteractionItemIn(InteractionItemDocuments):
-    id: str | None = Field(default=None, min_length=1)
+    id: IndexedText | None = None
     reason: str | None = None
     resolution: str | None = None
     interaction_item_type: str | None = None

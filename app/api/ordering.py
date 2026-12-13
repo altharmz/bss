@@ -29,6 +29,7 @@ from app.api import listing, specschema
 from app.api.account import account_ref, check_rated
 from app.api.catalog import BASE as CATALOG_BASE
 from app.api.common import (
+    IndexedText,
     ProductOfferingRef,
     ProductRef,
     RatedBillingAccountRef,
@@ -171,7 +172,7 @@ class ItemProduct(ProductRef):
 
 
 class OrderItemIn(ItemDocuments):  # type: ignore[misc,valid-type]
-    id: str = Field(min_length=1)
+    id: IndexedText
     action: Literal["add", "modify", "delete", "noChange"]
     quantity: Literal[1] = 1
     product_offering: ProductOfferingRef | None = None

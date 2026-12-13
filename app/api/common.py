@@ -5,7 +5,7 @@ import re
 from collections.abc import Callable
 from datetime import UTC, date, datetime, time
 from decimal import Decimal
-from typing import Any, ClassVar, Literal
+from typing import Annotated, Any, ClassVar, Literal
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
@@ -18,6 +18,9 @@ from pydantic import (
     ConfigDict,
     Field,
     ValidationError,
+    ValidationInfo,
+    ValidatorFunctionWrapHandler,
+    WrapValidator,
     create_model,
     field_validator,
 )
@@ -37,6 +40,22 @@ from app.api.errors import (
 from app.api.tmfjson import TmfJSONResponse
 from app.config import settings
 from app.repository._sql import Row, select_by_id, update_by_id
+
+
+def _indexed_text(value: Any, handler: ValidatorFunctionWrapHandler, info: ValidationInfo) -> str:
+    """Report storage limits as 400 while preserving ordinary validation errors."""
+    try:
+        return handler(value)
+    except ValidationError as exc:
+        if exc.errors()[0]["type"] == "string_too_long":
+            raise bad_request(
+                f"{to_camel(info.field_name or 'value')} must be at most 255 characters"
+            ) from None
+        raise
+
+
+IndexedText = Annotated[str, Field(min_length=1, max_length=255), WrapValidator(_indexed_text)]
+
 
 CENT = Decimal("0.01")
 # numeric(12,2): at most 10 digits before the decimal point

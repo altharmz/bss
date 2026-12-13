@@ -1,5 +1,16 @@
 # Data model and cross-cutting domain decisions
 
+## Indexed text limits (2026-12-13, #716)
+
+PostgreSQL B-tree entries have a byte limit. Migration 0113 guards externally supplied
+text keys with validated length checks. At 255 characters even four-byte UTF-8 input
+fits the current keys. Existing tighter domain rules still apply. The migration validates
+existing rows without truncating names or identifiers. A longer value stops the migration.
+
+`tests/schema/test_indexed_text.py` compares the migrated schema with the documented
+exceptions for generated keys and finite domains. A new indexed text column needs a
+length check or a reason there. The parent check on usage records covers its partitions.
+
 ## Currency label rename (2026-10-20)
 
 The human requested RUB renamed to USD everywhere, without conversion. USD is now

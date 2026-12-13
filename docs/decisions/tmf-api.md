@@ -1168,6 +1168,13 @@ allocates `amount + taxAmount`, which `totalAmount` (if sent) must equal
   Negative proof (review C): restoring unconditional cancellation of unstarted products
   makes the after-start delete case fail (`cancelled` instead of `created`); reverted.
 
+## Request values beyond storage limits (2026-12-13, #716)
+
+Indexed free text accepts up to 255 characters, including on PATCH. The maximum list
+offset is 2,147,483,647. Either overflow returns 400. If PostgreSQL still raises
+`ProgramLimitExceeded` or `NumericValueOutOfRange`, the API returns a generic 400
+and logs the exception class and route at WARNING without the submitted value.
+
 ## List paging and filters (2026-11-09, #286)
 
 - **Superseded by #312 (2026-11-10): no counts.** ~~`X-Total-Count` stays exact~~ (TMF630; the UI requires it). It is kept cheap by indexes,

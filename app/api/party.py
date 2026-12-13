@@ -8,10 +8,11 @@ from typing import Any, Literal
 
 import psycopg
 from fastapi import APIRouter, Request, Response
-from pydantic import BaseModel, Field
+from pydantic import BaseModel
 
 from app.api import listing
 from app.api.common import (
+    IndexedText,
     check_type,
     claim_id,
     created,
@@ -172,14 +173,14 @@ IndividualDocuments = documents_model("IndividualDocuments", API, INDIVIDUAL_DOC
 
 
 class IndividualCreate(IndividualDocuments):
-    given_name: str = Field(min_length=1)
-    family_name: str = Field(min_length=1)
+    given_name: IndexedText
+    family_name: IndexedText
     status: IndividualStatus | None = None
 
 
 class IndividualPatch(IndividualDocuments):
-    given_name: str | None = Field(default=None, min_length=1)
-    family_name: str | None = Field(default=None, min_length=1)
+    given_name: IndexedText | None = None
+    family_name: IndexedText | None = None
     status: IndividualStatus | None = None
 
 
@@ -279,12 +280,12 @@ OrganizationDocuments = documents_model("OrganizationDocuments", API, ORGANIZATI
 
 
 class OrganizationCreate(OrganizationDocuments):
-    name: str = Field(min_length=1)
+    name: IndexedText
     status: OrganizationStatus | None = None
 
 
 class OrganizationPatch(OrganizationDocuments):
-    name: str | None = Field(default=None, min_length=1)
+    name: IndexedText | None = None
     status: OrganizationStatus | None = None
 
 

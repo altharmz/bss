@@ -27,6 +27,7 @@ Application identity: admin or user (UI), mcp (MCP login only); disabled, never 
 | `app_user_mcp_password_set` | check | `CHECK (((role <> 'mcp'::text) OR (NOT must_change_password)))` |
 | `app_user_role_check` | check | `CHECK ((role = ANY (ARRAY['admin'::text, 'user'::text, 'mcp'::text])))` |
 | `app_user_username_check` | check | `CHECK ((username ~ '^[A-Za-z0-9._@-]{1,64}$'::text))` |
+| `app_user_username_length` | check | `CHECK ((length(username) <= 255))` |
 | `app_user_pkey` | primary key | `PRIMARY KEY (username)` |
 
 ## Indexes

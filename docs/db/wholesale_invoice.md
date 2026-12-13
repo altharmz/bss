@@ -27,6 +27,7 @@ A wholesale invoice of the network partner (not a TMF678 customer bill), importe
 | `wholesale_invoice_currency_check` | check | `CHECK ((currency ~ '^[A-Z]{3}$'::text))` |
 | `wholesale_invoice_imported_by_check` | check | `CHECK ((imported_by <> ''::text))` |
 | `wholesale_invoice_invoice_number_check` | check | `CHECK ((invoice_number <> ''::text))` |
+| `wholesale_invoice_invoice_number_length` | check | `CHECK ((length(invoice_number) <= 255))` |
 | `wholesale_invoice_line_count_check` | check | `CHECK ((line_count >= 0))` |
 | `wholesale_invoice_period_check` | check | `CHECK (((NOT isempty(period)) AND lower_inc(period) AND (NOT upper_inc(period)) AND (NOT lower_inf(period)) AND (NOT upper_inf(period))))` |
 | `wholesale_invoice_state_check` | check | `CHECK ((state = ANY (ARRAY['imported'::text, 'reconciled'::text])))` |

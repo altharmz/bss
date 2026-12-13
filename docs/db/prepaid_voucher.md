@@ -28,6 +28,7 @@ Single-use prepaid voucher inventory issued by a trusted operator. Redemption li
 |---|---|---|
 | `prepaid_voucher_amount_check` | check | `CHECK (((amount > (0)::numeric) AND (amount <> 'NaN'::numeric)))` |
 | `prepaid_voucher_code_check` | check | `CHECK ((code ~ '^[A-Za-z0-9_-]{1,128}$'::text))` |
+| `prepaid_voucher_code_length` | check | `CHECK ((length(code) <= 255))` |
 | `prepaid_voucher_currency_check` | check | `CHECK ((currency ~ '^[A-Z]{3}$'::text))` |
 | `prepaid_voucher_issued_at_check` | check | `CHECK (isfinite(issued_at))` |
 | `prepaid_voucher_pkey` | primary key | `PRIMARY KEY (code)` |

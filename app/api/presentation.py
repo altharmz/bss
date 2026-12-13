@@ -8,6 +8,7 @@ from pydantic import Field
 
 from app.api import listing
 from app.api.common import (
+    IndexedText,
     Ref,
     TmfModel,
     check_type,
@@ -67,12 +68,12 @@ class BillStructure(TmfModel):
 
 
 class MediaCreate(TmfModel):
-    name: str = Field(min_length=1)
+    name: IndexedText
     description: str | None = None
 
 
 class MediaPatch(TmfModel):
-    name: str | None = Field(default=None, min_length=1)
+    name: IndexedText | None = None
     description: str | None = None
 
 

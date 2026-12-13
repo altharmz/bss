@@ -54,6 +54,7 @@ SID BillingAccount (TMF666 billingAccount, served as the BssBillingAccount exten
 | `billing_account_credit_limit_not_negative` | check | `CHECK ((credit_limit >= (0)::numeric))` |
 | `billing_account_currency_check` | check | `CHECK ((currency ~ '^[A-Z]{3}$'::text))` |
 | `billing_account_details_check` | check | `CHECK ((jsonb_typeof(details) = 'object'::text))` |
+| `billing_account_name_length` | check | `CHECK ((length(name) <= 255))` |
 | `billing_account_prepaid_credit_limit` | check | `CHECK (((rating_type <> 'prepaid'::text) OR (COALESCE(credit_limit, (0)::numeric) = (0)::numeric)))` |
 | `billing_account_rating_type` | check | `CHECK ((rating_type = ANY (ARRAY['prepaid'::text, 'postpaid'::text])))` |
 | `billing_account_service_address_check` | check | `CHECK ((jsonb_typeof(service_address) = 'object'::text))` |

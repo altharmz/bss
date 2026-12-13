@@ -22,6 +22,7 @@ from pydantic import AwareDatetime, Field
 from app.api import listing
 from app.api.account import account_href
 from app.api.common import (
+    IndexedText,
     Ref,
     TmfModel,
     check_type,
@@ -79,7 +80,7 @@ class PaymentMethodCreate(TmfModel):
     card_type: str | None = Field(default=None, min_length=1)
     last_four_digits: str | None = Field(default=None, pattern=r"^\d{4}$")
     expiration_date: AwareDatetime | None = None
-    token: str = Field(min_length=1, max_length=255)
+    token: IndexedText
 
 
 class PaymentMethodPatch(TmfModel):

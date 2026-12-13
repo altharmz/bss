@@ -62,6 +62,7 @@ from app.api.accounts import (
 from app.api.common import (
     CENT,
     CustomerRef,
+    IndexedText,
     Money,
     TmfModel,
     check_server_set,
@@ -415,7 +416,7 @@ AccountDocuments = documents_model("AccountDocuments", API, DOCUMENTS)
 
 
 class AccountCreate(AccountDocuments):
-    name: str = Field(min_length=1)
+    name: IndexedText
     related_party: list[Any] = related_party_field(CUSTOMER_ROLE, required=True)
     bill_cycle_day: int | None = Field(default=None, ge=1, le=28, strict=True)
     currency: str | None = Field(default=None, pattern=r"^[A-Z]{3}$")
@@ -430,7 +431,7 @@ class AccountCreate(AccountDocuments):
 
 
 class AccountPatch(AccountDocuments):
-    name: str | None = Field(default=None, min_length=1)
+    name: IndexedText | None = None
     related_party: list[Any] | None = related_party_field(CUSTOMER_ROLE, required=False)
     description: str | None = None
     account_type: str | None = Field(default=None, min_length=1)

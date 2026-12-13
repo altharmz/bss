@@ -20,6 +20,7 @@ A stocked batch of SIMs or eSIM profiles (one type per batch), imported or gener
 | Name | Kind | Definition |
 |---|---|---|
 | `sim_batch_name_check` | check | `CHECK ((name ~ '^[A-Za-z0-9._-]{1,60}$'::text))` |
+| `sim_batch_name_length` | check | `CHECK ((length(name) <= 255))` |
 | `sim_batch_sim_type_check` | check | `CHECK ((sim_type = ANY (ARRAY['physical'::text, 'esim'::text])))` |
 | `sim_batch_source_check` | check | `CHECK ((source = ANY (ARRAY['import'::text, 'generated'::text])))` |
 | `sim_batch_pkey` | primary key | `PRIMARY KEY (name)` |
