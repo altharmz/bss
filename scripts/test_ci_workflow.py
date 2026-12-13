@@ -80,8 +80,8 @@ class CiWorkflowTests(unittest.TestCase):
         self.assertEqual(entries(block(LINES, "permissions")), ["contents: read"])
 
     def test_only_the_nightly_report_may_write_and_only_issues(self):
-        self.assertEqual(keys(JOBS), ["check", "harness", "nightly-report"])
-        for job in ("check", "harness"):
+        self.assertEqual(keys(JOBS), ["check", "harness", "ui", "nightly-report"])
+        for job in ("check", "harness", "ui"):
             self.assertNotIn("permissions", keys(block(JOBS, job)))
         self.assertEqual(
             entries(block(REPORT, "permissions")),
@@ -92,7 +92,12 @@ class CiWorkflowTests(unittest.TestCase):
 
     def test_the_nightly_report_runs_only_after_a_failed_scheduled_run(self):
         self.assertEqual(value(REPORT, "if"), "github.event_name == 'schedule' && failure()")
-        self.assertEqual(value(REPORT, "needs"), "[check, harness]")
+        self.assertEqual(value(REPORT, "needs"), "[check, harness, ui]")
+        # every job it needs is named in the issue when it did not succeed
+        text = "\n".join(REPORT)
+        for job in ("check", "harness", "ui"):
+            self.assertIn(f"{job.upper()}: ${{{{ needs.{job}.result }}}}", text)
+            self.assertIn(f'[[ "${job.upper()}" == success ]] || failed+="- \\`{job}\\`', text)
 
     def test_the_nightly_report_checks_out_nothing_and_reads_no_secret(self):
         text = "\n".join(REPORT)
@@ -153,6 +158,26 @@ class CiWorkflowTests(unittest.TestCase):
                 ).stdout
                 line = next(line for line in shown.split("\n") if "pytest -n auto" in line)
                 self.assertEqual(line.split("pytest -n auto", 1)[1].strip(), expected)
+
+    def test_the_ui_job_runs_the_web_checks_nightly_and_on_demand_only(self):
+        """The UI checks run in the commit hook only when frontend/ or spec/ changes; the
+        nightly run catches a UI that reached master red anyway, and the CI budget (#366)
+        keeps it off pull requests (#696)."""
+        ui = block(JOBS, "ui")
+        self.assertEqual(value(ui, "if"), "github.event_name != 'pull_request'")
+        runs = [line.strip() for line in ui if line.strip().startswith("- run: make ")]
+        self.assertEqual(
+            runs,
+            [
+                "- run: make web-install",
+                "- run: make web-lint",
+                "- run: make web-test",
+                "- run: make web-build",
+            ],
+        )
+        # the three checks each run after a good install, whatever the one before did
+        guard = "if: ${{ !cancelled() && steps.install.outcome == 'success' }}"
+        self.assertEqual(sum(line.strip() == guard for line in ui), 3)
 
 
 if __name__ == "__main__":

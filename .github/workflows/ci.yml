@@ -2,7 +2,8 @@
 # test-smoke: the tests marked `smoke`) when they change something it can depend on (not
 # for a docs-only or harness-only pull request); the full make test runs nightly and on demand.
 # The harness job (no Docker) checks the documentation links on every run and the harness
-# script tests on pull requests that change them. A push to master starts no run:
+# script tests on pull requests that change them. The ui job (make web-lint, web-test,
+# web-build) runs nightly and on demand only. A push to master starts no run:
 # `make merge-task` merges only a green pull request that is not behind master, so that
 # run tested the same code a second time (#366). A failed nightly run opens an issue
 # (nightly-report). Decision: docs/decisions/harness.md, "CI".
@@ -129,13 +130,52 @@ jobs:
       - run: make hook-cases
         if: steps.harness.outputs.changed == 'true'
 
+  # The UI checks, nightly and on demand only (#696): the commit hook runs them when
+  # frontend/ or spec/ changes, and this catches a UI that reached master red anyway (a
+  # lockfile change, a hook skipped on a merge). About 5 minutes; never on a pull request
+  # (#366, the CI budget).
+  ui:
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: ../bss-task
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # The same disposable task worktree as the check job (the web targets run through
+      # scripts/task-compose). The web container runs as the image's node user (uid 1000),
+      # which writes the generated types and frontend/dist into the bind-mounted frontend/.
+      - name: Prepare isolated CI worktree
+        working-directory: ${{ github.workspace }}
+        run: |
+          task="issue-${GITHUB_RUN_ID}-ui-${GITHUB_RUN_ATTEMPT}"
+          git worktree add -b "$task" ../bss-task HEAD
+          mkdir -p ../bss-task/.task "$HOME/.config/bss/tasks/$task"
+          printf '{"version":1,"task_id":"%s","app_port":21000,"mcp_port":21001,"web_port":21002}\n' "$task" > ../bss-task/.task/runtime.json
+          password="$(openssl rand -hex 16)"
+          echo "::add-mask::${password}"
+          (umask 077; printf 'POSTGRES_PASSWORD=%s\n' "$password" > "$HOME/.config/bss/tasks/$task/.env")
+          sudo chown -R 1000:1000 ../bss-task/frontend
+
+      - run: make web-install
+        id: install
+      # Each check runs once the install worked, so one red check does not hide the others.
+      - run: make web-lint
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+      - run: make web-test
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+      - run: make web-build
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+
   # A failed nightly run opens an issue, or comments on the one still open, so a red master
   # is not found by chance. The only job that may write, and only issues; it checks out
   # nothing and runs no code from the repository. The issue lands in the board's Inbox like
   # any new issue.
   nightly-report:
     if: github.event_name == 'schedule' && failure()
-    needs: [check, harness]
+    needs: [check, harness, ui]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -149,6 +189,7 @@ jobs:
       RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
       CHECK: ${{ needs.check.result }}
       HARNESS: ${{ needs.harness.result }}
+      UI: ${{ needs.ui.result }}
     steps:
       - name: Open or update the nightly failure issue
         run: |
@@ -156,6 +197,7 @@ jobs:
           failed=""
           [[ "$CHECK" == success ]] || failed+="- \`check\` (lint, generated docs, full suite): ${CHECK}"$'\n'
           [[ "$HARNESS" == success ]] || failed+="- \`harness\` (documentation links): ${HARNESS}"$'\n'
+          [[ "$UI" == success ]] || failed+="- \`ui\` (web-lint, web-test, web-build): ${UI}"$'\n'
 
           # The commits merged since the last green nightly run, in a code block: a commit
           # subject must not mention a person or link an issue from here.
