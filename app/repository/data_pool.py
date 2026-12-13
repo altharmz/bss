@@ -126,11 +126,13 @@ def accounts_with_lines(
     return [row["billing_account_id"] for row in rows]
 
 
-def network_offerings(conn: psycopg.Connection) -> list[Row]:
+def network_offerings(conn: psycopg.Connection, ids: list[UUID] | None = None) -> list[Row]:
     """Every offering of a specification, with both documents, for the pooled-offering set."""
     return fetch_all(
         conn,
         "SELECT o.id, o.details AS offering_details, s.details AS spec_details"
         " FROM product_offering o JOIN product_specification s"
-        " ON s.id = o.product_specification_id ORDER BY o.id",
+        " ON s.id = o.product_specification_id"
+        " WHERE (%s::uuid[] IS NULL OR o.id = ANY(%s::uuid[])) ORDER BY o.id",
+        (ids, ids),
     )

@@ -31,11 +31,15 @@ _BUCKETS = sql.SQL(
     ) """
 ).format(status=STATUS)
 _FIGURES = sql.SQL(
-    """SELECT ({}) + ({}) AS ledger,
+    """SELECT a.id, ({}) + ({}) AS ledger,
         (SELECT coalesce(sum(s.amount), 0) FROM funding_hold_source s
          JOIN funding_hold h ON h.id = s.hold_id
-         WHERE h.billing_account_id = %(id)s AND h.released_at IS NULL) AS reserved"""
-).format(sql.SQL(billing.PAYMENTS_LESS_CHARGES), sql.SQL(billing.BALANCE_ACTION_LEDGER))
+         WHERE h.billing_account_id = a.id AND h.released_at IS NULL) AS reserved
+        FROM unnest(%s::uuid[]) AS a(id)"""
+).format(
+    sql.SQL(billing.PAYMENTS_LESS_CHARGES.replace("%(id)s", "a.id")),
+    sql.SQL(billing.BALANCE_ACTION_LEDGER.replace("%(id)s", "a.id")),
+)
 
 
 def page(
@@ -68,22 +72,25 @@ def get(conn: psycopg.Connection, column: str, uid: UUID) -> Row | None:
     )
 
 
-def figures(conn: psycopg.Connection, account_id: UUID) -> Row:
-    """Ledger L (TMF666 currentBalance) and outstanding holds H (reservedValue)."""
-    row = fetch_one(conn, _FIGURES, {"id": account_id})
-    assert row is not None
-    return row
+def figures(conn: psycopg.Connection, ids: list[UUID]) -> dict[UUID, Row]:
+    """Ledger and outstanding holds from a single snapshot for the page."""
+    return {row["id"]: row for row in fetch_all(conn, _FIGURES, (ids,))}
 
 
 def live_products(conn: psycopg.Connection, account_id: UUID, today: date) -> list[Row]:
-    """Products not yet ended on `today` (the prepaid close guard's predicate)."""
+    return live_products_of(conn, [account_id], today)
+
+
+def live_products_of(conn: psycopg.Connection, ids: list[UUID], today: date) -> list[Row]:
+    """Products not yet ended on today, in creation order within each account."""
     return fetch_all(
         conn,
-        "SELECT id, name FROM product WHERE billing_account_id = %(id)s"
+        "SELECT id, name, billing_account_id FROM product"
+        " WHERE billing_account_id = ANY(%s::uuid[])"
         " AND status NOT IN ('terminated', 'cancelled', 'aborted')"
-        " AND (termination_date IS NULL OR termination_date > %(today)s)"
+        " AND (termination_date IS NULL OR termination_date > %s)"
         " ORDER BY created_at, id",
-        {"id": account_id, "today": today},
+        (ids, today),
     )
 
 

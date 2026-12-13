@@ -39,52 +39,43 @@ def update(conn: psycopg.Connection, table: Table, uid: UUID, values: dict[str, 
     return update_by_id(conn, table, uid, values)
 
 
-def related(conn: psycopg.Connection, table: Table, column: str, uid: UUID) -> list[Row]:
+def family(conn: psycopg.Connection, ids: list[UUID], parents: list[UUID]) -> list[Row]:
     return fetch_all(
         conn,
-        sql.SQL("SELECT * FROM {} WHERE {} = %s ORDER BY created_at, id").format(
-            sql.Identifier(table), sql.Identifier(column)
-        ),
-        (uid,),
+        "SELECT * FROM category WHERE id = ANY(%s::uuid[])"
+        " OR parent_id = ANY(%s::uuid[]) ORDER BY created_at, id",
+        (parents, ids),
     )
 
 
 def memberships(
     conn: psycopg.Connection, kind: Membership, uid: UUID, *, reverse: bool = False
 ) -> list[Row]:
-    owner = "catalog_id" if kind == "catalog" else "offering_id"
-    target = "product_catalog" if kind == "catalog" else "product_offering"
-    return fetch_all(
-        conn,
-        sql.SQL(
-            "SELECT t.* FROM {} m JOIN {} t ON t.id = m.{} WHERE m.{} = %s"
-            " ORDER BY m.created_at, t.id"
-        ).format(
-            sql.Identifier(f"{kind}_category"),
-            sql.Identifier(target if reverse else "category"),
-            sql.Identifier(owner if reverse else "category_id"),
-            sql.Identifier("category_id" if reverse else owner),
-        ),
-        (uid,),
-    )
+    return memberships_of(conn, kind, [uid], reverse=reverse)[uid]
 
 
 def memberships_of(
-    conn: psycopg.Connection, kind: Membership, uids: list[UUID]
+    conn: psycopg.Connection, kind: Membership, uids: list[UUID], *, reverse: bool = False
 ) -> dict[UUID, list[Row]]:
-    """`memberships` (the categories) of a page of catalogs or offerings in one query
-    (#303), each list in the same `m.created_at, t.id` order."""
+    """Page memberships in creation order, in either direction."""
     if not uids:
         return {}
     owner = "catalog_id" if kind == "catalog" else "offering_id"
+    target = "product_catalog" if kind == "catalog" else "product_offering"
+    source, dest = ("category_id", owner) if reverse else (owner, "category_id")
     groups: dict[UUID, list[Row]] = {uid: [] for uid in uids}
     rows = fetch_all(
         conn,
         sql.SQL(
-            "SELECT m.{} AS member_of, t.* FROM {} m JOIN category t ON t.id = m.category_id"
-            " WHERE m.{} = ANY(%s) ORDER BY m.created_at, t.id"
-        ).format(sql.Identifier(owner), sql.Identifier(f"{kind}_category"), sql.Identifier(owner)),
-        (list(set(uids)),),
+            "SELECT m.{0} AS member_of, t.* FROM {1} m JOIN {2} t ON t.id = m.{3}"
+            " WHERE m.{0} = ANY(%s) ORDER BY m.created_at, t.id"
+        ).format(
+            sql.Identifier(source),
+            sql.Identifier(f"{kind}_category"),
+            sql.Identifier(target if reverse else "category"),
+            sql.Identifier(dest),
+        ),
+        (list(groups),),
     )
     for row in rows:
         groups[row.pop("member_of")].append(row)

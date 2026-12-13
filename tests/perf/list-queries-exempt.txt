@@ -1,0 +1,51 @@
+/internal/v1/billingRun # Run log rows rendered from the page data
+/internal/v1/context # Current request context
+/internal/v1/device # Device registry rows rendered from the page data
+/internal/v1/device/check # Single device check
+/internal/v1/dunning/accounts # Dunning account report
+/internal/v1/dunning/settings # Singleton dunning configuration
+/internal/v1/eventSubscription # Subscription records rendered from the page data
+/internal/v1/lifecycle/settings # Singleton lifecycle configuration
+/internal/v1/logging # Logging configuration
+/internal/v1/network/command # Network command log rendered from the page data
+/internal/v1/party # Party search projection rendered from the page data
+/internal/v1/partyCustomer # Party and customer search projection rendered from the page data
+/internal/v1/payment/command # Payment command log rendered from the page data
+/internal/v1/port # Port requests rendered from the page data
+/internal/v1/port/pin # PIN records rendered from the page data
+/internal/v1/prepaid/command # Prepaid command log rendered from the page data
+/internal/v1/report/kpi # Aggregate KPI report
+/internal/v1/security/audit # Audit log entries rendered from the page data
+/internal/v1/service/log-level # Current service logging configuration rendered from the page data
+/internal/v1/session # Current session
+/internal/v1/sim/batch # Grouped SIM batch counts
+/internal/v1/subscriber # Subscriber search projection rendered from the page data
+/internal/v1/usage/summary # One line's usage summary
+/internal/v1/users # User directory rows rendered from the page data
+/internal/v1/wholesale/invoice # Wholesale invoice summaries rendered from the page data
+/tmf-api/accountManagement/v5/billFormat # Reference data for bill formats
+/tmf-api/accountManagement/v5/billPresentationMedia # Reference data for presentation media
+/tmf-api/accountManagement/v5/billingCycleSpecification # Reference data for cycle specifications
+/tmf-api/document/v5/document # Document metadata rendered from the page data
+/tmf-api/partyInteractionManagement/v5/partyInteraction # Customers, items and notes already read per page
+/tmf-api/partyManagement/v5/individual # Individual party records rendered from the page data
+/tmf-api/partyManagement/v5/organization # Organization party records rendered from the page data
+/tmf-api/partyRoleManagement/v5/partyRole # Parties and specifications already read per page
+/tmf-api/partyRoleManagement/v5/partyRoleSpecification # Role specification reference data
+/tmf-api/payment/v4/refund # Refund records rendered from the page data
+/tmf-api/privacyManagement/v5/partyPrivacyAgreement # Privacy agreement records rendered from the page data
+/tmf-api/privacyManagement/v5/partyPrivacyProfile # Profiles grouped by customer
+/tmf-api/privacyManagement/v5/partyPrivacyProfileSpecification # Static privacy specification
+/tmf-api/productCatalogManagement/v5/exportJob # Export job records rendered from the page data
+/tmf-api/productCatalogManagement/v5/importJob # Import job records rendered from the page data
+/tmf-api/productCatalogManagement/v5/productOfferingPrice # Standalone price records rendered from the page data
+/tmf-api/productCatalogManagement/v5/productSpecification # Standalone specification records rendered from the page data
+/tmf-api/productOfferingQualification/v5/checkProductOfferingQualification # Stored check results rendered from the page data
+/tmf-api/productOfferingQualification/v5/queryProductOfferingQualification # Stored query results rendered from the page data
+/tmf-api/resourceCatalog/v5/resourceSpecification # Resource specification reference data
+/tmf-api/resourceInventory/v5/resource # Page query includes usage and allocation states
+/tmf-api/schema/BssBillingAccount.schema.json # Static schema document
+/tmf-api/serviceCatalogManagement/v4/serviceSpecification # Service specification reference data
+/tmf-api/serviceInventory/v5/service # Service body uses only the page row
+/tmf-api/troubleTicket/v5/troubleTicket # ticket_bodies already loads related rows per page
+/tmf-api/troubleTicket/v5/troubleTicketSpecification # Ticket specification reference data

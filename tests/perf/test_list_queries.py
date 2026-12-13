@@ -2,11 +2,15 @@
 the related rows of a page are read in one query each, never once per row."""
 
 from datetime import date, datetime, timedelta
+from pathlib import Path
 
 import pytest
+from fastapi import APIRouter
 
 from app.config import settings
+from app.main import app
 from app.repository import billing
+from app.routes import routes
 from tests import apidata
 from tests.builders.billing.api_bill_settlement import account_with_bills
 from tests.builders.billing.billing_db import add, at, bill
@@ -23,6 +27,14 @@ from tests.builders.tmf.api_financial_account import financial, link
 from tests.builders.tmf.api_party_account import create as create_party_account
 from tests.perf.guard import counting, statements
 
+MEASURED: set[str] = set()
+
+
+def measured(*paths):
+    """Use the same paths for the SQL requests and the coverage check."""
+    MEASURED.update(paths)
+    return pytest.mark.parametrize("url", paths)
+
 
 @pytest.fixture
 def three_customers(api):
@@ -32,19 +44,22 @@ def three_customers(api):
         apidata.account(api, customer, name=f"{name} spare")
 
 
-def test_customer_list(api, monkeypatch, three_customers):
-    one = statements(api, monkeypatch, f"{apidata.CUSTOMER}?limit=1")
-    hundred = statements(api, monkeypatch, f"{apidata.CUSTOMER}?limit=100")
+@measured(apidata.CUSTOMER)
+def test_customer_list(api, monkeypatch, three_customers, url):
+    one = statements(api, monkeypatch, f"{url}?limit=1")
+    hundred = statements(api, monkeypatch, f"{url}?limit=100")
     assert one == hundred
 
 
-def test_billing_account_list(api, monkeypatch, three_customers):
-    one = statements(api, monkeypatch, f"{apidata.ACCOUNT}?limit=1")
-    hundred = statements(api, monkeypatch, f"{apidata.ACCOUNT}?limit=100")
+@measured(apidata.ACCOUNT)
+def test_billing_account_list(api, monkeypatch, three_customers, url):
+    one = statements(api, monkeypatch, f"{url}?limit=1")
+    hundred = statements(api, monkeypatch, f"{url}?limit=100")
     assert one == hundred
 
 
-def test_product_list(api, monkeypatch):
+@measured(apidata.PRODUCT)
+def test_product_list(api, monkeypatch, url):
     offering = apidata.sellable_offering(api)
     account = apidata.account(api)
     order = apidata.order(
@@ -54,17 +69,18 @@ def test_product_list(api, monkeypatch):
         requestedStartDate="2026-10-02T00:00:00+03:00",
     )
     assert order["state"] == "completed", order.get("productOrderErrorMessage", order)
-    one = statements(api, monkeypatch, f"{apidata.PRODUCT}?limit=1")
-    hundred = statements(api, monkeypatch, f"{apidata.PRODUCT}?limit=100")
+    one = statements(api, monkeypatch, f"{url}?limit=1")
+    hundred = statements(api, monkeypatch, f"{url}?limit=100")
     assert one == hundred
     assert hundred <= 20  # +1 since #430: product_term; +1 since #531: bundle members (per page)
-    page = api.client.get(f"{apidata.PRODUCT}?limit=100").json()
+    page = api.client.get(f"{url}?limit=100").json()
     assert len(page) == 100
     for product in page:
         assert api.client.get(product["href"]).json() == product
 
 
-def test_product_order_list(api, monkeypatch):
+@measured(apidata.ORDER)
+def test_product_order_list(api, monkeypatch, url):
     offering = apidata.sellable_offering(api, tax=[apidata.tax_item("VAT", 20)])
     account = apidata.account(api)
     expected = {}
@@ -79,21 +95,21 @@ def test_product_order_list(api, monkeypatch):
         )
         assert order["state"] == "completed", order
         expected[order["id"]] = order
-    one = statements(api, monkeypatch, f"{apidata.ORDER}?limit=1")
-    hundred = statements(api, monkeypatch, f"{apidata.ORDER}?limit=100")
+    one = statements(api, monkeypatch, f"{url}?limit=1")
+    hundred = statements(api, monkeypatch, f"{url}?limit=100")
     assert one == hundred
     assert hundred == 10  # page + five related reads + session auth and pool checks
-    page = api.client.get(f"{apidata.ORDER}?limit=100").json()
+    page = api.client.get(f"{url}?limit=100").json()
     assert len(page) == 100
     for order in page:
         assert order == expected[order["id"]]
         assert api.client.get(order["href"]).json() == order
 
 
-def test_cancel_product_order_list(api, monkeypatch):
+@measured(f"{apidata.ORDER.rsplit('/', 1)[0]}/cancelProductOrder")
+def test_cancel_product_order_list(api, monkeypatch, url):
     offering = apidata.sellable_offering(api)
     account = apidata.account(api)
-    url = f"{apidata.ORDER.rsplit('/', 1)[0]}/cancelProductOrder"
     expected = {}
     for _ in range(100):
         order = apidata.order(
@@ -121,7 +137,8 @@ def test_cancel_product_order_list(api, monkeypatch):
         assert api.client.get(cancellation["href"]).json() == cancellation
 
 
-def test_payment_list(api, db_conn, monkeypatch):
+@measured(apidata.PAYMENT)
+def test_payment_list(api, db_conn, monkeypatch, url):
     offering = apidata.sellable_offering(api, value=300)
     accounts = [
         account_with_bills(api, db_conn, offering, date(2026, 12, 1), date(2027, 1, 1))
@@ -139,26 +156,27 @@ def test_payment_list(api, db_conn, monkeypatch):
         expected[payment["id"]] = payment
     assert any(len(p.get("paymentItem", [])) == 2 for p in expected.values())
     assert any("paymentItem" not in p for p in expected.values())
-    one = statements(api, monkeypatch, f"{apidata.PAYMENT}?limit=1")
-    hundred = statements(api, monkeypatch, f"{apidata.PAYMENT}?limit=100")
+    one = statements(api, monkeypatch, f"{url}?limit=1")
+    hundred = statements(api, monkeypatch, f"{url}?limit=100")
     assert one == hundred == 7  # page, accounts, allocations, auth and pool checks
-    page = api.client.get(f"{apidata.PAYMENT}?limit=100").json()
+    page = api.client.get(f"{url}?limit=100").json()
     assert len(page) == 100
     for payment in page:
         assert payment == expected[payment["id"]]
         assert api.client.get(payment["href"]).json() == payment
 
 
-def test_payment_method_list(api, monkeypatch):
+@measured(METHODS)
+def test_payment_method_list(api, monkeypatch, url):
     accounts = [apidata.account(api, name=f"Cards {i}") for i in range(2)]
     expected = {}
     for index in range(100):
         method = save(api, accounts[index % 2], token=f"tok_visa_{index}", name=f"Card {index}")
         expected[method["id"]] = method
-    one = statements(api, monkeypatch, f"{METHODS}?limit=1")
-    hundred = statements(api, monkeypatch, f"{METHODS}?limit=100")
+    one = statements(api, monkeypatch, f"{url}?limit=1")
+    hundred = statements(api, monkeypatch, f"{url}?limit=100")
     assert one == hundred == 6  # page, accounts, auth and pool checks
-    page = api.client.get(f"{METHODS}?limit=100").json()
+    page = api.client.get(f"{url}?limit=100").json()
     assert len(page) == 100
     for method in page:
         assert method == expected[method["id"]]
@@ -167,7 +185,8 @@ def test_payment_method_list(api, monkeypatch):
 
 @pytest.mark.usefixtures("stubs")
 @pytest.mark.parametrize("rated", [False, True])
-def test_product_usage_list(api, db_conn, monkeypatch, payg, rated):  # noqa: F811 - fixture
+@measured("/tmf-api/productUsageManagement/v5/productUsage")
+def test_product_usage_list(api, db_conn, monkeypatch, payg, rated, url):  # noqa: F811 - fixture
     world = payg("10", kinds=("data",))
     start = api.clock.now()
     for index in range(100):
@@ -181,7 +200,6 @@ def test_product_usage_list(api, db_conn, monkeypatch, payg, rated):  # noqa: F8
         )
     if rated:
         next_day(api, db_conn)
-    url = "/tmf-api/productUsageManagement/v5/productUsage"
     url += f"?product.id={world.product['id']}"
     # Advancing to the rating day expires the session; the checked client renews it
     # before the raw client measures SQL (without counting a login).
@@ -226,11 +244,12 @@ def hundred_bills(api, db_conn):
     return accounts
 
 
-def test_customer_bill_list(api, monkeypatch, hundred_bills):
-    one = statements(api, monkeypatch, f"{apidata.BILL}?limit=1")
-    hundred = statements(api, monkeypatch, f"{apidata.BILL}?limit=100")
+@measured(apidata.BILL)
+def test_customer_bill_list(api, monkeypatch, hundred_bills, url):
+    one = statements(api, monkeypatch, f"{url}?limit=1")
+    hundred = statements(api, monkeypatch, f"{url}?limit=100")
     assert one == hundred == 11  # page, six related reads, session auth and pool checks
-    page = api.client.get(f"{apidata.BILL}?limit=100").json()
+    page = api.client.get(f"{url}?limit=100").json()
     assert len(page) == 100
     assert sum(bool(b["appliedPayment"]) for b in page) == 2
     for body in page:
@@ -247,11 +266,12 @@ def test_customer_bill_list(api, monkeypatch, hundred_bills):
     assert api.client.get(f"{apidata.BILL}?offset=100").json() == []
 
 
-def test_applied_billing_rate_list(api, monkeypatch, hundred_bills):
-    one = statements(api, monkeypatch, f"{apidata.RATE}?limit=1")
-    hundred = statements(api, monkeypatch, f"{apidata.RATE}?limit=100")
+@measured(apidata.RATE)
+def test_applied_billing_rate_list(api, monkeypatch, hundred_bills, url):
+    one = statements(api, monkeypatch, f"{url}?limit=1")
+    hundred = statements(api, monkeypatch, f"{url}?limit=100")
     assert one == hundred == 7  # page, accounts, offerings, session auth and pool checks
-    page = api.client.get(f"{apidata.RATE}?limit=100").json()
+    page = api.client.get(f"{url}?limit=100").json()
     assert len(page) == 100
     for body in page:
         assert body["taxExcludedAmount"]["value"] == 300
@@ -261,7 +281,8 @@ def test_applied_billing_rate_list(api, monkeypatch, hundred_bills):
     assert api.client.get(f"{apidata.RATE}?offset=200").json() == []
 
 
-def test_bill_cycle_list(api, db_conn, monkeypatch, hundred_bills):
+@measured("/tmf-api/customerBillManagement/v5/billCycle")
+def test_bill_cycle_list(api, db_conn, monkeypatch, hundred_bills, url):
     # Fifty real runs have stored 30-day terms; fifty empty runs fall back to today's
     # configured term, which must never replace a term already stored on an issued bill.
     for index in range(50):
@@ -273,7 +294,6 @@ def test_bill_cycle_list(api, db_conn, monkeypatch, hundred_bills):
         )
     db_conn.commit()
     monkeypatch.setattr(settings, "bill_payment_term_days", 17)
-    url = "/tmf-api/customerBillManagement/v5/billCycle"
     assert api.get(f"{url}?limit=1").status_code == 200  # warm the typed kind filter
     one = statements(api, monkeypatch, f"{url}?limit=1")
     hundred = statements(api, monkeypatch, f"{url}?limit=100")
@@ -303,8 +323,8 @@ def _same_bodies(api, url: str, expected: dict | None = None) -> list[dict]:
     return page
 
 
-def test_communication_message_list(api, monkeypatch):
-    url = "/tmf-api/communicationManagement/v4/communicationMessage"
+@measured("/tmf-api/communicationManagement/v4/communicationMessage")
+def test_communication_message_list(api, monkeypatch, url):
     expected = {}
     for index in range(12):
         body = {
@@ -323,8 +343,8 @@ def test_communication_message_list(api, monkeypatch):
     assert len(_same_bodies(api, url, expected)) == 12
 
 
-def test_product_offering_list(api, monkeypatch):
-    url = f"{apidata.CATALOG}/productOffering"
+@measured(f"{apidata.CATALOG}/productOffering")
+def test_product_offering_list(api, monkeypatch, url):
     specs = [
         apidata._post(
             api,
@@ -381,8 +401,8 @@ def test_product_offering_list(api, monkeypatch):
         )
 
 
-def test_financial_account_list(api, monkeypatch):
-    url = "/tmf-api/accountManagement/v5/financialAccount"
+@measured("/tmf-api/accountManagement/v5/financialAccount")
+def test_financial_account_list(api, monkeypatch, url):
     for index in range(6):
         party = apidata.individual(api, given=f"Owner {index}")
         fa = financial(api, party, name=f"Receivables {index}")
@@ -412,9 +432,11 @@ def test_financial_account_list(api, monkeypatch):
     assert {len(b["accountRelationship"]) for b in page} == {0, 1, 3}
 
 
-@pytest.mark.parametrize("resource", ["partyAccount", "settlementAccount"])
-def test_party_account_list(api, monkeypatch, resource):
-    url = f"/tmf-api/accountManagement/v5/{resource}"
+@measured(
+    *(f"/tmf-api/accountManagement/v5/{name}" for name in ["partyAccount", "settlementAccount"])
+)
+def test_party_account_list(api, monkeypatch, url):
+    resource = url.rsplit("/", 1)[1]
     expected = {}
     for index in range(6):
         party = apidata.individual(api, given=f"Partner {index}")
@@ -431,8 +453,8 @@ def test_party_account_list(api, monkeypatch, resource):
     assert sum("financialAccount" in b for b in page) == 3
 
 
-def test_bill_on_demand_list(api, monkeypatch):
-    url = "/tmf-api/customerBillManagement/v5/customerBillOnDemand"
+@measured("/tmf-api/customerBillManagement/v5/customerBillOnDemand")
+def test_bill_on_demand_list(api, monkeypatch, url):
     expected = {}
     for index in range(6):
         account = apidata.account(api, name=f"On demand {index}")
@@ -466,9 +488,9 @@ def balance_actions(api, db_conn):
 BALANCE_LISTS = ("topupBalance", "adjustBalance", "reserveBalance", "transferBalance")
 
 
-@pytest.mark.parametrize("name", [*BALANCE_LISTS, "balanceActionHistory"])
-def test_balance_action_lists(api, monkeypatch, balance_actions, name):
-    url = f"{BALANCE}/{name}"
+@measured(*(f"{BALANCE}/{name}" for name in (*BALANCE_LISTS, "balanceActionHistory")))
+def test_balance_action_lists(api, monkeypatch, balance_actions, url):
+    name = url.rsplit("/", 1)[1]
     one = statements(api, monkeypatch, f"{url}?limit=1")
     hundred = statements(api, monkeypatch, f"{url}?limit=100")
     expected = 7 if name == "balanceActionHistory" else 6
@@ -488,3 +510,68 @@ def test_balance_action_lists(api, monkeypatch, balance_actions, name):
         by_id = {b["id"]: b for b in page}
         for body in created:
             assert by_id[body["id"]] == body
+
+
+@measured(f"{BALANCE}/bucket", f"{BALANCE}/accumulatedBalance")
+def test_balance_list(api, db_conn, monkeypatch, url):
+    pair(api, db_conn)
+    one = statements(api, monkeypatch, f"{url}?limit=1")
+    hundred = statements(api, monkeypatch, f"{url}?limit=100")
+    assert one == hundred
+    assert len(_same_bodies(api, url)) >= 2
+
+
+@measured(f"{apidata.CATALOG}/category", f"{apidata.CATALOG}/productCatalog")
+def test_classification_list(api, monkeypatch, url):
+    category = f"{apidata.CATALOG}/category"
+    root = apidata._post(api, category, {"name": "Root"})
+    offering = apidata.sellable_offering(api)
+    for i in range(2):
+        apidata._post(
+            api,
+            category,
+            {
+                "name": f"Child {i}",
+                "parent": {"id": root["id"]},
+                "productOffering": [{"id": offering["id"]}],
+            },
+        )
+        apidata._post(
+            api,
+            f"{apidata.CATALOG}/productCatalog",
+            {"name": f"Catalog {i}", "category": [{"id": root["id"]}]},
+        )
+    one = statements(api, monkeypatch, f"{url}?limit=1")
+    hundred = statements(api, monkeypatch, f"{url}?limit=100")
+    assert one == hundred
+    assert len(_same_bodies(api, url)) >= 2
+
+
+def _check_routes(application):
+    served = {
+        r.path
+        for r, _ in routes(application)
+        if "GET" in r.methods
+        and "{" not in r.path
+        and r.path.startswith(("/tmf-api/", "/internal/v1/"))
+    }
+    exempt = set()
+    for line in Path(__file__).with_name("list-queries-exempt.txt").read_text().splitlines():
+        path, _, reason = line.partition("#")
+        path = path.strip()
+        assert path and reason.strip() and path not in exempt, line
+        exempt.add(path)
+    assert not MEASURED & exempt
+    assert served == MEASURED | exempt
+
+
+def test_list_coverage():
+    _check_routes(app)
+
+
+def test_unclassified_list_fails():
+    router = APIRouter()
+    router.include_router(app.router)
+    router.add_api_route("/internal/v1/throwaway", lambda: [])
+    with pytest.raises(AssertionError, match="throwaway"):
+        _check_routes(router)
