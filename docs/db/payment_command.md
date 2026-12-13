@@ -53,6 +53,7 @@ Durable outbound charge to the payment gateway: sent and retried by the billing 
 | `payment_command_attempts_check` | check | `CHECK ((attempts >= 0))` |
 | `payment_command_check` | check | `CHECK (((state = 'declined'::text) = (decline_reason IS NOT NULL)))` |
 | `payment_command_check1` | check | `CHECK (((state = 'confirmed'::text) = (confirmed_at IS NOT NULL)))` |
+| `payment_command_client_key_length` | check | `CHECK ((length(client_key) <= 255))` |
 | `payment_command_kind_check` | check | `CHECK ((kind = ANY (ARRAY['charge'::text, 'refund'::text])))` |
 | `payment_command_purpose_check` | check | `CHECK ((purpose = ANY (ARRAY['topup'::text, 'auto_topup'::text, 'renewal'::text, 'scheduled_topup'::text])))` |
 | `payment_command_request_check` | check | `CHECK ((jsonb_typeof(request) = 'object'::text))` |

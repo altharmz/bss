@@ -51,6 +51,7 @@ What a contact was about (TMF683 interactionItem): a product (the line), a billi
 | `party_interaction_item_end_needs_start` | check | `CHECK (((item_end IS NULL) OR (item_start IS NOT NULL)))` |
 | `party_interaction_item_entity_type_check` | check | `CHECK ((entity_type = ANY (ARRAY['Product'::text, 'BillingAccount'::text, 'TroubleTicket'::text, 'AuditEntry'::text])))` |
 | `party_interaction_item_item_id_check` | check | `CHECK ((item_id <> ''::text))` |
+| `party_interaction_item_item_id_length` | check | `CHECK ((length(item_id) <= 255))` |
 | `party_interaction_item_position_check` | check | `CHECK (("position" >= 0))` |
 | `party_interaction_item_role_check` | check | `CHECK ((role <> ''::text))` |
 | `party_interaction_item_updated_after_created` | check | `CHECK ((updated_at >= created_at))` |

@@ -589,6 +589,18 @@ def test_tmf635_reads_validate_against_the_vendored_spec(api, db_conn, world, st
     assert api.get(f"{USAGE}/nope").status_code == 404
 
 
+@pytest.mark.parametrize("size", [255, 256])
+def test_usage_record_id_limit(api, db_conn, world, stub, size):
+    body = create_body(line_on(api, db_conn, world.off, world.acc))
+    body["externalIdentifier"][0]["id"] = "u" * size
+    response = api.post(USAGE, body)
+    if size == 256:
+        assert response.status_code == 400
+    else:
+        assert response.status_code == 201, response.text
+        assert api.get(response.json()["href"]).json()["externalIdentifier"][0]["id"] == "u" * size
+
+
 def test_tmf635_post_records_one_usage_idempotently(api, db_conn, world, stub):
     product = line_on(api, db_conn, world.off, world.acc)
     body = create_body(product)

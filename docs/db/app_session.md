@@ -26,6 +26,7 @@ Revocable sessions; SHA-256 tokens only, never raw cookies.
 
 | Name | Kind | Definition |
 |---|---|---|
+| `app_session_username_length` | check | `CHECK ((length(username) <= 255))` |
 | `app_session_pkey` | primary key | `PRIMARY KEY (token_hash)` |
 
 ## Indexes

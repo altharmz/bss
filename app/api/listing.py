@@ -23,6 +23,7 @@ from app.api.tmfjson import TmfJSONResponse
 
 DEFAULT_LIMIT = 20
 MAX_LIMIT = 100
+MAX_OFFSET = 2**31 - 1
 
 # Always returned, whatever fields= says.
 ALWAYS = ("id", "href", "@type")
@@ -95,6 +96,8 @@ def _int_param(request: Request, name: str, default: int, minimum: int) -> int:
         raise bad_request(f"{name} must be an integer") from None
     if value < minimum:
         raise bad_request(f"{name} must be at least {minimum}")
+    if name == "offset" and value > MAX_OFFSET:
+        raise bad_request(f"offset must be at most {MAX_OFFSET}")
     return value
 
 

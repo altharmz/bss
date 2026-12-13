@@ -24,6 +24,7 @@ TMF666 bill presentation configuration.
 |---|---|---|
 | `bill_presentation_media_base_type_check` | check | `CHECK ((length(base_type) > 0))` |
 | `bill_presentation_media_name_check` | check | `CHECK ((length(name) > 0))` |
+| `bill_presentation_media_name_length` | check | `CHECK ((length(name) <= 255))` |
 | `bill_presentation_media_schema_location_check` | check | `CHECK ((length(schema_location) > 0))` |
 | `bill_presentation_media_pkey` | primary key | `PRIMARY KEY (id)` |
 | `bill_presentation_media_name_key` | unique | `UNIQUE (name)` |

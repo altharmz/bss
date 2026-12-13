@@ -49,6 +49,7 @@ A number port: in (the customer brings a number, submitted to the carrier by the
 | Name | Kind | Definition |
 |---|---|---|
 | `port_request_attempts_check` | check | `CHECK ((attempts >= 0))` |
+| `port_request_carrier_reference_length` | check | `CHECK ((length(carrier_reference) <= 255))` |
 | `port_request_check` | check | `CHECK (((state = 'rejected'::text) = (rejection_code IS NOT NULL)))` |
 | `port_request_check1` | check | `CHECK (((state = 'completed'::text) = (completed_at IS NOT NULL)))` |
 | `port_request_check2` | check | `CHECK (((direction = 'out'::text) OR (subscriber_number_id IS NOT NULL)))` |
@@ -57,6 +58,7 @@ A number port: in (the customer brings a number, submitted to the carrier by the
 | `port_request_check5` | check | `CHECK (((direction = 'in'::text) OR (carrier_reference IS NOT NULL)))` |
 | `port_request_direction_check` | check | `CHECK ((direction = ANY (ARRAY['in'::text, 'out'::text])))` |
 | `port_request_number_value_check` | check | `CHECK ((number_value ~ '^[1-9][0-9]{7,14}$'::text))` |
+| `port_request_number_value_length` | check | `CHECK ((length(number_value) <= 255))` |
 | `port_request_state_check` | check | `CHECK ((state = ANY (ARRAY['submitted'::text, 'pending'::text, 'rejected'::text, 'completed'::text, 'cancelled'::text])))` |
 | `port_request_submissions_check` | check | `CHECK ((submissions >= 1))` |
 | `port_request_pkey` | primary key | `PRIMARY KEY (id)` |

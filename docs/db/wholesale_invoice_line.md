@@ -42,6 +42,7 @@ One charge of a wholesale invoice, as imported, with the product it was matched 
 | `wholesale_invoice_line_iccid_check` | check | `CHECK ((iccid ~ '^[0-9]{18,22}$'::text))` |
 | `wholesale_invoice_line_line_number_check` | check | `CHECK ((line_number >= 1))` |
 | `wholesale_invoice_line_msisdn_check` | check | `CHECK ((msisdn ~ '^[1-9][0-9]{7,14}$'::text))` |
+| `wholesale_invoice_line_msisdn_length` | check | `CHECK ((length(msisdn) <= 255))` |
 | `wholesale_invoice_line_period_check` | check | `CHECK (((NOT isempty(period)) AND lower_inc(period) AND (NOT upper_inc(period)) AND (NOT lower_inf(period)) AND (NOT upper_inf(period))))` |
 | `wholesale_invoice_line_quantity_check` | check | `CHECK ((quantity >= (0)::numeric))` |
 | `wholesale_invoice_line_unit_check` | check | `CHECK ((unit = ANY (ARRAY['MB'::text, 'minute'::text, 'message'::text])))` |

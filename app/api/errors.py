@@ -115,6 +115,13 @@ def install(app: FastAPI) -> None:
         parts = [f"{'.'.join(str(p) for p in e['loc'])}: {e['msg']}" for e in exc.errors()]
         return error_response(400, "; ".join(parts))
 
+    @app.exception_handler(psycopg.errors.ProgramLimitExceeded)
+    @app.exception_handler(psycopg.errors.NumericValueOutOfRange)
+    def _database_limit(request: Request, exc: psycopg.Error) -> TmfJSONResponse:
+        route = getattr(request.scope.get("route"), "path", None) or "unmatched"
+        log.warning("database limit %s on %s (route %s)", type(exc).__name__, request.method, route)
+        return error_response(400, "a value exceeds the database limit")
+
     @app.exception_handler(psycopg.errors.QueryCanceled)
     def _statement_timeout(request: Request, exc: psycopg.errors.QueryCanceled) -> TmfJSONResponse:
         # postgres cancelled a statement at DB_STATEMENT_TIMEOUT_MS (#679); the transaction

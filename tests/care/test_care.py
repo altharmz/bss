@@ -125,6 +125,18 @@ def line(api):
 # --- interactions (TMF683) ---
 
 
+@pytest.mark.parametrize("size", [255, 256])
+def test_interaction_item_id_limit(api, line, size):
+    customer, account, _ = line
+    item = {"id": "i" * size, "item": entity("BillingAccount", account["id"])}
+    response = api.post(INTERACTION, interaction_body(customer, interactionItem=[item]))
+    if size == 256:
+        assert response.status_code == 400
+    else:
+        assert response.status_code == 201, response.text
+        assert api.get(response.json()["href"]).json()["interactionItem"][0]["id"] == item["id"]
+
+
 def test_an_interaction_is_logged_with_its_items_and_notes(api, line):
     customer, account, product = line
     advance(api, 5)

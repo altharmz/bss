@@ -8,10 +8,10 @@ from typing import Any, Literal
 
 import psycopg
 from fastapi import APIRouter, Request, Response
-from pydantic import Field
 
 from app.api import listing
 from app.api.common import (
+    IndexedText,
     Ref,
     check_referred_type,
     check_server_set,
@@ -66,13 +66,13 @@ CustomerDocuments = documents_model("CustomerDocuments", API, DOCUMENTS)
 
 
 class CustomerCreate(CustomerDocuments):
-    name: str = Field(min_length=1)
+    name: IndexedText
     engaged_party: Ref  # Individual or Organization: checked against the party in POST
     status: CustomerStatus = "Created"
 
 
 class CustomerPatch(CustomerDocuments):
-    name: str | None = Field(default=None, min_length=1)
+    name: IndexedText | None = None
     status: CustomerStatus | None = None
     engaged_party: Ref | None = None
 

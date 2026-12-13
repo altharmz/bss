@@ -45,6 +45,7 @@ TMF639 LogicalResource inventory: subscriber identities, built-in msisdn (E.164 
 | `subscriber_number_attrs_check` | check | `CHECK ((jsonb_typeof(attrs) = 'object'::text))` |
 | `subscriber_number_esim_check` | check | `CHECK ((((sim_type = 'esim'::text) AND (esim_smdp_address IS NOT NULL) AND (esim_matching_id IS NOT NULL)) OR ((sim_type IS DISTINCT FROM 'esim'::text) AND (esim_smdp_address IS NULL) AND (esim_matching_id IS NULL))))` |
 | `subscriber_number_iccid_check` | check | `CHECK (((iccid IS NULL) OR ((resource_specification_id = 'imsi'::text) AND (iccid ~ '^89[0-9]{16,18}$'::text))))` |
+| `subscriber_number_iccid_length` | check | `CHECK ((length(iccid) <= 255))` |
 | `subscriber_number_kind_check` | check | `CHECK ((resource_specification_id = ANY (ARRAY['msisdn'::text, 'imsi'::text])))` |
 | `subscriber_number_origin_check` | check | `CHECK ((origin = ANY (ARRAY['manual'::text, 'pool'::text, 'port_in'::text])))` |
 | `subscriber_number_sim_holder_check` | check | `CHECK (((sim_state <> ALL (ARRAY['reserved'::text, 'active'::text])) OR (sim_product_id IS NOT NULL)))` |
@@ -55,6 +56,7 @@ TMF639 LogicalResource inventory: subscriber identities, built-in msisdn (E.164 
 | `subscriber_number_stock_value_check` | check | `CHECK (((value IS NOT NULL) OR ((origin = 'manual'::text) AND (sim_type IS NULL))))` |
 | `subscriber_number_tmf_meta_check` | check | `CHECK ((jsonb_typeof(tmf_meta) = 'object'::text))` |
 | `subscriber_number_value_check` | check | `CHECK ((((resource_specification_id = 'msisdn'::text) AND (value ~ '^[1-9][0-9]{7,14}$'::text)) OR ((resource_specification_id = 'imsi'::text) AND (value ~ '^[0-9]{14,15}$'::text))))` |
+| `subscriber_number_value_length` | check | `CHECK ((length(value) <= 255))` |
 | `subscriber_number_pkey` | primary key | `PRIMARY KEY (id)` |
 | `subscriber_number_id_kind_key` | unique | `UNIQUE (id, resource_specification_id)` |
 | `subscriber_number_kind_value_key` | unique | `UNIQUE (resource_specification_id, value)` |
