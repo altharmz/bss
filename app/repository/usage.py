@@ -33,9 +33,10 @@ def get(conn: psycopg.Connection, uid: UUID) -> Row | None:
 
 
 def by_network_id(conn: psycopg.Connection, network_record_id: str) -> Row | None:
-    """The stored record of a network id, whatever its event date (the plain index on
-    network_record_id). Two rows only after the accepted race of two concurrent first
-    inserts with different dates: the first stored answers."""
+    """The stored record of a network id, whatever its event date (read through the leading
+    column of the unique key on network_record_id, event_date). Two rows only after the
+    accepted race of two concurrent first inserts with different dates: the first stored
+    answers."""
     return fetch_one(
         conn,
         "SELECT * FROM usage_record WHERE network_record_id = %s ORDER BY created_at, id LIMIT 1",

@@ -236,3 +236,69 @@ def test_a_renewals_interval_is_found_by_its_key(db_conn, query):
     text = plan(db_conn, query, (NIL,))
     assert re.search(r"Index (Only )?Scan using funded_interval_\w+ on funded_interval f", text)
     assert "Index Cond: (id = " in text, text
+
+
+USAGE_INDEXES = """
+SELECT c.relname, (i.indkey::int2[])::int[]
+FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid
+WHERE i.indrelid = 'usage_record'::regclass AND i.indpred IS NULL AND i.indexprs IS NULL
+"""
+
+
+def test_usage_record_keeps_no_index_that_a_wider_one_covers(db_conn):
+    # every usage insert writes every index (#718): an index whose columns lead another
+    # (a B-tree reads either direction) is only a write cost
+    indexes = db_conn.execute(USAGE_INDEXES).fetchall()
+    covered = sorted(
+        name
+        for name, keys in indexes
+        for other, wider in indexes
+        if other != name and len(wider) > len(keys) and wider[: len(keys)] == keys
+    )
+    assert covered == [], covered
+
+
+@pytest.mark.parametrize(
+    ("query", "params"),
+    [
+        # usage.by_network_id and usage.known_network_ids: the ingest replay checks
+        (
+            "SELECT * FROM usage_record WHERE network_record_id = %s"
+            " ORDER BY created_at, id LIMIT 1",
+            ("net-1",),
+        ),
+        (
+            "SELECT DISTINCT network_record_id FROM usage_record WHERE network_record_id = ANY(%s)",
+            (["net-1", "net-2"],),
+        ),
+    ],
+)
+def test_a_network_record_lookup_reads_the_unique_key_on_every_partition(db_conn, query, params):
+    text = plan(db_conn, query, params)
+    scans = [line for line in text.splitlines() if " Scan " in line]
+    assert scans and all("_network_record_id_event_date_key" in line for line in scans), text
+
+
+@pytest.mark.parametrize(
+    ("query", "ordered"),
+    [
+        # usage.used: a line's period totals
+        (
+            "SELECT kind, sum(quantity) FROM usage_record WHERE product_id = %s"
+            " AND event_date >= %s AND event_date < %s GROUP BY 1",
+            False,
+        ),
+        # usage.latest_throttled: the period's latest record, read in index order
+        (
+            "SELECT throttled FROM usage_record WHERE product_id = %s"
+            " AND event_date >= %s AND event_date < %s ORDER BY event_at DESC, id LIMIT 1",
+            True,
+        ),
+    ],
+)
+def test_a_lines_period_usage_reads_a_product_index(db_conn, query, ordered):
+    text = plan(db_conn, query, (NIL, "2026-01-01", "2026-02-01"))
+    scans = [line for line in text.splitlines() if " Scan " in line]
+    assert scans and all("_product_id_" in line for line in scans), text
+    if ordered:
+        assert not sorts(text), text

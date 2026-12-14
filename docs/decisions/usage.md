@@ -239,7 +239,8 @@ Approved by the human on 2026-11-09 for the load-test programme: at 2M records a
   `(id, event_date)`. Reading one record by id probes each partition's key index.
 - **Idempotency:** `UNIQUE (network_record_id, event_date)`. A resend carries the same
   `event_at`, so the same date, and the unique key catches it. `ingest` first looks the id up
-  through the plain index `usage_record_network_record_idx`. A record id that comes back
+  through the unique key's leading column (the plain index on `network_record_id` was
+  dropped as redundant in migration 0114, #718). A record id that comes back
   with another date is a replay: the stored record is answered (TMF635 POST) or skipped
   (the feed), as before. **Accepted race:** two concurrent first inserts of one id with
   different dates can both be stored. `by_network_id` then answers the first stored.
