@@ -144,7 +144,7 @@ Slice 1 of postpaid for the MVNO (epic #182); dunning is #385, the UI #386. Deci
 - **Rendering:** `app/billing/bill_pdf.py` (pure, `reportlab` 5.1.0, BSD; its `pillow` and
   `charset-normalizer` are pinned in `constraints.txt`) with the vendored DejaVu Sans 2.37 regular
   and bold (`app/billing/fonts/`, licence beside them; the release tarball's SHA-256
-  `fa9ca4d1...e17d7`), so any name prints. Layout: issuer (`BSS_BILL_ISSUER_NAME`, default "BSS
+  `fa9ca4d1...e17d7`), so any name prints (reduced since #719: "Smaller bill PDFs" below). Layout: issuer (`BSS_BILL_ISSUER_NAME`, default "BSS
   Mobile"; `BSS_BILL_ISSUER_ADDRESS`, lines separated by `;` or newlines), bill number, bill date,
   billing period (last day printed), payment due date, account name and id, the customer's name
   and billing address (the account's `contact`: the first postal medium of a `billingAddress`
@@ -173,7 +173,7 @@ Slice 1 of postpaid for the MVNO (epic #182); dunning is #385, the UI #386. Deci
   resolve exactly to the constraints, pip check clean.
 - **Cost:** measured 13 ms a bill (a five-charge detailed bill, 1000 renders in the dev
   container, alone; 21 ms of CPU with other stacks busy), about 45 KB a PDF with the subset
-  font. `tests/billing/test_bill_pdf.py::test_rendering_takes_under_50_ms_a_bill` holds the 50 ms target
+  font (12 KB since #719). `tests/billing/test_bill_pdf.py::test_rendering_takes_under_50_ms_a_bill` holds the 50 ms target
   when run alone; under `-n auto` (the hook, `make test`) the same renders took 79 ms on the wall
   clock and 154 ms of CPU, so there it fails only above 1 s a bill (a timing gate would be flaky,
   like the worker heartbeat test). The bill list reads the PDF size in its
@@ -210,3 +210,48 @@ Slice 1 of postpaid for the MVNO (epic #182); dunning is #385, the UI #386. Deci
   two entries (`test_api_document_attributes.py`), the template test knows the bill parameters, the table
   count is 97 (`test_migrations.py`, `test_nonsuperuser_migration.py`), the url gap line is
   removed.
+
+## Smaller bill PDFs (#719, 2026-12-14)
+
+`customer_bill_document.pdf` is kept forever and averaged 44 KB a bill, 84% of it two
+embedded DejaVu subsets. At 100k postpaid accounts (1.2M bills a year) that was about 53 GB a
+year of bytea, all of it in the nightly `pg_dump` ([operations.md](../operations.md) "Backups":
+581 MB in total at 100k, without PDFs). Render time was never the problem.
+
+- **Reduced fonts, vendored.** `app/billing/fonts/DejaVuSans.ttf` and `DejaVuSans-Bold.ttf`
+  are now 76 KB and 74 KB (were 757 KB and 706 KB), made from the DejaVu 2.37 release tarball
+  (SHA-256 `fa9ca4d13871dd122f61258a80d01751d603b4d3ee14095d65453b4e846e17d7`) by
+  `scripts/bill_fonts.py`, run as **`make bill-fonts`** (network; it installs fontTools 4.69.1
+  into a throwaway venv when fontTools is missing, so it is not a project dependency). The same
+  tarball gives the same bytes. fontTools `subset` with:
+  - `unicodes`: Basic Latin, Latin-1, Latin Extended-A and B (Turkish, Romanian), combining
+    diacritics, Greek, Cyrillic and its supplement, general punctuation, currency symbols,
+    U+2116 and U+2122. A name outside these prints as an empty box, as a missing glyph did before.
+  - `--no-hinting` (no `cvt`, `fpgm`, `prep` or glyph instructions), `--desubroutinize` (a no-op
+    for TrueType outlines; kept as the issue decided), no layout features (ReportLab does no
+    shaping), the FontForge `FFTM` table dropped.
+  - Name records 0-6 and 14, Windows English only. The full licence text (record 13) took
+    10 KB in every embedded subset. The copyright (0) and the licence URL (14) stay in each
+    font, and `LICENSE` stays beside the files. The family name contains neither "Bitstream"
+    nor "Vera", as the licence requires of modified fonts.
+  - Rescaled from 2048 to 1000 units per em, the PDF glyph space, after the subset. Smaller
+    coordinate deltas need fewer bytes: the glyph outlines shrink by about 10%, the last step
+    under 12 KB. At bill sizes the rounding is invisible.
+- **Renderer** (`app/billing/bill_pdf.py`): ReportLab still subsets per document, now with
+  `asciiReadable=False`. By default every subset also carried all 95 printable ASCII glyphs, so
+  a bill embedded about twice the glyphs it printed. Text still extracts through each font's
+  ToUnicode map. `rl_config.useA85 = 0` drops the ASCII85 wrapping of the page content (a quarter
+  larger). That setting is process-wide, and this module is the only PDF writer.
+- **Measured** on the five-charge detailed bill of the tests: 44,468 bytes before, 11,934 after
+  (the fonts alone: 31 KB; with `asciiReadable` too: 13 KB). Rendering went from 11.6 to 8.1 ms
+  a bill (500 renders, host CPU). **Storage projection:** about 12 KB x 1.2M bills, so about
+  14 GB a year at 100k postpaid accounts instead of 53 GB, in the database and in every dump.
+- **Existing PDFs** are immutable issued documents (the trigger refuses UPDATE) and are not
+  re-rendered: bills issued before this change keep their 44 KB.
+- **Tests** (`tests/billing/test_bill_pdf.py`): `test_a_typical_detailed_bill_is_under_12_kb`
+  (fixed ids, so the same bytes every run) and
+  `test_turkish_cyrillic_and_greek_names_print_every_glyph` (Turkish, Cyrillic and Greek in the
+  bold title, the customer, the address and a charge; the text reads back unchanged and every
+  character has a glyph in both fonts). Negative proofs, each made once and reverted: the
+  original fonts (the size test failed at 31,352 bytes), a Latin-only subset (the glyph test
+  failed on the Cyrillic name).

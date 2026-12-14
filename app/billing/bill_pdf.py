@@ -5,7 +5,9 @@ Pure: `render(BillPdf)` returns the PDF bytes for data the caller loaded (the re
 customer and billing address, then the charges (the detailed format) or the totals only
 (summary), the taxes per category, what paid the bill so far and what is still due by when.
 Money is printed from Decimal with the account currency, never through float. The font is
-the vendored DejaVu Sans (app/billing/fonts, its licence beside it), so any name prints.
+DejaVu Sans reduced for bills (app/billing/fonts, its licence beside it; `make bill-fonts`
+rebuilds it), so Latin, Turkish, Greek and Cyrillic names print. Each PDF embeds only the
+glyphs it uses, without ASCII85 text encoding: about 12 KB a bill (#719).
 """
 
 import io
@@ -16,6 +18,7 @@ from pathlib import Path
 from typing import Any
 from uuid import UUID
 
+from reportlab import rl_config
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import ParagraphStyle
@@ -24,6 +27,9 @@ from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
+# Binary streams stay binary: ASCII85 makes the page content a quarter larger. Process-wide,
+# and this module is the only one that writes PDFs.
+rl_config.useA85 = 0
 FONTS = Path(__file__).parent / "fonts"
 FONT, BOLD = "DejaVuSans", "DejaVuSans-Bold"
 DETAILED = "JSON detailed"
@@ -91,8 +97,12 @@ _registered = False
 def _fonts() -> None:
     global _registered
     if not _registered:
-        pdfmetrics.registerFont(TTFont(FONT, str(FONTS / "DejaVuSans.ttf")))
-        pdfmetrics.registerFont(TTFont(BOLD, str(FONTS / "DejaVuSans-Bold.ttf")))
+        # asciiReadable=False: a subset holds the glyphs the bill prints, not every ASCII one
+        # too (the text still extracts through each font's ToUnicode map).
+        pdfmetrics.registerFont(TTFont(FONT, str(FONTS / "DejaVuSans.ttf"), asciiReadable=False))
+        pdfmetrics.registerFont(
+            TTFont(BOLD, str(FONTS / "DejaVuSans-Bold.ttf"), asciiReadable=False)
+        )
         pdfmetrics.registerFontFamily(FONT, normal=FONT, bold=BOLD)
         _registered = True
 

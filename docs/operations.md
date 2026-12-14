@@ -29,6 +29,7 @@ targets; do not invent commands** (`make help`).
 | `make web-dev` / `web-build` / `web-lint` / `web-test` / `web-types` / `web-fmt` / `web-e2e` | the UI, always in the `web` / `web-offline` containers; offline targets fail with "run make web-install" if node_modules does not match the lockfile |
 | `make hooks` | install the shared pre-commit and pre-push hook dispatchers |
 | `make spec-verify-upstream` | re-fetch the spec blob SHAs from GitHub and compare with `spec/README.md` (network) |
+| `make bill-fonts` | rebuild the reduced bill fonts in `app/billing/fonts` from the DejaVu 2.37 release (network; fontTools in a throwaway venv; [bills.md](decisions/bills.md#smaller-bill-pdfs-719-2026-12-14)) |
 
 The local PostgreSQL runs with `fsync`, `full_page_writes` and `synchronous_commit` off
 for test speed - not crash-safe; recover with `make clean && make up` ([decisions/infra.md](decisions/infra.md#conventions),
