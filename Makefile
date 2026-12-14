@@ -21,7 +21,7 @@ TAG ?= $(shell git rev-parse --short HEAD 2>/dev/null || date +%Y%m%d%H%M%S)
 # Hypothesis examples per property test (tests/conftest.py): dev = 50, ci = 200 (verify).
 HYPOTHESIS_PROFILE ?= dev
 
-.PHONY: help help-ops up down logs ps psql deployed progress wait-local test test-smoke test-changed lint fmt smoke deploy rollback check verify tunnel ssh clean migrate worker-once remote hooks spec-verify-upstream seed web-install deploy-web-install web-dev web-build web-lint web-test web-types web-fmt web-e2e web-shots docs docs-check mcp-smoke mcp-token-create mcp-tokens mcp-token-revoke
+.PHONY: help help-ops up down logs ps psql deployed progress wait-local test test-smoke test-changed lint fmt smoke deploy rollback check verify tunnel ssh clean migrate worker-once remote hooks spec-verify-upstream bill-fonts seed web-install deploy-web-install web-dev web-build web-lint web-test web-types web-fmt web-e2e web-shots docs docs-check mcp-smoke mcp-token-create mcp-tokens mcp-token-revoke
 
 help: ## [task] Show the common targets (GROUP=<name> for one group, GROUP=all for every group)
 	@python3 -B scripts/make_help.py "$(firstword $(MAKEFILE_LIST))" "$(GROUP)"
@@ -446,6 +446,9 @@ web-shots: ## [ui] Capture Tidewell UI reference PNGs at 1280 and 1600 px
 
 spec-verify-upstream: ## [docs] Re-fetch the spec blob SHAs from GitHub and compare with spec/README.md (network; not in make test)
 	python3 scripts/spec-verify-upstream.py
+
+bill-fonts: ## [docs] Rebuild the reduced bill fonts in app/billing/fonts from the DejaVu 2.37 release (network; fontTools 4.69.1 in a throwaway venv)
+	python3 scripts/bill_fonts.py
 
 smoke: ## [stack] Smoke-test the local instance
 	./scripts/smoke.sh http://$$(./scripts/task-compose port app 8080)

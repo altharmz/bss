@@ -8,6 +8,7 @@ import io
 import json
 import os
 import time
+from dataclasses import replace
 from datetime import date, timedelta
 from decimal import Decimal
 from uuid import UUID, uuid4
@@ -15,6 +16,7 @@ from uuid import UUID, uuid4
 import pytest
 from fastapi.testclient import TestClient
 from pypdf import PdfReader
+from reportlab.pdfbase import pdfmetrics
 
 from app.billing import bill_pdf
 from app.config import settings
@@ -515,17 +517,14 @@ def test_the_emails_of_one_bill_are_listed_by_its_attachment(api, worker, db_con
         assert api.get(f"{url}?attachment.id={bad}").status_code == 400
 
 
-# --- rendering cost ---
+# --- rendering cost and size ---
 
 
-def test_rendering_takes_under_50_ms_a_bill():
-    """The issue's target, measured on 1000 renders of a detailed bill (#202): 13 ms a bill
-    alone. Under the parallel suite (`-n auto`, the hook) the cores are shared and the same
-    renders took 79 ms on the wall clock and 154 ms of CPU, so there only a regression by an
-    order of magnitude fails; run it alone for the 50 ms target:
-    `pytest tests/billing/test_bill_pdf.py::test_rendering_takes_under_50_ms_a_bill`."""
+def detailed_bill(**changes) -> bill_pdf.BillPdf:
+    """A typical detailed bill: five charges, one tax, one payment applied (fixed ids, so the
+    same bytes every run)."""
     bill = bill_pdf.BillPdf(
-        bill_id=uuid4(),
+        bill_id=UUID("3f2a9c1e-0b7d-4e5a-9c61-2d8f4b7a1e90"),
         issuer_name="BSS Mobile",
         issuer_address=["1 Main St", "Austin, TX 78701"],
         bill_date=DEC1,
@@ -534,7 +533,7 @@ def test_rendering_takes_under_50_ms_a_bill():
         payment_due_date=date(2026, 12, 31),
         currency="USD",
         account_name="Main account",
-        account_id=uuid4(),
+        account_id=UUID("8c4e1f7a-5d2b-4a90-b3e6-7f1c9d0a2b54"),
         customer_name="Olga Petrova",
         billing_address=["5 Elm St", "Austin, TX 78702", "US"],
         format_name=bill_pdf.DETAILED,
@@ -548,6 +547,53 @@ def test_rendering_takes_under_50_ms_a_bill():
         ],
         applied=[bill_pdf.Applied("Payment received Nov 25, 2026", Decimal("100.00"))],
     )
+    return replace(bill, **changes)
+
+
+def test_a_typical_detailed_bill_is_under_12_kb():
+    """#719: 44 KB a bill before (two DejaVu subsets with hinting, the licence text and every
+    ASCII glyph), 11.9 KB with the reduced fonts, only the glyphs printed and no ASCII85."""
+    size = len(bill_pdf.render(detailed_bill()))
+    print(f"typical detailed bill PDF: {size} bytes")
+    assert size < 12 * 1024
+
+
+def test_turkish_cyrillic_and_greek_names_print_every_glyph():
+    """The reduced fonts keep Latin Extended, Greek and Cyrillic (#719): each character has a
+    glyph of its own in both fonts (not .notdef), and the text reads back unchanged."""
+    issuer = "Kuzey İletişim A.Ş."  # the bold title
+    names = [
+        "Şükrü Çağlar Işıkoğlu",
+        "İstiklal Cad. 12, Beyoğlu, İstanbul",
+        "Ольга Ёлкина-Щукина",
+        "ул. Тверская, д. 7, Москва",
+        "Αλέξανδρος Παπαδόπουλος",
+        "Οδός Ερμού 15, Αθήνα",
+    ]
+    bill = detailed_bill(
+        issuer_name=issuer,
+        customer_name=names[0],
+        billing_address=names[1:],
+        charges=[
+            bill_pdf.Charge("Ψηφιακή γραμμή Ünlü Связь", DEC1, JAN1, Decimal("1"), Decimal("1"))
+        ],
+    )
+    printed = text(bill_pdf.render(bill))
+    for line in [issuer, *names, "Ψηφιακή γραμμή Ünlü Связь"]:
+        assert line in printed
+    used = set("".join([issuer, *names, "Ψηφιακή γραμμή Ünlü Связь"]))
+    for font in (bill_pdf.FONT, bill_pdf.BOLD):
+        cmap = pdfmetrics.getFont(font).face.charToGlyph
+        assert sorted(c for c in used if not cmap.get(ord(c))) == [], font
+
+
+def test_rendering_takes_under_50_ms_a_bill():
+    """The issue's target, measured on 1000 renders of a detailed bill (#202): 13 ms a bill
+    alone. Under the parallel suite (`-n auto`, the hook) the cores are shared and the same
+    renders took 79 ms on the wall clock and 154 ms of CPU, so there only a regression by an
+    order of magnitude fails; run it alone for the 50 ms target:
+    `pytest tests/billing/test_bill_pdf.py::test_rendering_takes_under_50_ms_a_bill`."""
+    bill = detailed_bill()
     bill_pdf.render(bill)  # fonts load once
     start = time.process_time()
     for _ in range(1000):
