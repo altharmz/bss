@@ -75,8 +75,11 @@ set-priority: ## [task] Change an issue's Priority board field with human approv
 reorder-task: ## [task] Move an issue first on the board, or after AFTER=<issue>, with human approval (ISSUE= HUMAN_APPROVAL=<same issue>)
 	@python3 -B scripts/task.py $@
 
-up: ## [stack] Start the local stack (app + postgres, hot reload)
-	./scripts/task-compose up -d --build
+up: ## [stack] Start the local stack (app + postgres, hot reload), migrated: on an older schema the app answers 503 (#722)
+	./scripts/task-compose build
+	./scripts/task-compose up -d --wait db
+	@$(MAKE) --no-print-directory migrate
+	./scripts/task-compose up -d
 	@$(MAKE) --no-print-directory wait-local
 
 down: ## [stack] Stop the local stack (volumes are kept)

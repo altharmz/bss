@@ -21,6 +21,9 @@ class Settings(BaseSettings):
     # 503, so the release scripts/deploy.sh starts under BSS_DEPLOY_DRILL=unhealthy really
     # fails the health gate. Empty everywhere else.
     bss_health_drill: Literal["", "unhealthy"] = ""
+    # The schema version check (app/schema_version.py, #722): "off" only for tests that run
+    # the app or the worker against a schema they built themselves.
+    bss_schema_check: Literal["on", "off"] = "on"
     # GET /metrics (app/metrics.py): empty = off (404), else the bearer token the scraper sends.
     # The same value for the app and mcp. BSS_BUILD is the image tag, shown as bss_build_info.
     bss_metrics_token: str = ""

@@ -875,6 +875,37 @@ queue.
 - **Proof:** `make loadtest SCENARIO=prod-shaped` before and after, in
   [loadtest-results.md](../loadtest-results.md#prod-shaped).
 
+## Schema version check (2026-12-15, #722)
+
+Nothing read `alembic_version` at runtime: a container started against an older schema
+(a manual `up` after a failed or timed-out migration, a restored dump started before the
+upgrade) answered 500s on missing columns and stayed healthy, and the worker could write
+rows its code expects other constraints for.
+
+- **The code's head** comes from the `alembic/` the image already carries
+  (`ScriptDirectory`, read once per process). Migrations are linear: a database revision
+  the scripts know but which is not the head is **behind**, one they do not know is
+  **ahead**, no `alembic_version` row is behind (`app/schema_version.py`).
+- **Behind**: the worker exits 2 (`schema <db> is behind the code's <head>: run the
+  migration`), read on every new connection, so a restore under a running worker stops it
+  at its next reconnect. The app keeps running but answers `/healthz` 503 `{"db": "up",
+  "schema": "behind"}` and every other route 503 `schemaBehind` (TMF error body), so the
+  deploy's health gate and the external monitor see it.
+- **Ahead**: a WARNING only. It is the deploy window (the migration runs before `up`, the
+  old release still serves) and a downgrade that timed out (#260); refusing there would
+  turn every deploy into downtime.
+- **The app recovers without a restart.** Read in the lifespan, then again at most every
+  10 s while behind or unreadable (`/healthz` and the middleware, off the event loop), so
+  `alembic upgrade head` is enough. Current and ahead are final for the process: a schema
+  does not move backwards under a running release except by a rollback, which restarts it.
+- **Order:** `SchemaGateMiddleware` sits inside the request log and the metrics, like the
+  request bound, so a refusal is logged and counted. `/healthz` is exempt (it answers the
+  reason itself); `/metrics` is not: a failing scrape fires `BssAppDown`.
+- **`BSS_SCHEMA_CHECK=off`** turns it off. `tests/conftest.py` sets it: many tests run the
+  app or the worker on fakes or the admin database; `tests/ops/test_schema_version.py`
+  turns it on against a clone whose `alembic_version` it moves. The MCP has no database
+  of its own and needs no check: its tool calls reach the app.
+
 ## Request body limits (2026-12-13, #715)
 
 A single 150 MB request pushed one process to 807 MB RSS, beyond the container's

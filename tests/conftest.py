@@ -48,6 +48,9 @@ ADMIN_URL = settings.database_url
 # no log-level poller thread in the lifespan of every TestClient (tests/ops/test_log_level.py
 # drives LevelPoller itself)
 settings.log_poll_seconds = 0
+# no schema version check (#722): many tests run the app or the worker on fakes or on the
+# admin database; tests/ops/test_schema_version.py turns it on against a real clone
+settings.bss_schema_check = "off"
 
 # --- "tested" for the progress tracker (make progress; tests/progress_collect.py) ---
 # Set by the collector only, so make test is unchanged. Per test, it records the requests

@@ -13,7 +13,7 @@ targets; do not invent commands** (`make help`).
 
 | Target | What |
 |---|---|
-| `make up` / `make down` / `make logs` / `make ps` | start (and wait for healthy), stop, last 5 min of app logs, status |
+| `make up` / `make down` / `make logs` / `make ps` | start, migrate (an app on an older schema answers 503) and wait for healthy, stop, last 5 min of app logs, status |
 | `make migrate` | `alembic upgrade head` against the local stack |
 | `make seed` | demo data (US names, USD amounts, numbered mobile, categories and catalogs) **through the public TMF API** with a FixedClock that walks 120 days forward, billing each day; refuses `APP_ENV=prod` and any database but the local one; a second run is a no-op (`tests/seed.py`, `tests/ops/test_seed.py`) |
 | `make worker-once` | one wake-up of the billing worker, then exit (there is no long-running local worker) |
@@ -207,6 +207,26 @@ needs a vps-infra dump". What the human does then: fix forward (a new commit, `m
 deploy`), or - only if the data written since the deploy may be lost - restore the
 pre-deploy vps-infra dump (vps-infra's tooling, not this repo) and roll back by hand.
 
+### Schema version check
+
+The app and the worker compare the database's `alembic_version` with the newest migration
+in their image (#722, [decisions/infra.md](decisions/infra.md#schema-version-check-2026-12-15-722)):
+
+- **Behind** (an older revision, or no `alembic_version`): the worker exits 2 with
+  `worker: schema <db> is behind the code's <head>: run the migration` (compose restarts
+  it, and it stays down until the schema is migrated); the app logs the same at ERROR,
+  answers `/healthz` 503 `{"status": "degraded", "db": "up", "schema": "behind"}` and every
+  other route 503 `schemaBehind`. Run `alembic upgrade head` in the release's image; the app
+  reads the version again every 10 s while behind and serves without a restart.
+- **Ahead** (a revision the image has no script for): a WARNING only. That is the deploy
+  window (the new release's migration ran, the old containers still serve) and a downgrade
+  that did not finish; the release serves.
+
+A deploy and a rollback never meet "behind": the migration runs before `up`, and a rollback
+downgrades before starting the previous release (a refused downgrade leaves the release being
+left running, at its own revision). A start after a failed or timed-out migration, or after
+restoring an older dump without the upgrade, does.
+
 **Plan first:** `make rollback DRY_RUN=1` prints the current and previous tag, commit and
 `alembic_rev`, "schema downgrade: yes|no", the compose files and the UI files that would
 change, and changes nothing.
@@ -268,7 +288,8 @@ removes data. Restore drill passed on 2026-11-08 (issue #9) with the cron dump
 database in 5.1 s; `alembic upgrade head` brought it to `0063` with the same tables and enums
 as production, and a fresh pre-drill dump put today's data back (about 12 min downtime). To
 repeat it: stop app, worker and mcp, take a fresh dump, drop and recreate `bss`, restore,
-upgrade, restore the fresh dump, start. There is **no `/backup-status` endpoint** in bss; backup
+upgrade, restore the fresh dump, start (the upgrade before the start: on an older schema the
+app answers 503 and the worker exits 2, [Schema version check](#schema-version-check)). There is **no `/backup-status` endpoint** in bss; backup
 monitoring, if any, belongs to vps-infra.
 
 **Dump size and time at 100k subscribers** (#282, 2026-11-11), measured in the local
@@ -299,7 +320,7 @@ request log and `bss_http_requests_total` by method, route and status.
 
 | Signal | Where | Meaning |
 |---|---|---|
-| `GET /healthz` | app, unauthenticated | 200 when the app can reach the database, else 503 |
+| `GET /healthz` | app, unauthenticated | 200 when the app can reach the database and its schema is not older than the code, else 503 (`{"db": "down"}`, or `{"db": "up", "schema": "behind"}`: see [Schema version check](#schema-version-check)) |
 | `GET /billing-status` | app, unauthenticated | billing freshness: 200 `ok`/`running`, 503 `stale`/`failed`/`running`(overdue)/`none` ([billing-worker.md](billing-worker.md#billing-status)) |
 | `GET /metrics` | app and mcp, bearer token ([ops/monitoring/](../ops/monitoring/README.md)) | Prometheus text format; 404 until `BSS_METRICS_TOKEN` is set. HTTP rate/latency by route template, requests in flight and those refused at the per-process bound (`bss_http_in_flight`, `bss_http_rejected_overload_total`, alert `BssOverloadRejections`; 503 `overloaded` beyond `BSS_MAX_IN_FLIGHT`, [infra.md](decisions/infra.md#request-bound-2026-11-19-341)), requests whose database statement ran past `DB_STATEMENT_TIMEOUT_MS` (default 15000 ms, `0` = no bound; 503 `statementTimeout`, logged as `statement timeout on ...` with the route, `bss_http_statement_timeout_total{route}`, alert `BssStatementTimeouts` per route, [infra.md](decisions/infra.md#statement-timeout-2026-12-11-679)), queue depth and age (prepaid commands waiting for a top-up are counted apart in `bss_prepaid_commands_awaiting_funds`, #445; `usage_bar` and port-in `port_request` too, #721), the network usage feed's last arrival (`bss_usage_last_record_age_seconds`; alert `BssUsageFeedStalled` above 3 h while products are active, #721), billing freshness, product counts, `bss_usage_record_default_rows` (usage records of a month without its partition; alert `BssUsageDefaultPartition` when > 0) (database series cached 30 s, `bss_db_up 0` when the read fails). The billing worker has no endpoint; the app's scrape sees its database session: `bss_worker_connected` (1 while a session holds the ownership lock; alert `BssWorkerDown` after 10 min at 0) and `bss_worker_active_statement_seconds` (age of the oldest statement running on a `bss-worker` connection, 0 when idle; alert `BssWorkerStalled` above 30 min for 5 min) ([worker.md](decisions/worker.md#worker-liveness-in-metrics-2026-12-13-692)). The app counts in Prometheus multiprocess mode (`PROMETHEUS_MULTIPROC_DIR`, default `/tmp/prometheus` on the tmpfs). A scrape sums all `WEB_CONCURRENCY` processes, and gauges are `livesum`, so `bss_build_info` equals the number of processes. There are no `process_*` / `python_*` series: container CPU and memory come from `docker stats`. mcp runs one process and is unchanged |
 | app healthcheck | `Dockerfile` | bash `/dev/tcp` probe of `/healthz` every 60 s |
