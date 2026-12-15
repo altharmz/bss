@@ -12,11 +12,13 @@ from fastapi.testclient import TestClient
 from app import metrics
 from app.config import settings
 from app.main import app
-from app.repository import network_commands
+from app.repository import network_commands, ports, usage_bars
 from app.repository import prepaid_commands as commands
 from app.worker import db as worker_db
 from tests import factories
 from tests.builders.prepaid.prepaid_commands import enqueue
+from tests.builders.resources.number_persistence import number
+from tests.builders.worker import usage_feed
 
 TOKEN = "scrape-token-for-tests"
 AUTH = {"Authorization": f"Bearer {TOKEN}"}
@@ -35,6 +37,7 @@ FAMILIES = (
     "bss_queue_failed",
     "bss_products",
     "bss_usage_record_default_rows",
+    "bss_usage_last_record_age_seconds",
     "bss_prepaid_commands_awaiting_funds",
     "bss_worker_connected",
     "bss_worker_active_statement_seconds",
@@ -72,6 +75,7 @@ def test_wrong_or_missing_bearer_is_401(client):
 
 def test_right_bearer_exposes_every_family(client, db_conn):
     factories.run(db_conn)
+    usage_feed.arrived(db_conn, client.clock.now())
     db_conn.commit()
     response = client.get("/metrics", headers=AUTH)
     assert response.status_code == 200
@@ -170,6 +174,95 @@ def test_a_usage_record_without_its_months_partition_shows_in_the_default_gauge(
     db_conn.commit()
     client.clock.set(client.clock.now() + timedelta(seconds=metrics.CACHE_SECONDS + 1))
     assert sample(client.get("/metrics", headers=AUTH).text, "bss_usage_record_default_rows") == 1
+
+
+def test_a_pending_bar_and_a_refusal_in_force_show_in_the_usage_bar_queue(client, db_conn):
+    """#721: a bar that never lands lets a line at zero balance keep using the network; a
+    refusal needs an operator only while it is still the line's state on a live line."""
+    now = client.clock.now()
+    hour = timedelta(hours=1)
+    world = factories.world(db_conn)
+
+    def line():
+        return factories.product(
+            db_conn, world.account["id"], world.offering["id"], date(2026, 1, 1)
+        )["id"]
+
+    def refused(product, at):
+        bar = usage_bars.create(db_conn, product, "suspend", at)
+        usage_bars.refuse(db_conn, bar["id"], code="denied", reason="no")
+
+    usage_bars.create(db_conn, world.product["id"], "suspend", now - 2 * hour)  # stuck
+    refused(line(), now - 5 * hour)  # in force: needs an operator
+    superseded = line()
+    refused(superseded, now - 6 * hour)
+    usage_bars.create(db_conn, superseded, "restore", now - hour)  # replaces the refusal
+    ended = line()
+    refused(ended, now - 7 * hour)
+    db_conn.execute("UPDATE product SET status = 'terminated' WHERE id = %s", (ended,))
+    db_conn.commit()
+    text = client.get("/metrics", headers=AUTH).text
+    assert sample(text, "bss_queue_pending", queue="usage_bar") == 2
+    assert sample(text, "bss_queue_oldest_pending_age_seconds", queue="usage_bar") == 2 * 3600
+    assert sample(text, "bss_queue_failed", queue="usage_bar") == 1
+
+
+def test_open_port_ins_show_in_the_port_request_queue(client, db_conn):
+    """#721: a stuck port-in leaves a customer without their number; a rejection is the
+    carrier's answer, and a port-out is decided as it is recorded."""
+    now = client.clock.now()
+    minute = timedelta(minutes=1)
+
+    def port_in(value, at):
+        return ports.insert_in(
+            db_conn,
+            value=value,
+            number_id=number(db_conn, value),
+            carrier_account_number="A1",
+            billing_zip="10001",
+            first_name="Ann",
+            last_name="Lee",
+            transfer_pin="1234",
+            now=at,
+        )["id"]
+
+    port_in("12025550101", now - 90 * minute)  # submitted: to send
+    with_carrier = port_in("12025550102", now - 30 * minute)
+    db_conn.execute("UPDATE port_request SET state = 'pending' WHERE id = %s", (with_carrier,))
+    rejected = port_in("12025550103", now - 300 * minute)
+    db_conn.execute(
+        "UPDATE port_request SET state = 'rejected', rejection_code = 'pinInvalid' WHERE id = %s",
+        (rejected,),
+    )
+    ports.insert_out(
+        db_conn,
+        reference="out-1",
+        value="12025550104",
+        number_id=None,
+        product_id=None,
+        account_id=None,
+        now=now - 600 * minute,
+    )
+    db_conn.commit()
+    text = client.get("/metrics", headers=AUTH).text
+    assert sample(text, "bss_queue_pending", queue="port_request") == 2
+    assert sample(text, "bss_queue_oldest_pending_age_seconds", queue="port_request") == 90 * 60
+    assert sample(text, "bss_queue_failed", queue="port_request") is None
+
+
+def test_the_feed_age_counts_from_the_latest_usage_record(client, db_conn):
+    """#721: an unreachable network feed is only logged; the age shows usage stopped."""
+    assert (
+        sample(client.get("/metrics", headers=AUTH).text, "bss_usage_last_record_age_seconds")
+        is None
+    )
+    now = client.clock.now()
+    usage_feed.arrived(db_conn, now - timedelta(hours=5), "feed-1")
+    usage_feed.arrived(db_conn, now - timedelta(hours=4), "feed-2")
+    db_conn.commit()
+    client.clock.set(now + timedelta(seconds=metrics.CACHE_SECONDS + 1))
+    text = client.get("/metrics", headers=AUTH).text
+    assert sample(text, "bss_usage_last_record_age_seconds") == 4 * 3600 + metrics.CACHE_SECONDS + 1
 
 
 def fresh(client) -> str:

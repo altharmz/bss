@@ -10,6 +10,7 @@ import yaml
 from app import metrics as app_metrics
 from bss_mcp import metrics as mcp_metrics
 from tests import factories
+from tests.builders.worker import usage_feed
 
 KIT = Path(__file__).resolve().parents[2] / "ops" / "monitoring"
 # what the exposition adds to a family's name
@@ -18,9 +19,9 @@ SUFFIXES = ("_total", "_bucket", "_count", "_sum", "_created")
 
 def exported() -> set[str]:
     """Every family the two registries produce, collected live (the database series need a
-    database with a billing run, or the age series is omitted). The app's own families are
-    taken from APP_METRICS too: a labelled counter such as bss_http_statement_timeout has no
-    family until its first increment."""
+    database with a billing run and a usage record, or the age series are omitted). The
+    app's own families are taken from APP_METRICS too: a labelled counter such as
+    bss_http_statement_timeout has no family until its first increment."""
     names = set(app_metrics.APP_METRICS)
     names.update(name + suffix for name in app_metrics.APP_METRICS for suffix in SUFFIXES)
     for registry in (app_metrics.REGISTRY, mcp_metrics.REGISTRY):
@@ -43,6 +44,7 @@ def test_the_files_parse():
 
 def test_alerts_and_dashboard_use_only_exported_series(api, db_conn):
     factories.run(db_conn)
+    usage_feed.arrived(db_conn, factories.NOW)  # the feed age needs a record
     db_conn.commit()
     app_metrics.DB_COLLECTOR._at = None
     unknown = set()
@@ -123,3 +125,23 @@ def test_overload_rejections_and_statement_timeouts_alert_in_both_files():
         "warning",
     )
     assert "{{ $labels.route }}" in rule["summary"]
+
+
+def test_a_stalled_usage_feed_alerts_in_both_files_while_products_are_active():
+    """Issue #721: the worker only logs an unreachable feed, so usage stops being rated
+    silently; with no active product no usage is expected."""
+    prometheus = {
+        r["alert"]: r
+        for r in yaml.safe_load((KIT / "alerts.yml").read_text())["groups"][0]["rules"]
+    }
+    stalled = prometheus["BssUsageFeedStalled"]
+    assert " ".join(stalled["expr"].split()) == (
+        'bss_usage_last_record_age_seconds > 10800 and on() sum(bss_products{status="active"}) > 0'
+    )
+    assert (stalled["for"], stalled["labels"]["severity"]) == ("5m", "warning")
+    rule = {r["title"]: r for r in grafana_rules()}["BssUsageFeedStalled"]
+    assert " ".join(rule["expr"].split()) == (
+        "bss_usage_last_record_age_seconds * on() group_left()"
+        ' (sum(bss_products{status="active"}) > bool 0)'
+    )
+    assert (rule["threshold"], rule["for"], rule["severity"]) == ({"gt": 10800}, "5m", "warning")

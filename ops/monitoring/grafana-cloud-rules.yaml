@@ -103,6 +103,20 @@ rules:
     severity: warning
     summary: Usage records reached the DEFAULT partition; a monthly usage_record partition is missing.
 
+  # new on the stack (#721): usage stops being rated silently when the feed is unreachable.
+  # Only while some product is active: with none, no usage is expected (the product
+  # series carries a status label, so the factor is summed to a bare 0 or 1)
+  - uid: bss-usage-feed-stalled
+    title: BssUsageFeedStalled
+    expr: |
+      bss_usage_last_record_age_seconds
+        * on() group_left() (sum(bss_products{status="active"}) > bool 0)
+    threshold: {gt: 10800}  # 3 hours
+    for: 5m
+    no_data: KeepLast
+    severity: warning
+    summary: No usage record has arrived from the network feed for 3 hours while lines are active.
+
   # new on the stack (#692): the worker has no endpoint, the app's scrape sees its session
   - uid: bss-worker-down
     title: BssWorkerDown

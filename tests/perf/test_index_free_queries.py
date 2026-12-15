@@ -89,6 +89,13 @@ def test_a_metrics_queue_count_reads_its_partial_indexes(db_conn, queue):
     assert "Seq Scan" not in text, text
 
 
+def test_the_usage_feed_age_reads_each_partitions_created_index(db_conn):
+    """#721: a scan of a month of usage would run past the scrape's 2 s timeout."""
+    text = plan(db_conn, metrics.LAST_USAGE, off=NO_SEQSCAN)
+    assert "Seq Scan" not in text, text
+    assert "created_at_idx" in text, text
+
+
 def test_a_uuid_filter_keeps_its_type_and_an_unknown_label_matches_nothing(db_conn):
     conds, params = _sql.conditions(db_conn, "balance_action", {"billing_account_id": NIL})
     assert [c.as_string(db_conn) for c in conds] == ['"billing_account_id" = %s']

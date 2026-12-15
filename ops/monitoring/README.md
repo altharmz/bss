@@ -56,6 +56,14 @@ after 10 minutes at 0), and `bss_worker_active_statement_seconds` is the age of 
 statement running on a `bss-worker` connection, 0 when idle (`BssWorkerStalled` above 30
 minutes for 5 minutes). Both are cached 30 s with the other database series.
 
+The queue series also cover `usage_bar` (barring at zero balance and its lifting: pending,
+and refused bars that are still the line's state on a line that has not ended) and
+`port_request` (port-ins submitted or with the carrier), so `BssQueueStuck` and
+`BssQueueFailed` see them. `bss_usage_last_record_age_seconds` is the time since the latest
+usage record arrived from the network feed (no series before the first record);
+`BssUsageFeedStalled` fires above 3 hours for 5 minutes while some product is active, since
+the worker only logs an unreachable feed and prepaid usage then stops being rated (#721).
+
 Two 503s are counted apart and alert on their own, since a steady trickle stays under
 `BssHigh5xxRate`'s 5%: `BssOverloadRejections` (any `bss_http_rejected_overload_total`
 increase over 10 minutes, for 10 minutes: requests refused at `BSS_MAX_IN_FLIGHT`) and
