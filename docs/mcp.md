@@ -125,7 +125,8 @@ separates user and password), so **an operator with `:` always comes from MCP**
 operations. The tool's name is the operationId, which is the handler's function name
 (`create_payment`, `list_bills`, `catch_up`, ...). GET tools are annotated `readOnlyHint`
 and are the only tools a read-scope token sees; the others are `destructiveHint` and need
-the write scope. The client's `tools/list` is the authoritative list. If your client lists
+the write scope. Paging, `fields`, `filters` and the merge-patch rule are explained once,
+in the server's instructions, not on each tool. The client's `tools/list` is the authoritative list. If your client lists
 fewer tools, search by API family; the families are the APIs in
 [docs/api/README.md](api/README.md).
 
@@ -137,18 +138,23 @@ registry (`bss_mcp/operations.py`) that adds what the OpenAPI document does not 
   filters that list accepts, read from the handler itself at startup), TMF get-one
   `fields`, the internal lists `offset`/`limit`, `first_charge` its
   `productOffering.id` and `startDate`, `run_accounts` its `status`; for a write `body`,
-  whose schema is the request model the handler parses, `$ref`s inlined. Arguments are
-  checked against the schema before the app is called; anything extra is refused.
+  whose schema is the request model the handler parses, compact: a sub-model used once is
+  inlined, one used more often (`Money`, a reference type) or containing itself is in the
+  tool's `$defs` and referenced by `$ref`; optional attributes are `type: [X, "null"]`;
+  descriptions only on the body and its attributes, one sentence each. Arguments are
+  checked against the schema before the app is called; an extra argument or body
+  attribute is refused there, an extra attribute deeper in the body by the app (422).
   The registry also describes attributes consumed before model parsing:
   `patch_order.body.state: "acknowledged"` submits a draft. List filters can carry
   formats: `list_bill_cycles.filters.billingDate` is a date-time with offset for local
   midnight of the billing day in `BILLING_TZ`, such as `2026-10-12T21:00:00Z`.
-- **Descriptions**: the summary, the API (TMF number and name, or the internal API), a
-  one-line note condensed from the API notes (`docs/api/`), the handler's docstring if
-  it has one, then the list filters, "JSON merge patch" for PATCH, "Changes data (write
-  scope)" for writes, and the decimal-string rule where a body carries amounts.
-  Passthrough documents name their vendored FVO schema, array/object shape and required
-  keys without inlining the full polymorphic schema. TMF622 `externalId` keeps its
+- **Descriptions**: the API (TMF number and name, or the internal API), a one-line note
+  condensed from the API notes (`docs/api/`), the handler's docstring if it has one, then
+  "Paged." and the list filters, "JSON merge patch." for PATCH, the optional
+  `idempotency_key` and `account_pin`, and the decimal-string rule where a body carries
+  amounts. Passthrough documents name their vendored FVO schema, array/object shape and
+  required keys (`TMF666 spec: array of Contact_FVO; required: @type, contactType`)
+  without inlining the full polymorphic schema. TMF622 `externalId` keeps its
   existing lenient model.
 
 **Drift check** (`tests/mcp/test_mcp_tools.py`, in `make test` and so in `make check`): the

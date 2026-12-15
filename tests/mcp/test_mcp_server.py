@@ -158,7 +158,8 @@ def test_a_decimal_string_reaches_the_app_as_an_exact_amount(api, mcp):
 def test_amounts_in_the_schema_are_decimal_strings(mcp):
     tool = mcp.tools(mcp.token("writer", "write"))["create_payment"]
     money = tool["inputSchema"]["properties"]["body"]["properties"]["totalAmount"]
-    assert money["properties"]["value"]["type"] == "string"
+    assert money == {"$ref": "#/$defs/Money"}  # shared with amount: in $defs once
+    assert tool["inputSchema"]["$defs"]["Money"]["properties"]["value"]["type"] == "string"
     assert '"number"' not in json.dumps(tool["inputSchema"])
 
 

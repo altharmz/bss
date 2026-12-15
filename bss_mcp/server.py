@@ -72,6 +72,11 @@ INSTRUCTIONS = (
     " TMF683 interaction notes, TMF621 cases, TMF679 eligibility checks,"
     " TMF678 bills, TMF622 orders, internal operations and service health."
     " If your client lists fewer, search by family."
+    " A list tool is paged: offset, limit (default 20, at most 100); the answer's resultCount"
+    " and hasMore say whether to ask again with offset + limit. Its filters object holds"
+    " equality filters, attribute -> value. fields: comma-separated top-level attributes to"
+    " return (id, href and @type always are). A patch tool takes a JSON merge patch: send"
+    " only what changes; null removes an optional attribute."
 )
 
 
@@ -249,7 +254,8 @@ def _tool_listing(tool: Tool) -> types.Tool:
         input_schema=tool.input_schema,
         annotations=types.ToolAnnotations(
             read_only_hint=tool.read_only,
-            destructive_hint=not tool.read_only,
+            # meaningful only for a tool that changes data (MCP spec): not sent on a read
+            destructive_hint=None if tool.read_only else True,
             open_world_hint=False,
         ),
     )

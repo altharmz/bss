@@ -603,7 +603,7 @@ def test_a_schema_nesting_deeper_than_32_levels_is_refused():
     defs = {f"d{i}": {"$ref": f"#/$defs/d{i + 1}"} for i in range(40)}
     defs["d40"] = {"type": "string"}
     with pytest.raises(ValueError, match="nests too deep"):
-        schema._inline({"$ref": "#/$defs/d0"}, defs, 0, ())
+        schema._Compact(defs, set()).node({"$ref": "#/$defs/d0"}, level=0, depth=0)
 
 
 def test_an_unmapped_oauth_outcome_is_counted_as_other():

@@ -2,6 +2,45 @@
 
 User-facing description: [docs/mcp.md](../mcp.md).
 
+## Compact tool schemas (issue #720, 2026-12-15)
+
+`tools/list` with every tool was 480,499 bytes on the wire (about 120k tokens; the issue
+measured 488,065 with spaced separators); it is now 290,880, and the largest tool,
+`create_order`, 5,994 (was 11,470). `tests/mcp/test_mcp_schema_size.py` locks the whole
+answer at 300 KiB and a tool at 6 KiB; raising either needs a reason there.
+
+- **`$defs` for what repeats**: a sub-model used more than once in a tool, or containing
+  itself (TMF622's nested items), is in the tool schema's root `$defs` and referenced by
+  `#/$defs/<name>`; one used once stays inlined (a `$ref` costs more than it saves and
+  hides the shape). This replaces "every `$ref` inlined" of slice 3: MCP input schemas
+  are JSON Schema 2020-12. `schema.to_wire` follows `$ref` to find decimal amounts
+  (`create_payment`'s `Money` is shared).
+- **Dropped as redundant**: `title`; `default: null`; `additionalProperties: false`
+  below the body (every request model forbids unknown attributes, so the app answers
+  422; the body itself and the tool arguments stay closed); below the body's own
+  attributes, a TMF meta attribute (`@type`, `@baseType`, `@schemaLocation`) that is only
+  an optional string - still accepted, as nested objects are no longer closed. A
+  required or fixed (`Literal`) `@type` stays. An optional `anyOf [X, null]` of one plain
+  type is `type: [X, "null"]`.
+- **Descriptions**: on the body and its attributes, first sentence only; none below.
+  Passthrough hints keep their shape summary and lose the repeated wording
+  (`TMF666 spec: array of Contact_FVO; required: @type, contactType`).
+- **Said once, in the server instructions**: paging (`offset`, `limit`, `resultCount`,
+  `hasMore`), `fields`, `filters` and the merge-patch rule; the tool keeps "Paged.",
+  its filter names and "JSON merge patch.". The summary prefix ("List Bills") repeated
+  the tool name and "Changes data (write scope)" the `readOnlyHint`: both gone. The
+  `idempotency_key` and `account_pin` explanations stay on the argument only.
+  `destructiveHint` is not sent on a read tool (the MCP spec gives it meaning only when
+  `readOnlyHint` is false); an empty `required` is not sent.
+- **Budget 300 KiB, not the issue's 200 KB**: after the above, the bytes left are the
+  curated one-line notes (about 56 KB), the passthrough shape hints, the annotations and
+  the request models' own structure. Cutting the notes or the hints would save the bytes
+  by losing what a client needs to call the tool right the first time.
+
+Negative proofs (each reverted): `$ref` resolution off in `to_wire` -> the shared-def
+amount test and `test_a_decimal_string_reaches_the_app_as_an_exact_amount` fail; the
+generator before this change -> the budget test fails at 480,499 bytes.
+
 ## Review slice A: tool schemas (2026-10-19)
 
 The MCP end-to-end review found schema gaps, without requiring an API or billing
