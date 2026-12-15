@@ -28,6 +28,8 @@ Partitioned by `RANGE (event_date)`; the partitions are not listed (they are cre
 | `rejection_reason` | `text` | yes |  | noLine when the record could not be matched. |
 | `created_at` | `timestamp with time zone` | no |  |  |
 | `international` | `boolean` | no | `false` | A voice or SMS record to a non-US destination, as reported (TMF635 usageCharacteristic international). Its zone: roaming when roaming, else international for voice and SMS, else domestic. |
+| `base_type` | `text` | yes |  | TMF @baseType as the client sent it (the super-class when sub-classing). |
+| `schema_location` | `text` | yes |  | TMF @schemaLocation as the client sent it (a JSON Schema URI). |
 
 ## Foreign keys
 
@@ -40,6 +42,7 @@ Partitioned by `RANGE (event_date)`; the partitions are not listed (they are cre
 
 | Name | Kind | Definition |
 |---|---|---|
+| `usage_record_base_type_check` | check | `CHECK ((length(base_type) > 0))` |
 | `usage_record_check` | check | `CHECK (((msisdn IS NOT NULL) OR (imsi IS NOT NULL) OR (product_id IS NOT NULL)))` |
 | `usage_record_check1` | check | `CHECK (((product_id IS NULL) = (billing_account_id IS NULL)))` |
 | `usage_record_check2` | check | `CHECK (((status = 'rejected'::text) = (product_id IS NULL)))` |
@@ -50,6 +53,7 @@ Partitioned by `RANGE (event_date)`; the partitions are not listed (they are cre
 | `usage_record_network_record_id_check` | check | `CHECK ((network_record_id <> ''::text))` |
 | `usage_record_network_record_id_length` | check | `CHECK ((length(network_record_id) <= 255))` |
 | `usage_record_quantity_check` | check | `CHECK ((quantity > 0))` |
+| `usage_record_schema_location_check` | check | `CHECK ((length(schema_location) > 0))` |
 | `usage_record_status_check` | check | `CHECK ((status = ANY (ARRAY['notRated'::text, 'rated'::text, 'rejected'::text])))` |
 | `usage_record_pkey` | primary key | `PRIMARY KEY (id, event_date)` |
 | `usage_record_network_record_id_event_date_key` | unique | `UNIQUE (network_record_id, event_date)` |

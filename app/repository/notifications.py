@@ -313,11 +313,25 @@ def record_consent(
     source: str,
     operator: str,
     now: datetime,
+    uid: UUID | None = None,
+    base_type: str | None = None,
+    schema_location: str | None = None,
 ) -> Row:
+    """`uid`: the id a client chose (claimed by the caller); the meta as the client sent it."""
     return _one(
         conn,
         "INSERT INTO notification_consent (id, customer_id, channel, category, opted_in,"
-        " source, recorded_by, recorded_at) VALUES (%s, %s, %s, 'marketing', %s, %s, %s, %s)"
-        " RETURNING *",
-        (uuid4(), customer_id, channel, opted_in, source, operator, now),
+        " source, recorded_by, recorded_at, base_type, schema_location)"
+        " VALUES (%s, %s, %s, 'marketing', %s, %s, %s, %s, %s, %s) RETURNING *",
+        (
+            uid or uuid4(),
+            customer_id,
+            channel,
+            opted_in,
+            source,
+            operator,
+            now,
+            base_type,
+            schema_location,
+        ),
     )

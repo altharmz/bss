@@ -23,6 +23,8 @@ A saved card as a gateway token (TMF670 tokenizedCard). The BSS never receives o
 | `status` | `text` | no | `'active'::text` | active, or removed (soft delete: charges already made keep their reference). |
 | `created_at` | `timestamp with time zone` | no |  |  |
 | `status_at` | `timestamp with time zone` | no |  |  |
+| `base_type` | `text` | yes |  | TMF @baseType as the client sent it (the super-class when sub-classing). |
+| `schema_location` | `text` | yes |  | TMF @schemaLocation as the client sent it (a JSON Schema URI). |
 
 ## Foreign keys
 
@@ -34,9 +36,11 @@ A saved card as a gateway token (TMF670 tokenizedCard). The BSS never receives o
 
 | Name | Kind | Definition |
 |---|---|---|
+| `payment_method_base_type_check` | check | `CHECK ((length(base_type) > 0))` |
 | `payment_method_check` | check | `CHECK (((NOT is_default) OR (status = 'active'::text)))` |
 | `payment_method_gateway_token_length` | check | `CHECK ((length(gateway_token) <= 255))` |
 | `payment_method_last_four_check` | check | `CHECK ((last_four ~ '^[0-9]{4}$'::text))` |
+| `payment_method_schema_location_check` | check | `CHECK ((length(schema_location) > 0))` |
 | `payment_method_status_check` | check | `CHECK ((status = ANY (ARRAY['active'::text, 'removed'::text])))` |
 | `payment_method_pkey` | primary key | `PRIMARY KEY (id)` |
 

@@ -112,8 +112,23 @@ Slice 1 of "Following TMF", the three choices approved by the human. Migration `
   to the spec's discriminator, `@baseType` and `@schemaLocation`; read, list, `fields=`
   and PATCH return them as sent; a client may choose the id) or a line of
   `tests/tmf-meta-exempt.txt` with a `# reason` (hubs, the internal extension, resources
-  covered by their own test, and the ones still to move, #744). A new operation fails
-  the test until classified, a stale line fails it too.
+  covered by their own test). A new operation fails the test until classified, a stale
+  line fails it too. Task and action resources without PATCH (catalog jobs, bill on demand,
+  order cancellation, privacy agreement, product usage, consumption report) are keys of
+  `TASKS`: POST, GET, the list and `fields=` return the meta as sent, and a client may
+  choose the id (#744).
+- **The last resources that dropped the meta** (2026-12-15, #744, migration `0116`):
+  paymentMethod, partyPrivacyAgreement, communicationMessage and productUsage answered 201
+  without `@baseType`/`@schemaLocation`; they are now columns of `payment_method`,
+  `notification_consent`, `notification_message` and `usage_record` (null for the
+  network's own records). A communication message's PATCH changes them besides
+  `state: cancelled` (an empty PATCH is a 200 no-op, no longer a 422). A balance action
+  keeps them in its immutable `request`: `balance_action_retained` lets exactly those two
+  keys change, so a TMF654 PATCH (with what its v4 _Update requires: `status`, a hold's
+  `reason`, a transfer's references) changes them. partyPrivacyAgreement, productUsage and
+  usageConsumptionReport take a client-chosen id (their v5 _FVO has one; a usage record
+  already stored under another id is a 409). The v4 _Create schemas of TMF654, TMF670 and
+  TMF681 have no id: a client id there stays a 400 `id is read-only`.
 - **A client may choose the `id`** on every POST whose spec schema has one
   (Addressable_FVO): a UUID not in use (409 if taken, 422 if not a UUID - ours are
   UUIDs, a restriction of the spec's string). `claim_id` serializes two requests for

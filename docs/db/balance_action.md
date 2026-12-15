@@ -16,7 +16,7 @@ TMF654 top-up, reservation, adjustment and transfer actions; balanceActionHistor
 | `billing_account_id` | `uuid` | no |  | Owning (sender) prepaid account. |
 | `currency` | `text` | no |  | Account and bucket currency. |
 | `bucket_id` | `uuid` | no |  | TMF654 bucket the action is posted on. |
-| `request` | `jsonb` | no |  | Original checked request document, retained unchanged; money as exact Decimal JSON. |
+| `request` | `jsonb` | no |  | Original checked request document, retained unchanged but for @baseType and @schemaLocation, which a PATCH may change; money as exact Decimal JSON. |
 | `amount` | `numeric(12,2)` | no |  | Exact amount: top-ups/transfers positive, adjustments signed nonzero, holds nonnegative. |
 | `transfer_cost` | `numeric(12,2)` | yes |  | Exact tax-inclusive transfer fee; zero when absent. Transfers only. |
 | `cost_owner` | `text` | yes |  | originator or receiver; who pays transfer_cost. Transfers only. |

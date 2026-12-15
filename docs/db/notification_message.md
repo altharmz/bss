@@ -41,6 +41,8 @@ One customer message (TMF681 CommunicationMessage): what was sent, to whom, on w
 | `customer_bill_id` | `uuid` | yes |  | The bill whose PDF the message carries as an attachment (the bill_issued email and its resends); null for every other message. |
 | `receiver_ip` | `text` | yes |  | The receiver's ip as a TMF681 POST sent it, returned as sent; never a delivery address (the BSS sends SMS and email only). |
 | `receiver_app_user_id` | `text` | yes |  | The receiver's appUserId as a TMF681 POST sent it, returned as sent; never a delivery address (the BSS sends SMS and email only). |
+| `base_type` | `text` | yes |  | TMF @baseType as the client sent it (the super-class when sub-classing). |
+| `schema_location` | `text` | yes |  | TMF @schemaLocation as the client sent it (a JSON Schema URI). |
 
 ## Foreign keys
 
@@ -56,6 +58,7 @@ One customer message (TMF681 CommunicationMessage): what was sent, to whom, on w
 
 | Name | Kind | Definition |
 |---|---|---|
+| `notification_message_base_type_check` | check | `CHECK ((length(base_type) > 0))` |
 | `notification_message_category_check` | check | `CHECK ((category = ANY (ARRAY['transactional'::text, 'marketing'::text])))` |
 | `notification_message_channel_check` | check | `CHECK ((channel = ANY (ARRAY['sms'::text, 'email'::text])))` |
 | `notification_message_check` | check | `CHECK (((state = 'cancelled'::text) = (state_reason IS NOT NULL)))` |
@@ -64,6 +67,7 @@ One customer message (TMF681 CommunicationMessage): what was sent, to whom, on w
 | `notification_message_dedupe_key_check` | check | `CHECK ((dedupe_key <> ''::text))` |
 | `notification_message_event_type_check` | check | `CHECK ((event_type <> ''::text))` |
 | `notification_message_receiver_phone_check` | check | `CHECK ((receiver_phone ~ '^[1-9][0-9]{7,14}$'::text))` |
+| `notification_message_schema_location_check` | check | `CHECK ((length(schema_location) > 0))` |
 | `notification_message_sender_check` | check | `CHECK ((jsonb_typeof(sender) = 'object'::text))` |
 | `notification_message_state_check` | check | `CHECK ((state = ANY (ARRAY['initial'::text, 'inProgress'::text, 'completed'::text, 'cancelled'::text, 'failed'::text])))` |
 | `notification_message_template_check` | check | `CHECK ((template <> ''::text))` |

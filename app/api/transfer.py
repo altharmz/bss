@@ -29,6 +29,7 @@ from app.api.common import (
     check_type,
     created,
     documents_model,
+    meta_attributes,
     parse_documented,
     parse_id,
     ref,
@@ -399,7 +400,9 @@ def patch_transfer_balance(
             if sent.get(name) is not None and not same(sent[name], before.get(name)):
                 raise conflict(f"{name} cannot change once the transfer was accepted")
         check_server_set(server_set, before)
-        row = repo.set_descriptive(conn, uid, {"reason": data.reason}, kind=KIND)
+        row = repo.set_descriptive(
+            conn, uid, {"reason": data.reason}, kind=KIND, meta=meta_attributes(data)
+        )
         new = transfer_body(conn, row)
     return TmfJSONResponse(listing.select_fields(new, fields))
 

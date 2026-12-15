@@ -31,6 +31,7 @@ from app.api.common import (
     check_type,
     created,
     documents_model,
+    meta_attributes,
     parse_documented,
     parse_id,
     ref,
@@ -514,7 +515,7 @@ def patch_topup_balance(
             for column in ("reason", "description")
             if column in data.model_fields_set
         }
-        row = repo.set_descriptive(conn, uid, changes)
+        row = repo.set_descriptive(conn, uid, changes, meta=meta_attributes(data))
         if changed_status and is_schedule:
             row = schedules.finish(conn, row, now, cancelled=True)
         elif changed_status:

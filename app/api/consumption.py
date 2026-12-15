@@ -5,6 +5,7 @@ from typing import Any, Literal
 from uuid import uuid4
 
 from fastapi import APIRouter, Request
+from psycopg.errors import UniqueViolation
 from pydantic import Field
 
 from app.api import allowance_buckets, balance, listing, tmfjson
@@ -13,15 +14,17 @@ from app.api.common import (
     ProductRef,
     Ref,
     check_server_set,
+    claim_id,
     documents_model,
     from_billing_date,
     parse_documented,
     parse_id,
+    take_id,
     take_server_set,
     without_nulls,
 )
 from app.api.deps import ClockDep, JsonBody, Tx
-from app.api.errors import not_found, unprocessable
+from app.api.errors import conflict, not_found, unprocessable
 from app.repository import usage
 from app.repository._sql import fetch_one
 
@@ -58,6 +61,7 @@ def create_usage_consumption_report(
     body: JsonBody, request: Request, tx: Tx, clock: ClockDep
 ) -> tmfjson.TmfJSONResponse:
     fields = listing.retrieve_fields(request, ATTRIBUTES)
+    chosen = take_id(body)
     server_set = take_server_set(body, ("creationDate",))
     query, documents = parse_documented(
         ReportQuery, body, DOCUMENTS, API, "UsageConsumptionReport_FVO"
@@ -86,7 +90,7 @@ def create_usage_consumption_report(
     }[key]
     if selector.at_type is not None and selector.at_type != ref_type:
         raise unprocessable(f"{key}.@type must be {ref_type}")
-    uid = uuid4()
+    uid = chosen or uuid4()
     href = f"{BASE}/usageConsumptionReport/{uid}"
     report = {
         "id": str(uid),
@@ -104,6 +108,7 @@ def create_usage_consumption_report(
     check_server_set(server_set, report)
     with tx() as conn:
         conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
+        claim_id(conn, "usage_consumption_report", chosen)
         day = clock.today()
         if key == "product":
             owner = usage.product_row(conn, selector.id)
@@ -156,10 +161,13 @@ def create_usage_consumption_report(
                         ]
                     }
                 )
-        conn.execute(
-            "INSERT INTO usage_consumption_report (id, body) VALUES (%s, %s::jsonb)",
-            (uid, tmfjson.dumps(report)),
-        )
+        try:
+            conn.execute(
+                "INSERT INTO usage_consumption_report (id, body) VALUES (%s, %s::jsonb)",
+                (uid, tmfjson.dumps(report)),
+            )
+        except UniqueViolation:  # chosen at once by another request: our snapshot is older
+            raise conflict(f"id {uid} is already in use") from None
     return tmfjson.TmfJSONResponse(
         listing.select_fields(report, fields), status_code=201, headers={"Location": href}
     )

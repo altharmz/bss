@@ -19,6 +19,8 @@ Append-only history of a customer's marketing consent per channel (opt-in or opt
 | `source` | `text` | no |  | How the consent was obtained (for example signup, sms keyword, call). |
 | `recorded_by` | `text` | no |  | The operator who recorded it. |
 | `recorded_at` | `timestamp with time zone` | no |  |  |
+| `base_type` | `text` | yes |  | TMF @baseType as the client sent it (the super-class when sub-classing). |
+| `schema_location` | `text` | yes |  | TMF @schemaLocation as the client sent it (a JSON Schema URI). |
 
 ## Foreign keys
 
@@ -30,9 +32,11 @@ Append-only history of a customer's marketing consent per channel (opt-in or opt
 
 | Name | Kind | Definition |
 |---|---|---|
+| `notification_consent_base_type_check` | check | `CHECK ((length(base_type) > 0))` |
 | `notification_consent_category_check` | check | `CHECK ((category = 'marketing'::text))` |
 | `notification_consent_channel_check` | check | `CHECK ((channel = ANY (ARRAY['sms'::text, 'email'::text])))` |
 | `notification_consent_recorded_by_check` | check | `CHECK ((recorded_by <> ''::text))` |
+| `notification_consent_schema_location_check` | check | `CHECK ((length(schema_location) > 0))` |
 | `notification_consent_source_check` | check | `CHECK ((source <> ''::text))` |
 | `notification_consent_pkey` | primary key | `PRIMARY KEY (id)` |
 

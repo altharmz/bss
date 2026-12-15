@@ -2,7 +2,7 @@
 
 # Database reference
 
-PostgreSQL schema at Alembic head **0115**, read from `pg_catalog` of a throwaway database migrated to head (`tests/docs_collect.py`). Descriptions are the tables' and columns' `COMMENT`s (migration `alembic/versions/0005_schema_comments.py`). Migrations live in [`alembic/versions/`](../../alembic/versions/); the schema rules behind them are explained in [domain.md](../domain.md).
+PostgreSQL schema at Alembic head **0116**, read from `pg_catalog` of a throwaway database migrated to head (`tests/docs_collect.py`). Descriptions are the tables' and columns' `COMMENT`s (migration `alembic/versions/0005_schema_comments.py`). Migrations live in [`alembic/versions/`](../../alembic/versions/); the schema rules behind them are explained in [domain.md](../domain.md).
 
 | Table | Area | Description |
 |---|---|---|
@@ -1354,6 +1354,8 @@ erDiagram
     text status
     timestamptz created_at
     timestamptz status_at
+    text base_type
+    text schema_location
   }
   payment_command {
     uuid id PK
@@ -1507,6 +1509,8 @@ erDiagram
     text rejection_reason
     timestamptz created_at
     boolean international
+    text base_type
+    text schema_location
   }
   usage_consumption_report {
     uuid id PK
@@ -1834,6 +1838,8 @@ erDiagram
     uuid customer_bill_id FK
     text receiver_ip
     text receiver_app_user_id
+    text base_type
+    text schema_location
   }
   notification_consent {
     uuid id PK
@@ -1845,6 +1851,8 @@ erDiagram
     text source
     text recorded_by
     timestamptz recorded_at
+    text base_type
+    text schema_location
   }
   billing_account {
     uuid id PK

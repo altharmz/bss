@@ -77,10 +77,17 @@ def line_profile(conn: psycopg.Connection, product_id: UUID, day: date) -> dict[
 
 
 def ingest(
-    conn: psycopg.Connection, incoming: Incoming, *, now: datetime, tz: ZoneInfo
+    conn: psycopg.Connection,
+    incoming: Incoming,
+    *,
+    now: datetime,
+    tz: ZoneInfo,
+    uid: UUID | None = None,
+    meta: dict[str, str | None] | None = None,
 ) -> tuple[Row, bool]:
     """Store the record once. Returns (row, created); a known network id returns the stored
-    row untouched. A matched record is checked against the plan allowance.
+    row untouched. A matched record is checked against the plan allowance. `uid` and
+    `meta`: the id and `@baseType`/`@schemaLocation` a TMF635 client sent.
 
     The unique key is (network_record_id, event_date), so a resend with another date is
     found first by the id alone and treated as a replay. Two concurrent first inserts of one
@@ -107,6 +114,8 @@ def ingest(
         product=product,
         now=now,
         international=incoming.international,
+        uid=uid,
+        meta=meta,
     )
     if row is None:
         stored = repo.by_network_id(conn, incoming.network_record_id)

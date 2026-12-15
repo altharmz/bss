@@ -27,6 +27,8 @@ from app.api.common import (
     TmfModel,
     check_type,
     created,
+    meta_body,
+    meta_columns,
     parse,
     parse_id,
     ref,
@@ -41,7 +43,7 @@ from app.integrations.payment import Card, CardRejected
 from app.integrations.payment import adapter as gateway
 from app.repository import parties
 from app.repository import payment_methods as repo
-from app.repository._sql import Row, fetch_one, rows_by_id
+from app.repository._sql import Row, fetch_one, rows_by_id, update_by_id
 
 API = "TMF670"
 BASE = "/tmf-api/paymentMethod/v4"
@@ -107,6 +109,7 @@ def _method_body(row: Row, account: Row) -> dict[str, Any]:
         "id": str(row["id"]),
         "href": method_href(row["id"]),
         "@type": TYPE,
+        **meta_body(row),
         "name": row["name"],
         "description": row["description"],
         "isPreferred": row["is_default"],
@@ -201,6 +204,7 @@ def create_payment_method(
             token=data.token,
             preferred=data.is_preferred,
             now=now,
+            meta=meta_columns(data),
         )
         new = method_body(conn, row)
         audit_selfcare_write(
@@ -241,9 +245,18 @@ def gateway_card(data: PaymentMethodCreate) -> Card:
     return card
 
 
-def save_card(conn: psycopg.Connection, account: Row, *, token: str, now, **card: Any) -> Row:
+def save_card(
+    conn: psycopg.Connection,
+    account: Row,
+    *,
+    token: str,
+    now,
+    meta: dict[str, str | None] | None = None,
+    **card: Any,
+) -> Row:
     """Save a card on the account (locked by the caller) and emit its Create event; self-care
-    saves cards with it too. The same token twice on the account is a 409."""
+    saves cards with it too. The same token twice on the account is a 409. `meta`: the
+    `@baseType`/`@schemaLocation` columns the client sent."""
     if fetch_one(
         conn,
         "SELECT 1 FROM payment_method WHERE billing_account_id = %s AND gateway_token = %s"
@@ -252,6 +265,8 @@ def save_card(conn: psycopg.Connection, account: Row, *, token: str, now, **card
     ):
         raise conflict("this card (token) is already saved on the account")
     row = repo.insert(conn, account_id=account["id"], token=token, now=now, **card)
+    if meta:
+        row = update_by_id(conn, "payment_method", row["id"], meta)
     emit.created(conn, API, RESOURCE, method_body(conn, row), at=now)
     return row
 
@@ -284,6 +299,7 @@ def patch_payment_method(
         }
         if "is_preferred" in changes:
             changes["is_default"] = changes.pop("is_preferred")
+        changes |= meta_columns(data)
         old = emit.before(conn, API, RESOURCE, lambda: method_body(conn, found))
         row = repo.update(conn, uid, changes) if changes else repo.get(conn, uid)
         new = method_body(conn, row)

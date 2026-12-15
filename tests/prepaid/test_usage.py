@@ -667,7 +667,7 @@ def test_tmf635_post_records_one_usage_idempotently(api, db_conn, world, stub):
         ({"serviceUsage": [{"id": "x"}]}, 422),
         ({"product": {"id": "00000000-0000-4000-8000-000000000000"}}, 422),
         ({"unknown": 1}, 400),
-        ({"id": "00000000-0000-4000-8000-000000000001"}, 400),
+        ({"id": "not-a-uuid"}, 422),  # a client may choose a UUID (#744)
         ({"@type": "Other"}, 400),
     ],
 )
