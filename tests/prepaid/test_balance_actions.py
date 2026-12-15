@@ -204,6 +204,7 @@ def test_reversal_is_unique_and_entries_are_retained(db_conn):
         "DELETE FROM funding_source",
         "UPDATE balance_action SET amount = 3",
         "UPDATE balance_action SET request = '{}'",
+        """UPDATE balance_action SET request = request || '{"@baseType": "B", "x": 1}'""",
         "UPDATE balance_action SET status = 'completed'",
         "UPDATE balance_action SET confirmed_at = now() WHERE id = %(topped)s",
         "DELETE FROM balance_action WHERE id = %(topped)s",
@@ -211,6 +212,10 @@ def test_reversal_is_unique_and_entries_are_retained(db_conn):
         with rejected(db_conn, errors.CheckViolation):
             db_conn.execute(statement, {"topped": topped})
     db_conn.execute("UPDATE balance_action SET reason = 'goodwill', description = 'edited'")
+    # a PATCH may change the client's @baseType/@schemaLocation in the request (0116, #744)
+    db_conn.execute(
+        """UPDATE balance_action SET request = request || '{"@schemaLocation": "https://s"}'"""
+    )
     failed = action(db_conn, acc, "adjustment", "5", status="failed", failure_reason="x")
     db_conn.execute("DELETE FROM balance_action WHERE id = %s", (failed,))
     check(db_conn)

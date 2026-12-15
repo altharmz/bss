@@ -13,7 +13,20 @@ from fastapi import APIRouter, Request
 from pydantic import Field, StrictBool
 
 from app.api import listing
-from app.api.common import Ref, TmfModel, created, operator_of, parse, parse_id, ref, utc
+from app.api.common import (
+    Ref,
+    TmfModel,
+    claim_id,
+    created,
+    meta_body,
+    meta_columns,
+    operator_of,
+    parse,
+    parse_id,
+    ref,
+    take_id,
+    utc,
+)
 from app.api.customer import customer_href
 from app.api.deps import ClockDep, JsonBody, Tx
 from app.api.errors import not_found
@@ -114,6 +127,7 @@ def _agreement_body(row: Row) -> dict[str, Any]:
         period["endDateTime"] = utc(row["ended_at"])
     return {
         "@type": "PartyPrivacyAgreement",
+        **meta_body(row),
         "id": str(agreement_id),
         "href": _href(AGREEMENT, agreement_id),
         "name": TITLE,
@@ -267,6 +281,7 @@ def create_privacy_agreement(
 ) -> TmfJSONResponse:
     """Record a customer's observed opt-in or opt-out and its provenance."""
     fields = listing.retrieve_fields(request, AGREEMENT_FIELDS)
+    uid = take_id(body)
     data = parse(AgreementCreate, body)
     customer_id = data.engaged_party[0].id
     choice = data.party_privacy_profile_characteristic[0]
@@ -275,6 +290,7 @@ def create_privacy_agreement(
     with tx() as conn:
         if fetch_one(conn, "SELECT 1 FROM customer WHERE id = %s", (customer_id,)) is None:
             raise not_found("customer", str(customer_id))
+        claim_id(conn, "notification_consent", uid)
         current = repo.consent_current(conn, customer_id)
         superseded = current[channel]["id"] if channel in current else None
         old_agreement = old_profile = None
@@ -294,6 +310,8 @@ def create_privacy_agreement(
             source=data.characteristic[0].value,
             operator=operator_of(request) or "unknown",
             now=now,
+            uid=uid,
+            **meta_columns(data),
         )
         agreement = _agreement(conn, inserted["id"])
         emit.created(conn, API, AGREEMENT_RES, agreement, at=now)

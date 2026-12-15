@@ -1,28 +1,12 @@
-# POST operations of /tmf-api not in CREATES of tests/tmf/test_api_tmf_meta.py, each with
+# POST operations of /tmf-api not in CREATES or TASKS of tests/tmf/test_api_tmf_meta.py, each with
 # its reason (#697). test_every_post_operation_is_covered_by_the_meta_test fails on a
 # served POST that is in neither, and on a line here that is no longer served.
-# Lines marked "follow-up" are TMF resources still to be moved into CREATES (#744).
+# Task and action resources without PATCH are in TASKS (#744).
 /tmf-api/accountManagement/v5/billingAccount  # keeps the extension's fixed @baseType and @schemaLocation (tmf-api.md)
 /tmf-api/payment/v4/payment  # test_payments_and_products_keep_meta
 /tmf-api/payment/v4/refund  # test_a_refund_keeps_meta_written_once (immutable, no PATCH)
 /tmf-api/productInventory/v5/product  # test_payments_and_products_keep_meta
 /tmf-api/bss/v1/billingAccount/{account_id}/cardTopup  # internal extension, not a TMF resource
-/tmf-api/productCatalogManagement/v5/exportJob  # follow-up: task resource, no PATCH
-/tmf-api/productCatalogManagement/v5/importJob  # follow-up: task resource, no PATCH
-/tmf-api/paymentMethod/v4/paymentMethod  # follow-up
-/tmf-api/privacyManagement/v5/partyPrivacyAgreement  # follow-up
-/tmf-api/customerBillManagement/v5/customerBillOnDemand  # follow-up: task resource
-/tmf-api/productOrderingManagement/v5/cancelProductOrder  # follow-up: task resource
-/tmf-api/resourceInventory/v5/resource  # follow-up
-/tmf-api/prepayBalanceManagement/v4/topupBalance  # follow-up: balance action
-/tmf-api/prepayBalanceManagement/v4/adjustBalance  # follow-up: balance action
-/tmf-api/prepayBalanceManagement/v4/reserveBalance  # follow-up: balance action
-/tmf-api/prepayBalanceManagement/v4/transferBalance  # follow-up: balance action
-/tmf-api/productUsageManagement/v5/productUsage  # follow-up
-/tmf-api/communicationManagement/v4/communicationMessage  # follow-up
-/tmf-api/usageConsumption/v5/usageConsumptionReport  # follow-up: task resource
-/tmf-api/productOfferingQualification/v5/checkProductOfferingQualification  # follow-up: task resource
-/tmf-api/productOfferingQualification/v5/queryProductOfferingQualification  # follow-up: task resource
 /tmf-api/resourceInventory/v5/hub  # event subscription (TMF630), not a resource of the API
 /tmf-api/productCatalogManagement/v5/hub  # event subscription (TMF630), not a resource of the API
 /tmf-api/productOrderingManagement/v5/hub  # event subscription (TMF630), not a resource of the API

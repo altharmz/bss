@@ -400,6 +400,12 @@ def meta_columns(data: BaseModel) -> dict[str, str | None]:
     }
 
 
+def meta_attributes(data: BaseModel) -> dict[str, str | None]:
+    """`meta_columns` by attribute name, for a resource that keeps them in a document."""
+    names = {"base_type": "@baseType", "schema_location": "@schemaLocation"}
+    return {names[column]: value for column, value in meta_columns(data).items()}
+
+
 def with_meta(conn: psycopg.Connection, table: str, row: Row, data: BaseModel) -> Row:
     """Store the body's `@baseType`/`@schemaLocation` on the row just created or changed."""
     values = meta_columns(data)

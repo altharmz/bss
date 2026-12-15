@@ -26,6 +26,7 @@ from app.api.common import (
     check_type,
     created,
     documents_model,
+    meta_attributes,
     parse_documented,
     parse_id,
     ref,
@@ -322,7 +323,7 @@ def patch_reserve_balance(
             for column in ("reason", "description")
             if column in data.model_fields_set
         }
-        row = repo.set_descriptive(conn, uid, changes, kind=KIND)
+        row = repo.set_descriptive(conn, uid, changes, kind=KIND, meta=meta_attributes(data))
         if data.status != before["status"]:
             row = repo.cancel_reservation(conn, row, now=now)
         new = reserve_body(conn, row)

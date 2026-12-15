@@ -157,20 +157,31 @@ def page(
 
 
 def set_descriptive(
-    conn: psycopg.Connection, action_id: UUID, changes: dict[str, Any], *, kind: str = "topup"
+    conn: psycopg.Connection,
+    action_id: UUID,
+    changes: dict[str, Any],
+    *,
+    kind: str = "topup",
+    meta: dict[str, str | None] | None = None,
 ) -> Row:
-    """Edit `reason` and `description`, the only columns a PATCH may change besides status."""
-    if not changes:
+    """Edit `reason` and `description`, the only columns a PATCH may change besides status,
+    and `meta`: the `@baseType`/`@schemaLocation` keys of `request` (None removes one), the
+    only part of the request the trigger lets change (0116)."""
+    assignments = [sql.SQL("{} = %s").format(sql.Identifier(column)) for column in changes]
+    values = list(changes.values())
+    if meta:
+        assignments.append(sql.SQL("request = (request - %s::text[]) || %s"))
+        values += [list(meta), jsonb({k: v for k, v in meta.items() if v is not None})]
+    if not assignments:
         row = get(conn, action_id, kind=kind)
         assert row is not None
         return row
-    assignments = sql.SQL(", ").join(
-        sql.SQL("{} = %s").format(sql.Identifier(column)) for column in changes
-    )
     return returning(
         conn,
-        sql.SQL("UPDATE balance_action SET {} WHERE id = %s RETURNING *").format(assignments),
-        [*changes.values(), action_id],
+        sql.SQL("UPDATE balance_action SET {} WHERE id = %s RETURNING *").format(
+            sql.SQL(", ").join(assignments)
+        ),
+        [*values, action_id],
     )
 
 

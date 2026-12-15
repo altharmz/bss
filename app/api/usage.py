@@ -19,12 +19,16 @@ from app.api.common import (
     TmfModel,
     billing_tz,
     check_type,
+    claim_id,
     created,
     documents_model,
+    meta_body,
+    meta_columns,
     money,
     parse_documented,
     parse_id,
     ref,
+    take_id,
     utc,
     without_nulls,
 )
@@ -155,6 +159,7 @@ def _usage_body(row: Row, product: Row | None, charge: Row | None) -> dict[str, 
             "id": str(row["id"]),
             "href": usage_href(row["id"]),
             "@type": "ProductUsage",
+            **meta_body(row),
             "usageProductPrice": _applied_price(row, charge),
             "creationDate": utc(row["created_at"]),
             "lastUpdate": utc(row["created_at"]),
@@ -248,6 +253,7 @@ def _characteristics(documents: list[dict[str, Any]]) -> dict[str, Any]:
 def create_usage(body: JsonBody, request: Request, tx: Tx, clock: ClockDep) -> TmfJSONResponse:
     listing.retrieve_fields(request, ATTRIBUTES)  # `fields` is the only query parameter
     check_type(body, "ProductUsage")
+    uid = take_id(body)
     data, documents = parse_documented(
         UsageCreate, body, (*DOCUMENTS, *UNSUPPORTED), API, "ProductUsage_FVO"
     )
@@ -282,8 +288,11 @@ def create_usage(body: JsonBody, request: Request, tx: Tx, clock: ClockDep) -> T
         )
         if product is None:
             raise unprocessable(f"product {data.product.id} does not exist")
+        claim_id(conn, "usage_record", uid)
         existing = repo.by_network_id(conn, record_id)
         if existing is not None:
+            if uid is not None:  # the record is stored under another id
+                raise conflict(f"externalIdentifier {record_id} names another usage")
             if str(existing["product_id"]) != str(product["id"]) or existing["kind"] != kind:
                 raise conflict(f"externalIdentifier {record_id} names another usage")
             return created(usage_body(conn, existing))
@@ -303,6 +312,8 @@ def create_usage(body: JsonBody, request: Request, tx: Tx, clock: ClockDep) -> T
             ),
             now=clock.now(),
             tz=billing_tz(),
+            uid=uid,
+            meta=meta_columns(data),
         )
         response = created(usage_body(conn, row))
     return response

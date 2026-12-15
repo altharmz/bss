@@ -90,18 +90,22 @@ def insert(
     product: Row | None,
     now: datetime,
     international: bool = False,
+    uid: UUID | None = None,
+    meta: dict[str, str | None] | None = None,
 ) -> Row | None:
     """The new row, or None when the network's record id is already stored for the date
-    (the unique key is per event_date: the table is partitioned by it)."""
+    (the unique key is per event_date: the table is partitioned by it). `uid` and `meta`
+    (base_type, schema_location): what a TMF635 client sent."""
+    meta = meta or {}
     return fetch_one(
         conn,
         "INSERT INTO usage_record (id, network_record_id, kind, quantity, roaming, throttled,"
         " msisdn, imsi, event_at, event_date, product_id, billing_account_id, status,"
-        " rejection_reason, created_at, international)"
-        " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)"
+        " rejection_reason, created_at, international, base_type, schema_location)"
+        " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)"
         " ON CONFLICT (network_record_id, event_date) DO NOTHING RETURNING *",
         (
-            uuid4(),
+            uid or uuid4(),
             network_record_id,
             kind,
             quantity,
@@ -117,6 +121,8 @@ def insert(
             "noLine" if product is None else None,
             now,
             international,
+            meta.get("base_type"),
+            meta.get("schema_location"),
         ),
     )
 

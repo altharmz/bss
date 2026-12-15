@@ -26,10 +26,12 @@ from app.api.common import (
     billing_tz,
     check_type,
     created,
+    meta_body,
     parse,
     parse_id,
     ref,
     utc,
+    with_meta,
     without_nulls,
 )
 from app.api.customer import customer_href
@@ -177,6 +179,7 @@ def message_body(conn: psycopg.Connection, row: Row) -> dict[str, Any]:
             "id": str(row["id"]),
             "href": message_href(row["id"]),
             "@type": "CommunicationMessage",
+            **meta_body(row),
             "content": row["content"],
             "description": row["description"],
             "messageType": TYPES[row["channel"]],
@@ -360,7 +363,7 @@ def create_communication_message(
             receiver_app_user_id=data.receiver[0].app_user_id,
         )
         assert row is not None
-        new = message_body(conn, row)
+        new = message_body(conn, with_meta(conn, "notification_message", row, data))
     return created(listing.select_fields(new, fields))
 
 
@@ -368,20 +371,23 @@ def create_communication_message(
 def patch_communication_message(
     message_id: str, body: MergePatchBody, request: Request, tx: Tx
 ) -> TmfJSONResponse:
-    """The only change is `state: cancelled` of a message not sent yet (409 otherwise)."""
+    """The only changes are `state: cancelled` of a message not sent yet (409 otherwise)
+    and the client's `@baseType`/`@schemaLocation`."""
     fields = listing.retrieve_fields(request, ATTRIBUTES)
     check_type(body, "CommunicationMessage")
     data = parse(MessagePatch, body)
-    if data.state != "cancelled":
+    if "state" in data.model_fields_set and data.state != "cancelled":
         raise unprocessable("only state can change, and only to cancelled")
     with tx() as conn:
         uid = parse_id(RESOURCE, message_id)
         row = repo.get(conn, uid, lock=True)
         if row is None:
             raise not_found(RESOURCE, message_id)
-        if row["state"] not in repo.OPEN:
-            raise conflict(
-                f"the message is {row['state']}: only an unsent message can be cancelled"
-            )
-        new = message_body(conn, repo.cancel(conn, uid, reason="operator"))
+        if data.state is not None:
+            if row["state"] not in repo.OPEN:
+                raise conflict(
+                    f"the message is {row['state']}: only an unsent message can be cancelled"
+                )
+            row = repo.cancel(conn, uid, reason="operator")
+        new = message_body(conn, with_meta(conn, "notification_message", row, data))
     return TmfJSONResponse(listing.select_fields(new, fields))
