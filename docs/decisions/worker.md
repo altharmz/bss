@@ -395,3 +395,33 @@ unseen until the next night (it has `lock_timeout` 30 s but, by design, no
 - **Tests** (tests/ops/test_metrics.py): connected follows the lock (a connection without
   the lock is 0, the lock 1, closing it 0); an idle worker is 0, a `pg_sleep` on another
   application's connection is still 0, one on a worker connection shows its age.
+
+## Queues and the usage feed in metrics (2026-12-15, #721)
+
+`QUEUES` (app/metrics.py) left out two work queues of the worker, and nothing showed that the
+network's usage feed stopped: `process_usage` logs an unreachable feed and returns, so
+usage stops being rated without a signal.
+
+- **`usage_bar`**: pending `state = 'pending'` (never exhausted: temporary errors retry
+  forever), age from `created_at`. Failed = `refused` **while it is still the line's
+  barring state** (no later non-cancelled command, as `usage_bars.latest` reads it) on a
+  product that is not terminated, cancelled or aborted. A refusal is final and its row
+  stays `refused` for ever; plain `state = 'refused'` would keep `BssQueueFailed` firing
+  after the operator dealt with it (a later restore supersedes it) or after the line ended.
+- **`port_request`**: pending = `direction = 'in' AND state IN ('submitted', 'pending')`,
+  no failed count (a rejection is the carrier's answer). The direction keeps port-outs
+  out: one is inserted `pending` and decided in the same transaction. `port_request_work_idx
+  (direction, state)` serves it.
+- **`bss_usage_last_record_age_seconds`**: now minus `max(created_at)` of `usage_record`,
+  over every partition rather than the current one (a month's first records would otherwise
+  read as a stall, and a late event lands in an older partition). No series before the
+  first record. Migration 0115 adds `usage_record_created_idx (created_at)`: without it the
+  read scans a month of usage under the scrape's 2 s timeout, and a timeout drops every
+  database series. `created_at` only grows, so each insert appends to the right edge of the
+  tree; #718's dropped indexes were random-order ones. 0115 also adds
+  `usage_bar_refused_idx` for the failed count.
+- **`BssUsageFeedStalled`** (warning, both rule files): the age above 3 h for 5 min while
+  `sum(bss_products{status="active"}) > 0`. Deviation from the issue: `bss_products` has
+  only a `status` label (no `rating_type`), and postpaid usage is rated from the same feed,
+  so any active product gates it. `BssQueueStuck` and `BssQueueFailed` cover the two new
+  queues unchanged.

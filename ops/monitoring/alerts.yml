@@ -67,6 +67,15 @@ groups:
         annotations:
           summary: Usage records reached the DEFAULT partition; a monthly usage_record partition is missing.
 
+      - alert: BssUsageFeedStalled
+        expr: >-
+          bss_usage_last_record_age_seconds > 10800
+          and on() sum(bss_products{status="active"}) > 0
+        for: 5m
+        labels: {severity: warning}
+        annotations:
+          summary: No usage record has arrived from the network feed for 3 hours while lines are active.
+
       - alert: BssWorkerDown
         expr: bss_worker_connected == 0
         for: 10m

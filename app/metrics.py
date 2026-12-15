@@ -164,9 +164,21 @@ AWAITING_FUNDS = (
     " AND s.observed_at >= coalesce(prepaid_command.attempted_at, prepaid_command.created_at))"
 )
 
+# A refused bar stays refused forever: it needs an operator only while it is the line's
+# barring state (no later command replaced it, cancelled ones do not count;
+# app/repository/usage_bars.py `latest`) on a line that has not ended. The unique
+# (product_id, seq) key and the product's primary key serve the lookups.
+BAR_IN_FORCE = (
+    "NOT EXISTS (SELECT FROM usage_bar n WHERE n.product_id = usage_bar.product_id"
+    " AND n.seq > usage_bar.seq AND n.state <> 'cancelled')"
+    " AND EXISTS (SELECT FROM product p WHERE p.id = usage_bar.product_id"
+    " AND p.status NOT IN ('terminated', 'cancelled', 'aborted'))"
+)
+
 # queue -> (pending SQL condition, failed SQL condition or None, timestamp column the age
 # counts from). Statuses follow docs/db/<table>.md; a final business outcome (declined,
-# refused, cancelled) is not a failure of the queue.
+# cancelled, a rejected port) is not a failure of the queue; a refused usage bar is, since
+# the line stays at the wrong barring state until an operator acts.
 QUEUES: dict[str, tuple[str, str | None, str]] = {
     # no status column: done_at IS NULL is pending; a retry request is not a failure
     "worker_request": ("done_at IS NULL", None, "requested_at"),
@@ -195,6 +207,13 @@ QUEUES: dict[str, tuple[str, str | None, str]] = {
     ),
     # pending = to deliver (next_attempt_at set exactly while pending); failed = retries used up
     "event_delivery": ("state = 'pending'", "state = 'failed'", "created_at"),
+    # barring at zero balance and its lifting (#721): pending = to send or retried (never
+    # exhausted); a pending bar that never lands lets a line at zero keep using the network.
+    # A refusal is final and needs an operator while it is still the line's state.
+    "usage_bar": ("state = 'pending'", "state = 'refused' AND " + BAR_IN_FORCE, "created_at"),
+    # port-ins: submitted = to send, pending = the carrier has it; rejected is the carrier's
+    # answer, not a failure. A port-out is decided in the transaction that records it.
+    "port_request": ("direction = 'in' AND state IN ('submitted', 'pending')", None, "created_at"),
 }
 
 
@@ -206,6 +225,10 @@ def queue_query(name: str) -> str:
     failed_sql = f"(SELECT count(*) FROM {name} WHERE {failed})" if failed else "0"  # noqa: S608
     return f"SELECT count(*), min({since}), {failed_sql} FROM {name} WHERE {pending}"  # noqa: S608
 
+
+# The feed's latest arrival over every partition: one backward probe of each partition's
+# usage_record_created_idx (#721), not a scan of the month.
+LAST_USAGE = "SELECT max(created_at) FROM usage_record"
 
 BILLING_STATUSES = ("ok", "running", "stale", "failed", "none")
 
@@ -289,6 +312,8 @@ class DbCollector(Collector):
             ).fetchone()
             # the safety net of a missing partition (#282): should stay empty, so cheap
             default_rows = conn.execute("SELECT count(*) FROM usage_record_default").fetchone()
+            # the network feed's latest arrival (#721), one probe per partition's index
+            last_usage = conn.execute(LAST_USAGE).fetchone()[0]
             worker_connected, worker_statement = conn.execute(
                 WORKER_QUERY, WORKER_PARAMS
             ).fetchone()
@@ -349,6 +374,14 @@ class DbCollector(Collector):
         )
         unpartitioned.add_metric([], default_rows[0])
         families.append(unpartitioned)
+
+        if last_usage is not None:  # no record yet: no age (nothing has stalled)
+            feed = GaugeMetricFamily(
+                "bss_usage_last_record_age_seconds",
+                "Seconds since the latest usage record arrived from the network feed.",
+            )
+            feed.add_metric([], max(0, (now - last_usage).total_seconds()))
+            families.append(feed)
 
         connected = GaugeMetricFamily(
             "bss_worker_connected",
