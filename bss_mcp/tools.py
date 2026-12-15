@@ -39,19 +39,13 @@ MERGE_PATCH = "application/merge-patch+json"
 PARAM = re.compile(r"\{([a-z_]+)\}")
 PROBE = "__mcp_probe__"
 
+# Paging, fields, filters and merge patch are explained once, in the server's instructions
+# (bss_mcp/server.py), not on each of the tools that take them (issue #720).
 PAGING: dict[str, Any] = {
-    "offset": {"type": "integer", "minimum": 0, "description": "Items to skip (paging)."},
-    "limit": {
-        "type": "integer",
-        "minimum": 1,
-        "maximum": 100,
-        "description": "Page size (default 20, at most 100).",
-    },
+    "offset": {"type": "integer", "minimum": 0},
+    "limit": {"type": "integer", "minimum": 1, "maximum": 100},
 }
-FIELDS_ARG: dict[str, Any] = {
-    "type": "string",
-    "description": "Comma-separated top-level attributes to return (id, href, @type always are).",
-}
+FIELDS_ARG: dict[str, Any] = {"type": "string"}
 IDEMPOTENCY_ARG: dict[str, Any] = {
     "type": "string",
     "minLength": 1,
@@ -105,20 +99,19 @@ class Tool:
             properties["idempotency_key"] = IDEMPOTENCY_ARG
         if self.account_pin:
             properties["account_pin"] = ACCOUNT_PIN_ARG
+        defs: dict[str, Any] = {}
         if self.body is not None:
             properties["body"] = schema.model_schema(self.body)
+            defs = properties["body"].pop("$defs", {})  # `#/$defs/<name>` from the root
             properties["body"]["properties"].update(self.body_extra)
             required.append("body")
-        object.__setattr__(
-            self,
-            "input_schema",
-            {
-                "type": "object",
-                "properties": properties,
-                "required": required,
-                "additionalProperties": False,
-            },
-        )
+        input_schema: dict[str, Any] = {"type": "object", "properties": properties}
+        if required:
+            input_schema["required"] = required
+        input_schema["additionalProperties"] = False
+        if defs:
+            input_schema["$defs"] = defs
+        object.__setattr__(self, "input_schema", input_schema)
 
     @property
     def read_only(self) -> bool:
@@ -135,7 +128,11 @@ class Tool:
                 params[name] = str(arguments[name])
         body = content_type = None
         if self.body is not None:
-            wire = schema.to_wire(arguments["body"], self.input_schema["properties"]["body"])
+            wire = schema.to_wire(
+                arguments["body"],
+                self.input_schema["properties"]["body"],
+                self.input_schema.get("$defs", {}),
+            )
             body = dumps(wire).encode()
             content_type = MERGE_PATCH if self.method == "PATCH" else "application/json"
         headers = {}
@@ -238,15 +235,12 @@ async def _query(app: Any, path: str, op: Op) -> tuple[dict[str, Any], str]:
                 "type": "object",
                 "properties": {name: op.filters.get(name, {"type": "string"}) for name in filters},
                 "additionalProperties": False,
-                "description": "Equality filters, attribute -> value.",
             },
         }
-        hint = " Paged (resultCount, hasMore: ask again with offset + limit while hasMore)." + (
-            f" Filters: {', '.join(filters)}." if filters else ""
-        )
+        hint = " Paged." + (f" Filters: {', '.join(filters)}." if filters else "")
     elif op.query == PAGE:
         query = dict(PAGING)
-        hint = " Paged (resultCount, hasMore: ask again with offset + limit while hasMore)."
+        hint = " Paged."
     elif op.query == FIELDS:
         query = {"fields": FIELDS_ARG}
     query.update(op.extra)
@@ -274,26 +268,16 @@ async def generate(app: Any) -> dict[str, Tool]:
         query, hint = await _query(app, o["path"], op)
         if writes and o["path"].startswith("/tmf-api/"):
             query["fields"] = FIELDS_ARG
-        parts = [f"{o['summary']} - {_family(o['path'])}.", op.note]
+        parts = [f"{_family(o['path'])}.", op.note]  # the summary only repeats the name
         if o["doc"]:
             parts.append(" ".join(o["doc"].split()))
         description = " ".join(parts) + hint
         if o["method"] == "PATCH":
-            description += (
-                " JSON merge patch: send only what changes; null removes an optional attribute."
-            )
+            description += " JSON merge patch."
         if op.idempotent:
-            description += (
-                " Takes an optional idempotency_key (the Idempotency-Key header): retry with the"
-                " same key after a timeout and the first answer is replayed, nothing repeats."
-            )
+            description += " Takes an optional idempotency_key."
         if op.account_pin:
-            description += (
-                " Takes an optional account_pin (the customer's account PIN, X-Account-Pin"
-                " header) for a SIM swap, number change or contact or address change."
-            )
-        if o["method"] != "GET":
-            description += " Changes data (write scope)."
+            description += " Takes an optional account_pin."
         if op.body is not None and "decimal" in json.dumps(schema.model_schema(op.body)):
             description += ' Amounts are decimal strings ("19.99").'
         tools[o["name"]] = Tool(

@@ -19,6 +19,7 @@ from uuid import UUID, uuid4
 
 import pytest
 import yaml
+from jsonschema import Draft202012Validator
 
 import app.api
 import app.internal
@@ -218,7 +219,8 @@ def test_the_pin_sensitive_writes_take_an_account_pin_that_becomes_the_header():
     args = {"party_id": "p1", "body": {"givenName": "Ada"}}
     assert tool.request(args | {"account_pin": "123456"})["headers"] == {"X-Account-Pin": "123456"}
     assert tool.request(args)["headers"] == {}
-    assert "X-Account-Pin" in found["create_order"].description
+    assert "account_pin" in found["create_order"].description
+    assert "X-Account-Pin" in tool.input_schema["properties"]["account_pin"]["description"]
 
 
 @pytest.mark.parametrize(
@@ -255,11 +257,27 @@ def test_the_list_filters_are_the_handlers_own():
     ]
 
 
+def _refs(node: Any) -> list[str]:
+    if isinstance(node, list):
+        return [ref for item in node for ref in _refs(item)]
+    if not isinstance(node, dict):
+        return []
+    own = [node["$ref"]] if "$ref" in node else []
+    return own + [ref for value in node.values() for ref in _refs(value)]
+
+
 def test_names_annotations_and_schemas():
     for tool in generated().values():
         text = json.dumps(tool.input_schema)
         assert '"number"' not in text, f"{tool.name}: a JSON number in the schema"
-        assert "$ref" not in text and "$defs" not in text, tool.name
+        Draft202012Validator.check_schema(tool.input_schema)
+        defs = tool.input_schema.get("$defs", {})
+        refs = _refs(tool.input_schema)
+        # every $ref resolves at the root; a def is shared or contains itself, else inlined
+        assert set(refs) == {f"#/$defs/{name}" for name in defs}, tool.name
+        for name, body in defs.items():
+            uses = refs.count(f"#/$defs/{name}")
+            assert uses > 1 or f"#/$defs/{name}" in _refs(body), (tool.name, name)
         assert len(tool.name) <= 64 and tool.description, tool.name
         assert tool.read_only == (tool.method == "GET")
     price_change = generated()["price_change"].input_schema["properties"]["body"]
@@ -276,7 +294,8 @@ def test_the_server_lists_every_generated_tool_with_its_hints(mcp):
     for name, tool in listed.items():
         read_only = generated_tools[name].read_only
         assert tool["annotations"]["readOnlyHint"] is read_only, name
-        assert tool["annotations"]["destructiveHint"] is (not read_only), name
+        # destructiveHint means something only on a tool that changes data (MCP spec)
+        assert tool["annotations"].get("destructiveHint") is (None if read_only else True), name
     reader = mcp.tools(mcp.token("reader", "read"))
     assert set(reader) == {n for n, t in generated_tools.items() if t.read_only}
 

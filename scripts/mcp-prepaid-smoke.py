@@ -125,6 +125,23 @@ account = ok(
             "billCycleDay": 1,
             "currency": "USD",
             "ratingType": "prepaid",
+            # a prepaid line needs a service address before it is activated (#184)
+            "contact": [
+                {
+                    "@type": "Contact",
+                    "contactType": "serviceAddress",
+                    "contactMedium": [
+                        {
+                            "@type": "GeographicAddressContactMedium",
+                            "street1": "1 Market St",
+                            "city": "San Francisco",
+                            "stateOrProvince": "CA",
+                            "postCode": "94105",
+                            "country": "US",
+                        }
+                    ],
+                }
+            ],
             "relatedParty": [
                 {
                     "@type": "RelatedPartyRefOrPartyRoleRef",
@@ -187,6 +204,34 @@ if order["state"] == "rejected":
 if ok("create_order", purchase) != order:
     fail("the purchase retry did not replay the first answer")
 print(f"  ok  create_order -> {order['id']} {order['state']}, retry replayed")
+
+# the largest tool schemas after create_order (#720: compact, with $defs): a note and its patch
+contact = ok(
+    "create_party_interaction",
+    {
+        "body": {
+            "direction": "outbound",
+            "reason": "Smoke call",
+            "status": "open",
+            "relatedChannel": [{"role": "interaction", "channel": {"id": "phone"}}],
+            "relatedParty": [
+                {
+                    "role": "customer",
+                    "partyOrPartyRole": {"id": customer["id"], "@referredType": "Customer"},
+                }
+            ],
+            "note": [{"text": "via the MCP smoke"}],
+        }
+    },
+)
+noted = ok(
+    "patch_party_interaction",
+    {"interaction_id": contact["id"], "body": {"note": [{"text": "done"}], "status": "completed"}},
+    status=200,
+)
+if [n["text"] for n in noted["note"]] != ["via the MCP smoke", "done"]:
+    fail(f"patch_party_interaction did not append the note: {noted}")
+print(f"  ok  create_party_interaction + patch_party_interaction -> {contact['id']} completed")
 
 # retire what the run created, so the local catalog does not fill up with smoke entries
 ok(
