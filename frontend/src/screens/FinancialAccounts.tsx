@@ -97,7 +97,7 @@ function FinancialTab({ tabs }: { tabs: React.ReactNode }) {
         </Button>
       </div>
       {tabs}
-      <Panel>
+      <Panel table="Financial accounts">
         <TableHead columns={COLUMNS} />
         <ListState
           resource={accounts}
@@ -268,7 +268,7 @@ function PartyTab({ kind, tabs }: { kind: PartyAccountKind; tabs: React.ReactNod
         </Button>
       </div>
       {tabs}
-      <Panel>
+      <Panel table={settlement ? 'Settlement accounts' : 'Party accounts'}>
         <TableHead columns={PARTY_COLUMNS} />
         <ListState
           resource={accounts}

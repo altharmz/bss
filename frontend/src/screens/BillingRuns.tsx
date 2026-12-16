@@ -336,6 +336,7 @@ export function BillingRunsScreen() {
         </section>
         <section className="run-history" aria-label="Run history">
           <Panel
+            table="Run history"
             title="History"
             subtitle={`${RUN_HISTORY} per page · Times in ${utcLabel(context.utcOffset)}`}
             {...(runs.refreshError !== null
@@ -713,7 +714,7 @@ function RunOutcomes({
             }))}
           />
         </div>
-        <Panel>
+        <Panel table="Run accounts">
           <TableHead columns={ACCOUNT_COLUMNS} density="compact" />
           <ListState
             resource={accounts}

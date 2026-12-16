@@ -124,44 +124,46 @@ function Rates({ billId }: { billId: string }) {
     (rate.appliedTax ?? []).reduce((sum, t) => sum + (t.taxAmount?.value ?? 0), 0);
   return (
     <>
-      <TableHead columns={RATE_COLUMNS} />
-      <ListState
-        resource={rates}
-        columns={RATE_COLUMNS}
-        errorTitle="Failed to load rates"
-        empty={{ title: 'No rates', text: 'This bill has no applied rates.' }}
-        count={(data) => data.length}
-        rows={(data) => data}
-        onResetFilters={() => {}}
-      >
-        {(rows) =>
-          rows.map((rate) => (
-            <TableRow
-              key={rate.id}
-              columns={RATE_COLUMNS}
-              onClick={() => setOpen(rate.id)}
-              cells={{
-                period: `${day(rate.periodCoverage?.startDateTime)} – ${day(
-                  rate.periodCoverage?.endDateTime,
-                )}`,
-                product: (() => {
-                  const discount = rateDiscount(rate.description);
-                  const name = rate.product?.name ?? rate.name ?? '—';
-                  return discount === null ? (
-                    name
-                  ) : (
-                    <>
-                      {name} <MultiLineDiscount text={discount} ui="ui.bills.multiLineDiscount" />
-                    </>
-                  );
-                })(),
-                amount: rate.taxExcludedAmount ? formatAmount(rate.taxExcludedAmount.value) : '—',
-                tax: formatAmount(taxOf(rate)),
-              }}
-            />
-          ))
-        }
-      </ListState>
+      <div role="table" aria-label="Rates">
+        <TableHead columns={RATE_COLUMNS} />
+        <ListState
+          resource={rates}
+          columns={RATE_COLUMNS}
+          errorTitle="Failed to load rates"
+          empty={{ title: 'No rates', text: 'This bill has no applied rates.' }}
+          count={(data) => data.length}
+          rows={(data) => data}
+          onResetFilters={() => {}}
+        >
+          {(rows) =>
+            rows.map((rate) => (
+              <TableRow
+                key={rate.id}
+                columns={RATE_COLUMNS}
+                onClick={() => setOpen(rate.id)}
+                cells={{
+                  period: `${day(rate.periodCoverage?.startDateTime)} – ${day(
+                    rate.periodCoverage?.endDateTime,
+                  )}`,
+                  product: (() => {
+                    const discount = rateDiscount(rate.description);
+                    const name = rate.product?.name ?? rate.name ?? '—';
+                    return discount === null ? (
+                      name
+                    ) : (
+                      <>
+                        {name} <MultiLineDiscount text={discount} ui="ui.bills.multiLineDiscount" />
+                      </>
+                    );
+                  })(),
+                  amount: rate.taxExcludedAmount ? formatAmount(rate.taxExcludedAmount.value) : '—',
+                  tax: formatAmount(taxOf(rate)),
+                }}
+              />
+            ))
+          }
+        </ListState>
+      </div>
       {open !== null && <RateDialog rateId={open} onClose={() => setOpen(null)} />}
     </>
   );

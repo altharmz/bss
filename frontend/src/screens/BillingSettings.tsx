@@ -126,7 +126,7 @@ function SettingsTab({ kind, tabs }: { kind: SettingKind; tabs: React.ReactNode 
         </Button>
       </div>
       {tabs}
-      <Panel>
+      <Panel table={tab.title}>
         <TableHead columns={COLUMNS} />
         <ListState
           resource={rows}

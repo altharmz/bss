@@ -64,7 +64,7 @@ export function SpecificationsTab({
   const q = query.trim().toLowerCase();
   return (
     <>
-      <div className="catalog-table">
+      <div className="catalog-table" role="table" aria-label="Specifications">
         <TableHead columns={COLUMNS} />
         <ListState
           resource={resource}

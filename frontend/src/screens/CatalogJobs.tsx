@@ -74,7 +74,7 @@ export function JobsTab() {
           Import...
         </Button>
       </div>
-      <div className="catalog-table">
+      <div className="catalog-table" role="table" aria-label="Import and export jobs">
         <TableHead columns={COLUMNS} />
         <ListState
           resource={resource}

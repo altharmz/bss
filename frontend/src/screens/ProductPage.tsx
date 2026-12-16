@@ -526,7 +526,7 @@ function ProductCharges({
   const instant = (value?: string) => (value === undefined ? '' : businessDate(value, timeZone));
   return (
     <section data-ui="ui.product.charges">
-      <Panel title="Charges" subtitle="Applied rates of this product, newest first">
+      <Panel table="Charges" title="Charges" subtitle="Applied rates of this product, newest first">
         <TableHead columns={CHARGE_COLUMNS} />
         <ListState
           resource={rates}

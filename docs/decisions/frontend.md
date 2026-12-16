@@ -1525,3 +1525,51 @@ any screen unmounts the whole tree, so the operator saw a white page and lost th
   shell, logs it, a sidebar link renders the next screen; Reload screen and Go to start),
   `ui/ErrorBoundary.test.tsx` (the outer boundary and its actions) and `main.test.tsx` (main
   renders the outer boundary around the app).
+
+## Accessibility check (2026-12-16, issue #681)
+
+The Vitest setup already failed a form control without a name (G14); nothing checked a
+rendered page as a whole. Now two checks do, one in the browser and one in every component test.
+
+- **axe in the e2e run.** `@axe-core/playwright` 4.14.1 (exact pin; it and `axe-core` are
+  MPL-2.0, a licence the lockfile already carries, e.g. lightningcss; dev only) runs in
+  `frontend/e2e/a11y.spec.ts` inside `make web-e2e`. It visits every item of `NAV`
+  (`src/app/nav.ts`, imported, so a new sidebar screen is covered without editing the spec),
+  the New offering dialog and the Bill drawer, each in the light and the dark theme
+  (`bss.theme` set before load, so `data-theme` is the explicit choice; reduced motion, so no
+  fade is measured mid-way). Tags `wcag2a`, `wcag2aa`, `wcag21a`, `wcag21aa`. A node of impact
+  `serious` or `critical` fails its test with the rule, selector and axe's failure summary;
+  `moderate` and `minor` are printed only. One test per view and theme, 51 in all, run in
+  parallel.
+- **Accepted violations** live in `frontend/e2e/a11y-accepted.json`: `rule`, `selector`,
+  `where` (the views, as `"<theme> <view>"`) and `reason`. An entry that no longer occurs on
+  a view it names fails that view, so the list can only shrink. It is empty: everything the
+  first run found was fixed here.
+- **The check checks itself:** a test adds a button without a name to `/bills` and expects
+  `critical button-name`.
+- **What the first run found** (no contrast failure in either theme; T7/T8 hold):
+  - `aria-required-parent`: most screens and card tabs put `TableHead`/`TableRow`
+    (`role="row"`) in a container without `role="table"`. `Panel` takes `table="<name>"`,
+    which wraps its body (not its header) in a `role="table"` element; other containers got
+    `role="table"` and an `aria-label`.
+  - `aria-required-children`: footers, pagers, notes, dialogs and list states sat in a table
+    outside any row. `FullRow` (`ui/Table.tsx`) is one `role="row"` with one `role="cell"`,
+    both `display: contents`, so the layout is the content's own. `TableFooter` and
+    `ListState`'s error, empty and no-results blocks render in one (`ListState list` for the
+    one list that is not a table, the card's unfinished orders).
+  - `SkeletonRows`, also the loading placeholder of dialogs, forms and the KPI strip, is a
+    `rowgroup` of rows inside a table (`table`, which `ListState` sets) and otherwise an
+    indeterminate `progressbar` named "Loading" whose bars are `TableRow decorative` (laid
+    out like rows, no row roles). A `status` would have collided with the toast.
+  - `label-content-name-mismatch`: `Id`'s name was `Copy <uuid>` while it shows `BA-1A2B3C4D`;
+    it is now `Copy BA-1A2B3C4D`, the title keeps the UUID that a click copies.
+- **The same table rules in jsdom:** `src/test/tableRoles.ts`, run after every component
+  test from `src/test/setup.ts` like the label rule, fails a `role="row"` whose nearest
+  ancestor with a role is not a table, grid or rowgroup, and a table child outside a row
+  that has a role or is a control, link or heading; a `rowgroup` needs a table. It covers the
+  card tabs and dialogs the e2e audit does not open. Unit tests of row primitives render them
+  in a table (`src/test/inTable.tsx`).
+- **The sign-in limit:** a failing Playwright test restarts its worker, which loses the
+  per-worker admin session of #655, so a run with many failures signs in more than 20 times a
+  minute and later tests (any spec) get 429. That only happens with many failures at once; a
+  green run signs in once per worker.

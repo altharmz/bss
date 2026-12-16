@@ -16,7 +16,8 @@
       "@vitest/coverage-v8": "line coverage for make coverage (#480); same version as vitest",
       "eslint, @eslint/js, typescript-eslint, eslint-plugin-react-hooks, globals": "lint; react-hooks catches real bugs (missing dependencies, conditional hooks)",
       "prettier": "formatting, the ruff format of this directory",
-      "@playwright/test": "the e2e smoke (make web-e2e), run in the official Playwright image of the same version"
+      "@playwright/test": "the e2e smoke (make web-e2e), run in the official Playwright image of the same version",
+      "@axe-core/playwright": "axe-core accessibility rules in the e2e run (e2e/a11y.spec.ts, #681); MPL-2.0 like axe-core"
     }
   },
   "scripts": {
@@ -39,6 +40,7 @@
     "react-dom": "19.3.0"
   },
   "devDependencies": {
+    "@axe-core/playwright": "4.14.1",
     "@eslint/js": "10.0.1",
     "@playwright/test": "1.63.0",
     "@testing-library/dom": "10.4.2",

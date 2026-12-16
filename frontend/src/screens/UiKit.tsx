@@ -278,17 +278,19 @@ export function UiKitScreen() {
             { label: 'Terminate…', tone: 'negative', onClick: () => {} },
           ]}
         />
-        <TableFooter
-          range={{ from: 1, to: 50, total: 1284 }}
-          right={
-            <>
-              <Button small disabled>
-                Previous
-              </Button>{' '}
-              <Button small>Next</Button>
-            </>
-          }
-        />
+        <div role="table" aria-label="Table footer">
+          <TableFooter
+            range={{ from: 1, to: 50, total: 1284 }}
+            right={
+              <>
+                <Button small disabled>
+                  Previous
+                </Button>{' '}
+                <Button small>Next</Button>
+              </>
+            }
+          />
+        </div>
       </section>
       <section>
         <h2>Tables and list states</h2>
@@ -313,13 +315,16 @@ export function UiKitScreen() {
             />
           </div>
         ))}
-        <SkeletonRows
-          columns={[
-            { key: 'name', label: 'Name', width: '1fr' },
-            { key: 'amount', label: 'Balance EUR', width: '140px', align: 'right' },
-          ]}
-          rows={2}
-        />
+        <div role="table" aria-label="Loading table">
+          <SkeletonRows
+            columns={[
+              { key: 'name', label: 'Name', width: '1fr' },
+              { key: 'amount', label: 'Balance EUR', width: '140px', align: 'right' },
+            ]}
+            rows={2}
+            table
+          />
+        </div>
         <ErrorBlock
           title="Couldn't load subscribers"
           error={new Error('GET /billingAccount → 503 Service Unavailable')}

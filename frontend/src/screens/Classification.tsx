@@ -90,7 +90,7 @@ export function CategoriesTab({
   useNewRequest(newRequests, () => setOpen('new'));
   return (
     <div data-ui="ui.catalog.categories">
-      <div className="catalog-table">
+      <div className="catalog-table" role="table" aria-label="Categories">
         <TableHead columns={CATEGORY_COLUMNS} />
         <ListState
           resource={resource}
@@ -169,7 +169,7 @@ export function CatalogsTab({
   useNewRequest(newRequests, () => setOpen('new'));
   return (
     <div data-ui="ui.catalog.catalogs">
-      <div className="catalog-table">
+      <div className="catalog-table" role="table" aria-label="Catalogs">
         <TableHead columns={CATALOG_COLUMNS} />
         <ListState
           resource={resource}

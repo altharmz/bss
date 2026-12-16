@@ -82,6 +82,7 @@ export function TableRow({
   density = 'default',
   selected = false,
   actions,
+  decorative = false,
 }: {
   columns: Column[];
   cells: Record<string, ReactNode>;
@@ -93,11 +94,13 @@ export function TableRow({
   density?: Density;
   selected?: boolean;
   actions?: MenuItem[];
+  /** Laid out like a row without being one: a loading bar outside a table (#681). */
+  decorative?: boolean;
 }) {
   return (
     <div
       className={`bss-row density-${density}${onClick ? ' clickable' : ''}${selected ? ' selected' : ''} ${className}`.trim()}
-      role="row"
+      role={decorative ? undefined : 'row'}
       style={{ '--table-columns': gridOf(columns), ...style } as CSSProperties}
       aria-selected={selected || undefined}
       tabIndex={onClick ? 0 : undefined}
@@ -118,7 +121,7 @@ export function TableRow({
         <div
           key={column.key}
           className={cellClass(column)}
-          role="cell"
+          role={decorative ? undefined : 'cell'}
           data-col={column.key}
           {...(column.key === 'name' && typeof cells[column.key] === 'string'
             ? { title: cells[column.key] as string }
@@ -127,6 +130,19 @@ export function TableRow({
           {column.kind === 'actions' && actions ? <Menu items={actions} /> : cells[column.key]}
         </div>
       ))}
+    </div>
+  );
+}
+
+/** Content that spans the table (a footer, an empty or error state) as one row with one
+ * cell, so a table holds only rows (#681). Both wrappers are `display: contents`: the
+ * layout is the content's own. */
+export function FullRow({ children }: { children: ReactNode }) {
+  return (
+    <div role="row" className="bss-full-row">
+      <div role="cell" className="bss-full-row">
+        {children}
+      </div>
     </div>
   );
 }
@@ -141,20 +157,22 @@ export function TableFooter({
   range?: { from: number; to: number; total: number };
 }) {
   return (
-    <div className="bss-table-footer">
-      <span>
-        {range ? (
-          <>
-            <span className="range">
-              {range.from.toLocaleString('en-US')}–{range.to.toLocaleString('en-US')}
-            </span>{' '}
-            of {range.total.toLocaleString('en-US')}
-          </>
-        ) : (
-          left
-        )}
-      </span>
-      {right !== undefined && <span>{right}</span>}
-    </div>
+    <FullRow>
+      <div className="bss-table-footer">
+        <span>
+          {range ? (
+            <>
+              <span className="range">
+                {range.from.toLocaleString('en-US')}–{range.to.toLocaleString('en-US')}
+              </span>{' '}
+              of {range.total.toLocaleString('en-US')}
+            </>
+          ) : (
+            left
+          )}
+        </span>
+        {right !== undefined && <span>{right}</span>}
+      </div>
+    </FullRow>
   );
 }

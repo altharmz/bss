@@ -1503,7 +1503,7 @@
   padding: 0 0 10px;
   border: 0;
 }
-.subscriber-overview-main > .bss-panel > .bss-row.head {
+.subscriber-overview-main > .bss-panel > [role='table'] > .bss-row.head {
   border-top: 1px solid var(--color-border-strong);
 }
 .subscriber-overview-main .bss-row .cell.right {

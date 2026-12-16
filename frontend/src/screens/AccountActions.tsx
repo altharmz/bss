@@ -292,7 +292,7 @@ export function RefundsPanel({
   }, [count, onCount]);
   return (
     <div data-ui="ui.subscriber.refunds">
-      <Panel title="Recorded refunds">
+      <Panel table="Recorded refunds" title="Recorded refunds">
         <TableHead columns={REFUND_COLUMNS} />
         <ListState
           resource={refunds}
@@ -435,6 +435,7 @@ export function AccountBills({
       />
       <div data-ui="ui.subscriber.billRequests">
         <Panel
+          table="Bill requests"
           title="Bill requests"
           right={
             <Button

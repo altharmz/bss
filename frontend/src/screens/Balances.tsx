@@ -186,7 +186,7 @@ export function BalancesScreen() {
       </div>
       <Panel>
         {tab === 'totals' ? (
-          <div data-ui="ui.balances.totals">
+          <div data-ui="ui.balances.totals" role="table" aria-label="Account totals">
             <TableHead columns={TOTAL_COLUMNS} />
             <ListState
               resource={totals}
@@ -227,7 +227,7 @@ export function BalancesScreen() {
             </ListState>
           </div>
         ) : tab === 'buckets' ? (
-          <div data-ui="ui.balances.buckets">
+          <div data-ui="ui.balances.buckets" role="table" aria-label="Buckets">
             <TableHead columns={BUCKET_COLUMNS} />
             <ListState
               resource={buckets}
@@ -268,7 +268,7 @@ export function BalancesScreen() {
             </ListState>
           </div>
         ) : (
-          <div data-ui={`ui.balances.${tab}`}>
+          <div data-ui={`ui.balances.${tab}`} role="table" aria-label="Balance actions">
             <TableHead columns={ACTION_COLUMNS} />
             <ListState
               resource={actions}

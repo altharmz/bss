@@ -2,6 +2,7 @@ import { cleanup, configure } from '@testing-library/react';
 import { afterEach, expect, vi } from 'vitest';
 import { resetReadGate } from '../api/client';
 import { takeUnexpectedRequests } from './fetch';
+import { tableRoleProblems } from './tableRoles';
 import { unlabeledControls } from './unlabeled';
 
 // findBy/waitFor give up after asyncUtilTimeout of wall-clock time. Testing Library's
@@ -19,6 +20,7 @@ configure({ asyncUtilTimeout: 5000 });
 afterEach(() => {
   const unexpected = takeUnexpectedRequests();
   const unlabeled = unlabeledControls();
+  const tables = tableRoleProblems();
   cleanup();
   vi.unstubAllGlobals();
   resetReadGate(); // a `pending` stub holds its read slot for good
@@ -26,4 +28,5 @@ afterEach(() => {
   window.history.replaceState(null, '', '/');
   expect(unexpected, 'requests without a stub (src/test/fetch.ts)').toEqual([]);
   expect(unlabeled, 'form controls without a label or aria name').toEqual([]);
+  expect(tables, 'table rows and table content (src/test/tableRoles.ts)').toEqual([]);
 });

@@ -32,7 +32,7 @@ import {
 import { Note } from '../ui/Note';
 import { PageFooter, usePageOffset } from '../ui/paging';
 import { ErrorBlock, ListState, SkeletonRows } from '../ui/states';
-import { TableHead, TableRow, type Column } from '../ui/Table';
+import { FullRow, TableHead, TableRow, type Column } from '../ui/Table';
 import { Footer, useWrite } from './FinancialForms';
 import './screens.css';
 import { AccountFilter, useAccountFilter } from './AccountFilter';
@@ -106,12 +106,14 @@ export function DunningScreen() {
         )}
         <AccountFilter ui="ui.dunning" filter={accountFilter} name={name} />
       </div>
-      <Panel>
+      <Panel table="Dunning accounts">
         {tab === 'candidates' && (
-          <Note tone="info">
-            Suspended for more than 60 days. Postpaid lines are never ended automatically: end them
-            from the subscriber card.
-          </Note>
+          <FullRow>
+            <Note tone="info">
+              Suspended for more than 60 days. Postpaid lines are never ended automatically: end
+              them from the subscriber card.
+            </Note>
+          </FullRow>
         )}
         <TableHead columns={COLUMNS} />
         <ListState

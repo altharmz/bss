@@ -4,7 +4,7 @@ import { useOptionalSystemContext } from '../app/context';
 import { clockTime } from '../format/dates';
 import { Button } from './kit';
 import { Icon } from './Icon';
-import { TableRow, type Column } from './Table';
+import { FullRow, TableRow, type Column } from './Table';
 
 // The four required states of every list (README "Required states"): loading skeleton,
 // error with the failing call and Retry, empty with an explanation and an optional
@@ -26,13 +26,18 @@ export function useDelayed(ms: number) {
 export function SkeletonRows({
   columns,
   rows = SKELETON_ROWS,
+  table = false,
 }: {
   columns: Column[];
   rows?: number;
+  /** Inside a `role="table"` (ListState): a row group of rows. Elsewhere an
+   * indeterminate progress bar whose bars are laid out like rows without being rows (#681). */
+  table?: boolean;
 }) {
   const ready = useDelayed(200);
   return (
     <div
+      role={table ? 'rowgroup' : 'progressbar'}
       aria-busy="true"
       aria-label="Loading"
       className={ready ? 'skeleton-ready' : 'skeleton-pending'}
@@ -40,6 +45,7 @@ export function SkeletonRows({
       {Array.from({ length: rows }, (_, row) => (
         <TableRow
           key={row}
+          decorative={!table}
           columns={columns}
           cells={Object.fromEntries(
             columns.map((column, i) => [
@@ -137,9 +143,12 @@ export function ListState<T, R>({
   onResetFilters,
   query,
   filters,
+  list = false,
   children,
 }: {
   query?: string | undefined;
+  /** The rows are a list, not table rows: the states are not wrapped in a row (#681). */
+  list?: boolean;
   filters?: FilterCopy['filters'];
   resource: ResourceWithRetry<T>;
   columns: Column[];
@@ -150,13 +159,14 @@ export function ListState<T, R>({
   onResetFilters: () => void;
   children: (rows: R[], data: T) => ReactNode;
 }) {
-  if (resource.status === 'loading') return <SkeletonRows columns={columns} />;
+  const row = (state: ReactNode) => (list ? state : <FullRow>{state}</FullRow>);
+  if (resource.status === 'loading') return <SkeletonRows columns={columns} table={!list} />;
   if (resource.status === 'error') {
-    return <ErrorBlock title={errorTitle} error={resource.error} onRetry={resource.retry} />;
+    return row(<ErrorBlock title={errorTitle} error={resource.error} onRetry={resource.retry} />);
   }
-  if (count(resource.data) === 0) return <EmptyBlock {...empty} />;
+  if (count(resource.data) === 0) return row(<EmptyBlock {...empty} />);
   const visible = rows(resource.data);
   if (visible.length === 0)
-    return <NoResults onReset={onResetFilters} query={query} filters={filters} />;
+    return row(<NoResults onReset={onResetFilters} query={query} filters={filters} />);
   return <>{children(visible, resource.data)}</>;
 }

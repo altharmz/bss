@@ -169,7 +169,7 @@ function ActionsPanel({
   );
   return (
     <Panel title="Balance actions" subtitle={eventTypeLabel('TMF654 balanceActionHistory')}>
-      <div data-ui="ui.subscriber.prepaid.history">
+      <div data-ui="ui.subscriber.prepaid.history" role="table" aria-label="Balance actions">
         <TableHead columns={COLUMNS} />
         <ListState
           resource={actions}

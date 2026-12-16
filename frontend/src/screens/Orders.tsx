@@ -57,7 +57,7 @@ import { watch, type Watched } from './watched';
 import { ErrorBlock } from '../ui/states';
 import { ListState } from '../ui/states';
 import { uncertain } from './submissionKey';
-import { TableFooter, TableHead, TableRow, type Column } from '../ui/Table';
+import { FullRow, TableFooter, TableHead, TableRow, type Column } from '../ui/Table';
 import './screens.css';
 
 // The global Orders list (docs/decisions/frontend.md, docs/ui.md):
@@ -282,18 +282,22 @@ export function OrdersScreen() {
       )}
       <div role="table" aria-label="Orders" className="bss-page-table">
         {rowError && (
-          <ErrorBlock
-            title="Failed to refresh order"
-            error={rowError.error}
-            onRetry={() => void refreshRow(rowError.id)}
-          />
+          <FullRow>
+            <ErrorBlock
+              title="Failed to refresh order"
+              error={rowError.error}
+              onRetry={() => void refreshRow(rowError.id)}
+            />
+          </FullRow>
         )}
         {list.refreshError && (
-          <ErrorBlock
-            title="Failed to refresh orders"
-            error={list.refreshError}
-            onRetry={list.retry}
-          />
+          <FullRow>
+            <ErrorBlock
+              title="Failed to refresh orders"
+              error={list.refreshError}
+              onRetry={list.retry}
+            />
+          </FullRow>
         )}
         <TableHead columns={COLUMNS} />
         <ListState

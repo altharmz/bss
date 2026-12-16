@@ -77,6 +77,7 @@ describe('prepaid commands', () => {
       screen
         .getAllByRole('row')
         .slice(1)
+        .filter((r) => !r.classList.contains('bss-full-row')) // the footer row (#681)
         .every((r) => r.classList.contains('density-dense')),
     ).toBe(true);
     fireEvent.click(screen.getByText('order'));

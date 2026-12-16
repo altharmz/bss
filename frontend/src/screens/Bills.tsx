@@ -82,6 +82,7 @@ export function BillsPanel({
   return (
     <div className="bss-screen" data-ui="ui.subscriber.bills">
       <Panel
+        table="Bills"
         title="Bills"
         subtitle={eventTypeLabel('CustomerBill')}
         right={

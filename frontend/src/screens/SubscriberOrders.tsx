@@ -83,6 +83,7 @@ export function SubscriberOrders({
         <Panel title="Drafts and orders in progress">
           <ListState
             resource={orders}
+            list
             columns={[{ key: 'order', label: 'Order', width: '1fr' }]}
             errorTitle="Failed to load orders"
             empty={{

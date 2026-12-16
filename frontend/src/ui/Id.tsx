@@ -10,7 +10,7 @@ export function Id({ id, prefix }: { id: string; prefix: (typeof ID_PREFIXES)[nu
     <button
       type="button"
       className="bss-id"
-      aria-label={`Copy ${id}`}
+      aria-label={`Copy ${prefix}${shortId(id)}`}
       title={id}
       onClick={async (event) => {
         event.stopPropagation();

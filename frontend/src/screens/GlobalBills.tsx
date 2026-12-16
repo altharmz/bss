@@ -128,7 +128,7 @@ export function BillsScreen() {
         )}
         {tab === 'bills' && <AccountFilter ui="ui.bills" filter={accountFilter} name={name} />}
       </div>
-      <Panel>
+      <Panel table={tab === 'bills' ? 'Bills' : 'Bill cycles'}>
         {tab === 'bills' ? (
           <>
             <TableHead columns={BILL_COLUMNS} />
