@@ -1,5 +1,6 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
+import { inTable } from '../test/inTable';
 import { TableHead, TableRow } from './Table';
 
 const columns = [{ key: 'name', label: 'Name', width: '1fr' }];
@@ -15,6 +16,7 @@ describe('Ledger table rows', () => {
         density="compact"
         onClick={activate}
       />,
+      inTable,
     );
     const row = screen.getByRole('row');
     expect(row.tabIndex).toBe(0);
@@ -30,13 +32,14 @@ describe('Ledger table rows', () => {
     const activate = vi.fn();
     render(
       <TableRow columns={columns} cells={{ name: <button>Copy</button> }} onClick={activate} />,
+      inTable,
     );
     fireEvent.keyDown(screen.getByRole('button'), { key: 'Enter' });
     expect(activate).not.toHaveBeenCalled();
   });
 
   it('keeps static rows outside the tab order and supports dense headers', () => {
-    const { rerender } = render(<TableRow columns={columns} cells={{ name: 'Ada' }} />);
+    const { rerender } = render(<TableRow columns={columns} cells={{ name: 'Ada' }} />, inTable);
     expect(screen.getByRole('row').hasAttribute('tabindex')).toBe(false);
     rerender(<TableHead columns={columns} density="dense" />);
     expect(screen.getByRole('row').classList.contains('density-dense')).toBe(true);
@@ -54,6 +57,7 @@ describe('Table cells (B16, B17)', () => {
         columns={dated}
         cells={{ name: 'A very long customer name', date: '2026-10-27' }}
       />,
+      inTable,
     );
     const cells = container.querySelectorAll('[role="cell"]');
     expect(cells[0]?.className).toContain('name');

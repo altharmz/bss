@@ -6,6 +6,7 @@ import { CONTEXT } from '../test/fetch';
 import type { ResourceWithRetry } from '../api/useResource';
 import { Button } from './kit';
 import { ErrorBlock, ListState, NoResults, SKELETON_ROWS, SkeletonRows } from './states';
+import { inTable } from '../test/inTable';
 import type { Column } from './Table';
 
 const COLUMNS: Column[] = [
@@ -43,6 +44,7 @@ function renderList(res: ResourceWithRetry<Data>, filter = '', onReset = vi.fn()
         </ul>
       )}
     </ListState>,
+    inTable,
   );
   return { onReset };
 }
@@ -67,7 +69,7 @@ describe('loading', () => {
 
   it('reserves row height immediately but reveals bars only after 200 ms', () => {
     vi.useFakeTimers();
-    render(<SkeletonRows columns={COLUMNS} rows={2} />);
+    render(<SkeletonRows columns={COLUMNS} rows={2} table />, inTable);
     const loading = screen.getByLabelText('Loading');
     expect(within(loading).getAllByRole('row')).toHaveLength(2);
     expect(loading.className).toBe('skeleton-pending');
@@ -77,8 +79,16 @@ describe('loading', () => {
     expect(loading.className).toBe('skeleton-ready');
   });
 
-  it('varies the bar widths per row', () => {
+  it('is an indeterminate progress bar without rows outside a table (#681)', () => {
     render(<SkeletonRows columns={COLUMNS} rows={2} />);
+    const loading = screen.getByRole('progressbar', { name: 'Loading' });
+    expect(loading.getAttribute('aria-busy')).toBe('true');
+    expect(within(loading).queryAllByRole('row')).toHaveLength(0);
+    expect(within(loading).getAllByTestId('skeleton')).toHaveLength(2 * COLUMNS.length);
+  });
+
+  it('varies the bar widths per row', () => {
+    render(<SkeletonRows columns={COLUMNS} rows={2} table />, inTable);
     const bars = screen
       .getAllByTestId('skeleton')
       .map((bar) => bar.style.getPropertyValue('--skeleton-width'));

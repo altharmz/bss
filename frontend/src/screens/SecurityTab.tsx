@@ -35,7 +35,7 @@ import {
 } from '../ui/kit';
 import { Note } from '../ui/Note';
 import { ErrorBlock, ListState } from '../ui/states';
-import { TableFooter, TableHead, TableRow, type Column } from '../ui/Table';
+import { FullRow, TableFooter, TableHead, TableRow, type Column } from '../ui/Table';
 
 // The Security tab of the subscriber card (docs/decisions/accounts.md, issue 226): the
 // customer's account PIN status with Set/Reset, the SIM swap and port-out locks of each line,
@@ -421,20 +421,24 @@ function LockRow({
         }}
       />
       {lock.status === 'error' && (
-        <ErrorBlock title="Failed to load the locks" error={lock.error} onRetry={lock.retry} />
+        <FullRow>
+          <ErrorBlock title="Failed to load the locks" error={lock.error} onRetry={lock.retry} />
+        </FullRow>
       )}
       {editing && loaded !== null && (
-        <LockDialog
-          product={product}
-          current={loaded}
-          prepaid={prepaid}
-          onClose={() => setEditing(false)}
-          onDone={() => {
-            setEditing(false);
-            setVersion((v) => v + 1);
-            onChanged();
-          }}
-        />
+        <FullRow>
+          <LockDialog
+            product={product}
+            current={loaded}
+            prepaid={prepaid}
+            onClose={() => setEditing(false)}
+            onDone={() => {
+              setEditing(false);
+              setVersion((v) => v + 1);
+              onChanged();
+            }}
+          />
+        </FullRow>
       )}
     </>
   );
@@ -454,7 +458,7 @@ function LocksPanel({
       title="Line locks"
       subtitle="Per line: refuse a SIM swap or a port-out, whatever the PIN"
     >
-      <div data-ui="ui.subscriber.security.locks">
+      <div data-ui="ui.subscriber.security.locks" role="table" aria-label="Line locks">
         <TableHead columns={LOCK_COLUMNS} density="compact" />
         <ListState
           resource={products}
@@ -551,72 +555,74 @@ export function AuditLog({ customerId, version = 0 }: { customerId: string; vers
           </SelectField>
         </Field>
       </div>
-      <TableHead columns={AUDIT_COLUMNS} density="compact" />
-      <ListState
-        resource={audit}
-        columns={AUDIT_COLUMNS}
-        errorTitle="Failed to load the audit log"
-        empty={{ title: 'No entries', text: 'No agent action on this customer is recorded yet.' }}
-        filters={filters}
-        // an empty filtered page is "no matches" (with Reset), not "nothing recorded"
-        count={(data) => data.items.length || filters.length}
-        rows={(data) => data.items}
-        onResetFilters={() => {
-          setAction('');
-          setOutcome('');
-          setOffset(0);
-        }}
-      >
-        {(rows: AuditEntry[]) => (
-          <>
-            {rows.map((entry) => (
-              <TableRow
-                key={entry.id}
-                columns={AUDIT_COLUMNS}
-                density="compact"
-                cells={{
-                  at: at(entry.at, timeZone),
-                  operator: entry.operator,
-                  action: AUDIT_ACTIONS[entry.action] ?? entry.action,
-                  outcome: <OutcomeCell entry={entry} />,
-                  reason: reasonText(entry) ?? <span className="bss-dash">—</span>,
-                  verification: VERIFICATION[entry.verification] ?? entry.verification,
-                  product: entry.product ? (
-                    <LineId id={entry.product.id} />
-                  ) : (
-                    <span className="bss-dash">—</span>
-                  ),
-                }}
-              />
-            ))}
-            {audit.status === 'ok' && (
-              <TableFooter
-                left={`Showing ${formatInt(offset + 1)}–${formatInt(offset + rows.length)}`}
-                right={
-                  <span className="bss-table-pager">
-                    <Button
-                      small
-                      data-ui="ui.security.audit.previous"
-                      disabled={offset === 0}
-                      onClick={() => setOffset(Math.max(0, offset - AUDIT_PAGE))}
-                    >
-                      Previous
-                    </Button>
-                    <Button
-                      small
-                      data-ui="ui.security.audit.next"
-                      disabled={!audit.data.more}
-                      onClick={() => setOffset(offset + AUDIT_PAGE)}
-                    >
-                      Next
-                    </Button>
-                  </span>
-                }
-              />
-            )}
-          </>
-        )}
-      </ListState>
+      <div role="table" aria-label="Security audit">
+        <TableHead columns={AUDIT_COLUMNS} density="compact" />
+        <ListState
+          resource={audit}
+          columns={AUDIT_COLUMNS}
+          errorTitle="Failed to load the audit log"
+          empty={{ title: 'No entries', text: 'No agent action on this customer is recorded yet.' }}
+          filters={filters}
+          // an empty filtered page is "no matches" (with Reset), not "nothing recorded"
+          count={(data) => data.items.length || filters.length}
+          rows={(data) => data.items}
+          onResetFilters={() => {
+            setAction('');
+            setOutcome('');
+            setOffset(0);
+          }}
+        >
+          {(rows: AuditEntry[]) => (
+            <>
+              {rows.map((entry) => (
+                <TableRow
+                  key={entry.id}
+                  columns={AUDIT_COLUMNS}
+                  density="compact"
+                  cells={{
+                    at: at(entry.at, timeZone),
+                    operator: entry.operator,
+                    action: AUDIT_ACTIONS[entry.action] ?? entry.action,
+                    outcome: <OutcomeCell entry={entry} />,
+                    reason: reasonText(entry) ?? <span className="bss-dash">—</span>,
+                    verification: VERIFICATION[entry.verification] ?? entry.verification,
+                    product: entry.product ? (
+                      <LineId id={entry.product.id} />
+                    ) : (
+                      <span className="bss-dash">—</span>
+                    ),
+                  }}
+                />
+              ))}
+              {audit.status === 'ok' && (
+                <TableFooter
+                  left={`Showing ${formatInt(offset + 1)}–${formatInt(offset + rows.length)}`}
+                  right={
+                    <span className="bss-table-pager">
+                      <Button
+                        small
+                        data-ui="ui.security.audit.previous"
+                        disabled={offset === 0}
+                        onClick={() => setOffset(Math.max(0, offset - AUDIT_PAGE))}
+                      >
+                        Previous
+                      </Button>
+                      <Button
+                        small
+                        data-ui="ui.security.audit.next"
+                        disabled={!audit.data.more}
+                        onClick={() => setOffset(offset + AUDIT_PAGE)}
+                      >
+                        Next
+                      </Button>
+                    </span>
+                  }
+                />
+              )}
+            </>
+          )}
+        </ListState>
+      </div>
     </div>
   );
 }

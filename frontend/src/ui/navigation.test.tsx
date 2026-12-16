@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { Badge, Menu, TabPanel, Tabs } from './kit';
+import { inTable } from '../test/inTable';
 import { TableFooter, TableRow } from './Table';
 
 function Sections() {
@@ -165,6 +166,7 @@ describe('Ledger navigation', () => {
         />
         <TableFooter range={{ from: 1, to: 50, total: 1284 }} right={<button>Next</button>} />
       </>,
+      inTable,
     );
     fireEvent.click(screen.getByRole('button', { name: 'Row actions' }));
     fireEvent.click(screen.getByRole('menuitem', { name: 'Edit' }));

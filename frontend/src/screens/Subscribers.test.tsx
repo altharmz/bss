@@ -168,7 +168,9 @@ describe('subscribers list', () => {
     const ivan = rowOf(/Ivan Petrov/) as HTMLElement;
     const cells = within(ivan).getAllByRole('cell');
     expect(cells[1]?.textContent).toBe('BA-11111111');
-    expect(within(ivan).getByRole('button', { name: `Copy ${A1}` })).toBeTruthy();
+    expect(
+      within(ivan).getByRole('button', { name: 'Copy BA-11111111' }).getAttribute('title'),
+    ).toBe(A1);
     expect(cells[3]?.textContent).toBe('Active');
     expect(cells[7]?.textContent).toBe('1,250.40USD');
     expect(cells[5]?.textContent).toBe('2');
@@ -765,7 +767,9 @@ describe('subscribers inspector (>= 1536 px)', () => {
     expect(rowOf(/Ivan Petrov/)?.getAttribute('aria-selected')).toBe('true');
     const inspector = expectUi('ui.subscribers.inspector');
     expect(within(inspector).getByRole('heading', { name: 'Ivan Petrov' })).toBeTruthy();
-    expect(within(inspector).getByRole('button', { name: `Copy ${A1}` })).toBeTruthy();
+    expect(
+      within(inspector).getByRole('button', { name: 'Copy BA-11111111' }).getAttribute('title'),
+    ).toBe(A1);
     expect(within(inspector).getByText('Active')).toBeTruthy();
     expect(within(inspector).getByText('Postpaid')).toBeTruthy();
     expect(within(inspector).getByText('1,250.40')).toBeTruthy();

@@ -112,6 +112,7 @@ export function PaymentsPanel({
   return (
     <div data-ui="ui.subscriber.payments">
       <Panel
+        table="Payments"
         title="Payments"
         subtitle="Payment"
         right={
@@ -327,7 +328,7 @@ export function PaymentsScreen() {
         />
         <AccountFilter ui="ui.payments" filter={accountFilter} name={name} />
       </div>
-      <Panel>
+      <Panel table={tab === 'payments' ? 'Payments' : 'Refunds'}>
         {tab === 'payments' ? (
           <>
             <TableHead columns={GLOBAL_PAYMENT_COLUMNS} />

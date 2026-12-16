@@ -112,7 +112,7 @@ export function PrepaidCommandsScreen() {
         />
         <AccountFilter ui="ui.prepaidCommands" filter={accountFilter} name={name} />
       </div>
-      <Panel>
+      <Panel table="Prepaid commands">
         <TableHead columns={COLUMNS} density="dense" />
         <ListState
           resource={list}

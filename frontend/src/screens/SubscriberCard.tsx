@@ -566,6 +566,7 @@ function Card({
               onWatch={(id, label) => onWatch(watch('order', id, label))}
             />
             <Panel
+              table="Active products"
               title="Active products"
               right={
                 products.status === 'ok' ? (
@@ -1589,7 +1590,11 @@ function History({
       <div hidden={tab !== 'charges'}>
         <TabPanel id="subscriber" value="charges">
           <section data-ui="ui.subscriber.charges">
-            <Panel title="Charge history" subtitle={eventTypeLabel('AppliedCustomerBillingRate')}>
+            <Panel
+              table="Charge history"
+              title="Charge history"
+              subtitle={eventTypeLabel('AppliedCustomerBillingRate')}
+            >
               <TableHead columns={CHARGE_COLUMNS} />
               <SimpleList
                 resource={charges}
@@ -1625,7 +1630,11 @@ function History({
       <div hidden={tab !== 'transactions'}>
         <TabPanel id="subscriber" value="transactions">
           <section data-ui="ui.subscriber.transactions">
-            <Panel title="Transaction history" subtitle={account.currency}>
+            <Panel
+              table="Transaction history"
+              title="Transaction history"
+              subtitle={account.currency}
+            >
               <TableHead columns={TX_COLUMNS} />
               <SimpleList
                 resource={transactions}

@@ -99,11 +99,15 @@ export function Panel({
   title,
   subtitle,
   right,
+  table,
   children,
 }: {
   title?: ReactNode;
   subtitle?: ReactNode;
   right?: ReactNode;
+  /** The panel's body is a table (TableHead, rows, footer) with this accessible name: it
+   * is wrapped in a `role="table"` element (#681), the header stays outside it. */
+  table?: string;
   children: ReactNode;
 }) {
   return (
@@ -115,7 +119,13 @@ export function Panel({
           {right !== undefined && <span className="right">{right}</span>}
         </header>
       )}
-      {children}
+      {table === undefined ? (
+        children
+      ) : (
+        <div role="table" aria-label={table}>
+          {children}
+        </div>
+      )}
     </section>
   );
 }

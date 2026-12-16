@@ -818,7 +818,9 @@ describe('billing runs: one run and its accounts', () => {
     expect(
       within(dialog).getByRole('link', { name: 'Olga Kuznetsova main' }).getAttribute('href'),
     ).toBe(`/billing-accounts/${A1}`);
-    expect(within(dialog).getByRole('button', { name: `Copy ${A1}` })).toBeTruthy();
+    expect(
+      within(dialog).getByRole('button', { name: 'Copy BA-AAAA0001' }).getAttribute('title'),
+    ).toBe(A1);
     expect(within(dialog).getByText('3 · ok 1 · failed 1 · blocked 1')).toBeTruthy();
     fireEvent.click(within(dialog).getByText('Run details'));
     expect(within(dialog).getByText('2026-10-01 00:30:00')).toBeTruthy(); // started, BILLING_TZ

@@ -1420,3 +1420,9 @@ button.bss-link {
   background: var(--green-100);
   color: var(--green-650);
 }
+
+/* Issue 681: a footer or a list state inside a table is one full row with one cell, for its
+   ARIA structure only (Table.tsx FullRow) */
+.bss-full-row {
+  display: contents;
+}

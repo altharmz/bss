@@ -176,7 +176,7 @@ function Records({ product, timeZone }: { product: string; timeZone: string }) {
     true,
   );
   return (
-    <Panel title="Usage records" subtitle="Newest first">
+    <Panel table="Usage records" title="Usage records" subtitle="Newest first">
       <TableHead columns={RECORD_COLUMNS} />
       <ListState
         resource={records}

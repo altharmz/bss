@@ -14,14 +14,17 @@ describe('Ledger Id', () => {
     const gallery = within(section);
     expect(gallery.getByText('−42.10')).toBeTruthy();
     expect(gallery.getByText('+10.00')).toBeTruthy();
-    expect(
-      gallery.getAllByRole('button', { name: 'Copy 81d0e7b4-0000-4000-8000-000000000001' }),
-    ).toHaveLength(ID_PREFIXES.length);
+    expect(gallery.getAllByRole('button', { name: /^Copy [A-Z]+-81D0E7B4$/ })).toHaveLength(
+      ID_PREFIXES.length,
+    );
   });
   it.each(ID_PREFIXES)('displays %s with the short uppercase body', (prefix) => {
     render(<Id id={id} prefix={prefix} />);
-    const button = screen.getByRole('button', { name: `Copy ${id}` });
+    // the name holds the visible text (axe label-content-name-mismatch, #681); the title
+    // keeps the full UUID that a click copies
+    const button = screen.getByRole('button', { name: `Copy ${prefix}ABCDEF01` });
     expect(button.textContent).toBe(`${prefix}ABCDEF01`);
+    expect(button.getAttribute('title')).toBe(id);
     expect(button.firstElementChild?.className).toBe('id-prefix');
     expect(button.lastElementChild?.className).toBe('id-body');
   });
@@ -36,7 +39,7 @@ describe('Ledger Id', () => {
         </div>
       </ToastProvider>,
     );
-    fireEvent.click(screen.getByRole('button', { name: `Copy ${id}` }));
+    fireEvent.click(screen.getByRole('button', { name: 'Copy BA-ABCDEF01' }));
     expect(writeText).toHaveBeenCalledWith(id);
     expect(await screen.findByRole('status')).toHaveProperty('textContent', 'Copied');
     expect(rowClick).not.toHaveBeenCalled();
@@ -51,7 +54,7 @@ describe('Ledger Id', () => {
         <Id id={id} prefix="ORD-" />
       </ToastProvider>,
     );
-    fireEvent.click(screen.getByRole('button', { name: `Copy ${id}` }));
+    fireEvent.click(screen.getByRole('button', { name: 'Copy ORD-ABCDEF01' }));
     expect(await screen.findByRole('status')).toHaveProperty('textContent', 'Copy failed');
     vi.unstubAllGlobals();
   });

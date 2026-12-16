@@ -115,7 +115,7 @@ export function ReportsScreen() {
         filters={<Segmented label="Range" options={RANGES} value={range} onChange={setRange} />}
       />
       {report.status === 'ok' && <Tiles report={report.data} />}
-      <Panel title="Subscribers by month" subtitle="Newest first">
+      <Panel table="Subscribers by month" title="Subscribers by month" subtitle="Newest first">
         <TableHead columns={LINES} />
         <ListState
           resource={report}
@@ -148,7 +148,11 @@ export function ReportsScreen() {
           }
         </ListState>
       </Panel>
-      <Panel title="Revenue by source" subtitle={`Tax excluded, ${currency}`}>
+      <Panel
+        table="Revenue by source"
+        title="Revenue by source"
+        subtitle={`Tax excluded, ${currency}`}
+      >
         <TableHead columns={REVENUE} />
         <ListState
           resource={report}

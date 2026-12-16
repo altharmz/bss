@@ -235,24 +235,26 @@ function ConsentPanel({ customerId }: { customerId: string }) {
               );
             })}
             <h4 className="consent-history-title">History</h4>
-            <TableHead columns={HISTORY_COLUMNS} />
-            {consent.data.history.length === 0 ? (
-              <p className="bss-secondary">No choice recorded yet.</p>
-            ) : (
-              consent.data.history.map((entry) => (
-                <TableRow
-                  key={entry.id}
-                  columns={HISTORY_COLUMNS}
-                  cells={{
-                    time: at(entry.recordedAt, timeZone),
-                    channel: CHANNEL[entry.channel],
-                    choice: entry.optedIn ? 'Opted in' : 'Opted out',
-                    source: entry.source,
-                    by: entry.recordedBy,
-                  }}
-                />
-              ))
-            )}
+            <div role="table" aria-label="Consent history">
+              <TableHead columns={HISTORY_COLUMNS} />
+              {consent.data.history.length === 0 ? (
+                <p className="bss-secondary">No choice recorded yet.</p>
+              ) : (
+                consent.data.history.map((entry) => (
+                  <TableRow
+                    key={entry.id}
+                    columns={HISTORY_COLUMNS}
+                    cells={{
+                      time: at(entry.recordedAt, timeZone),
+                      channel: CHANNEL[entry.channel],
+                      choice: entry.optedIn ? 'Opted in' : 'Opted out',
+                      source: entry.source,
+                      by: entry.recordedBy,
+                    }}
+                  />
+                ))
+              )}
+            </div>
           </>
         )}
       </div>
@@ -514,65 +516,67 @@ function MessagesPanel({ customerId, customerName }: { customerId: string; custo
         </Button>
       }
     >
-      <TableHead columns={MESSAGE_COLUMNS} />
-      <ListState
-        resource={messages}
-        columns={MESSAGE_COLUMNS}
-        errorTitle="Failed to load messages"
-        empty={{ title: 'No messages', text: 'Nothing has been sent to this customer.' }}
-        count={(data) => data.items.length}
-        rows={(data) => data.items}
-        onResetFilters={() => {}}
-      >
-        {(rows: Message[]) => (
-          <>
-            {rows.map((m) => (
-              <TableRow
-                key={m.id}
-                columns={MESSAGE_COLUMNS}
-                onClick={() => setOpened(m.id)}
-                cells={{
-                  time: messageTime(m, timeZone),
-                  channel: CHANNEL[m.channel],
-                  event: (
-                    <span>
-                      {eventLabel(m)} {m.category === 'marketing' && <Tag>Marketing</Tag>}
+      <div role="table" aria-label="Messages">
+        <TableHead columns={MESSAGE_COLUMNS} />
+        <ListState
+          resource={messages}
+          columns={MESSAGE_COLUMNS}
+          errorTitle="Failed to load messages"
+          empty={{ title: 'No messages', text: 'Nothing has been sent to this customer.' }}
+          count={(data) => data.items.length}
+          rows={(data) => data.items}
+          onResetFilters={() => {}}
+        >
+          {(rows: Message[]) => (
+            <>
+              {rows.map((m) => (
+                <TableRow
+                  key={m.id}
+                  columns={MESSAGE_COLUMNS}
+                  onClick={() => setOpened(m.id)}
+                  cells={{
+                    time: messageTime(m, timeZone),
+                    channel: CHANNEL[m.channel],
+                    event: (
+                      <span>
+                        {eventLabel(m)} {m.category === 'marketing' && <Tag>Marketing</Tag>}
+                      </span>
+                    ),
+                    to: m.receiver.address ?? <span className="bss-dash">—</span>,
+                    state: <StateCell message={m} />,
+                    error: m.lastError ?? <span className="bss-dash">—</span>,
+                  }}
+                />
+              ))}
+              {messages.status === 'ok' && (
+                <TableFooter
+                  left={`Showing ${formatInt(offset + 1)}–${formatInt(offset + rows.length)}`}
+                  right={
+                    <span className="bss-table-pager">
+                      <Button
+                        small
+                        data-ui="ui.subscriber.messages.previous"
+                        disabled={offset === 0}
+                        onClick={() => setOffset(Math.max(0, offset - MESSAGE_PAGE))}
+                      >
+                        Previous
+                      </Button>
+                      <Button
+                        small
+                        data-ui="ui.subscriber.messages.next"
+                        disabled={!messages.data.more}
+                        onClick={() => setOffset(offset + MESSAGE_PAGE)}
+                      >
+                        Next
+                      </Button>
                     </span>
-                  ),
-                  to: m.receiver.address ?? <span className="bss-dash">—</span>,
-                  state: <StateCell message={m} />,
-                  error: m.lastError ?? <span className="bss-dash">—</span>,
-                }}
-              />
-            ))}
-            {messages.status === 'ok' && (
-              <TableFooter
-                left={`Showing ${formatInt(offset + 1)}–${formatInt(offset + rows.length)}`}
-                right={
-                  <span className="bss-table-pager">
-                    <Button
-                      small
-                      data-ui="ui.subscriber.messages.previous"
-                      disabled={offset === 0}
-                      onClick={() => setOffset(Math.max(0, offset - MESSAGE_PAGE))}
-                    >
-                      Previous
-                    </Button>
-                    <Button
-                      small
-                      data-ui="ui.subscriber.messages.next"
-                      disabled={!messages.data.more}
-                      onClick={() => setOffset(offset + MESSAGE_PAGE)}
-                    >
-                      Next
-                    </Button>
-                  </span>
-                }
-              />
-            )}
-          </>
-        )}
-      </ListState>
+                  }
+                />
+              )}
+            </>
+          )}
+        </ListState>
+      </div>
       {opened !== null && (
         <MessageDialog
           id={opened}

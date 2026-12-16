@@ -416,7 +416,7 @@ function WholesaleTable<T>({
 }) {
   const resource = useResource(`${resourceKey}:${offset}`, (signal) => load(offset, signal));
   return (
-    <Panel title={title} right={controls}>
+    <Panel table={title} title={title} right={controls}>
       <TableHead columns={columns} />
       <ListState
         resource={resource}
