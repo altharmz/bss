@@ -157,3 +157,41 @@ def test_prune_keeps_a_smoke_client_until_its_tokens_expire(users):
     users.store._db.execute("UPDATE oauth_token SET expires_at = 0")  # every token expired
     _, out, _ = tool(users, "prune-smoke-clients")
     assert "pruned 1 " in out and users.store.client(issued["client_id"]) is None
+
+
+# --- the store's housekeeping at both points (issue #700) ---
+
+
+def test_issuing_a_token_deletes_tokens_ended_more_than_seven_days_ago(users):
+    spent = smoke_client_grant(users, name="Claude")
+    revoke(users, spent)
+    users.clock.advance(7 * 86400 + 1)
+    before = users.store._db.execute("SELECT count(*) FROM oauth_token").fetchone()[0]
+    assert before == 2
+    fresh = smoke_client_grant(users, name="Claude")  # the token issue prunes
+    owners = [r[0] for r in users.store._db.execute("SELECT client_id FROM oauth_token")]
+    assert owners == [fresh["client_id"]] * 2
+    assert users.store.client(spent["client_id"]) is not None  # not 30 days old yet
+
+
+def test_prune_smoke_clients_also_prunes_old_tokens_and_unused_clients(users, caplog):
+    caplog.set_level(logging.INFO, logger="bss_mcp.audit")
+    gone = smoke_client_grant(users, name="Claude")
+    revoke(users, gone)
+    kept = smoke_client_grant(users, name="Claude")
+    users.clock.advance(8 * 86400)
+    refreshed = flow.token(
+        users, kept["client_id"], grant_type="refresh_token", refresh_token=kept["refresh_token"]
+    )
+    assert refreshed.status_code == 200, refreshed.text  # a new refresh token, live 30 days
+    users.clock.advance(23 * 86400)  # both clients are 31 days old
+    code, out, _ = tool(users, "prune-smoke-clients")
+    assert code == 0 and out.startswith("pruned 0 smoke client registration(s)\n")
+    # the spent refresh token and the expired access token of day 8
+    assert "deleted 2 old OAuth token(s) and 1 unused client registration(s)" in out
+    assert users.store.client(gone["client_id"]) is None
+    assert users.store.client(kept["client_id"]) is not None
+    live = refreshed.json()["access_token"]
+    assert users.store.token(refreshed.json()["refresh_token"], "refresh") is not None
+    assert users.store.token(live, "access") is None  # expired on day 8, deleted
+    assert any('"store_prune"' in r.getMessage() for r in caplog.records)

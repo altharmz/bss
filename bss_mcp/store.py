@@ -22,6 +22,14 @@ SCOPES: tuple[Scope, ...] = ("read", "write")
 NAME = re.compile(r"^[a-z0-9][a-z0-9._-]{0,47}$")
 STATIC_PREFIX = "bss_st_"
 
+DAY = 86400.0
+# Housekeeping (Store.prune, docs/mcp.md#what-the-store-keeps): an OAuth token expired or
+# revoked longer ago than this is deleted - the window keeps it for `make mcp-tokens` and
+# the audit trail; a dynamically registered client older than CLIENT_KEEP without a live
+# token is deleted with its rows. Static tokens are never deleted.
+TOKEN_KEEP = 7 * DAY
+CLIENT_KEEP = 30 * DAY
+
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS static_token (
     id          TEXT PRIMARY KEY,
@@ -325,29 +333,46 @@ class Store:
         """Delete the registrations named exactly `client_name` without a live (unrevoked,
         unexpired) token, with their rows: a parked login link or an unused code of such a
         client dies with it ("no longer valid"). How many were deleted."""
-        now = self.clock.now()
         with self._lock:
-            self._db.execute("BEGIN IMMEDIATE")
-            try:
-                ids = [
-                    row[0]
-                    for row in self._db.execute(
-                        "SELECT client_id FROM oauth_client c"
-                        " WHERE json_extract(info, '$.client_name') = ?"
-                        " AND NOT EXISTS (SELECT 1 FROM oauth_token t WHERE t.client_id ="
-                        "  c.client_id AND t.revoked_at IS NULL AND t.expires_at >= ?)",
-                        (client_name, now),
-                    )
-                ]
-                for table in ("oauth_token", "oauth_pending", "oauth_code", "oauth_client"):
-                    self._db.executemany(
-                        f"DELETE FROM {table} WHERE client_id = ?",  # noqa: S608 - fixed names
-                        [(client_id,) for client_id in ids],
-                    )
-                self._db.execute("COMMIT")
-            except BaseException:
-                self._db.execute("ROLLBACK")
-                raise
+            return self._delete_clients("json_extract(info, '$.client_name') = ?", (client_name,))
+
+    def prune(self) -> tuple[int, int]:
+        """Housekeeping at token issue and `prune-smoke-clients`: delete the OAuth tokens
+        expired or revoked more than TOKEN_KEEP ago, then the client registrations older
+        than CLIENT_KEEP without a live token, with their rows. (tokens, clients) deleted."""
+        cutoff = self.clock.now() - TOKEN_KEEP
+        with self._lock:
+            tokens = self._db.execute(
+                "DELETE FROM oauth_token WHERE expires_at < ? OR revoked_at < ?",
+                (cutoff, cutoff),
+            ).rowcount
+            clients = self._delete_clients("created_at < ?", (self.clock.now() - CLIENT_KEEP,))
+        return tokens, clients
+
+    def _delete_clients(self, where: str, params: tuple) -> int:
+        """Delete the clients matching `where` that hold no live token, with their tokens,
+        parked requests and codes. The caller holds the lock."""
+        now = self.clock.now()
+        self._db.execute("BEGIN IMMEDIATE")
+        try:
+            ids = [
+                row[0]
+                for row in self._db.execute(
+                    f"SELECT client_id FROM oauth_client c WHERE {where}"  # noqa: S608 - fixed
+                    " AND NOT EXISTS (SELECT 1 FROM oauth_token t WHERE t.client_id ="
+                    "  c.client_id AND t.revoked_at IS NULL AND t.expires_at >= ?)",
+                    (*params, now),
+                )
+            ]
+            for table in ("oauth_token", "oauth_pending", "oauth_code", "oauth_client"):
+                self._db.executemany(
+                    f"DELETE FROM {table} WHERE client_id = ?",  # noqa: S608 - fixed names
+                    [(client_id,) for client_id in ids],
+                )
+            self._db.execute("COMMIT")
+        except BaseException:
+            self._db.execute("ROLLBACK")
+            raise
         return len(ids)
 
     def grants(self) -> list[sqlite3.Row]:

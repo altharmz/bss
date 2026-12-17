@@ -2,6 +2,32 @@
 
 User-facing description: [docs/mcp.md](../mcp.md).
 
+## Store housekeeping (issue #700, 2026-12-17)
+
+`oauth_token` rows were never deleted and `oauth_client` rows only for the smoke client,
+so the store on `mcp-data` grew with every hour a connector stayed signed in (a refresh
+adds two rows). Decided in the issue:
+
+- **Where**: at token issue (`OAuthProvider._issue`, once per login or refresh, after both
+  rows) and in `prune-smoke-clients` (deploy.sh and `make mcp-smoke`), which prints a
+  second line; the smoke's own `pruned N smoke ...` line stays first because `make
+  mcp-smoke` greps it. No timer: the connector has no scheduler, and a store nobody signs
+  in to does not grow.
+- **Tokens**: deleted when expired or revoked more than 7 days ago (`TOKEN_KEEP`); the
+  boundary itself is kept. The window keeps recent ended grants for `make mcp-tokens`
+  and the audit; nothing reads a spent token after that (reuse of a spent refresh token
+  is refused either way).
+- **Clients**: deleted when older than 30 days (`CLIENT_KEEP`) with no live token, with
+  their tokens, parked requests and codes (the same deletion as `prune_clients`, now one
+  helper). This supersedes slice 5's "Rejected: expiring unused clients": a client with a
+  live grant is never touched, and one without a grant for 30 days has to log in again
+  anyway; the cost is that it must register again first (not tried against the hosted
+  clients; at worst the connector is removed and added again).
+- **Static tokens** are kept, revoked ones too: few, and the audit trail.
+
+Negative proofs (each reverted): the prune at token issue removed -> both end-to-end tests
+fail; `<` made `<=` -> the three "kept at the boundary" cases fail.
+
 ## Compact tool schemas (issue #720, 2026-12-15)
 
 `tools/list` with every tool was 480,499 bytes on the wire (about 120k tokens; the issue
@@ -343,7 +369,9 @@ the plan still asked for.
     test pins the script's copy), never an argument. Real clients never use it; one that
     copies the self-declared name loses only a registration without a live grant.
     Rejected: wiping the store (ends every connection and static token); expiring unused
-    clients (claude.ai keeps its client id, and a forgotten one may not reconnect).
+    clients (claude.ai keeps its client id, and a forgotten one may not reconnect) -
+    superseded by issue #700 (store housekeeping, above): after 30 days without a live
+    token.
   - **The smoke credential can obtain write**: scope is the consent choice, not the role,
     so `MCP_SMOKE_PASSWORD` could get a read+write grant. Accepted: it is an `mcp` user's
     password like any other, kept in the gitignored, never-shipped `.env.smoke` beside
