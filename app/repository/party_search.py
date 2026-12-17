@@ -81,7 +81,7 @@ def search_parties(
         conds.append(match)
     where = " AND ".join(conds)  # fixed fragments; every value is a parameter
     query = (
-        f"SELECT p.* FROM party p WHERE {where}"  # noqa: S608
+        f"SELECT p.* FROM party p WHERE {where}"  # noqa: S608 - conds are code
         " ORDER BY p.created_at, p.id OFFSET %(offset)s LIMIT %(limit)s"
     )
     return _page(conn, query, params, limit)
@@ -123,7 +123,7 @@ def search_customers(
         conds.append(match)
     where = " AND ".join(conds)  # fixed fragments; every value is a parameter
     query = (
-        "SELECT c.*, p.party_type::text AS party_kind,"  # noqa: S608
+        "SELECT c.*, p.party_type::text AS party_kind,"  # noqa: S608 - conds are code
         " coalesce(p.organization_name, concat_ws(' ', p.given_name, p.family_name))"
         " AS party_name"
         f" FROM (SELECT * FROM customer c WHERE {where}"

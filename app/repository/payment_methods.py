@@ -10,6 +10,7 @@ from typing import Any
 from uuid import UUID
 
 import psycopg
+from psycopg import sql
 
 from app.repository._sql import Row, fetch_all, fetch_one, returning
 
@@ -49,7 +50,7 @@ def page(
     clause = " WHERE " + " AND ".join(clauses)
     rows = fetch_all(
         conn,
-        f"SELECT * FROM payment_method{clause} ORDER BY created_at, id"  # noqa: S608
+        f"SELECT * FROM payment_method{clause} ORDER BY created_at, id"  # noqa: S608 - clauses are code
         " LIMIT %(lim)s OFFSET %(off)s",
         args,
     )
@@ -109,13 +110,12 @@ def update(conn: psycopg.Connection, uid: UUID, changes: dict[str, Any]) -> Row:
     row = get(conn, uid, lock=True)
     if changes.get("is_default"):
         clear_default(conn, row["billing_account_id"])
-    names = list(changes)
-    sets = ", ".join(f"{name} = %({name})s" for name in names)  # fixed column names
-    return returning(
-        conn,
-        f"UPDATE payment_method SET {sets} WHERE id = %(id)s RETURNING *",  # noqa: S608
-        {**changes, "id": uid},
+    # The columns are quoted identifiers, so a key from a request can only fail to name one.
+    sets = sql.SQL(", ").join(
+        sql.SQL("{} = {}").format(sql.Identifier(name), sql.Placeholder(name)) for name in changes
     )
+    query = sql.SQL("UPDATE payment_method SET {} WHERE id = %(id)s RETURNING *").format(sets)
+    return returning(conn, query, {**changes, "id": uid})
 
 
 def remove(conn: psycopg.Connection, uid: UUID, *, now: datetime) -> Row:

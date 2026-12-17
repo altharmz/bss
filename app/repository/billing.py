@@ -718,7 +718,7 @@ def account_balances(conn: psycopg.Connection, ids: list[UUID]) -> dict[UUID, De
     )
     # the module's own fixed SQL fragments, no input
     payments = PAYMENTS_LESS_CHARGES.replace("%(id)s", "a.id")
-    query = f"SELECT a.id, ({payments}){ledger} FROM unnest(%s::uuid[]) AS a(id)"  # noqa: S608
+    query = f"SELECT a.id, ({payments}){ledger} FROM unnest(%s::uuid[]) AS a(id)"  # noqa: S608 - fixed SQL
     return {uid: balance for uid, balance in conn.execute(query, (list(set(ids)),))}
 
 

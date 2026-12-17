@@ -7,6 +7,8 @@ from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
 Row = dict[str, Any]
+# Text, or a statement composed with psycopg.sql (quoted identifiers)
+Query = str | sql.Composable
 
 
 def jsonb(value: dict[str, Any]) -> Jsonb:
@@ -26,19 +28,19 @@ IS_NULL = object()
 NOT_NULL = object()
 
 
-def fetch_one(conn: psycopg.Connection, query: str, params: Any = None) -> Row | None:
+def fetch_one(conn: psycopg.Connection, query: Query, params: Any = None) -> Row | None:
     with conn.cursor(row_factory=dict_row) as cur:
         cur.execute(query, params)
         return cur.fetchone()
 
 
-def fetch_all(conn: psycopg.Connection, query: str, params: Any = None) -> list[Row]:
+def fetch_all(conn: psycopg.Connection, query: Query, params: Any = None) -> list[Row]:
     with conn.cursor(row_factory=dict_row) as cur:
         cur.execute(query, params)
         return cur.fetchall()
 
 
-def returning(conn: psycopg.Connection, query: str, params: Any = None) -> Row:
+def returning(conn: psycopg.Connection, query: Query, params: Any = None) -> Row:
     """Run an INSERT/UPDATE ... RETURNING * that must produce exactly one row."""
     row = fetch_one(conn, query, params)
     if row is None:

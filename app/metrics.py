@@ -222,8 +222,8 @@ def queue_query(name: str) -> str:
     its own WHERE, so the queue's partial index serves it instead of a scan of the whole
     table, completed rows included (#311)."""
     pending, failed, since = QUEUES[name]
-    failed_sql = f"(SELECT count(*) FROM {name} WHERE {failed})" if failed else "0"  # noqa: S608
-    return f"SELECT count(*), min({since}), {failed_sql} FROM {name} WHERE {pending}"  # noqa: S608
+    failed_sql = f"(SELECT count(*) FROM {name} WHERE {failed})" if failed else "0"  # noqa: S608 - QUEUES is code
+    return f"SELECT count(*), min({since}), {failed_sql} FROM {name} WHERE {pending}"  # noqa: S608 - QUEUES is code
 
 
 # The feed's latest arrival over every partition: one backward probe of each partition's

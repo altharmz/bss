@@ -363,6 +363,8 @@ migrate: ## [stack] Apply Alembic migrations against the local stack
 lint: ## [test] Lint and format check
 	./scripts/task-compose run --rm --no-deps app ruff check .
 	./scripts/task-compose run --rm --no-deps app ruff format --check .
+	# every dynamic SQL suppression names its reason (#705): a static scan, not a test run (no lock)
+	./scripts/task-compose run --rm --no-deps app python -m tests.ops.test_sql_suppressions
 
 fmt: ## [test] Auto-format the code (writable `tools` service; `app` mounts sources read-only)
 	./scripts/task-compose run --rm tools sh -c 'ruff format . && ruff check --fix .'
