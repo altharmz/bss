@@ -4,6 +4,7 @@ startup identity check. The app behind it is the real one (`api` fixture)."""
 
 import json
 import logging
+from dataclasses import replace
 from datetime import date
 
 import httpx2
@@ -276,12 +277,14 @@ def test_the_connector_starts_against_bss(mcp_settings):
 
 
 def test_static_tokens_are_stored_as_hashes_only(mcp_settings):
-    store = Store(mcp_settings.mcp_store, FixedClock())
+    clock = FixedClock()
+    store = Store(mcp_settings.mcp_store, clock)
     record, token = store.create_static_token("ci", "write")
     assert token.startswith("bss_st_") and len(token) > 40
     with open(mcp_settings.mcp_store, "rb") as f:
         assert token.encode() not in f.read()
-    assert store.find_static_token(token) == record
+    # the lookup records the use (issue #701)
+    assert store.find_static_token(token) == replace(record, last_used_at=clock.now())
     assert [t.name for t in store.static_tokens()] == ["ci"]
 
 

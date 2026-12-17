@@ -2,6 +2,33 @@
 
 User-facing description: [docs/mcp.md](../mcp.md).
 
+## Static token expiry and last use (issue #701, 2026-12-17)
+
+`make mcp-token-create` made tokens that lived until revoked, and `make mcp-tokens` could
+not show whether one was still in use, so stale tokens were never noticed. Decided in the
+issue:
+
+- **Columns** `expires_at REAL NULL` and `last_used_at REAL NULL` on `static_token`, added
+  in place by the store's startup step (`Store._migrate`, `ALTER TABLE ... ADD COLUMN` when
+  missing). The connector's SQLite store, not the bss data model: no Alembic migration. An
+  existing token gets neither: no expiry, never seen.
+- **Opt-in expiry**: `create --days N` (a whole number, at least 1; argparse and the store
+  both refuse less), no default. Expiring exactly now is still live, as for OAuth tokens.
+  An expired token is refused like a revoked one: the lookup finds nothing, so 401
+  `invalid_token`. It can still be revoked, and it is kept like a revoked one (housekeeping
+  never deletes static tokens).
+- **Last use written at most once a minute** (`LAST_USED_EVERY`), in the same lookup and
+  lock that authenticates the request, like the app's session `last_seen_at` (#287): a
+  busy token costs one write a minute. A refused token records nothing.
+- **`DAYS=` in make passes `--days` only when given** on the command line or in the
+  environment (`$(origin DAYS)`): the load-test section's `DAYS ?= 90` is global, and a
+  plain `$(if $(DAYS),...)` gave every token a 90-day expiry.
+
+Negative proofs (each reverted): the expiry condition dropped from the lookup -> the 401
+test and "a refused token records no use" fail; the minute rule off (written on every
+request) -> the once-a-minute test fails; the startup step adding no columns -> both
+older-store tests fail.
+
 ## Store housekeeping (issue #700, 2026-12-17)
 
 `oauth_token` rows were never deleted and `oauth_client` rows only for the smoke client,

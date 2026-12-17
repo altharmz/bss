@@ -120,14 +120,16 @@ mcp-smoke: ## [mcp] Discovery/401/carve-out checks, prepaid operations and the O
 	@./scripts/task-compose run --rm -T --no-deps mcp python -m bss_mcp.tokens prune-smoke-clients 2>/dev/null \
 	  | grep -E '^pruned [1-9]' || { echo 'mcp-smoke: the smoke client registration was not pruned' >&2; exit 1; }
 
-mcp-token-create: ## [mcp] Local MCP static token, printed once: make mcp-token-create NAME=ci SCOPE=read|write
+# DAYS only when given (command line or environment): the load-test section's DAYS ?= 90
+# default must not give every token an expiry (issue #701).
+mcp-token-create: ## [mcp] Local MCP static token, printed once: make mcp-token-create NAME=ci SCOPE=read|write [DAYS=N, else no expiry]
 	@if [ -z "$(NAME)" ] || [ -z "$(SCOPE)" ]; then \
-		echo 'usage: make mcp-token-create NAME=ci SCOPE=read|write' >&2; \
+		echo 'usage: make mcp-token-create NAME=ci SCOPE=read|write [DAYS=N]' >&2; \
 		exit 1; \
 	fi
-	./scripts/task-compose run --rm --no-deps mcp python -m bss_mcp.tokens create '$(NAME)' --scope '$(SCOPE)'
+	./scripts/task-compose run --rm --no-deps mcp python -m bss_mcp.tokens create '$(NAME)' --scope '$(SCOPE)'$(if $(filter command line environment,$(origin DAYS)), --days '$(DAYS)')
 
-mcp-tokens: ## [mcp] Local MCP static tokens and live OAuth grants (ids only, never a token)
+mcp-tokens: ## [mcp] Local MCP static tokens (expiry, last use) and live OAuth grants (ids only, never a token)
 	./scripts/task-compose run --rm --no-deps mcp python -m bss_mcp.tokens list
 
 mcp-token-revoke: ## [mcp] Revoke a local MCP static token (ID=<id>) or OAuth grant (GRANT=<grant id>)
