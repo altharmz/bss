@@ -42,7 +42,27 @@ def networks_of(service: str) -> dict[str, list[str]]:
     return result
 
 
+def services() -> list[str]:
+    m = re.search(r"^services:\n((?:(?:  .*)?\n)+)", CODE, re.M)
+    assert m, "no services section"
+    return re.findall(r"^  (\S+):\s*$", m.group(1), re.M)
+
+
 class ComposeProd(unittest.TestCase):
+    def test_every_service_is_hardened(self):
+        """#702: every service here runs the app image; none binds a low port or needs a
+        capability. Read-only root, no privilege gain, no capabilities, bounded processes."""
+        names = services()
+        self.assertEqual(sorted(names), ["app", "mcp", "worker"])
+        for svc in names:
+            lines = block(svc).splitlines()
+            with self.subTest(svc):
+                self.assertIn("    read_only: true", lines)
+                self.assertIn("      - no-new-privileges:true", lines)
+                self.assertIn("    cap_drop: [ALL]", lines)
+                self.assertIn("    pids_limit: 256", lines)
+                self.assertFalse(any(x.startswith("    cap_add:") for x in lines))
+
     def test_no_service_on_shared(self):
         for svc in ("app", "worker", "mcp"):
             self.assertNotIn("shared", networks_of(svc), svc)
