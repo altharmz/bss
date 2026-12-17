@@ -353,7 +353,7 @@ def page(
     args = {"o": order_id, "p": product_id, "s": state, "off": offset, "lim": limit + 1}
     rows = fetch_all(
         conn,
-        f"SELECT * FROM network_command{where} ORDER BY created_at DESC, id"  # noqa: S608
+        f"SELECT * FROM network_command{where} ORDER BY created_at DESC, id"  # noqa: S608 - where is fixed text
         " LIMIT %(lim)s OFFSET %(off)s",
         args,
     )

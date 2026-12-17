@@ -110,7 +110,7 @@ def authorize_contact(
     actor = actor_of(request)
     account_id = None
     with tx() as conn:
-        row = fetch_one(conn, f"SELECT * FROM {TABLE[kind]} WHERE id = %s", (uid,))  # noqa: S608
+        row = fetch_one(conn, f"SELECT * FROM {TABLE[kind]} WHERE id = %s", (uid,))  # noqa: S608 - TABLE is code
         if row is None or documents[key] == (row["details"] or {}).get(key):
             return None
         if kind == "party":

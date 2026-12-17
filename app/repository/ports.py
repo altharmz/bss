@@ -238,7 +238,7 @@ def page(
     args = {"d": direction, "s": state, "n": number, "off": offset, "lim": limit + 1}
     rows = fetch_all(
         conn,
-        f"SELECT *{where} ORDER BY created_at DESC, id LIMIT %(lim)s OFFSET %(off)s",  # noqa: S608
+        f"SELECT *{where} ORDER BY created_at DESC, id LIMIT %(lim)s OFFSET %(off)s",  # noqa: S608 - where is fixed text
         args,
     )
     return rows[:limit], len(rows) > limit
