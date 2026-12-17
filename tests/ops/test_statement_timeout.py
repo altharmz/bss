@@ -48,14 +48,22 @@ def test_a_statement_past_the_bound_is_503_statement_timeout(bound_100ms, caplog
     assert record.request_id == response.headers["X-Request-Id"]
 
 
+def _slower_line_movements(conn, currency, first, last):
+    conn.execute("SELECT pg_sleep(3)")
+    return 0, {}
+
+
 def test_the_connection_serves_the_next_request(api, migrated_db_url, monkeypatch):
-    """The cancelled transaction is rolled back and the same pooled connection answers."""
-    monkeypatch.setattr(settings, "db_statement_timeout_ms", 100)
+    """The cancelled transaction is rolled back and the same pooled connection answers.
+
+    The second request runs the real KPI queries, which under the full parallel suite took
+    more than 100 ms: a 2 s bound, and a 3 s statement past it."""
+    monkeypatch.setattr(settings, "db_statement_timeout_ms", 2000)
     monkeypatch.setattr(settings, "db_pool_size", 1)
     db.close(migrated_db_url)
     real = reports.line_movements
     with monkeypatch.context() as slow:
-        slow.setattr(reports, "line_movements", _slow_line_movements)
+        slow.setattr(reports, "line_movements", _slower_line_movements)
         assert api.client.get(KPI).status_code == 503
     assert reports.line_movements is real
     assert api.client.get(KPI).status_code == 200
