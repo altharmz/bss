@@ -1,6 +1,8 @@
 """Token tooling: static API tokens and OAuth grants in the connector's store.
 
-    python -m bss_mcp.tokens create <name> --scope read|write   # the token is printed once
+    python -m bss_mcp.tokens create <name> --scope read|write [--days N]
+                                                                # printed once; no expiry
+                                                                # without --days
     python -m bss_mcp.tokens list                               # static tokens + live grants
     python -m bss_mcp.tokens revoke <token id>
     python -m bss_mcp.tokens revoke-grant <grant id>
@@ -36,6 +38,13 @@ def _when(epoch: float | None) -> str:
     return datetime.fromtimestamp(epoch, UTC).strftime("%Y-%m-%d %H:%M:%SZ")
 
 
+def _days(value: str) -> int:
+    """--days: a whole number of days, at least 1."""
+    if not value.isdigit() or int(value) < 1:
+        raise argparse.ArgumentTypeError(f"must be a whole number of days, at least 1: {value!r}")
+    return int(value)
+
+
 def _client_name(store: Store, client_id: str) -> str:
     info = store.client(client_id)
     return (json.loads(info).get("client_name") or "-") if info else "(unknown client)"
@@ -47,6 +56,9 @@ def _parser() -> argparse.ArgumentParser:
     create = commands.add_parser("create", help="a new static token, printed once")
     create.add_argument("name")
     create.add_argument("--scope", choices=SCOPES, required=True)
+    create.add_argument(
+        "--days", type=_days, help="refused after this many days (default: until revoked)"
+    )
     commands.add_parser("list", help="static tokens and live OAuth grants")
     revoke = commands.add_parser("revoke", help="revoke a static token by id")
     revoke.add_argument("id")
@@ -63,21 +75,30 @@ def run(argv: list[str], store: Store, clock: Clock, out: TextIO, err: TextIO) -
     args = _parser().parse_args(argv)
     if args.command == "create":
         try:
-            record, token = store.create_static_token(args.name, args.scope)
+            record, token = store.create_static_token(args.name, args.scope, args.days)
         except ValueError as e:
             print(f"refused: {e}", file=err)
             return 1
         audit(clock, event="token_create", principal=f"mcp-token:{record.name}", outcome=args.scope)
-        print(f"id {record.id}  name {record.name}  scope {record.scope}", file=err)
+        print(
+            f"id {record.id}  name {record.name}  scope {record.scope}"
+            f"  expires {_when(record.expires_at)}",
+            file=err,
+        )
         print("The token is shown this once; only its hash is stored:", file=err)
         print(token, file=out)
         return 0
     if args.command == "list":
         print("static tokens", file=out)
-        print(f"  {'id':<16}  {'name':<20}  {'scope':<5}  {'created':<20}  revoked", file=out)
+        print(
+            f"  {'id':<16}  {'name':<20}  {'scope':<5}  {'created':<20}  {'expires':<20}"
+            f"  {'last used':<20}  revoked",
+            file=out,
+        )
         for t in store.static_tokens():
             print(
                 f"  {t.id:<16}  {t.name:<20}  {t.scope:<5}  {_when(t.created_at):<20}"
+                f"  {_when(t.expires_at):<20}  {_when(t.last_used_at):<20}"
                 f"  {_when(t.revoked_at)}",
                 file=out,
             )

@@ -9,7 +9,7 @@ import re
 import secrets
 import sqlite3
 import threading
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Literal
 
 from bss_mcp.clock import Clock
@@ -29,6 +29,9 @@ DAY = 86400.0
 # token is deleted with its rows. Static tokens are never deleted.
 TOKEN_KEEP = 7 * DAY
 CLIENT_KEEP = 30 * DAY
+# A static token's last_used_at is rewritten at most this often (issue #701), like the app's
+# session last_seen_at (#287): `make mcp-tokens` needs to see a stale token, not every call.
+LAST_USED_EVERY = 60.0
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS static_token (
@@ -37,7 +40,10 @@ CREATE TABLE IF NOT EXISTS static_token (
     scope       TEXT NOT NULL CHECK (scope IN ('read', 'write')),
     token_hash  TEXT NOT NULL UNIQUE,
     created_at  REAL NOT NULL,
-    revoked_at  REAL
+    revoked_at  REAL,
+    -- optional (--days); an expired token is refused like a revoked one (issue #701)
+    expires_at  REAL,
+    last_used_at REAL
 );
 
 -- OAuth 2.1 (bss_mcp/oauth.py). Clients from dynamic registration, kept as the SDK's
@@ -93,6 +99,8 @@ class StaticToken:
     scope: Scope
     created_at: float
     revoked_at: float | None
+    expires_at: float | None = None
+    last_used_at: float | None = None
 
 
 class Store:
@@ -109,7 +117,12 @@ class Store:
 
     def _migrate(self) -> None:
         """OAuth grants from before the app's users (no credential_version) are dropped:
-        the clients authorize once more. Static tokens are kept."""
+        the clients authorize once more. Static tokens are kept; a store from before issue
+        #701 gains their expiry and last-used columns (empty: no expiry, never seen)."""
+        static = {row["name"] for row in self._db.execute("PRAGMA table_info(static_token)")}
+        for column in ("expires_at", "last_used_at"):
+            if column not in static:
+                self._db.execute(f"ALTER TABLE static_token ADD COLUMN {column} REAL")
         columns = {row["name"] for row in self._db.execute("PRAGMA table_info(oauth_token)")}
         if "credential_version" not in columns:
             self._db.execute("ALTER TABLE oauth_token ADD COLUMN credential_version INTEGER")
@@ -122,26 +135,33 @@ class Store:
 
     # --- static tokens ---
 
-    def create_static_token(self, name: str, scope: Scope) -> tuple[StaticToken, str]:
-        """The new token's record and the token itself - the only time it exists in clear."""
+    def create_static_token(
+        self, name: str, scope: Scope, days: int | None = None
+    ) -> tuple[StaticToken, str]:
+        """The new token's record and the token itself - the only time it exists in clear.
+        Without `days` it lives until revoked."""
         if not NAME.match(name):
             raise ValueError(f"token name must match {NAME.pattern}")
         if scope not in SCOPES:
             raise ValueError(f"scope must be one of {', '.join(SCOPES)}")
+        if days is not None and days < 1:
+            raise ValueError("days must be at least 1")
         token = STATIC_PREFIX + secrets.token_urlsafe(32)
+        now = self.clock.now()
         record = StaticToken(
             id=secrets.token_hex(8),
             name=name,
             scope=scope,
-            created_at=self.clock.now(),
+            created_at=now,
             revoked_at=None,
+            expires_at=None if days is None else now + days * DAY,
         )
         with self._lock:
             try:
                 self._db.execute(
-                    "INSERT INTO static_token (id, name, scope, token_hash, created_at)"
-                    " VALUES (?, ?, ?, ?, ?)",
-                    (record.id, name, scope, token_hash(token), record.created_at),
+                    "INSERT INTO static_token (id, name, scope, token_hash, created_at,"
+                    " expires_at) VALUES (?, ?, ?, ?, ?, ?)",
+                    (record.id, name, scope, token_hash(token), now, record.expires_at),
                 )
             except sqlite3.IntegrityError:
                 raise ValueError(f"a token named {name} already exists") from None
@@ -150,7 +170,8 @@ class Store:
     def static_tokens(self) -> list[StaticToken]:
         with self._lock:
             rows = self._db.execute(
-                "SELECT id, name, scope, created_at, revoked_at FROM static_token ORDER BY name"
+                "SELECT id, name, scope, created_at, revoked_at, expires_at, last_used_at"
+                " FROM static_token ORDER BY name"
             ).fetchall()
         return [StaticToken(**dict(row)) for row in rows]
 
@@ -163,14 +184,28 @@ class Store:
         return cursor.rowcount == 1
 
     def find_static_token(self, token: str) -> StaticToken | None:
-        """The live token with this value, or None (unknown or revoked)."""
+        """The live token with this value, or None (unknown, revoked or expired; expiring
+        exactly now is still live, as for OAuth tokens). Records the use: last_used_at is
+        rewritten only when older than LAST_USED_EVERY, so a busy token costs one write a
+        minute, not one per request."""
+        now = self.clock.now()
         with self._lock:
             row = self._db.execute(
-                "SELECT id, name, scope, created_at, revoked_at FROM static_token"
-                " WHERE token_hash = ? AND revoked_at IS NULL",
-                (token_hash(token),),
+                "SELECT id, name, scope, created_at, revoked_at, expires_at, last_used_at"
+                " FROM static_token"
+                " WHERE token_hash = ? AND revoked_at IS NULL"
+                " AND (expires_at IS NULL OR expires_at >= ?)",
+                (token_hash(token), now),
             ).fetchone()
-        return StaticToken(**dict(row)) if row else None
+            if row is None:
+                return None
+            record = StaticToken(**dict(row))
+            if record.last_used_at is None or record.last_used_at <= now - LAST_USED_EVERY:
+                self._db.execute(
+                    "UPDATE static_token SET last_used_at = ? WHERE id = ?", (now, record.id)
+                )
+                record = replace(record, last_used_at=now)
+        return record
 
     # --- OAuth: clients ---
 

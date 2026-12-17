@@ -107,8 +107,11 @@ client runs them.
 
 `bss_st_...`, for clients that can send a custom header. A name
 (`^[a-z0-9][a-z0-9._-]{0,47}$`) and a scope; shown once at creation, stored as a hash,
-revocable; no expiry. Managed with the make targets in
-[Token management](#token-management).
+revocable. **Expiry is optional**: `DAYS=N` (`--days N`) at creation; without it the token
+lives until revoked. An expired token is refused like a revoked one (401 `invalid_token`).
+The store records when each token was **last used**, at most once a minute, so
+`make mcp-tokens` shows a token nobody uses any more - revoke it. Managed with the make
+targets in [Token management](#token-management).
 
 ### Principal and operator
 
@@ -252,8 +255,10 @@ the store's volume. Revocation takes effect on the next request.
 Locally:
 
 ```
-make mcp-token-create NAME=ci SCOPE=read   # prints the token once, on stdout
-make mcp-tokens                            # static tokens (id, name, scope, revoked) + live OAuth grants
+make mcp-token-create NAME=ci SCOPE=read   # prints the token once, on stdout; no expiry
+make mcp-token-create NAME=ci SCOPE=read DAYS=90   # refused after 90 days
+make mcp-tokens                            # static tokens (id, name, scope, created, expires,
+                                           # last used, revoked) + live OAuth grants
 make mcp-token-revoke ID=<token id>        # a static token
 make mcp-token-revoke GRANT=<grant id>     # an OAuth login: all its access and refresh tokens
 ```
@@ -272,8 +277,8 @@ whenever a token is issued (a login or a refresh) and on `prune-smoke-clients`:
 - a client registration **older than 30 days without a live token** (unrevoked and
   unexpired) is deleted, with its parked login link and unused code. A client signed in
   keeps its registration: its refresh token is live for 30 days and renewed on each refresh;
-- static API tokens are never deleted, revoked ones included: they are few and they are
-  the audit trail.
+- static API tokens are never deleted, revoked and expired ones included: they are few and
+  they are the audit trail.
 
 A client whose registration was deleted has to register again: if it does not do so on
 its own when its client id is refused, remove the connector and add it again. Its user
