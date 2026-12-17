@@ -23,6 +23,10 @@ services:
       - /tmp
     security_opt:
       - no-new-privileges:true
+    # No capabilities: appuser binds 8080 and needs none (#702). The process bound stops a
+    # fork loop from exhausting the VPS's PIDs, which the VPN server shares.
+    cap_drop: [ALL]
+    pids_limit: 256
     # Starting takes >30 s at 0.5 CPU next to mcp (which imports the app too) and the
     # worker: keep the image's probe at every 2 s for up to 3 minutes, so deploy.sh's wait
     # sees "healthy" as soon as it answers (2026-10-18: with the image's 30 s the first
@@ -93,6 +97,8 @@ services:
       - /tmp
     security_opt:
       - no-new-privileges:true
+    cap_drop: [ALL]
+    pids_limit: 256
     # Same values as `app`. BILLING_TZ and BILLING_RUN_AT are passed to neither, so both
     # use the defaults in app/config.py and cannot disagree.
     environment:
@@ -148,6 +154,8 @@ services:
       - /tmp
     security_opt:
       - no-new-privileges:true
+    cap_drop: [ALL]
+    pids_limit: 256
     environment:
       APP_ENV: staging
       LOG_LEVEL: info

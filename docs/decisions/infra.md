@@ -84,6 +84,14 @@ would attach the prod container to both `lab` and `shared`).
 ## Conventions
 
 - App listens on **8080** inside the container. Do not hardcode host ports in code.
+- **Container hardening** (`compose.prod.yaml`, #702): every service there (app, worker,
+  mcp - all the app image, as non-root `appuser`) has `read_only: true` with a `/tmp`
+  tmpfs, `no-new-privileges`, `cap_drop: [ALL]` with no `cap_add`, and `pids_limit: 256`.
+  None binds a low port or needs a capability; the process bound keeps a fork loop from
+  taking the PIDs of the VPN server on the same host. `scripts/test_compose_prod.py`
+  requires all four on every service in the file, so a new one must have them too.
+  Proven locally (2026-12-17) with the same settings on the override's app and mcp:
+  `make up`, `make smoke`, `make mcp-smoke` and `make worker-once` pass.
 - **Healthchecks** (1 vCPU on the VPS: no interpreter start per probe). **Informational
   only here**: nothing restarts or replaces an `unhealthy` container (no autoheal;
   `restart: unless-stopped` reacts to exits, not to health), and `deploy.sh` only reads
