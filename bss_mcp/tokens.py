@@ -4,7 +4,8 @@
     python -m bss_mcp.tokens list                               # static tokens + live grants
     python -m bss_mcp.tokens revoke <token id>
     python -m bss_mcp.tokens revoke-grant <grant id>
-    python -m bss_mcp.tokens prune-smoke-clients               # deploy.sh, after the smoke
+    python -m bss_mcp.tokens prune-smoke-clients               # deploy.sh, after the smoke;
+                                                                # also old tokens and clients
 
 Run in the mcp service, which has the store's volume: `make mcp-token-*` locally,
 `make remote SERVICE=mcp CMD="python -m bss_mcp.tokens ..."` on the VPS (docs/mcp.md).
@@ -100,6 +101,12 @@ def run(argv: list[str], store: Store, clock: Clock, out: TextIO, err: TextIO) -
         pruned = store.prune_clients(SMOKE_CLIENT_NAME)
         audit(clock, event="client_prune", outcome=pruned)
         print(f"pruned {pruned} smoke client registration(s)", file=out)
+        tokens, clients = store.prune()
+        audit(clock, event="store_prune", outcome=f"{tokens} tokens, {clients} clients")
+        print(
+            f"deleted {tokens} old OAuth token(s) and {clients} unused client registration(s)",
+            file=out,
+        )
         return 0
     # revoke-grant
     count = store.revoke_grant(args.id)

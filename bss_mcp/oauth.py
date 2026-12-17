@@ -278,6 +278,7 @@ class Provider:
         }
         self.store.save_token(access, kind="access", ttl=self.settings.mcp_access_ttl, **common)
         self.store.save_token(refresh, kind="refresh", ttl=self.settings.mcp_refresh_ttl, **common)
+        self.store.prune()  # keeps the store bounded: every refresh adds a pair
         return OAuthToken(
             access_token=access,
             token_type="Bearer",  # noqa: S106 - the token type, not a secret

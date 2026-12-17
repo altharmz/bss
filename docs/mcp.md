@@ -260,7 +260,24 @@ make mcp-token-revoke GRANT=<grant id>     # an OAuth login: all its access and 
 
 The OAuth smoke's client registrations (`bss-mcp-smoke`, without a live token) are pruned
 by `deploy.sh` and `make mcp-smoke`; by hand: `python -m bss_mcp.tokens prune-smoke-clients`
-in the `mcp` service. Other clients are never pruned.
+in the `mcp` service. Other clients follow the store's housekeeping below.
+
+### What the store keeps
+
+Every refresh adds an access and a refresh token, so the store prunes itself (issue #700)
+whenever a token is issued (a login or a refresh) and on `prune-smoke-clients`:
+
+- an OAuth access or refresh token **expired or revoked more than 7 days ago** is deleted
+  (a live token, and one ended within the 7 days, are kept);
+- a client registration **older than 30 days without a live token** (unrevoked and
+  unexpired) is deleted, with its parked login link and unused code. A client signed in
+  keeps its registration: its refresh token is live for 30 days and renewed on each refresh;
+- static API tokens are never deleted, revoked ones included: they are few and they are
+  the audit trail.
+
+A client whose registration was deleted has to register again: if it does not do so on
+its own when its client id is refused, remove the connector and add it again. Its user
+logs in once more, as after 30 days without a refresh anyway.
 
 On the VPS (the deployed image, against the `mcp-data` volume), through `make remote`:
 
