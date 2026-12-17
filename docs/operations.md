@@ -68,6 +68,12 @@ anything fails. `make check` (`lint`, `test` with hypothesis `ci`, `docs-check`,
 `web-lint`, `web-test`, `web-e2e`) runs on demand - for a change that needs stronger
 testing.
 
+**Shared secrets are at least 32 characters.** Outside `APP_ENV` `dev` and `test` (the VPS
+runs `staging`) the app and mcp refuse to start when `BSS_SERVICE_SECRET`,
+`BSS_SMOKE_SECRET`, `BSS_SELFCARE_SECRET` or `BSS_METRICS_TOKEN` is set and shorter; the
+error names the variable, never its value. Empty still means off. Generate each one with
+`openssl rand -hex 32` (#703).
+
 VPS releases disable account PIN verification for protected prepaid actions by default.
 To require verification, set `BSS_ACCOUNT_PIN_REQUIRED=true` in the workstation's
 `.env.prod`. Production Compose passes the setting to the app on each release.

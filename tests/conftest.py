@@ -465,6 +465,7 @@ def mcp_settings(tmp_path):
     from bss_mcp.config import Settings
 
     return Settings(
+        app_env="test",
         bss_service_secret="test-service-credential",
         bss_api_url="http://bss.test",
         mcp_public_url="https://mcp.test",
