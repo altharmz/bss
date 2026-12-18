@@ -89,7 +89,8 @@ def anchors(path, cache={}):  # noqa: B006 - a per-process cache
 
 def make_targets(root):
     targets = set()
-    for line in (root / "Makefile").read_text(encoding="utf-8").splitlines():
+    makefiles = [root / "Makefile", *sorted((root / "mk").glob("*.mk"))]
+    for line in "\n".join(f.read_text(encoding="utf-8") for f in makefiles).splitlines():
         if line.startswith(".PHONY:"):
             targets.update(line.split(":", 1)[1].split())
             continue
@@ -101,8 +102,8 @@ def make_targets(root):
 
 def github_state(number):
     """OPEN or CLOSED, as gh reports the issue (or pull request) of this repository."""
-    result = subprocess.run(
-        ["gh", "api", f"repos/{{owner}}/{{repo}}/issues/{number}"],
+    result = subprocess.run(  # noqa: S603 - fixed read-only gh command
+        ["gh", "api", f"repos/{{owner}}/{{repo}}/issues/{number}"],  # noqa: S607
         cwd=ROOT,
         capture_output=True,
         text=True,

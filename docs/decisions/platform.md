@@ -117,6 +117,20 @@ carry over to real servers; k3d runs it in Docker with several nodes and a local
 **Consequences.** k3d-specific details (registry name, node layout, the local-path storage
 class) stay in the `local` overlay and the lab make targets, never in the base.
 
+**Implementation (#774).** These details were decided when the cluster was built
+([lab.md](../lab.md)):
+
+- The tools are pinned in `scripts/lab.py`, with upstream checksums, for linux/amd64 only.
+  kube-linter publishes no checksum file, so its pin is the digest in its Sigstore
+  bundle. All downloads are verified before any tool is installed.
+- The memory check warns below 90 % of the 20 GB target, because a 20 GB WSL allocation
+  shows up in Docker as about 19 GiB. It only reads the allocation.
+- The kubeconfig is kept in `~/.local/share/bss/lab/`. It is never merged into
+  `~/.kube/config`, so the lab does not change the user's current context.
+- `lab-up` pulls the pinned images itself, with retries, before calling k3d. k3d rolls
+  the whole cluster back on its first failed pull.
+- The registry is on 127.0.0.1:5050 and Traefik on 127.0.0.1:8480.
+
 ## K-04: Kustomize with a sizing-only overlay
 
 **Context.** The lab and any future environment need the same manifests with different

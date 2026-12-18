@@ -676,3 +676,8 @@ merge-task: ## [task] Merge this task PR only when all repository and human gate
 
 finish-task: ## [task] Safely finish a completed slot task, from primary master (SLOT=worker1)
 	@python3 -B "$(HARNESS_DIR)scripts/task.py" $@
+
+# The Kubernetes lab's targets (group `lab`; docs/lab.md). make_help.py follows this include.
+# Optional (-include) so harness fixtures that copy only the Makefile still parse; spaces in
+# the checkout path are escaped for include.
+-include $(subst $(space),\$(space),$(HARNESS_DIR))mk/lab.mk

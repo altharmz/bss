@@ -1,0 +1,39 @@
+# The local Kubernetes lab (#774): k3s through k3d (docs/decisions/platform.md, K-03).
+# Created by `make lab-up`; guide: docs/lab.md. Everything here is lab-specific and stays
+# out of the Kustomize base (portability rule 3).
+apiVersion: k3d.io/v1alpha5
+kind: Simple
+metadata:
+  name: bss-lab
+servers: 1
+agents: 3
+# Public images pinned by digest (public-repository rules).
+image: docker.io/rancher/k3s:v1.37.4-k3s1@sha256:df13d70f3ae9f8b4fc60516ef6c78d6f7da7367e41016611ed9a7f2e9b804f9a
+registries:
+  # The local registry `make lab-build` pushes the bss image to (K-05): localhost:5050 from
+  # the workstation, k3d-bss-lab-registry:5000 inside the cluster.
+  create:
+    name: k3d-bss-lab-registry
+    host: 127.0.0.1
+    hostPort: "5050"
+    image: docker.io/library/registry:2@sha256:a3d8aaa63ed8681a604f1dea0aa03f100d5895b6a58ace528858a7b332415373
+ports:
+  # Traefik (k3s's bundled ingress controller, kept) on 127.0.0.1:8480 of the workstation.
+  - port: 127.0.0.1:8480:80
+    nodeFilters:
+      - loadbalancer
+options:
+  k3d:
+    wait: true
+    timeout: 300s
+  k3s:
+    extraArgs:
+      # At most 256 processes per pod (kubelet podPidsLimit): a fork bomb stays in its pod.
+      - arg: --kubelet-arg=pod-max-pids=256
+        nodeFilters:
+          - server:*
+          - agent:*
+  kubeconfig:
+    # make lab-up writes ~/.local/share/bss/lab/kubeconfig; ~/.kube/config is left alone.
+    updateDefaultKubeconfig: false
+    switchCurrentContext: false
