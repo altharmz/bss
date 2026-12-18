@@ -667,3 +667,23 @@ Blob and file name, size check, failed log, delete) and
 `tests/internal/test_ui_requests.py::test_catalog_jobs_as_the_ui_sends_them` (export, then its import, is a
 no-op success, for both scopes). Deviations: "Everything" sends no `query` (an empty one is the
 same); the file name date is the job's creation business date, not the browser clock.
+
+## Catalog API package (2026-12-18, issue #709)
+
+`app/api/catalog.py` (1,695 lines) became the package `app/api/catalog/`, none over 600
+lines: `models.py` (constants, lifecycle, references, request models), `specification.py`,
+`price.py` and `offering.py` (each a resource's router, body, writes and DELETE),
+`price_rules.py` (the price rules more than one resource needs: tax, percentage discounts,
+the D-W18 gap check, pool and cadence, the offering-kind checks, "ever ordered") and
+`attach.py` (an offering's productOfferingPrice[]: inline prices and attaching). The issue
+named five modules; `price_rules.py` and `attach.py` were added because price.py and
+offering.py would each have been over 600 lines, and the offering's attach step needs
+price's insert while price's PATCH needs the shared rules (no import cycle this way). No
+`category.py` or `catalog.py`: category and productCatalog were already in
+`app/api/classification.py`. `__init__.py` includes the three resource routers in one
+router and re-exports every name used outside the package, so callers and
+`app/api/__init__.py` are unchanged. A test that patches a module attribute patches the
+defining module (`price_rules.GAP_COUNT_CAP`, `price.money`). No behaviour changed: the
+generated API reference differs only in its Code column, which now names each resource's
+module (and, fixing an old mislink, `catalog_jobs.py` and `hub.py` for the job and hub
+operations).

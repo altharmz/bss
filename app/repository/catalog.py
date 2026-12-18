@@ -23,7 +23,7 @@ from app.repository.parties import with_details
 def _with_details(
     conn: psycopg.Connection, table: str, row: Row, details: dict[str, Any] | None
 ) -> Row:
-    """`details` (the TMF620 attributes that are documents to us, app/api/catalog.py):
+    """`details` (the TMF620 attributes that are documents to us, app/api/catalog/models.py):
     written only when given, so the tests' factories also work on a schema before 0024."""
     if not details:
         return row

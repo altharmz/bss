@@ -98,7 +98,7 @@ API. **Unverified** means the directory does not publish the component's require
 
 | ODA component | BSS modules | Mandatory exposed APIs | Mandatory dependent APIs |
 |---|---|---|---|
-| [TMFC001 Product Catalog Management](https://www.tmforum.org/oda/directory/components-map/production/TMFC001) 2.2.2 | `app/api/catalog.py`, `catalog_jobs.py`, `prices.py` | TMF620 served | None listed |
+| [TMFC001 Product Catalog Management](https://www.tmforum.org/oda/directory/components-map/production/TMFC001) 2.2.2 | `app/api/catalog/`, `catalog_jobs.py`, `prices.py` | TMF620 served | None listed |
 | [TMFC002 Product Order Capture And Validation](https://www.tmforum.org/oda/directory/components-map/x/TMFC002) 2.1.0 | `app/api/ordering.py`, `app/api/qualification.py`, `app/ordering/` | TMF622 served | TMF620 served, TMF637 served |
 | [TMFC003 Product Order Delivery Orchestration And Management](https://www.tmforum.org/oda/directory/components-map/party-management/TMFC003) 2.0.0 | `app/ordering/`, `app/worker/`, `app/network/` | None listed | TMF620, TMF622 and TMF637 served. TMF641 missing: consumed, not served ([decision](decisions/tmf-api.md#tmf641-service-ordering-boundary-2026-12-06-607)) |
 | [TMFC005 Product Inventory](https://www.tmforum.org/oda/directory/components-map/x/TMFC005) 1.0.4 | `app/api/inventory.py`, `app/ordering/` | TMF637 served | TMF620 served |

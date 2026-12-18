@@ -11,7 +11,7 @@ from datetime import date, datetime, timedelta
 
 import pytest
 
-from app.api import catalog as catalog_api
+from app.api.catalog import price_rules
 from tests import apidata
 from tests.apidata import CATALOG
 from tests.timeline import START, iso, midnight
@@ -66,7 +66,7 @@ def test_the_refusal_counts_unpriced_products_only_up_to_the_cap(api, live, monk
     """#331: the refusal does not count every product of a large offering; beyond
     GAP_COUNT_CAP it says "more than N", up to it the exact number."""
     offering, account, _, price_href = live
-    monkeypatch.setattr(catalog_api, "GAP_COUNT_CAP", 2)
+    monkeypatch.setattr(price_rules, "GAP_COUNT_CAP", 2)
     order_product(api, account, offering, date(2026, 10, 2))
     exact = end_price(api, price_href, midnight(date(2026, 11, 1)))
     assert exact.status_code == 409
