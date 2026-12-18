@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
-import { toAccount } from '../api/bss';
+import { toAccount } from '../api/accounts';
 import { json, pending, stubFetch } from '../test/fetch';
 import { accountBody } from '../test/fixtures';
 import { ToastProvider } from '../ui/kit';

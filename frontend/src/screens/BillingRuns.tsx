@@ -20,7 +20,7 @@ import {
   type BillingRun,
   type Queued,
   type RunOutcome,
-} from '../api/bss';
+} from '../api/billingRuns';
 import { explain, type Page } from '../api/client';
 import { usePolled } from '../api/usePolled';
 import { useResource } from '../api/useResource';

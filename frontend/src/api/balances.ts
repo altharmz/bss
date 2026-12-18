@@ -1,5 +1,5 @@
 import { getAll, getJson, getPage } from './client';
-import { PATHS } from './bss';
+import { PATHS } from './paths';
 import { toCents } from '../format/money';
 
 // The Balances screen's buckets tab (docs/decisions/frontend.md, slice 22): TMF654 reads

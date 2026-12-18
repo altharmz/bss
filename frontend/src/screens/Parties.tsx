@@ -1,7 +1,7 @@
 import { submitDialogPrimary } from '../ui/kit';
 import { Note } from '../ui/Note';
 import { useRef, useState, type ReactNode } from 'react';
-import type { CustomerStatus, PartyKind } from '../api/bss';
+import type { CustomerStatus, PartyKind } from '../api/subscribers';
 import { deleteBillingAccount } from '../api/financial';
 import { explain } from '../api/client';
 import {

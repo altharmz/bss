@@ -11,7 +11,7 @@ import {
   postJson,
   request,
 } from './client';
-import { PATHS } from './bss';
+import { PATHS } from './paths';
 
 export const NUMBERS = '/tmf-api/resourceInventory/v5/resource';
 type NumberBody = T639['schemas']['LogicalResource'];

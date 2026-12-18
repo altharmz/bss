@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { saveAccountContacts, type Account } from '../api/bss';
+import { saveAccountContacts, type Account } from '../api/accounts';
 import { ApiError } from '../api/client';
 import {
   addressErrors,

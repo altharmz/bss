@@ -5,7 +5,8 @@
 // Design: docs/ui.md.
 
 import { accountPinHeader, getJson, getPage, patchJson, postJson, request } from './client';
-import { PATHS, type PartyKind } from './bss';
+import { PATHS } from './paths';
+import type { PartyKind } from './subscribers';
 import { businessDate, zonedDateTime } from '../format/dates';
 import {
   contactFields,

@@ -5,20 +5,17 @@ import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import {
   loadAccount,
   loadCharges,
-  loadCustomerStatus,
-  loadPrepaidBalance,
   loadProducts,
-  loadSettlement,
   loadTransactions,
-  undoDeactivation,
-  undoPendingChange,
   type Account,
   type AccountProduct,
-  type AccountSettlement,
   type Charge,
-  type PrepaidBalance,
   type Transaction,
-} from '../api/bss';
+} from '../api/accounts';
+import { loadSettlement, type AccountSettlement } from '../api/bills';
+import { undoDeactivation, undoPendingChange } from '../api/orders';
+import { loadPrepaidBalance, type PrepaidBalance } from '../api/prepaid';
+import { loadCustomerStatus } from '../api/subscribers';
 import { explain } from '../api/client';
 import type { PendingOrder } from '../api/commands';
 import { useResource, type ResourceWithRetry } from '../api/useResource';

@@ -41,7 +41,7 @@ Tested means a passing component test saw the marker on screen (`expectUi`, see 
 | Routing | `frontend/src/app/router.tsx` | a minimal History-API router: `/billing-accounts`, `/billing-accounts/{accountId}`, `/catalog`, `/billing-runs` (not `/billing`, so it can never be confused with the app's `/billing-status`); `/` and the old `/subscribers` and `/subscribers/{accountId}` are replaced by the billing account paths (no history entry); anything else is the not-found page. Deep links work because Caddy answers unknown paths with `index.html` |
 | Shell | `frontend/src/app/Shell.tsx` | sidebar (brand, environment tag, navigation "Main" in seven sections from `app/nav.ts`, operator), top bar (breadcrumbs, business date, time zone) |
 | System context | `frontend/src/app/context.tsx` | loads `GET /internal/v1/context` before any screen: no date can be shown without the business date and zone |
-| API client | `frontend/src/api/client.ts`, `bss.ts` | fetch wrapper; every failure is an `ApiError` whose message is the call ("GET /path -> 503 Service Unavailable"); `getAll` pages by 100; `useResource` = loading / error / ok + retry; `usePolled` = the same, refreshed in the background every few seconds while a predicate on the data holds (a failed refresh keeps the data and stops) |
+| API client | `frontend/src/api/client.ts`, `paths.ts`, one module per domain | fetch wrapper; every failure is an `ApiError` whose message is the call ("GET /path -> 503 Service Unavailable"); `getAll` pages by 100; `useResource` = loading / error / ok + retry; `usePolled` = the same, refreshed in the background every few seconds while a predicate on the data holds (a failed refresh keeps the data and stops) |
 | Types | `frontend/scripts/gen-types.mjs` -> `src/api/generated/` (git-ignored) | generated from `spec/` (TMF620, 622, 637, 666 and the internal API) on every build, lint and test - never from FastAPI's `/openapi.json` |
 | UI kit | `/ui-kit`, `frontend/src/ui/` | Ledger v2 buttons (busy and outcome labels), Field/TextInput/SelectField/DateField/FileField/MoneyField/Checkbox (with label), filter and radio Segmented, live controls gallery including every D4 status via explicit StatusPill kinds, Tag/Flag/Badge variants, neutral-positive Amount figures and copyable Id examples; all status callers use explicit D4 kinds; default/compact/dense selected tables and loading/error/empty/no-results previews; Combobox (empty, selected, disabled; `ui.uikit.combobox`), keyboard Tabs and TabPanel, open Menu with disabled/negative items and separators, structured table range and paging previews; KeyValue definition grid, prepaid/postpaid MoneyStrip, PageHeader slots and titled/untitled Panel previews |
 | Money | `frontend/src/format/money.ts` | amounts become integer cents at the edge; no float arithmetic; typed amounts are sent as the validated decimal string as an exact JSON number (`jsonWithAmount`); negatives use U+2212 |
@@ -54,7 +54,7 @@ matches" with Reset filters when filters hide everything (`frontend/src/ui/state
 ## Screens and actions
 
 `data-ui` is the marker the progress tracker looks for; the API column lists every
-operation the screen calls (`frontend/src/api/bss.ts`).
+operation the screen calls (`frontend/src/api/`, one module per domain).
 
 ### Shell (`ui.shell`)
 

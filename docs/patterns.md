@@ -46,8 +46,8 @@ export function loadPayment(id: string, signal?: AbortSignal) {
 }
 ```
 
-`getAll`/`getJson` come from `api/client`; resource base paths (`PAYMENTS`...) from
-`api/bss.ts`. Every list screen renders `ErrorBlock` + Retry on error and an empty state.
+`getAll`/`getJson` come from `api/client`; resource base paths from
+`api/paths.ts` (`PATHS`) or the domain module that owns them (`PAYMENTS` in `api/bills.ts`). Every list screen renders `ErrorBlock` + Retry on error and an empty state.
 
 ## 3. Writing (dialogs)
 

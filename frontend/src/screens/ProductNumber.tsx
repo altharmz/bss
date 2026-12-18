@@ -6,7 +6,7 @@ import { useState } from 'react';
 import type { components as T637 } from '../api/generated/tmf637';
 import { getJson, explain } from '../api/client';
 import type { PendingOrder } from '../api/commands';
-import { PATHS } from '../api/bss';
+import { PATHS } from '../api/paths';
 import {
   changeNumber,
   iccidOf,

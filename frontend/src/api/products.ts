@@ -1,7 +1,7 @@
 import type { components as Internal } from './generated/internal';
 import type { components as T637 } from './generated/tmf637';
 import { getJson, getPage } from './client';
-import { PATHS } from './bss';
+import { PATHS } from './paths';
 
 const NUMBERS = '/tmf-api/resourceInventory/v5/resource';
 

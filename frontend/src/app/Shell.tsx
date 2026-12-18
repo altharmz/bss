@@ -1,5 +1,5 @@
 import { Fragment, useState, type ReactNode } from 'react';
-import { loadRuns } from '../api/bss';
+import { loadRuns } from '../api/billingRuns';
 import { countFailedCommands } from '../api/commands';
 import { useResource } from '../api/useResource';
 import { businessDate, utcLabel } from '../format/dates';

@@ -1,5 +1,5 @@
 import { accountPinHeader, ApiError, postJson } from './client';
-import { PATHS } from './bss';
+import { PATHS } from './paths';
 import type { components as Internal } from './generated/internal';
 import type { ServiceAddress } from './serviceAddress';
 

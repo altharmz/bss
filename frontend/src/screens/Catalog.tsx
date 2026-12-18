@@ -5,21 +5,31 @@ import {
   addPrice,
   changePrice,
   createOffering,
-  deleteOffering,
-  lastValidDate,
-  loadCategories,
-  KIND_LABEL,
-  loadOfferingDetail,
-  loadDiscountPrices,
   percentText,
-  loadOneTimePrices,
-  loadUsagePrices,
   hasOpenPrice,
   loadCatalog,
   midnightOf,
   NEXT_LIFECYCLE,
   setLifecycle,
   shownPrice,
+  type Catalog,
+  type CatalogOffering,
+  type CatalogPrice,
+  type Lifecycle,
+  type Specification,
+} from '../api/catalog';
+import {
+  deleteOffering,
+  lastValidDate,
+  loadCategories,
+  loadOfferingDetail,
+  loadDiscountPrices,
+  loadOneTimePrices,
+  loadUsagePrices,
+  type OfferingDetail,
+} from '../api/offeringDetail';
+import {
+  KIND_LABEL,
   USAGE_UNIT_KIND,
   USAGE_UNITS,
   USAGE_ZONES,
@@ -27,13 +37,7 @@ import {
   passLength,
   type UsageZone,
   validUsageBlock,
-  type Catalog,
-  type CatalogOffering,
-  type CatalogPrice,
-  type Lifecycle,
-  type OfferingDetail,
-  type Specification,
-} from '../api/bss';
+} from '../api/offerings';
 import { explain } from '../api/client';
 import { useResource } from '../api/useResource';
 import { useSetCrumbs, useSystemContext } from '../app/context';

@@ -1,5 +1,7 @@
 import type { components as T637 } from './generated/tmf637';
-import { loadAccount, loadPrepaidBalance, PATHS, type Account, type PrepaidBalance } from './bss';
+import { loadAccount, type Account } from './accounts';
+import { PATHS } from './paths';
+import { loadPrepaidBalance, type PrepaidBalance } from './prepaid';
 import { AMOUNT, getAll, getJson, jsonWithAmount, postJson } from './client';
 import { NUMBERS, loadNumberProducts, type SubscriberNumber } from './numbers';
 

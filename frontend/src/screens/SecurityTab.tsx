@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { explain } from '../api/client';
-import type { AccountProduct } from '../api/bss';
+import type { AccountProduct } from '../api/accounts';
 import {
   AUDIT_ACTIONS,
   AUDIT_PAGE,

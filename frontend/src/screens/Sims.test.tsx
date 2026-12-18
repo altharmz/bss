@@ -5,7 +5,8 @@ import { CrumbsProvider } from '../app/context';
 import { hrefOf, RouterProvider } from '../app/router';
 import { json, stubFetch, tmfError } from '../test/fetch';
 import { NUMBERS } from '../api/numbers';
-import { PATHS, orderAdd } from '../api/bss';
+import { orderAdd } from '../api/orders';
+import { PATHS } from '../api/paths';
 import { ToastProvider } from '../ui/kit';
 import { expectUi } from '../test/expectUi';
 
