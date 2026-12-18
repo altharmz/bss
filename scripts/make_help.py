@@ -2,7 +2,8 @@
 
 Usage: make_help.py <makefile> [group]
 
-Every help comment in the Makefile starts with a group tag: `target: ## [group] text`.
+Every help comment in the Makefile, and in the files it includes (`include
+$(HARNESS_DIR)mk/<name>.mk`), starts with a group tag: `target: ## [group] text`.
 With no group it prints the daily groups; with a group name only that group; with `all`
 every group. The grouping only changes the listing: it restricts no target.
 """
@@ -19,16 +20,22 @@ GROUPS = {
     "docs": "Docs and tracking",
     "mcp": "MCP connector",
     "loadtest": "Load test",
+    "lab": "Kubernetes lab",
     "telemetry": "Usage telemetry",
     "ops": "Human-only operations (deploy, VPS)",
 }
 DEFAULT_GROUPS = ("task", "stack", "test", "ui", "docs", "mcp")
 FOOTER = (
-    "More groups: make help GROUP=loadtest | telemetry | ops | all",
+    "More groups: make help GROUP=loadtest | lab | telemetry | ops | all",
     "Human-only operations: make help-ops",
 )
 DOCUMENTED = re.compile(r"^([A-Za-z0-9_-]+):.*?## ")
 TAGGED = re.compile(r"^([A-Za-z0-9_-]+):.*?## \[([a-z]+)\] (.*)$")
+# `include $(HARNESS_DIR)mk/x.mk`, also with the directory's spaces escaped.
+INCLUDE = re.compile(
+    r"^-?include\s+(?:\$\(subst \$\(space\),\\\$\(space\),\$\(HARNESS_DIR\)\)"
+    r"|\$\(HARNESS_DIR\))(\S+)\s*$"
+)
 WIDTH = 26
 
 
@@ -48,6 +55,19 @@ def collect(text):
             raise HelpError(f"make help: {documented.group(1)} has no valid group tag")
         entries.append(tagged.groups())
     return entries
+
+
+def read(makefile):
+    """The Makefile's text followed by the text of each file it includes."""
+    makefile = Path(makefile)
+    text = makefile.read_text()
+    parts = [text]
+    for line in text.splitlines():
+        included = INCLUDE.match(line)
+        path = makefile.parent / included.group(1) if included else None
+        if path and (path.exists() or not line.startswith("-")):  # -include: optional
+            parts.append(read(path))
+    return "\n".join(parts)
 
 
 def render(entries, group):
@@ -76,7 +96,7 @@ def main(argv):
         return 2
     group = argv[2].strip() if len(argv) == 3 else ""
     try:
-        output = render(collect(Path(argv[1]).read_text()), group)
+        output = render(collect(read(argv[1])), group)
     except HelpError as error:
         print(error, file=sys.stderr)
         return 1

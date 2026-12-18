@@ -1,0 +1,443 @@
+"""lab.py: the local Kubernetes lab on k3d - pinned tools and the cluster lifecycle (#774).
+
+Usage: lab.py tools | up | stop | start | down | status
+
+`tools` installs kubectl, k3d, kustomize, helm, kubeconform and kube-linter into
+~/.local/bin (LAB_BIN overrides), each pinned to one version and verified by SHA-256
+before it is installed; a wrong checksum installs nothing. No root is needed.
+The lifecycle commands drive the k3d cluster described by deploy/k3d/cluster.yaml. Its
+kubeconfig is written to ~/.local/share/bss/lab/kubeconfig, never merged into
+~/.kube/config. `up` warns when Docker has less memory than the lab's 20 GB target; it
+reads the allocation only and changes no workstation setting.
+Decisions: docs/decisions/platform.md (K-03). Guide: docs/lab.md.
+"""
+
+import hashlib
+import io
+import json
+import os
+import platform
+import re
+import shutil
+import subprocess
+import sys
+import tarfile
+import tempfile
+import time
+import urllib.request
+from dataclasses import dataclass
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+CLUSTER_CONFIG = ROOT / "deploy" / "k3d" / "cluster.yaml"
+CLUSTER = "bss-lab"
+REGISTRY = "k3d-bss-lab-registry"
+NODES = 4  # 1 server and 3 agents (cluster.yaml)
+READY_TIMEOUT = 300  # seconds; the acceptance target is 4 Ready nodes within 5 minutes
+
+GIB = 1024**3
+MEMORY_TARGET_GIB = 20
+# A 20 GB WSL allocation reports about 19 GiB to Docker (the kernel keeps the rest), so the
+# warning starts below 90 % of the target rather than at the target itself.
+MEMORY_WARN_BELOW = int(MEMORY_TARGET_GIB * GIB * 0.9)
+
+DATA_HOME = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share")
+CACHE_HOME = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache")
+KUBECONFIG = DATA_HOME / "bss" / "lab" / "kubeconfig"
+DOWNLOADS = CACHE_HOME / "bss" / "lab-tools"
+
+
+@dataclass(frozen=True)
+class Tool:
+    """One pinned tool: the download, its SHA-256, and the binary inside it.
+
+    `member` is the binary's path inside a .tar.gz download, or None when the download is
+    the binary itself."""
+
+    name: str
+    version: str
+    url: str
+    sha256: str
+    member: str | None = None
+
+
+# linux/amd64 only (the lab runs in WSL2 or on a Linux workstation). The checksums are the
+# upstream published ones (kube-linter: the digest in its Sigstore bundle).
+TOOLS = (
+    Tool(
+        "kubectl",
+        "v1.37.4",
+        "https://dl.k8s.io/release/v1.37.4/bin/linux/amd64/kubectl",
+        "dbb78632a3ce9f64c5dbe98bf4200d3063ef67f806745cdf95caf0e1497f4ca8",
+    ),
+    Tool(
+        "k3d",
+        "v5.9.0",
+        "https://github.com/k3d-io/k3d/releases/download/v5.9.0/k3d-linux-amd64",
+        "06d8f25bc3a971c4eb29e0ff08429b180402db0f4dec838c9eac427e296800a0",
+    ),
+    Tool(
+        "kustomize",
+        "v5.8.3",
+        "https://github.com/kubernetes-sigs/kustomize/releases/download/"
+        "kustomize%2Fv5.8.3/kustomize_v5.8.3_linux_amd64.tar.gz",
+        "cb9e31198d3f63b44848bd0afc4c8efc56e6cfef9c93a4a39a211940e6decd61",
+        "kustomize",
+    ),
+    Tool(
+        "helm",
+        "v4.3.3",
+        "https://get.helm.sh/helm-v4.3.3-linux-amd64.tar.gz",
+        "6cdf79e68da335e67f615c89c9ff090ff4733dbfef5ee8fd5f93ffbdd7460656",
+        "linux-amd64/helm",
+    ),
+    Tool(
+        "kubeconform",
+        "v0.8.0",
+        "https://github.com/yannh/kubeconform/releases/download/v0.8.0/"
+        "kubeconform-linux-amd64.tar.gz",
+        "9bc2bffbf71f261128533edaf912153948b7ff238f9a531ae6d34466ec287883",
+        "kubeconform",
+    ),
+    Tool(
+        "kube-linter",
+        "v0.8.3",
+        "https://github.com/stackrox/kube-linter/releases/download/v0.8.3/kube-linter-linux",
+        "618d299a3e2839c8ca9d86fce0db617be0fba41f0fecbbbfb7fbf1c04299fae1",
+    ),
+)
+
+
+class LabError(Exception):
+    pass
+
+
+def bin_dir():
+    return Path(os.environ.get("LAB_BIN") or Path.home() / ".local" / "bin")
+
+
+# --- tools ---------------------------------------------------------------------------
+
+
+def sha256(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def fetch(tool, downloads):
+    """The verified download of `tool`: from the cache when its checksum still matches,
+    otherwise from `tool.url`. A wrong checksum raises and leaves nothing cached."""
+    cached = downloads / f"{tool.name}-{tool.version}-{tool.sha256[:12]}"
+    if cached.is_file() and sha256(cached.read_bytes()) == tool.sha256:
+        return cached.read_bytes()
+    if not tool.url.startswith(("https://", "file://")):
+        raise LabError(f"{tool.name}: refusing a non-HTTPS download URL")
+    data = download(tool)
+    actual = sha256(data)
+    if actual != tool.sha256:
+        raise LabError(
+            f"{tool.name} {tool.version}: checksum mismatch "
+            f"(expected {tool.sha256}, got {actual}); nothing installed"
+        )
+    downloads.mkdir(parents=True, exist_ok=True)
+    cached.write_bytes(data)
+    return data
+
+
+def download(tool, attempts=3):
+    """The bytes at `tool.url`, retried on network errors (never on a checksum mismatch)."""
+    print(f"lab-tools: downloading {tool.name} {tool.version}")
+    for attempt in range(1, attempts + 1):
+        try:
+            with urllib.request.urlopen(tool.url, timeout=120) as response:  # noqa: S310 - https or file
+                return response.read()
+        except OSError as error:  # URLError, timeouts and TLS errors are OSErrors
+            if attempt == attempts:
+                raise LabError(f"{tool.name}: download failed: {error}") from None
+            time.sleep(2 * attempt)
+    raise AssertionError("unreachable")
+
+
+def binary(tool, data):
+    """The executable inside a verified download."""
+    if tool.member is None:
+        return data
+    with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as archive:
+        try:
+            member = archive.getmember(tool.member)
+        except KeyError:
+            raise LabError(f"{tool.name}: {tool.member} is not in the download") from None
+        if not member.isfile():
+            raise LabError(f"{tool.name}: {tool.member} is not a regular file")
+        return archive.extractfile(member).read()
+
+
+def install(tools, target, downloads):
+    """Verify every download first, then install the binaries: one bad checksum installs
+    no tool at all."""
+    binaries = [(tool, binary(tool, fetch(tool, downloads))) for tool in tools]
+    target.mkdir(parents=True, exist_ok=True)
+    for tool, content in binaries:
+        final = target / tool.name
+        with tempfile.NamedTemporaryFile(dir=target, prefix=f".{tool.name}.", delete=False) as f:
+            f.write(content)
+        Path(f.name).chmod(0o755)
+        os.replace(f.name, final)
+        print(f"lab-tools: {tool.name} {tool.version} -> {final}")
+
+
+def cmd_tools():
+    machine = platform.machine().lower()
+    if platform.system() != "Linux" or machine not in ("x86_64", "amd64"):
+        raise LabError(
+            f"lab-tools supports linux/amd64 only (this is {platform.system()}/{machine})"
+        )
+    target = bin_dir()
+    install(TOOLS, target, DOWNLOADS)
+    if str(target) not in os.environ.get("PATH", "").split(os.pathsep):
+        print(f"lab-tools: add {target} to PATH to use the tools outside make")
+    return 0
+
+
+# --- memory --------------------------------------------------------------------------
+
+
+def parse_mem_total(text):
+    """Docker's MemTotal (`docker info --format '{{.MemTotal}}'`) in bytes, or None."""
+    value = text.strip()
+    return int(value) if value.isdigit() and int(value) > 0 else None
+
+
+def memory_warning(total):
+    """The warning for Docker's memory `total` in bytes, or None when it meets the target."""
+    if total is None:
+        return (
+            f"lab-up: warning: could not read Docker's memory; the lab targets "
+            f"{MEMORY_TARGET_GIB} GB (docs/lab.md)"
+        )
+    if total < MEMORY_WARN_BELOW:
+        return (
+            f"lab-up: warning: Docker has {total / GIB:.1f} GiB of memory, below the lab's "
+            f"{MEMORY_TARGET_GIB} GB target. The lab may run out of memory at 100k; raise "
+            f"the WSL allocation yourself (docs/lab.md). Nothing was changed."
+        )
+    return None
+
+
+def docker_memory():
+    result = run(["docker", "info", "--format", "{{.MemTotal}}"], check=False, capture=True)
+    return parse_mem_total(result.stdout) if result.returncode == 0 else None
+
+
+# --- lifecycle -----------------------------------------------------------------------
+
+
+def run(args, check=True, capture=False, env=None):
+    return subprocess.run(  # noqa: S603 - fixed tool names and arguments
+        args, check=check, capture_output=capture, text=True, env=env
+    )
+
+
+def tool(name):
+    """The lab's copy of a tool, or the one on PATH."""
+    own = bin_dir() / name
+    if own.is_file() and os.access(own, os.X_OK):
+        return str(own)
+    found = shutil.which(name)
+    if not found:
+        raise LabError(f"{name} is not installed: run make lab-tools")
+    return found
+
+
+def require_docker():
+    if (
+        shutil.which("docker") is None
+        or run(["docker", "info"], check=False, capture=True).returncode
+    ):
+        raise LabError("Docker is not running: the lab needs a working docker (docs/lab.md)")
+
+
+def cluster_state():
+    """None when the cluster does not exist, else (running servers, running agents)."""
+    listed = run([tool("k3d"), "cluster", "list", "-o", "json"], capture=True).stdout
+    for cluster in json.loads(listed or "[]"):
+        if cluster.get("name") == CLUSTER:
+            return cluster.get("serversRunning", 0), cluster.get("agentsRunning", 0)
+    return None
+
+
+def registry_exists():
+    listed = run([tool("k3d"), "registry", "list", "-o", "json"], capture=True).stdout
+    return any(entry.get("name") == REGISTRY for entry in json.loads(listed or "[]"))
+
+
+def write_kubeconfig():
+    KUBECONFIG.parent.mkdir(parents=True, exist_ok=True)
+    config = run([tool("k3d"), "kubeconfig", "get", CLUSTER], capture=True).stdout
+    with tempfile.NamedTemporaryFile("w", dir=KUBECONFIG.parent, delete=False) as f:
+        f.write(config)
+    Path(f.name).chmod(0o600)
+    os.replace(f.name, KUBECONFIG)
+
+
+def kubectl(*args, capture=True, check=True):
+    return run(
+        [tool("kubectl"), "--kubeconfig", str(KUBECONFIG), *args], check=check, capture=capture
+    )
+
+
+def ready_nodes(listing):
+    """The names of the Ready nodes in a `kubectl get nodes -o json` listing."""
+    ready = []
+    for node in json.loads(listing).get("items", []):
+        conditions = node.get("status", {}).get("conditions", [])
+        if any(c.get("type") == "Ready" and c.get("status") == "True" for c in conditions):
+            ready.append(node["metadata"]["name"])
+    return ready
+
+
+def wait_ready(started):
+    while True:
+        result = kubectl("get", "nodes", "-o", "json", check=False)
+        count = len(ready_nodes(result.stdout)) if result.returncode == 0 else 0
+        elapsed = time.monotonic() - started
+        if count >= NODES:
+            print(f"lab: {count}/{NODES} nodes Ready after {elapsed:.0f} s")
+            return
+        if elapsed > READY_TIMEOUT:
+            raise LabError(
+                f"only {count}/{NODES} nodes Ready after {READY_TIMEOUT} s (make lab-status)"
+            )
+        time.sleep(3)
+
+
+# The images k3d itself runs beside the nodes (its version's own tags, pinned with k3d).
+K3D_IMAGES = ("ghcr.io/k3d-io/k3d-proxy:5.9.0", "ghcr.io/k3d-io/k3d-tools:5.9.0")
+
+
+def config_images(text):
+    """The images deploy/k3d/cluster.yaml names (the k3s nodes and the registry)."""
+    return re.findall(r"^\s*image:\s*(\S+)\s*$", text, re.M)
+
+
+def pull_images(attempts=5):
+    """Pull every lab image before k3d needs it, retrying a flaky registry connection:
+    k3d gives up on the first failed pull and rolls the whole cluster back."""
+    for image in (*config_images(CLUSTER_CONFIG.read_text()), *K3D_IMAGES):
+        if run(["docker", "image", "inspect", image], check=False, capture=True).returncode == 0:
+            continue
+        for attempt in range(1, attempts + 1):
+            print(f"lab-up: pulling {image}")
+            if run(["docker", "pull", "--quiet", image], check=False, capture=True).returncode == 0:
+                break
+            if attempt == attempts:
+                raise LabError(f"could not pull {image} after {attempts} attempts")
+            time.sleep(5 * attempt)
+
+
+def cmd_up():
+    require_docker()
+    warning = memory_warning(docker_memory())
+    if warning:
+        print(warning, file=sys.stderr)
+    started = time.monotonic()
+    state = cluster_state()
+    if state is None:
+        pull_images()
+        run([tool("k3d"), "cluster", "create", "--config", str(CLUSTER_CONFIG)])
+    elif state != (1, NODES - 1):
+        print(f"lab-up: {CLUSTER} exists but is stopped; starting it")
+        start_cluster()
+    else:
+        print(f"lab-up: {CLUSTER} is already running")
+    write_kubeconfig()
+    wait_ready(started)
+    print(f"lab-up: export KUBECONFIG={KUBECONFIG}")
+    return 0
+
+
+def start_cluster():
+    if registry_exists():
+        run(["docker", "start", REGISTRY], capture=True)
+    run([tool("k3d"), "cluster", "start", CLUSTER])
+
+
+def cmd_stop():
+    require_docker()
+    if cluster_state() is None:
+        print(f"lab-stop: no {CLUSTER} cluster")
+        return 0
+    run([tool("k3d"), "cluster", "stop", CLUSTER])
+    if registry_exists():
+        run(["docker", "stop", REGISTRY], capture=True)
+    print("lab-stop: cluster and registry stopped (make lab-start resumes)")
+    return 0
+
+
+def cmd_start():
+    require_docker()
+    if cluster_state() is None:
+        raise LabError(f"no {CLUSTER} cluster: run make lab-up")
+    started = time.monotonic()
+    start_cluster()
+    write_kubeconfig()
+    wait_ready(started)
+    return 0
+
+
+def cmd_down():
+    require_docker()
+    if cluster_state() is not None:
+        run([tool("k3d"), "cluster", "delete", CLUSTER])
+    if registry_exists():
+        run([tool("k3d"), "registry", "delete", REGISTRY])
+    # k3d keeps a network it did not create itself, such as one left by a failed create.
+    network = f"k3d-{CLUSTER}"
+    if run(["docker", "network", "inspect", network], check=False, capture=True).returncode == 0:
+        run(["docker", "network", "rm", network], capture=True)
+    KUBECONFIG.unlink(missing_ok=True)
+    print("lab-down: cluster and registry removed")
+    return 0
+
+
+def cmd_status():
+    require_docker()
+    state = cluster_state()
+    if state is None:
+        print(f"lab-status: no {CLUSTER} cluster (make lab-up)")
+        return 0
+    servers, agents = state
+    print(f"lab-status: {CLUSTER}: {servers}/1 servers and {agents}/{NODES - 1} agents running")
+    print(f"lab-status: registry {REGISTRY}: {'present' if registry_exists() else 'missing'}")
+    if servers:
+        write_kubeconfig()
+        kubectl("get", "nodes", "-o", "wide", capture=False, check=False)
+        print(f"lab-status: export KUBECONFIG={KUBECONFIG}")
+    return 0
+
+
+COMMANDS = {
+    "tools": cmd_tools,
+    "up": cmd_up,
+    "stop": cmd_stop,
+    "start": cmd_start,
+    "down": cmd_down,
+    "status": cmd_status,
+}
+
+
+def main(argv):
+    if len(argv) != 2 or argv[1] not in COMMANDS:
+        print(f"usage: lab.py {' | '.join(COMMANDS)}", file=sys.stderr)
+        return 2
+    try:
+        return COMMANDS[argv[1]]()
+    except LabError as error:
+        print(f"lab-{argv[1]}: {error}", file=sys.stderr)
+        return 1
+    except subprocess.CalledProcessError as error:
+        print(f"lab-{argv[1]}: {error.cmd[0]} failed (exit {error.returncode})", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

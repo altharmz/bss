@@ -79,6 +79,8 @@ class PlanTests(unittest.TestCase):
             ".github/workflows/ci.yml",
             "design-ref/a.png",
             "Makefile",
+            "mk/lab.mk",
+            "deploy/k3d/cluster.yaml",
             "README.md",
         ):
             with self.subTest(path):
@@ -483,6 +485,8 @@ class SuiteStampTests(unittest.TestCase):
             ".claude/hooks/guard.py": ["runtime-check"],
             ".codex/config.toml": ["runtime-check"],
             "Makefile": ["runtime-check"],
+            "mk/lab.mk": ["runtime-check"],
+            "deploy/k3d/cluster.yaml": ["runtime-check"],
             ".github/workflows/ci.yml": ["runtime-check"],
             "scripts/deploy.sh": ["runtime-check", "deploy-check"],
             "scripts/mcp-smoke.sh": ["runtime-check", "deploy-check"],
@@ -597,6 +601,9 @@ class HarnessSuiteTests(unittest.TestCase):
         chosen = hook_selection.harness_suites(["compose.prod.yaml"], root)
         self.assertIn("scripts/test_compose_prod.py", chosen)
         self.assertLess(len(hook_selection.harness_suites(["scripts/make_help.py"], root)), 5)
+        chosen = hook_selection.harness_suites(["deploy/k3d/cluster.yaml"], root)
+        self.assertIn("scripts/test_lab.py", chosen)
+        self.assertIsNone(hook_selection.harness_suites(["mk/lab.mk"], root))
 
 
 class CiCheckTests(unittest.TestCase):

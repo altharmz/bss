@@ -96,7 +96,8 @@ STAMP = ".testmon/full-suite"
 # A DATA path below them still gets its readers, and the map itself is backend code
 # (tests/conftest.py imports it).
 NO_BACKEND = re.compile(
-    r"^(docs|scripts|frontend|design-ref|\.claude|\.codex|\.github)/|^Makefile$|^[^/]*\.md$"
+    r"^(docs|scripts|mk|deploy/k3d|frontend|design-ref|\.claude|\.codex|\.github)/|^Makefile$"
+    r"|^[^/]*\.md$"
 )
 
 
@@ -109,7 +110,8 @@ def backend(path):
 # uses the runtime-check paths (scripts/test_ci_workflow.py keeps the two the same).
 SUITES = {
     "runtime-check": re.compile(
-        r"^(scripts/|\.claude/|\.codex/|\.github/workflows/|Makefile$|compose\.prod\.yaml$)"
+        r"^(scripts/|mk/|deploy/k3d/|\.claude/|\.codex/|\.github/workflows/|Makefile$"
+        r"|compose\.prod\.yaml$)"
     ),
     # Of the Makefile the deploy suite reads one recipe (DEPLOY_RECIPE): only a change to
     # it runs the suite, not every Makefile change (#369).
@@ -347,7 +349,7 @@ def harness_suites(selected, root):
     for path in selected:
         if not SUITES["runtime-check"].search(path):
             continue
-        if path in WHOLE_RUN:
+        if path in WHOLE_RUN or path.startswith("mk/"):  # included by the Makefile
             return None
         found = {suite for suite, known in reached.items() if path.rsplit("/", 1)[-1] in known}
         if not found:

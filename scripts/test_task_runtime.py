@@ -446,7 +446,7 @@ class RuntimeTests(unittest.TestCase):
         with patch.dict(os.environ, {}, clear=False):
             os.environ.pop(runtime.REEXEC_MARKER, None)
             runtime.reexec_if_scripts_changed(self.primary, base)  # docs only: no hand-over
-            for name in ("scripts/task_finish.py", "Makefile"):
+            for name in ("scripts/task_finish.py", "Makefile", "mk/lab.mk"):
                 before = self.call(["git", "rev-parse", "HEAD"], cwd=self.primary).stdout.strip()
                 self.commit_file(name)
                 with self.assertRaises(runtime.Reexec):

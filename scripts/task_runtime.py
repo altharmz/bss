@@ -42,7 +42,8 @@ class Reexec(Exception):
 
 
 def reexec_if_scripts_changed(root, before):
-    """Raise Reexec once when the fast-forward from `before` changed scripts/ or the Makefile."""
+    """Raise Reexec once when the fast-forward from `before` changed scripts/ or the Makefile
+    (with the files it includes, mk/)."""
     if os.environ.get(REEXEC_MARKER):
         return
     # Git hooks export repository selectors that would redirect `-C`; this reads `root` only.
@@ -59,6 +60,7 @@ def reexec_if_scripts_changed(root, before):
             "--",
             "scripts",
             "Makefile",
+            "mk",
         ],
         capture_output=True,
         text=True,

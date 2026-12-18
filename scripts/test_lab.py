@@ -1,0 +1,226 @@
+"""lab.py: the pinned tool installer, the memory check and the cluster config (#774).
+
+No test downloads anything or starts a cluster: the installer runs against file:// URLs
+of archives built here.
+"""
+
+import hashlib
+import io
+import json
+import os
+import re
+import subprocess
+import sys
+import tarfile
+import tempfile
+import unittest
+from pathlib import Path
+
+SCRIPTS = Path(__file__).resolve().parent
+sys.path.insert(0, str(SCRIPTS))
+
+import lab  # noqa: E402
+
+ROOT = SCRIPTS.parent
+CLUSTER_YAML = ROOT / "deploy" / "k3d" / "cluster.yaml"
+LAB_MK = ROOT / "mk" / "lab.mk"
+SHA256 = re.compile(r"[0-9a-f]{64}")
+
+
+def digest(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def tarball(member, content):
+    buffer = io.BytesIO()
+    with tarfile.open(fileobj=buffer, mode="w:gz") as archive:
+        info = tarfile.TarInfo(member)
+        info.size = len(content)
+        archive.addfile(info, io.BytesIO(content))
+    return buffer.getvalue()
+
+
+class InstallerTests(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory(prefix="bss-lab-")
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name)
+        self.bin = self.root / "bin"
+        self.cache = self.root / "cache"
+
+    def serve(self, name, data):
+        path = self.root / "remote" / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(data)
+        return path.as_uri()
+
+    def test_a_verified_binary_and_archive_member_are_installed_executable(self):
+        plain = b"#!/bin/sh\necho plain\n"
+        packed = b"#!/bin/sh\necho packed\n"
+        archive = tarball("linux-amd64/packed", packed)
+        tools = (
+            lab.Tool("plain", "v1", self.serve("plain", plain), digest(plain)),
+            lab.Tool(
+                "packed", "v2", self.serve("p.tgz", archive), digest(archive), "linux-amd64/packed"
+            ),
+        )
+        lab.install(tools, self.bin, self.cache)
+        self.assertEqual((self.bin / "plain").read_bytes(), plain)
+        self.assertEqual((self.bin / "packed").read_bytes(), packed)
+        self.assertTrue(os.access(self.bin / "packed", os.X_OK))
+        self.assertEqual(sorted(p.name for p in self.bin.iterdir()), ["packed", "plain"])
+
+    def test_a_wrong_checksum_stops_the_install_and_installs_nothing(self):
+        good = b"good"
+        tools = (
+            lab.Tool("good", "v1", self.serve("good", good), digest(good)),
+            lab.Tool("bad", "v1", self.serve("bad", b"tampered"), digest(b"expected")),
+        )
+        with self.assertRaisesRegex(lab.LabError, "bad v1: checksum mismatch"):
+            lab.install(tools, self.bin, self.cache)
+        self.assertFalse(self.bin.exists())
+        self.assertFalse(any(self.cache.glob("bad-*")))
+
+    def test_a_tampered_cache_entry_is_downloaded_again(self):
+        data = b"real"
+        tool = lab.Tool("t", "v1", self.serve("t", data), digest(data))
+        lab.install((tool,), self.bin, self.cache)
+        (cached,) = self.cache.iterdir()
+        cached.write_bytes(b"tampered")
+        lab.install((tool,), self.bin, self.cache)
+        self.assertEqual((self.bin / "t").read_bytes(), data)
+        self.assertEqual(cached.read_bytes(), data)
+
+    def test_a_missing_archive_member_fails(self):
+        archive = tarball("other", b"x")
+        tool = lab.Tool("t", "v1", self.serve("t.tgz", archive), digest(archive), "t")
+        with self.assertRaisesRegex(lab.LabError, "t is not in the download"):
+            lab.install((tool,), self.bin, self.cache)
+
+    def test_plain_http_is_refused(self):
+        tool = lab.Tool("t", "v1", "http://example.invalid/t", "0" * 64)
+        with self.assertRaisesRegex(lab.LabError, "non-HTTPS"):
+            lab.install((tool,), self.bin, self.cache)
+
+    def test_every_pinned_tool_has_a_version_https_url_and_sha256(self):
+        names = [tool.name for tool in lab.TOOLS]
+        self.assertEqual(
+            names, ["kubectl", "k3d", "kustomize", "helm", "kubeconform", "kube-linter"]
+        )
+        for tool in lab.TOOLS:
+            with self.subTest(tool.name):
+                self.assertRegex(tool.version, r"^v\d+\.\d+\.\d+$")
+                self.assertTrue(tool.url.startswith("https://"))
+                self.assertIn(tool.version.lstrip("v"), tool.url)
+                self.assertRegex(tool.sha256, SHA256)
+
+    def test_the_k3d_images_follow_the_pinned_k3d_version(self):
+        (k3d,) = [tool for tool in lab.TOOLS if tool.name == "k3d"]
+        for image in lab.K3D_IMAGES:
+            self.assertTrue(image.endswith(":" + k3d.version.lstrip("v")), image)
+
+
+class MemoryCheckTests(unittest.TestCase):
+    def test_parsing_docker_mem_total(self):
+        self.assertEqual(lab.parse_mem_total("16358457344\n"), 16358457344)
+        for text in ("", "0", "n/a", "-5", "12.5"):
+            with self.subTest(text=text):
+                self.assertIsNone(lab.parse_mem_total(text))
+
+    def test_below_the_target_warns_and_says_nothing_changed(self):
+        warning = lab.memory_warning(16358457344)  # a 16 GB WSL allocation
+        self.assertIn("15.2 GiB", warning)
+        self.assertIn("20 GB target", warning)
+        self.assertIn("Nothing was changed", warning)
+
+    def test_a_20_gb_allocation_does_not_warn(self):
+        # A 20 GB WSL allocation reports about 19 GiB; the threshold sits below that.
+        self.assertIsNone(lab.memory_warning(int(19.1 * lab.GIB)))
+        self.assertIsNone(lab.memory_warning(32 * lab.GIB))
+        self.assertIsNotNone(lab.memory_warning(lab.MEMORY_WARN_BELOW - 1))
+        self.assertIsNone(lab.memory_warning(lab.MEMORY_WARN_BELOW))
+
+    def test_an_unreadable_allocation_warns(self):
+        self.assertIn("could not read", lab.memory_warning(None))
+
+    def test_the_check_only_reads(self):
+        """The memory check runs `docker info` and nothing else: no workstation setting."""
+        calls = []
+
+        def fake(args, check=True, capture=False, env=None):
+            calls.append(args)
+            return subprocess.CompletedProcess(args, 0, stdout="21000000000\n", stderr="")
+
+        original = lab.run
+        lab.run = fake
+        try:
+            self.assertEqual(lab.docker_memory(), 21000000000)
+        finally:
+            lab.run = original
+        self.assertEqual(calls, [["docker", "info", "--format", "{{.MemTotal}}"]])
+
+
+class NodesTests(unittest.TestCase):
+    def test_ready_nodes(self):
+        def node(name, status):
+            return {"metadata": {"name": name}, "status": status}
+
+        ready = {"conditions": [{"type": "Ready", "status": "True"}]}
+        not_ready = {"conditions": [{"type": "Ready", "status": "False"}]}
+        listing = json.dumps({"items": [node("a", ready), node("b", not_ready), node("c", {})]})
+        self.assertEqual(lab.ready_nodes(listing), ["a"])
+
+
+class ClusterConfigTests(unittest.TestCase):
+    text = CLUSTER_YAML.read_text()
+
+    def value(self, key):
+        match = re.search(rf"^{key}:\s*(\S+)\s*$", self.text, re.M)
+        self.assertIsNotNone(match, key)
+        return match.group(1)
+
+    def test_layout_matches_the_lifecycle_script(self):
+        self.assertEqual(self.value("servers"), "1")
+        self.assertEqual(self.value("agents"), str(lab.NODES - 1))
+        self.assertRegex(self.text, rf"(?m)^  name: {lab.CLUSTER}$")
+        self.assertRegex(self.text, rf"(?m)^    name: {lab.REGISTRY}$")
+
+    def test_images_are_pinned_by_digest(self):
+        images = lab.config_images(self.text)
+        self.assertEqual(len(images), 2)
+        for image in images:
+            self.assertRegex(image, r"@sha256:[0-9a-f]{64}$")
+
+    def test_pod_pid_limit_traefik_and_kubeconfig(self):
+        self.assertIn("--kubelet-arg=pod-max-pids=256", self.text)
+        self.assertNotIn("traefik", re.sub(r"(?m)#.*$", "", self.text).lower())
+        self.assertIn("updateDefaultKubeconfig: false", self.text)
+        self.assertIn("switchCurrentContext: false", self.text)
+
+
+class MakefileTests(unittest.TestCase):
+    def test_every_lab_target_runs_the_lab_script(self):
+        recipes = re.findall(r"^(lab-[a-z]+):.*\n\t(.*)$", LAB_MK.read_text(), re.M)
+        self.assertEqual(
+            [target for target, _ in recipes],
+            ["lab-tools", "lab-up", "lab-stop", "lab-start", "lab-down", "lab-status"],
+        )
+        for target, recipe in recipes:
+            with self.subTest(target):
+                command = target.removeprefix("lab-")
+                self.assertIn(command, lab.COMMANDS)
+                self.assertTrue(recipe.endswith(f'scripts/lab.py" {command}'), recipe)
+
+    def test_unknown_command_is_usage(self):
+        result = subprocess.run(  # noqa: S603 - fixed interpreter and repository script
+            [sys.executable, "-B", str(SCRIPTS / "lab.py"), "nope"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("usage: lab.py tools | up | stop | start | down | status", result.stderr)
+
+
+if __name__ == "__main__":
+    unittest.main()

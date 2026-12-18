@@ -35,6 +35,7 @@ agent - stay in [CLAUDE.md](../CLAUDE.md), the decisions and their rationale by 
 | [archive/stage4-design.md](archive/stage4-design.md) | the billing worker's design and decisions (Q1-Q14, D-W*) |
 | [worktrees.md](worktrees.md), [decisions/harness.md](decisions/harness.md), [instruction-audit.md](instruction-audit.md) | the agent workflow (Make targets, worktrees, slots), the hooks, and which agent rules are checks |
 | [loadtest.md](loadtest.md) | the local load-test stack (`make loadtest-*`) and the 100k-subscriber dataset generator |
+| [lab.md](lab.md) | the local Kubernetes lab: pinned tools and the k3d cluster (`make lab-*`) |
 
 ## Generated vs hand-written
 
