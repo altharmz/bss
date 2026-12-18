@@ -64,7 +64,7 @@ def test_a_page_of_failed_or_blocked_outcomes_reads_the_unresolved_index(
 ):
     """#333: the status filter compares the enum, so the partial index of the not-ok
     outcomes serves it; as text it read every outcome of a 100k-account run (37 ms)."""
-    seen = sent(monkeypatch, billing)
+    seen = sent(monkeypatch, billing.runs)
     billing.page_run_outcomes(db_conn, apidata.NIL, status=status, offset=0, limit=20)
     ((query, params),) = seen
     text = plan(db_conn, query, params, off=NO_SEQSCAN)
@@ -76,7 +76,7 @@ def test_a_page_of_cycles_reads_only_its_runs(db_conn, monkeypatch):
     planner hashed every run, prepaid command runs included (145 ms at 100k accounts)."""
     import uuid
 
-    seen = sent(monkeypatch, billing)
+    seen = sent(monkeypatch, billing.runs)
     billing.run_payment_due_dates(db_conn, [uuid.uuid4(), uuid.uuid4()])
     ((query, params),) = seen
     text = plan(db_conn, query, params, off=NO_SEQSCAN)

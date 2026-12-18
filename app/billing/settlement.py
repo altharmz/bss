@@ -1,7 +1,7 @@
 """Settlement: which credits pay which customer bills, and the states that follow.
 
 docs/archive/bill-lifecycle-design.md, section 6. Pure like core.py: no database, no clock. The
-repository maps rows to these dataclasses (app/repository/billing.py) and writes the
+repository maps rows to these dataclasses (app/repository/billing/settlement.py) and writes the
 result back under the billing account's row lock.
 
 Credits are payments and the credit of issued credit notes (bills with a negative amount

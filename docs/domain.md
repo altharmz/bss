@@ -58,7 +58,7 @@ two rows; [decisions/frontend.md](decisions/frontend.md), "Frontend (stage 5) de
 | ProductOrder | `acknowledged` -> `inProgress` -> `completed`, or `acknowledged` -> `rejected` | synchronous, in one transaction | `app/ordering/states.py` | `tests/orders/test_order_states.py::test_the_allowed_transitions_are_exactly_these` |
 | ProductOrderItem | as the order, plus `acknowledged` -> `cancelled` | the fine items of a rejected order are `cancelled` | `app/ordering/states.py` | `tests/orders/test_order_states.py` |
 | Product | `created`, `active`, `pendingTerminate`, `terminated`, `cancelled` (set by code); `pendingActive`, `suspended`, `aborted` exist in the enum only | add: `active` (starts today) or `created`; delete: `terminated` (today), `pendingTerminate` (future), `cancelled` (not started); worker: `created`/`pendingActive` -> `active`, `pendingTerminate` -> `terminated` on the date | `app/ordering/process.py` (`_execute`), `app/repository/products.py` (`flip_statuses`) | `tests/orders/test_api_ordering.py::test_add_creates_an_active_product`, `::test_delete_with_a_future_date_is_pending_until_then`, `::test_delete_of_a_future_product_cancels_it_with_zero_billable_days`, `tests/worker/test_worker_flips.py::test_flips_follow_the_dates` |
-| CustomerBill | written `new`; never changes | billing run | `app/repository/billing.py` (`insert_bill`) | - |
+| CustomerBill | written `new`; never changes | billing run | `app/repository/billing/bills.py` (`insert_bill`) | - |
 | Payment | always `done` | POST | `app/api/payment.py` | `tests/tmf/test_api_payment.py::test_payment_is_recorded_as_done` |
 | BillingRun | `running`, `completed`, `failed` (`failure_kind` accounts / run) | the worker | `app/worker/runs.py`, `app/worker/process.py` | [billing-worker.md](billing-worker.md) |
 
@@ -90,7 +90,7 @@ TMF-derived enums are copied verbatim from `spec/` (camelCase included) and lock
   of scope.
 - **No balance column.** Balance = payments (`done`) - sum of all ABRs; refunds are
   negative ABRs, so they count as credits. Positive = the customer is in credit
-  (`app/repository/billing.py`, `account_balance`;
+  (`app/repository/billing/settlement.py`, `account_balance`;
   `tests/tmf/test_api_parties.py::test_balance_is_payments_minus_charges_positive_means_credit`).
 - **Credit limit** is informational only: shown and warned about, never refuses anything
   (`tests/tmf/test_api_credit_limit_and_code.py::test_the_credit_limit_never_blocks_an_order`).
@@ -255,7 +255,7 @@ Every ABR lands on exactly one bill (`tests/billing/test_billing_properties.py::
 (end-of-day processing of D-1): products by the `completion_date` of the order that
 created them, terminations and cancellations by the order that set them; an invisible
 termination is passed with the status the product had before it
-(`app/billing/adapter.py`, `visible_before`; `app/repository/billing.py`, `load_products`).
+(`app/billing/adapter.py`, `visible_before`; `app/repository/billing/inputs.py`, `load_products`).
 An order placed on D is first seen by the run of D+1, whatever time the run of D
 executes - so **a replayed date sees exactly what the daily run saw**
 (`tests/billing/test_billing_db.py::test_an_order_placed_on_d_is_invisible_to_run_d_and_visible_to_run_d_plus_1`,

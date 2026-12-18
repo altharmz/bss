@@ -15,8 +15,8 @@ APP = Path(__file__).resolve().parents[2] / "app"
 # table -> the one module that may INSERT it
 INSERTS = {
     "product": "repository/products.py",
-    "applied_customer_billing_rate": "repository/billing.py",
-    "customer_bill": "repository/billing.py",
+    "applied_customer_billing_rate": "repository/billing/rates.py",
+    "customer_bill": "repository/billing/bills.py",
 }
 # function -> the packages or modules that may call it
 CALLERS = {
@@ -24,8 +24,8 @@ CALLERS = {
     "terminate_product": ("ordering/",),
     # worker/network.py: a network command that fails for good aborts its order item
     "cancel_unstarted": ("ordering/", "worker/network.py"),
-    "insert_abr": ("billing/", "worker/", "repository/billing.py"),
-    "insert_bill": ("billing/", "worker/", "repository/billing.py"),
+    "insert_abr": ("billing/", "worker/", "repository/billing/rates.py"),
+    "insert_bill": ("billing/", "worker/", "repository/billing/bills.py"),
 }
 INSERT = re.compile(r"INSERT\s+INTO\s+(\w+)\b", re.I)
 

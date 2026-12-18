@@ -11,7 +11,7 @@ Index: [README.md](README.md).
 `app/billing/core.py` is pure: no database, no clock, no I/O. `compute(state, as_of, tz)`
 takes one account's `BillingState` (frozen dataclasses from `model.py`) and returns the
 ABRs and bills to write. `app/billing/adapter.py` loads the state through the repository
-(`app/repository/billing.py` maps rows <-> dataclasses; the core never sees a dict) and
+(`app/repository/billing/` maps rows <-> dataclasses; the core never sees a dict) and
 writes the result: `bill_account(conn, account_id, run)`, one transaction per account
 (a savepoint inside the caller's). The stage 4 worker calls it once per account per run.
 
@@ -318,6 +318,20 @@ less `percent_of` it, taxed on the net, with the discount's id and amount on the
 stored charge must equal its price prorated less the discount it names (`_charge_discount`;
 a discount not linked to the price any more is `InconsistentState`), and its expected net
 after a termination or a change uses that same discount, so a refund gives back the net.
+
+## Billing repository package (2026-12-18, issue #708)
+
+`app/repository/billing.py` (1,829 lines) became the package `app/repository/billing/`,
+one module per concern, none over 600 lines: `runs.py` (billing_run and its per-account
+outcomes, the held-back state), `inputs.py` (the account, products, commitments and prices
+the core reads, and the range converters), `rates.py` (ABRs: the only INSERT into
+applied_customer_billing_rate), `bills.py` (the only INSERT into customer_bill, bill state
+history, what a bill collected) and `settlement.py` (allocations, the balance and the
+account ledger). `inputs.py` is a fifth module beyond the four the issue named: the ~400
+lines of core-view loaders belong to none of them. `__init__.py` re-exports every public
+name, so callers keep `billing.<name>`. A test that patches a function a sibling module
+calls (finish_run -> outcome_gaps, a query helper) patches the defining module, e.g.
+`billing.runs`; patching the package only reaches callers outside it. No SQL changed.
 
 ## Open questions
 
