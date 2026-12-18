@@ -31,9 +31,9 @@ One page per API, generated from `app.openapi()` (what the app really serves) an
 | [TMF621 Trouble Ticket Management](tmf621-trouble-ticket.md) | v5 | `/tmf-api/troubleTicket/v5` | 12 | [`spec/TMF621-Trouble_Ticket-v5.0.1.oas.yaml`](../../spec/TMF621-Trouble_Ticket-v5.0.1.oas.yaml) |
 | [TMF679 Product Offering Qualification](tmf679-product-offering-qualification.md) | v5 | `/tmf-api/productOfferingQualification/v5` | 13 | [`spec/TMF679-Product_Offering_Qualification-v5.0.0.oas.yaml`](../../spec/TMF679-Product_Offering_Qualification-v5.0.0.oas.yaml) |
 | [BSS API extensions](bss-extensions.md) | v1 | `/tmf-api/bss/v1` | 6 | [`spec/extensions/bss-extensions.oas.yaml`](../../spec/extensions/bss-extensions.oas.yaml) |
-| [Service endpoints](service.md) | - | - | 3 | - |
+| [Service endpoints](service.md) | - | - | 4 | - |
 
-329 operations in total.
+330 operations in total.
 
 ## Conventions
 

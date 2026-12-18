@@ -29,7 +29,7 @@ OUR_LOGGERS = ("app", "bss_mcp", "uvicorn.error")
 REQUEST_ID_HEADER = "X-Request-Id"
 VALID_REQUEST_ID = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
 # no request line at INFO for these (the same set as app.metrics.EXCLUDED)
-QUIET_PATHS = {"/metrics", "/healthz"}
+QUIET_PATHS = {"/metrics", "/livez", "/healthz"}
 EXTRA_FIELDS = ("method", "route", "status", "duration_ms", "operator")
 REDACTED = "[redacted]"
 

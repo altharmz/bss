@@ -79,6 +79,7 @@ from app.internal.prepaid_commands import STATES
 # Not tools: the same list as docs/progress/scope.yaml `excluded` (area api).
 EXCLUDED = {
     ("GET", "/"),
+    ("GET", "/livez"),
     ("GET", "/tmf-api/customerBillManagement/v5/customerBill/{bill_id}/document.pdf"),
     ("GET", "/tmf-api/document/v5/document"),
     ("GET", "/tmf-api/document/v5/document/{document_id}"),

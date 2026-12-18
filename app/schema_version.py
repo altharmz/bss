@@ -133,11 +133,13 @@ class Gate:
 GATE = Gate()
 
 
+UNGATED = {"/healthz", "/livez"}
 MESSAGE = "the database schema is older than this release; the migration has not run"
 
 
 class SchemaGateMiddleware:
-    """Pure ASGI: every route but /healthz (which reports the reason itself) answers 503
+    """Pure ASGI: every route but /healthz (which reports the reason itself) and /livez
+    (the process alone, no database) answers 503
     `schemaBehind` while the database is behind. The version is read again off the event
     loop, at most every RECHECK_SECONDS; a current schema costs one attribute read."""
 
@@ -146,7 +148,7 @@ class SchemaGateMiddleware:
         self.gate = gate
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        if scope["type"] == "http" and scope["path"] != "/healthz":
+        if scope["type"] == "http" and scope["path"] not in UNGATED:
             if self.gate.stale():
                 await anyio.to_thread.run_sync(self.gate.refresh)
             if self.gate.behind():

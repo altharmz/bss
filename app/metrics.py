@@ -117,7 +117,7 @@ class AppProcesses(Collector):
 
 
 # Scrape and probe traffic is not request traffic.
-EXCLUDED = {METRICS_PATH, "/healthz"}
+EXCLUDED = {METRICS_PATH, "/livez", "/healthz"}
 
 
 def set_build_info() -> None:
