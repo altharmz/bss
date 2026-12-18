@@ -1,7 +1,8 @@
 import { submitDialogPrimary } from '../ui/kit';
 import { Note } from '../ui/Note';
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
-import type { Account, PrepaidBalance } from '../api/bss';
+import type { Account } from '../api/accounts';
+import type { PrepaidBalance } from '../api/prepaid';
 import { explain } from '../api/client';
 import {
   findReceiver,

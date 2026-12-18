@@ -5,17 +5,17 @@ import { submitDialogPrimary, IconButton } from '../ui/kit';
 import { statusPresentation } from '../ui/status';
 import { Note } from '../ui/Note';
 import { useState } from 'react';
+import { loadAccount } from '../api/accounts';
 import {
   cancelOrder,
-  loadAccount,
   patchOrderDetails,
   removeOrder,
   submitDraft,
   type OrderDetails,
-  type SimType,
-} from '../api/bss';
+} from '../api/orders';
+import type { SimType } from '../api/sims';
 import { explain, getJson } from '../api/client';
-import { PATHS } from '../api/bss';
+import { PATHS } from '../api/paths';
 import { characteristicOf } from '../api/devices';
 import {
   findOrderCommand,

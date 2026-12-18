@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import type { AccountProduct } from '../api/bss';
+import type { AccountProduct } from '../api/accounts';
 import { ApiError, explain } from '../api/client';
 import type { PendingOrder } from '../api/commands';
 import {

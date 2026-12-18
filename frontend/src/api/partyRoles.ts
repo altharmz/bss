@@ -5,7 +5,7 @@
 // permissions"). The bodies are typed by hand: only the attributes the screen edits.
 
 import { getJson, getPage, patchJson, postJson, request } from './client';
-import type { PartyKind } from './bss';
+import type { PartyKind } from './subscribers';
 
 const BASE = '/tmf-api/partyRoleManagement/v5';
 const ROLES = `${BASE}/partyRole`;

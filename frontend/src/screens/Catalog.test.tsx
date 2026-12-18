@@ -1,6 +1,6 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
-import { offeringCode } from '../api/bss';
+import { offeringCode } from '../api/offerings';
 import { validity } from './Catalog';
 import { expectUi } from '../test/expectUi';
 import { json, tmfError, type Handler } from '../test/fetch';

@@ -1,4 +1,4 @@
-import { percentText } from '../api/bss';
+import { percentText } from '../api/catalog';
 import { formatCents, toCents } from '../format/money';
 
 // A recurring price's percentage discount as TMF622 itemPrice and TMF637 productPrice carry it

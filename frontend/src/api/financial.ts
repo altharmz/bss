@@ -3,7 +3,9 @@
 // rules in docs/decisions/accounts.md.
 
 import { AMOUNT, getAll, getPage, jsonWithAmount, patchJson, postJson, request } from './client';
-import { PATHS, type AccountRecord, type AccountState, type PartyKind } from './bss';
+import type { AccountRecord, AccountState } from './accounts';
+import { PATHS } from './paths';
+import type { PartyKind } from './subscribers';
 
 export interface OwnerChoice {
   id: string;

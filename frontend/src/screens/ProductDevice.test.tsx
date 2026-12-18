@@ -2,7 +2,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { describe, expect, it, vi } from 'vitest';
 import { DeviceDialog } from './ProductDevice';
 import { SystemContextProvider } from '../app/context';
-import { PATHS } from '../api/bss';
+import { PATHS } from '../api/paths';
 import { imeiProblem } from '../api/devices';
 import { CONTEXT, json, stubFetch, tmfError } from '../test/fetch';
 import { ToastProvider } from '../ui/kit';

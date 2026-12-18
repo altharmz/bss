@@ -608,7 +608,7 @@ a merge patch of the changed fields (null for an emptied text). Delete
 specification, and the server's 409 still shows. `+ New specification`
 (`ui.catalog.newSpecification`) posts name, lifecycleStatus (default In Design) and the filled
 text fields; New offering has a **New specification…** button that opens the same dialog and
-preselects the result. Code: `screens/Specifications.tsx`, `api/bss.ts`. Tests:
+preselects the result. Code: `screens/Specifications.tsx`, `api/specifications.ts`. Tests:
 `Catalog.test.tsx` (list, create/edit/delete bodies, forward-only lifecycle, delete hidden,
 409 messages, preselection) and `tests/internal/test_ui_requests.py::test_specification_writes_as_the_ui_sends_them`.
 Deviation: none. The search box filters the Specifications tab by name or brand; the
@@ -627,7 +627,7 @@ is offered when the loaded offering is In Design and has no attached price; the 
 (`ui.catalog.priceDetail`): name, description and amount edits (`ui.catalog.editPrice`; the
 amount goes out as an exact number token and a 409 adds a pointer to Change price), **End price**
 (`ui.catalog.endPrice`, from tomorrow, keeps the loaded start) and **Delete**
-(`ui.catalog.deletePrice`). Code: `screens/OfferingEdit.tsx`, `screens/Catalog.tsx`, `api/bss.ts`.
+(`ui.catalog.deletePrice`). Code: `screens/OfferingEdit.tsx`, `screens/Catalog.tsx`, `api/offeringDetail.ts`.
 Tests: `Catalog.test.tsx` (detail, bodies, identifiers kept, refusals, delete) and
 `tests/internal/test_ui_requests.py::test_offering_and_price_edits_as_the_ui_sends_them`.
 Deviations: "has no products" cannot be known in the UI, so Delete hides on status and prices

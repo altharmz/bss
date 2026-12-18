@@ -5,7 +5,9 @@
 
 import { addDays, businessDate } from '../format/dates';
 import { getAll, patchJson, postJson, request } from './client';
-import { midnightOf, lastValidDate, NEXT_LIFECYCLE, PATHS, type Lifecycle } from './bss';
+import { midnightOf, NEXT_LIFECYCLE, type Lifecycle } from './catalog';
+import { lastValidDate } from './offeringDetail';
+import { PATHS } from './paths';
 
 const CATALOGS = '/tmf-api/productCatalogManagement/v5/productCatalog';
 

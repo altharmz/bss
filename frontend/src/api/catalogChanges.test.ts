@@ -1,15 +1,11 @@
 import { describe, expect, it } from 'vitest';
+import { shownPrice, type CatalogPrice, type Specification } from './catalog';
+import { offeringChanges, offeringEditFields, type OfferingDetail } from './offeringDetail';
 import {
   characteristicFields,
-  offeringChanges,
-  offeringEditFields,
-  shownPrice,
   specificationChanges,
-  type CatalogPrice,
-  type OfferingDetail,
-  type Specification,
   type SpecificationFields,
-} from './bss';
+} from './specifications';
 import { catalogChanges, classificationFields, type ProductCatalog } from './classification';
 
 // The edit forms send only what changed (JSON Merge Patch). These pin the bodies for the

@@ -1,31 +1,32 @@
 import { submitDialogPrimary } from '../ui/kit';
 import { Note } from '../ui/Note';
 import { useState } from 'react';
+import { percentText, type Specification } from '../api/catalog';
 import {
   declaredProfile,
   deletePrice,
-  NETWORK_PROFILE,
   endPrice,
-  KIND_LABEL,
-  MAX_PASS_DAYS,
-  OFFERING_KINDS,
-  validPassDays,
-  ZONE_LABEL,
   loadCategories,
   loadPriceDetail,
   offeringChanges,
   offeringEditFields,
   patchOffering,
   patchPrice,
-  percentText,
   priceChanges,
   type OfferingDetail,
   type OfferingEditFields,
-  type OfferingKind,
   type PriceDetail,
   type PriceEditFields,
-  type Specification,
-} from '../api/bss';
+} from '../api/offeringDetail';
+import {
+  KIND_LABEL,
+  MAX_PASS_DAYS,
+  OFFERING_KINDS,
+  validPassDays,
+  ZONE_LABEL,
+  type OfferingKind,
+} from '../api/offerings';
+import { NETWORK_PROFILE } from '../api/specifications';
 import { ApiError, explain } from '../api/client';
 import { useResource } from '../api/useResource';
 import { useSystemContext } from '../app/context';

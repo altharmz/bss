@@ -20,7 +20,7 @@ import {
   type ClassificationFields,
   type ProductCatalog,
 } from '../api/classification';
-import type { Catalog } from '../api/bss';
+import type { Catalog } from '../api/catalog';
 import { explain } from '../api/client';
 import { useResource } from '../api/useResource';
 import { useSystemContext } from '../app/context';

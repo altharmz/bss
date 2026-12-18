@@ -2,7 +2,7 @@ import { useWriteLock, writeLock } from '../api/WriteLock';
 import { submitDialogPrimary } from '../ui/kit';
 import { Note } from '../ui/Note';
 import { useRef, useState, type ReactNode } from 'react';
-import type { PrepaidBalance } from '../api/bss';
+import type { PrepaidBalance } from '../api/prepaid';
 import { loadAccountTotals } from '../api/balances';
 import { explain } from '../api/client';
 import { uncertain } from './submissionKey';

@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { Footer } from './FinancialForms';
 import { Field } from './SubscriberForms';
 import { uncertain } from './submissionKey';
+import { NEXT_LIFECYCLE, type Catalog, type Lifecycle, type Specification } from '../api/catalog';
 import {
   createSpecification,
   characteristicFields,
@@ -11,14 +12,10 @@ import {
   NETWORK_PROFILE,
   validNetwork,
   deleteSpecification,
-  NEXT_LIFECYCLE,
   patchSpecification,
   specificationChanges,
-  type Catalog,
-  type Lifecycle,
-  type Specification,
   type SpecificationFields,
-} from '../api/bss';
+} from '../api/specifications';
 import { ApiError, explain } from '../api/client';
 import { useSystemContext } from '../app/context';
 import { businessDate } from '../format/dates';

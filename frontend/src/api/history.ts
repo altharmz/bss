@@ -1,4 +1,4 @@
-import { PATHS } from './bss';
+import { PATHS } from './paths';
 import { getAll, getJson, getPage, patchJson, request } from './client';
 import { toCents } from '../format/money';
 

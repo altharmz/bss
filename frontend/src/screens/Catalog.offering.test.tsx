@@ -1,11 +1,11 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
+import { toSpecification } from '../api/catalog';
 import {
-  toSpecification,
   characteristicFields,
   characteristicDocuments,
   specificationChanges,
-} from '../api/bss';
+} from '../api/specifications';
 import { expectUi } from '../test/expectUi';
 import { mockWidth } from '../test/matchMedia';
 import { json, stubFetch, tmfError, type Handler } from '../test/fetch';

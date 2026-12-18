@@ -512,7 +512,7 @@ def test_the_migration_downgrades_and_upgrades_again(temp_db_url):
         assert conn.execute("SELECT count(*) FROM sim_batch").fetchone() == (0,)
 
 
-# --- the requests the admin UI sends (sims.ts, bss.ts; pinned in Sims.test.tsx) ---
+# --- the requests the admin UI sends (sims.ts, orders.ts; pinned in Sims.test.tsx) ---
 
 
 def test_ui_sim_requests_replayed(api, db_conn, line_world):
