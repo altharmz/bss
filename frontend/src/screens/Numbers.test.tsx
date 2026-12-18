@@ -8,7 +8,8 @@ import { CrumbsProvider } from '../app/context';
 import { RouterProvider } from '../app/router';
 import { json, stubFetch, tmfError, type Handler } from '../test/fetch';
 import { NUMBERS, RESOURCE_SPECIFICATIONS } from '../api/numbers';
-import { orderAdd, PATHS } from '../api/bss';
+import { orderAdd } from '../api/orders';
+import { PATHS } from '../api/paths';
 import { ToastProvider } from '../ui/kit';
 import { expectUi } from '../test/expectUi';
 

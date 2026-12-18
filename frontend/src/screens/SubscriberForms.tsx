@@ -4,21 +4,23 @@ import { Note } from '../ui/Note';
 import { useState } from 'react';
 import {
   BUILT_IN_CYCLE,
-  createBillingAccount,
-  createSubscriber,
-  SubscriberStepError,
   loadAccount,
-  loadProfile,
-  partyName,
-  updateSubscriber,
   type Account,
   type AccountState,
   type BillingPrefs,
+  type RatingMode,
+} from '../api/accounts';
+import {
+  createBillingAccount,
+  createSubscriber,
+  SubscriberStepError,
+  loadProfile,
+  partyName,
+  updateSubscriber,
   type CustomerStatus,
   type PartyKind,
-  type RatingMode,
   type SubscriberProfile,
-} from '../api/bss';
+} from '../api/subscribers';
 import { ApiError, explain } from '../api/client';
 import { loadSettings } from '../api/billing';
 import { deleteBillingAccount, loadFinancialChoices } from '../api/financial';
@@ -33,7 +35,7 @@ import { AddProductModal } from './AddProduct';
 import { uncertain } from './submissionKey';
 
 // Create and edit a subscriber (party + customer + billing account) through the TMF APIs.
-// Delete of an account without history is on the subscriber card (SubscriberCard.tsx).
+// Delete of an account without history is on the subscriber card (screens/subscriber/Header.tsx).
 // The backend validates everything again; the checks here only keep obviously wrong
 // requests from being sent.
 

@@ -92,6 +92,13 @@ would attach the prod container to both `lab` and `shared`).
   requires all four on every service in the file, so a new one must have them too.
   Proven locally (2026-12-17) with the same settings on the override's app and mcp:
   `make up`, `make smoke`, `make mcp-smoke` and `make worker-once` pass.
+- **Dynamic SQL** (#705): SQL text built in Python joins only text from code (constants, a
+  dict of conditions, column names); every value is a parameter. Each `# noqa: S608` in
+  app/ and bss_mcp/ says why, as `# noqa: S608 - <reason>`. `make lint` runs the scan of
+  tests/ops/test_sql_suppressions.py, which fails on a bare one. When a function gets
+  identifiers from its caller and cannot show they are fixed, it builds the statement with
+  `psycopg.sql.Identifier` instead (`payment_methods.update`), so a key that is SQL names
+  no column.
 - **Healthchecks** (1 vCPU on the VPS: no interpreter start per probe). **Informational
   only here**: nothing restarts or replaces an `unhealthy` container (no autoheal;
   `restart: unless-stopped` reacts to exits, not to health), and `deploy.sh` only reads

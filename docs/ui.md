@@ -41,7 +41,7 @@ Tested means a passing component test saw the marker on screen (`expectUi`, see 
 | Routing | `frontend/src/app/router.tsx` | a minimal History-API router: `/billing-accounts`, `/billing-accounts/{accountId}`, `/catalog`, `/billing-runs` (not `/billing`, so it can never be confused with the app's `/billing-status`); `/` and the old `/subscribers` and `/subscribers/{accountId}` are replaced by the billing account paths (no history entry); anything else is the not-found page. Deep links work because Caddy answers unknown paths with `index.html` |
 | Shell | `frontend/src/app/Shell.tsx` | sidebar (brand, environment tag, navigation "Main" in seven sections from `app/nav.ts`, operator), top bar (breadcrumbs, business date, time zone) |
 | System context | `frontend/src/app/context.tsx` | loads `GET /internal/v1/context` before any screen: no date can be shown without the business date and zone |
-| API client | `frontend/src/api/client.ts`, `bss.ts` | fetch wrapper; every failure is an `ApiError` whose message is the call ("GET /path -> 503 Service Unavailable"); `getAll` pages by 100; `useResource` = loading / error / ok + retry; `usePolled` = the same, refreshed in the background every few seconds while a predicate on the data holds (a failed refresh keeps the data and stops) |
+| API client | `frontend/src/api/client.ts`, `paths.ts`, one module per domain | fetch wrapper; every failure is an `ApiError` whose message is the call ("GET /path -> 503 Service Unavailable"); `getAll` pages by 100; `useResource` = loading / error / ok + retry; `usePolled` = the same, refreshed in the background every few seconds while a predicate on the data holds (a failed refresh keeps the data and stops) |
 | Types | `frontend/scripts/gen-types.mjs` -> `src/api/generated/` (git-ignored) | generated from `spec/` (TMF620, 622, 637, 666 and the internal API) on every build, lint and test - never from FastAPI's `/openapi.json` |
 | UI kit | `/ui-kit`, `frontend/src/ui/` | Ledger v2 buttons (busy and outcome labels), Field/TextInput/SelectField/DateField/FileField/MoneyField/Checkbox (with label), filter and radio Segmented, live controls gallery including every D4 status via explicit StatusPill kinds, Tag/Flag/Badge variants, neutral-positive Amount figures and copyable Id examples; all status callers use explicit D4 kinds; default/compact/dense selected tables and loading/error/empty/no-results previews; Combobox (empty, selected, disabled; `ui.uikit.combobox`), keyboard Tabs and TabPanel, open Menu with disabled/negative items and separators, structured table range and paging previews; KeyValue definition grid, prepaid/postpaid MoneyStrip, PageHeader slots and titled/untitled Panel previews |
 | Money | `frontend/src/format/money.ts` | amounts become integer cents at the edge; no float arithmetic; typed amounts are sent as the validated decimal string as an exact JSON number (`jsonWithAmount`); negatives use U+2212 |
@@ -54,7 +54,7 @@ matches" with Reset filters when filters hide everything (`frontend/src/ui/state
 ## Screens and actions
 
 `data-ui` is the marker the progress tracker looks for; the API column lists every
-operation the screen calls (`frontend/src/api/bss.ts`).
+operation the screen calls (`frontend/src/api/`, one module per domain).
 
 ### Shell (`ui.shell`)
 
@@ -179,7 +179,7 @@ API: `POST/PATCH /tmf-api/partyManagement/v5/{individual|organization}`,
 `POST/PATCH /tmf-api/customer/v5/customer`,
 `POST/PATCH /tmf-api/accountManagement/v5/billingAccount`.
 
-### Subscriber card (`ui.subscriber.card`) - `screens/SubscriberCard.tsx`
+### Subscriber card (`ui.subscriber.card`) - `screens/subscriber/` (`SubscriberCard.tsx` and one file per tab, #707)
 
 Ledger v2 slice 6a: the identity header has account/customer statuses, a PREPAID or POSTPAID Tag, BA Id, customer number, financial-account and Orders links, and the prepaid daily schedule. Add product is secondary. More actions opens Record payment for postpaid and offers Delete… only for an empty deletable account. Slice 6b1 adds both full-width MoneyStrips and a semantic Account KeyValue summary with the existing Refund action and financial-account link. Prepaid shows the loaded ledger/reserved/available equation, earliest paid-through with a business-date relative hint, shortfall, suspension causes and Commands link; its primary is Top up and Hold replaces the strip label Hold funds. Postpaid shows Balance, strict over-limit warning, cycle/next bill and bill dues, with primary Record payment. Prepaid balance failures render a Note below the strip. Slice 6b2 adds hash-linked Overview, Bills, Payments, Charges, Transactions, Account and prepaid-only Balance actions/Commands tabs. Existing panels remain mounted in hidden panes, preserving eager reads, retries, polling and dialog state. Counts reuse loaded lists; histories display 20+ at the loaded limit. Overview reserves a 320 px rail (400 px at 1536 px) beside its existing products; slice 7a adds Recent activity from the first eight already loaded transactions, with signed amounts, balance after, empty/error states, a prepaid ledger note and an All transactions link selecting its tab. Slice 7b adds compact products with separate Status and Since columns, one ellipsis action menu, and full-width pending-change/Undo sub-rows. Next charge remains a Since caption; Number has no value in the loaded summary, so its lazy dialog remains a menu action. Account summary and Refund live in Account; Bills contains Record payment and Bill now. Accepted watches render in the Overview In progress panel as Accepted, worker/funding/scheduled, and completion/failure steps. They stay mounted through card reloads and tab changes; last-check times use the business zone, and capped watches link to account-filtered Orders or Prepaid commands. Settlement keeps the existing immediate dismissal and toast.
 
@@ -620,7 +620,7 @@ Issue #383, the UI of roaming and international passes (#200). Decision:
   `Catalog.specifications.test.tsx` and replayed by
   `tests/internal/test_ui_requests.py::test_roaming_passes_as_the_ui_sends_them`.
 
-### E911 address (`ui.addProduct.e911`, `ui.subscriber.e911`, `ui.subscriber.e911.edit`, `ui.subscriber.e911.form`) - `screens/E911Address.tsx`, `screens/AddProduct.tsx`, `screens/SubscriberCard.tsx`
+### E911 address (`ui.addProduct.e911`, `ui.subscriber.e911`, `ui.subscriber.e911.edit`, `ui.subscriber.e911.form`) - `screens/E911Address.tsx`, `screens/AddProduct.tsx`, `screens/subscriber/ProductRow.tsx`, `screens/subscriber/Dialogs.tsx`
 
 Issue #384, the UI of the E911 address of Wi-Fi calling lines (#201). Decision:
 [frontend.md](decisions/frontend.md#e911-address-ui-2026-11-22-issue-384).

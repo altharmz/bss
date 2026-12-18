@@ -1,5 +1,7 @@
 import { useState } from 'react';
-import { loadOfferingDetail, loadPriceDetail, midnightOf, type Account } from '../api/bss';
+import type { Account } from '../api/accounts';
+import { midnightOf } from '../api/catalog';
+import { loadOfferingDetail, loadPriceDetail } from '../api/offeringDetail';
 import { loadOrderPage, type Order, type OrderItem, type OrderState } from '../api/orders';
 import { useResource } from '../api/useResource';
 import { useSystemContext } from '../app/context';

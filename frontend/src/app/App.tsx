@@ -18,7 +18,7 @@ import { PartyRolesScreen } from '../screens/PartyRoles';
 import { SettingsScreen } from '../screens/Settings';
 import { FinancialAccountsScreen } from '../screens/FinancialAccounts';
 import { NotFoundScreen } from '../screens/placeholders';
-import { SubscriberCardScreen } from '../screens/SubscriberCard';
+import { SubscriberCardScreen } from '../screens/subscriber/SubscriberCard';
 import { SubscribersScreen } from '../screens/Subscribers';
 import { ErrorBlock } from '../ui/states';
 import { PageHeader, Panel, ToastProvider } from '../ui/kit';

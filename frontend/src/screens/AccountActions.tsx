@@ -1,16 +1,15 @@
 import { submitDialogPrimary } from '../ui/kit';
 import { useEffect, useRef, useState } from 'react';
+import { loadAccount, type Account } from '../api/accounts';
 import {
-  loadAccount,
   loadBillDemands,
   loadRefunds,
   loadSettlement,
   recordRefund,
   requestBill,
-  type Account,
   type AccountSettlement,
   type Bill,
-} from '../api/bss';
+} from '../api/bills';
 import { ApiError, explain } from '../api/client';
 import { useResource, type ResourceWithRetry } from '../api/useResource';
 import { useSystemContext } from '../app/context';

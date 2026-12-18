@@ -1,7 +1,7 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { json, tmfError } from '../test/fetch';
-import { QUALIFICATION_CHECK } from '../api/bss';
+import { QUALIFICATION_CHECK } from '../api/orders';
 import { expectUi } from '../test/expectUi';
 import { pickOption } from '../test/combobox';
 import {

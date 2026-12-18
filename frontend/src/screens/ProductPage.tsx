@@ -1,12 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import { PriceAlterations, percentageAlterations } from './PriceAlteration';
-import {
-  loadAccount,
-  loadProducts,
-  undoPendingChange,
-  type Account,
-  type AccountProduct,
-} from '../api/bss';
+import { loadAccount, loadProducts, type Account, type AccountProduct } from '../api/accounts';
+import { undoPendingChange } from '../api/orders';
 import { loadProductRates, type RateRow } from '../api/bills';
 import { explain } from '../api/client';
 import { characteristicOf } from '../api/devices';

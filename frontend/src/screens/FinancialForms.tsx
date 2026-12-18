@@ -3,7 +3,8 @@ import { DialogFooter } from '../ui/kit';
 import { submitDialogPrimary } from '../ui/kit';
 import { Note } from '../ui/Note';
 import { Children, cloneElement, isValidElement, useState } from 'react';
-import type { AccountRecord, AccountState, PartyKind } from '../api/bss';
+import type { AccountRecord, AccountState } from '../api/accounts';
+import type { PartyKind } from '../api/subscribers';
 import { explain } from '../api/client';
 import {
   createAccount,

@@ -1,5 +1,6 @@
 import { useState, type CSSProperties } from 'react';
-import { KIND_LABEL, type AccountProduct } from '../api/bss';
+import type { AccountProduct } from '../api/accounts';
+import { KIND_LABEL } from '../api/offerings';
 import {
   loadUsageRecords,
   loadUsageSummary,

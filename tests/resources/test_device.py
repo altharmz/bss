@@ -357,7 +357,7 @@ def test_the_stub_is_deterministic_by_tac():
     assert network.check_device(UNKNOWN).result == "unknown"
 
 
-# --- the admin UI's requests (frontend/src/api/devices.ts, bss.ts; issue #225) ---
+# --- the admin UI's requests (frontend/src/api/devices.ts, orders.ts; issue #225) ---
 
 
 def ui_imei(imei):

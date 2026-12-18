@@ -3,7 +3,7 @@
 // docs/ui.md; rules in docs/decisions/accounts.md.
 
 import { getAll, patchJson, postJson, request } from './client';
-import { BUILT_IN_CYCLE } from './bss';
+import { BUILT_IN_CYCLE } from './accounts';
 
 export type SettingKind = 'cycles' | 'formats' | 'media';
 

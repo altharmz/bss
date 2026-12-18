@@ -43,6 +43,18 @@ flowchart TD
   queue --> wake
 ```
 
+### Step durations
+
+The wake-up log line (`wake-up: Tick(...)`) ends with `durations`: each step's name and
+the seconds it took (monotonic clock, rounded to milliseconds), in the order run -
+`billing` (account retries and the due dates), `requests`, `prepaid_renewals`,
+`lifecycle`, `prepaid_commands`, `entitlements`, `dunning`, `notifications`,
+`deliveries` (hub callbacks) and `housekeeping`. A step a stop interrupted is included; a
+step never reached is not, and a backed-off wake-up has none. A step over 60 s
+(`SLOW_STEP_SECONDS`) also logs a WARNING `slow worker step <name>: <s> s`: one wake-up
+runs the steps in sequence, so a slow step delays every later one (#603). No metrics
+endpoint for the worker. Proven by `tests/worker/test_worker_step_durations.py`.
+
 ## Schedule and due dates
 
 | Rule | Code | Proven by |

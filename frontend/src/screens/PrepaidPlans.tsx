@@ -1,15 +1,13 @@
 import { MultiLineDiscount, multiLineLabel } from './MultiLine';
 import { useRef, useState } from 'react';
 import {
-  KIND_LABEL,
-  passLength,
-  loadAddOnOfferings,
   loadFirstCharge,
-  orderAddOn,
   type Account,
   type AccountProduct,
   type FirstCharge,
-} from '../api/bss';
+} from '../api/accounts';
+import { KIND_LABEL, passLength, loadAddOnOfferings } from '../api/offerings';
+import { orderAddOn } from '../api/orders';
 import { explain } from '../api/client';
 import type { PendingOrder } from '../api/commands';
 import { useResource } from '../api/useResource';

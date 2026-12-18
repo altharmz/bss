@@ -386,3 +386,9 @@ export async function getAll<T>(path: string, signal?: AbortSignal): Promise<T[]
   }
   throw new ApiError('GET', path, 200, `more than ${MAX_PAGES * 100} rows`);
 }
+
+/** A field the API always sends; a missing one is an error, never a blank cell. */
+export function need<T>(value: T | undefined | null, what: string): T {
+  if (value === undefined || value === null) throw new Error(`the API sent no ${what}`);
+  return value;
+}

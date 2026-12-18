@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
-import { toAccount } from '../api/bss';
+import { toAccount } from '../api/accounts';
 import { expectUi } from '../test/expectUi';
 import { json, stubFetch, tmfError } from '../test/fetch';
 import { accountBody } from '../test/fixtures';

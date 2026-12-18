@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { searchSubscribers } from '../api/bss';
+import { searchSubscribers } from '../api/subscribers';
 import { useResource } from '../api/useResource';
 import { accountLabel } from '../format/ids';
 import { Combobox } from '../ui/combobox';

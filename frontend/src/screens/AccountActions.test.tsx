@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { BILL_DEMANDS, REFUNDS, type Account } from '../api/bss';
+import type { Account } from '../api/accounts';
+import { BILL_DEMANDS, REFUNDS } from '../api/bills';
 import { SystemContextProvider } from '../app/context';
 import { expectUi } from '../test/expectUi';
 import { CONTEXT, json, pending, stubFetch, tmfError } from '../test/fetch';

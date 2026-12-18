@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { AccountProduct } from '../api/bss';
+import type { AccountProduct } from '../api/accounts';
 import { product } from '../test/subscriberCardKit';
 import { bundleOrder, offeredChanges, productMenuExtra } from './ProductActions';
 

@@ -1,5 +1,5 @@
 import { getJson, postJson } from './client';
-import { PATHS } from './bss';
+import { PATHS } from './paths';
 
 // The device (IMEI) of a prepaid line (docs/decisions/network.md#device-issue-194). TMF637
 // shows the current device as product characteristics; the history and the check are ours

@@ -16,7 +16,7 @@ import {
   type SavedCard,
   type TestCard,
 } from '../api/cards';
-import type { Account } from '../api/bss';
+import type { Account } from '../api/accounts';
 import { explain } from '../api/client';
 import { useResource } from '../api/useResource';
 import { formatAmount, parseAmount, positiveAmountError, toCents } from '../format/money';

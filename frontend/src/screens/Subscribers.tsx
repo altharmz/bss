@@ -1,12 +1,7 @@
 import { useInspectorFit } from '../ui/inspectorFit';
 import { useEffect, useRef, useState } from 'react';
-import {
-  searchSubscribers,
-  SUBSCRIBER_PAGE,
-  type Account,
-  type AccountState,
-  type RatingMode,
-} from '../api/bss';
+import type { Account, AccountState, RatingMode } from '../api/accounts';
+import { searchSubscribers, SUBSCRIBER_PAGE } from '../api/subscribers';
 import { useResource } from '../api/useResource';
 import { useSetCrumbs } from '../app/context';
 import { hrefOf, useRouter } from '../app/router';

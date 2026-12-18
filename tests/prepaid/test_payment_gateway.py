@@ -6,6 +6,7 @@ from datetime import datetime, timedelta
 from decimal import Decimal as D
 from uuid import UUID, uuid4
 
+import psycopg
 import pytest
 from pydantic import ValidationError
 
@@ -198,6 +199,17 @@ def test_card_refusals_name_the_missing_account_card_or_null(api, db_conn):
     ):
         assert response.status_code == 404, response.text
         assert response.json()["message"] == f"paymentMethod {nobody} not found"
+    assert api.get(f"{METHODS}/{card['id']}").json() == card
+
+
+def test_a_card_update_quotes_its_column_names(api, db_conn):
+    """The columns of an update are identifiers, never SQL text (#705): a key that is SQL
+    names no column, and changes nothing."""
+    _, acc = prepaid(api, db_conn)
+    card = save(api, acc)
+    with pytest.raises(psycopg.errors.UndefinedColumn):
+        payment_methods.update(db_conn, UUID(card["id"]), {"description = 'set', name": "x"})
+    db_conn.rollback()
     assert api.get(f"{METHODS}/{card['id']}").json() == card
 
 

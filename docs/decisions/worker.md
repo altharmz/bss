@@ -425,3 +425,8 @@ usage stops being rated without a signal.
   only a `status` label (no `rating_type`), and postpaid usage is rated from the same feed,
   so any active product gates it. `BssQueueStuck` and `BssQueueFailed` cover the two new
   queues unchanged.
+- **Step durations** (#704): `Tick.durations` maps each step of `tick()` to its seconds on
+  the monotonic clock, timed by one context manager so a stop still records the step it
+  interrupted; the wake-up log line carries it, and a step over 60 s logs a WARNING. The
+  log line is the only channel: no worker metrics endpoint (a scrape target needs the
+  worker liveness design first).

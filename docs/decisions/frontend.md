@@ -368,7 +368,7 @@ Deviations:
 Built as designed, frontend only.
 **Change offering…** (`ui.subscriber.changeOffering`) joins the Actions menu for an active or
 suspended product with no end and no pending offering change (prepaid also needs `paidThrough`).
-`ChangeOfferingDialog` (`screens/ProductActions.tsx`, `orderOfferingChange` in `api/bss.ts`,
+`ChangeOfferingDialog` (`screens/ProductActions.tsx`, `orderOfferingChange` in `api/orders.ts`,
 `ui.subscriber.offeringChange`) lists the Add product offerings (`loadSellableOfferings`, with a
 price in the account currency, the current one excluded), takes the date and shows the first-charge
 preview (`Preview` of `AddProduct.tsx`, now exported) labelled "New offering from {D}" or, prepaid,
@@ -390,7 +390,7 @@ Deviations:
 Built as designed. The product row
 gets **Actions ▾** (`ui.subscriber.productActions`) with Suspend, Resume and End on a date
 (`ui.subscriber.suspend|resume|endOnDate`), all through `ProductChangeDialog`
-(`screens/ProductActions.tsx`, `orderProductChange` in `api/bss.ts`): one TMF622 order, a `modify`
+(`screens/ProductActions.tsx`, `orderProductChange` in `api/orders.ts`): one TMF622 order, a `modify`
 item with `product.status` or a `delete` item, with `requestedStartDate`. Pending changes show as
 lines with **Undo** (`ui.subscriber.undoChange`, `cancelProductOrder` with the order ref). A
 funding-suspended prepaid product shows "Waiting for funds" and a **Top up** button that opens
@@ -513,7 +513,7 @@ error like any other attribute).
   products, with required/available, the product count and the distinct `suspensionCause`s
   in words). A failing bucket shows an alert in the strip and the rest of the card works.
   A postpaid card makes no TMF654 request. The bucket types are hand-written in
-  `api/bss.ts` (TMF654 is a Swagger 2 file the type generator does not cover).
+  `api/prepaid.ts` (TMF654 is a Swagger 2 file the type generator does not cover).
 - **Not here.** Money forms (P6b), transfer, pending polling and technical retry (P6c), and
   the prepaid preview inside Add product (the internal `firstCharge` already carries
   required/available/shortfall) are later slices.
@@ -523,7 +523,7 @@ error like any other attribute).
 No backend change. A prepaid card header offers **Top up**, **Adjust** and **Hold funds**
 (disabled until the bucket has loaded; the bucket's `id` is now read with the figures).
 `PrepaidMoney.tsx` is one modal for the three; the requests are built in one place
-(`balanceActionRequest` in `api/bss.ts`) and pinned in `SubscriberCard.test.tsx` (both time
+(`balanceActionRequest` in `api/prepaid.ts`) and pinned in `SubscriberCard.test.tsx` (both time
 zones) and replayed against the real API in `tests/internal/test_ui_requests.py`.
 
 - **Bodies.** Top-up: `TopupBalance` with `partyAccount`, `paymentMethod {id, name}` (TMF654's
@@ -766,6 +766,31 @@ The UI half of #184 ([taxes.md](taxes.md)).
   `tests/internal/test_ui_requests.py::test_service_address_writes_as_the_ui_sends_them`,
   `tests/internal/test_subscriber_search.py`, `tests/billing/test_tax_engine.py`.
 
+## Subscriber card split into one file per tab (2026-12-18, #707)
+
+`screens/SubscriberCard.tsx` (1,699 lines, the most-changed file) became the folder
+`screens/subscriber/`, with no behaviour or markup change:
+
+- `SubscriberCard.tsx` keeps the screen, the data loading (account, products, settlement,
+  prepaid balance, bills, charges, transactions), the tab list with its hash and the hidden
+  panes, in the same DOM order as before.
+- One file per area: `Header.tsx`, `MoneyStrip.tsx` (strip and its buttons), `OverviewTab.tsx`,
+  `ProductRow.tsx` (the products table row), `BillsTab.tsx` (Bills and Payments),
+  `HistoryTabs.tsx` (Charges and Transactions), `PrepaidTabs.tsx` (Usage, Balance actions,
+  Commands), `AccountTab.tsx`. Messages, Security and Usage were already their own files
+  (`screens/MessagesTab.tsx`, `SecurityTab.tsx`, `UsageTab.tsx`) and stay there: other
+  screens import from them (`AccountPinField`, `ProductUsage`).
+- `Dialogs.tsx` holds `useCardDialogs` (which dialog is open, still the card's state, as G3
+  requires) and `CardDialogs`, which renders them in the old order. An accepted order's
+  toast, follow and reload are one `ordered` helper there.
+- Every file of the folder stays under 500 lines. The tests render `App`, so they did not
+  move; splitting them along the same lines, and the Messages and Security tab files (over
+  500 lines), is #767.
+- Checked: `make web-lint`, the 14 subscriber-card test files, `make web-e2e` (77 passed),
+  and `make web-shots` before and after: 124 of 165 PNGs are pixel-identical outside the
+  sidebar; the rest differ in run noise that untouched screens show too (the e2e user's
+  random name in the sidebar, clocks, focus rings and loading states caught mid-way).
+
 ## Frontend conventions
 
 The admin UI (stage 5) lives in `frontend/`: Vite + React + TypeScript, built to static
@@ -896,6 +921,23 @@ self-hosted (`@fontsource`), no CDN at runtime. Every dependency needs a stated 
   sized by the table's columns), error (call + Retry), empty (copy + optional action),
   no results (Reset filters). The context (`/internal/v1/context`) loads before any
   screen: no date can be shown without the business date and zone.
+- **The API client is one module per domain** (#706). `api/client.ts` holds what every
+  call shares: `request`, `getJson`, `getPage`, `getAll`, `postJson`, `patchJson`, the
+  amount tokens, `ApiError` and `explain` (error mapping), and `need` (a field the API
+  always sends). `api/paths.ts` holds `PATHS`, the base paths several modules use; a path
+  only one module uses stays a constant there (`BILLS` in `bills.ts`). Each domain module
+  maps the generated types onto what its screens need: `accounts` (billing, financial,
+  party and settlement accounts, the card's internal views), `subscribers` (list, create,
+  edit), `prepaid` (bucket and money forms), `offerings` (what the order dialogs sell),
+  `catalog`, `offeringDetail` and `specifications` (TMF620 screens), `orders` (TMF622
+  reads and writes), `bills` (bills, payments, refunds, on-demand bills), `billingRuns`,
+  and the older single-screen modules (`cards`, `catalogJobs`, `numbers`, ...). A module
+  stays under 600 lines; split it by screen before it grows past that. There is no
+  barrel: a screen imports from the module that owns the name. Before, one `api/bss.ts`
+  of 2,726 lines took every change (47 commits in two months) and its conflicts. The
+  issue asked for `http.ts`; `client.ts` already was that module, so it kept its name.
+  Modules import each other's values one way only (a cycle would read a constant before
+  it is set): `subscribers` imports `accounts`, never the reverse.
 - **Demo data: `make seed`** (`tests/seed.py`, also the e2e fixture). Everything goes
   through the public TMF API - never SQL - run in-process with a FixedClock that starts
   120 days before today and moves forward a day at a time: each day the billing run for
@@ -1257,7 +1299,7 @@ The UI of roaming and international passes (#200); screens in
 ## E911 address UI (2026-11-22, issue #384)
 
 The UI of the E911 address of Wi-Fi calling lines (#201); screens in
-[ui.md](../ui.md#e911-address-uiaddproducte911-uisubscribere911-uisubscribere911edit-uisubscribere911form---screense911addresstsx-screensaddproducttsx-screenssubscribercardtsx).
+[ui.md](../ui.md#e911-address-uiaddproducte911-uisubscribere911-uisubscribere911edit-uisubscribere911form---screense911addresstsx-screensaddproducttsx-screenssubscriberproductrowtsx-screenssubscriberdialogstsx).
 
 - **The pending change comes from the server:** `pendingChanges` gains kind `e911` (an
   `update_e911` command still `pending` or `exhausted`), dated by its due date and carrying the

@@ -6,7 +6,7 @@ import {
   type FinancialAccount,
   type PartyAccount,
   type PartyAccountKind,
-} from '../api/bss';
+} from '../api/accounts';
 import { useResource } from '../api/useResource';
 import { useSetCrumbs } from '../app/context';
 import { hrefOf, Link } from '../app/router';

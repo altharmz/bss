@@ -333,7 +333,7 @@ OPEN_STATUSES = ("created", "pendingActive", "active", "pendingTerminate", "susp
 # The live claim on a day: not cancelled and its half-open range holds the day.
 LIVE_CLAIM = "na.cancelled_at IS NULL AND na.valid_for @> %(on)s::date"
 LIVE_IDENTITIES = (
-    "SELECT na.product_id, n.resource_specification_id AS kind, n.value, n.iccid"  # noqa: S608
+    "SELECT na.product_id, n.resource_specification_id AS kind, n.value, n.iccid"  # noqa: S608 - LIVE_CLAIM is code
     " FROM number_assignment na JOIN subscriber_number n ON n.id = na.subscriber_number_id"
     f" WHERE na.product_id = ANY(%(ids)s) AND {LIVE_CLAIM}"
 )

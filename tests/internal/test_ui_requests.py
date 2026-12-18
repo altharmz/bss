@@ -1,4 +1,4 @@
-"""The write requests the admin UI sends (frontend/src/api/bss.ts), replayed verbatim
+"""The write requests the admin UI sends (frontend/src/api/), replayed verbatim
 against the real API and its contract checks. The UI's component tests pin these bodies
 on the frontend side; this pins that the backend accepts them and stores what the UI
 means. If the UI changes a body, change it here too.
@@ -1827,7 +1827,7 @@ def test_balances_screen_reads_as_the_ui_makes_them(api, db_conn):
 
 
 def _profile_document(name, values):
-    """networkDocuments() in api/bss.ts: an integer characteristic, no description."""
+    """networkDocuments() in api/specifications.ts: an integer characteristic, no description."""
     return {
         "@type": "CharacteristicSpecification",
         "name": name,
@@ -1971,7 +1971,7 @@ def test_percentage_discount_as_the_ui_sends_it(api):
 
 
 def _add_on_kind():
-    """withKind(..., 'addOn') in api/bss.ts."""
+    """withKind(..., 'addOn') in api/offerings.ts."""
     return {
         "@type": "CharacteristicSpecification",
         "name": "offeringKind",
@@ -2181,7 +2181,7 @@ def ui_status_item(product_id, status):
 
 
 def test_postpaid_product_actions_as_the_ui_sends_them(api):
-    """ProductChangeDialog (api/bss.ts orderProductChange): a dated suspend and resume, an
+    """ProductChangeDialog (api/orders.ts orderProductChange): a dated suspend and resume, an
     end on a date, and the Undo of a pending one (cancelProductOrder with the order ref that
     pendingChanges names)."""
     offering = apidata.sellable_offering(api)
@@ -2517,7 +2517,7 @@ def test_ui_add_product_qualification(api, db_conn):
 
 
 def test_order_writes_replay_as_the_ui_sends_them(api):
-    """The order dialog's writes (api/bss.ts, pinned in Orders.test.tsx and
+    """The order dialog's writes (api/orders.ts, pinned in Orders.test.tsx and
     SubscriberCard.test.tsx): save as a draft under an Idempotency-Key, replace its item and
     start date, change only some details (null removes one), submit with state acknowledged,
     DELETE a draft, cancel an order with and without a reason."""
@@ -2867,7 +2867,7 @@ def test_party_and_settlement_account_writes_as_the_ui_sends_them(api):
 
 def test_billing_settings_writes_and_bill_structure_as_the_ui_sends_them(api):
     """api/billing.ts createBody/patchBody, the deletes, and billStructurePatch() of
-    api/bss.ts: bodies pinned in BillingSettings.test.tsx and SubscriberCard.test.tsx."""
+    api/accounts.ts: bodies pinned in BillingSettings.test.tsx and SubscriberCard.test.tsx."""
     acc = "/tmf-api/accountManagement/v5"
     for url in (
         f"{acc}/billingCycleSpecification?offset=0&limit=100",

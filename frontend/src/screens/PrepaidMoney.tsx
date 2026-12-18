@@ -2,13 +2,13 @@ import { PAYMENT_METHOD_OPTIONS } from '../format/labels';
 import { submitDialogPrimary } from '../ui/kit';
 import { Note } from '../ui/Note';
 import { useRef, useState } from 'react';
+import type { Account } from '../api/accounts';
 import {
   balanceActionRequest,
   submitBalanceAction,
-  type Account,
   type BalanceActionKind,
   type PrepaidBalance,
-} from '../api/bss';
+} from '../api/prepaid';
 import { explain } from '../api/client';
 import { useResource } from '../api/useResource';
 import { loadOwnNumbers } from '../api/transfer';

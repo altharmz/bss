@@ -1,16 +1,16 @@
 import { submitDialogPrimary } from '../ui/kit';
 import { Note } from '../ui/Note';
 import { useState, type ReactNode } from 'react';
+import type { Account } from '../api/accounts';
 import {
   loadBillDetail,
   loadBills,
   recordPayment,
   setBillState,
-  type Account,
   type Bill,
   type BillDetail,
   type BillState,
-} from '../api/bss';
+} from '../api/bills';
 import { explain } from '../api/client';
 import { loadBillPdf } from '../api/bills';
 import { loadBillDelivery, type Message } from '../api/messages';

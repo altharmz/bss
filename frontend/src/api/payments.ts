@@ -1,5 +1,5 @@
 import { getAll, getJson, getPage } from './client';
-import { PAYMENTS, REFUNDS } from './bss';
+import { PAYMENTS, REFUNDS } from './bills';
 
 // Payments and refunds history (docs/ui.md): TMF676 reads only.
 // Both resources have one status today ("done"); the filter still sends it, so a later

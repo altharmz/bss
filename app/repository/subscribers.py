@@ -60,7 +60,7 @@ def matching(
     allows."""
     where = " AND ".join(conds)  # fixed fragments; every value is a parameter
     probe = " UNION ALL ".join(
-        f"(SELECT {alias}.id, {alias}.created_at FROM {m[0]} WHERE {where} AND {m[1]})"  # noqa: S608
+        f"(SELECT {alias}.id, {alias}.created_at FROM {m[0]} WHERE {where} AND {m[1]})"  # noqa: S608 - callers pass code
         for m in matches
     )
     # A row can match several ways (an account and its customer by the same name), so
@@ -130,7 +130,7 @@ def search(
         params["offset"] = offset
         where = " AND ".join(conds)  # fixed fragments; every value is a parameter
         query = (
-            "SELECT a.*, c.name AS customer_name"  # noqa: S608
+            "SELECT a.*, c.name AS customer_name"  # noqa: S608 - conds are code
             f" FROM (SELECT * FROM billing_account a WHERE {where}"
             " ORDER BY a.created_at, a.id OFFSET %(offset)s LIMIT %(limit)s) a"
             " JOIN customer c ON c.id = a.customer_id ORDER BY a.created_at, a.id"
@@ -166,7 +166,7 @@ def search(
         # of every match); the page tests each account (#365).
         matches.append(
             (
-                "subscriber_number n CROSS JOIN LATERAL (SELECT a.* FROM number_assignment na"  # noqa: S608
+                "subscriber_number n CROSS JOIN LATERAL (SELECT a.* FROM number_assignment na"  # noqa: S608 - live is code
                 " JOIN product p ON p.id = na.product_id"
                 " JOIN billing_account a ON a.id = p.billing_account_id"
                 f" WHERE na.subscriber_number_id = n.id AND {live} OFFSET 0) a",
@@ -188,7 +188,7 @@ def search(
     )
     where = " AND ".join([*conds, match])  # fixed fragments; every value is a parameter
     query = (
-        f"SELECT a.*, c.name AS customer_name FROM {source} WHERE {where}"  # noqa: S608
+        f"SELECT a.*, c.name AS customer_name FROM {source} WHERE {where}"  # noqa: S608 - fixed source, conds
         " ORDER BY a.created_at, a.id OFFSET %(offset)s LIMIT %(limit)s"
     )
     rows = fetch_all(conn, query, params)
@@ -209,7 +209,7 @@ def active_products(conn: psycopg.Connection, account_ids: list[UUID]) -> dict[U
 
 NUMBERS_SHOWN = 3
 LIVE_MSISDNS = (
-    "SELECT account, value, total FROM ("  # noqa: S608
+    "SELECT account, value, total FROM ("  # noqa: S608 - LIVE_CLAIM is code
     " SELECT p.billing_account_id AS account, n.value,"
     "  row_number() OVER w AS rank, count(*) OVER (PARTITION BY p.billing_account_id) AS total"
     " FROM product p"
