@@ -4,6 +4,8 @@ from typing import Literal
 from pydantic import AliasChoices, Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from app.secret_rules import check_secret_lengths
+
 
 class Settings(BaseSettings):
     """All configuration comes from the environment - no config files."""
@@ -160,6 +162,8 @@ class Settings(BaseSettings):
         validation_alias=AliasChoices("BSS_PIN_LOCKOUT_MINUTES", "pin_lockout_minutes"),
     )
     # Separate credentials: smoke can only read; MCP cannot access user/session APIs.
+    # Outside dev and test each one that is set (and BSS_METRICS_TOKEN) must be at least
+    # 32 characters, or startup fails (app/secret_rules.py, #703).
     bss_service_secret: str = ""
     bss_smoke_secret: str = ""
     bss_selfcare_secret: str = ""
@@ -177,6 +181,15 @@ class Settings(BaseSettings):
             self.bss_smoke_secret,
         ):
             raise ValueError("the self-care credential must differ from MCP and smoke")
+        check_secret_lengths(
+            self.app_env,
+            {
+                "BSS_SERVICE_SECRET": self.bss_service_secret,
+                "BSS_SMOKE_SECRET": self.bss_smoke_secret,
+                "BSS_SELFCARE_SECRET": self.bss_selfcare_secret,
+                "BSS_METRICS_TOKEN": self.bss_metrics_token,
+            },
+        )
         if self.bss_max_in_flight is None:
             self.bss_max_in_flight = self.db_pool_size
         return self

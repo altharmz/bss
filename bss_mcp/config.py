@@ -1,12 +1,17 @@
-from pydantic import AnyHttpUrl, Field
+from pydantic import AnyHttpUrl, Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+from app.secret_rules import check_secret_lengths
 
 
 class Settings(BaseSettings):
     """The mcp service's environment. No DATABASE_URL: it never touches the database."""
 
-    model_config = SettingsConfigDict(env_file=None, extra="ignore")
+    model_config = SettingsConfigDict(env_file=None, extra="ignore", hide_input_in_errors=True)
 
+    # As in the app: unset reads as prod; compose sets dev locally and staging on the VPS.
+    # Outside dev and test the secrets below, when set, must be at least 32 characters (#703).
+    app_env: str = "prod"
     log_level: str = "info"
     # Seconds between reads of the runtime log level from the app; 0 = never (the tests).
     log_poll_seconds: int = Field(default=15, ge=0)
@@ -48,3 +53,14 @@ class Settings(BaseSettings):
     # Behind the shared Caddy (prod): the client IP is the last X-Forwarded-For entry,
     # which Caddy sets. Locally there is no proxy: the peer address.
     mcp_trust_forwarded: bool = False
+
+    @model_validator(mode="after")
+    def _secret_lengths(self) -> "Settings":
+        check_secret_lengths(
+            self.app_env,
+            {
+                "BSS_SERVICE_SECRET": self.bss_service_secret,
+                "BSS_METRICS_TOKEN": self.bss_metrics_token,
+            },
+        )
+        return self

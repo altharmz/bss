@@ -937,6 +937,23 @@ not affect the count. This avoids parser recursion failures and leaves CSV untou
 The API returns TMF errors 413 `bodyTooLarge` and 400 `bodyTooDeep`, including for
 requests forwarded by MCP.
 
+## Shared secret length (2026-12-17, #703)
+
+The shared secrets (`BSS_SERVICE_SECRET`, `BSS_SMOKE_SECRET`, `BSS_SELFCARE_SECRET`,
+`BSS_METRICS_TOKEN`) are only compared with `hmac.compare_digest`, so their strength is
+their length.
+
+- **Rule:** each one that is set must be at least 32 characters, or the settings fail at
+  startup (`app/secret_rules.py`, used by `app/config.py` and `bss_mcp/config.py`). Empty
+  still means off. The error names the variable, never its value (`hide_input_in_errors`).
+- **Where it applies:** every `APP_ENV` except `dev` and `test`, not only `prod`. The VPS
+  runs `APP_ENV=staging` and an unset `APP_ENV` reads as `prod`, so a check on `"prod"`
+  alone would never fire where it matters. Local stacks and the load test (`test`) keep
+  short or generated values.
+- **mcp** gets its own `APP_ENV` setting (compose already passed it) and checks its
+  `BSS_SERVICE_SECRET` and `BSS_METRICS_TOKEN`, the same values as the app's.
+- Generate with `openssl rand -hex 32` (64 characters).
+
 ## Supply-chain scanning (2026-11-08)
 
 Issue #241. Known vulnerabilities in what we ship, with free tooling only: CodeQL, dependency
