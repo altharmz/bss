@@ -35,7 +35,7 @@ import { AddProductModal } from './AddProduct';
 import { uncertain } from './submissionKey';
 
 // Create and edit a subscriber (party + customer + billing account) through the TMF APIs.
-// Delete of an account without history is on the subscriber card (SubscriberCard.tsx).
+// Delete of an account without history is on the subscriber card (screens/subscriber/Header.tsx).
 // The backend validates everything again; the checks here only keep obviously wrong
 // requests from being sent.
 
