@@ -36,4 +36,5 @@ changing it, and record a new decision in it.
 | [users.md](users.md) | UI user management: users, roles (admin, user), sessions, the plan (2026-10-19) |
 | [harness.md](harness.md) | Development cycle and gates (hooks); the guard; CI; Codex |
 | [reporting.md](reporting.md) | Prepaid KPIs by month: lines, net adds, churn, billed revenue by source, ARPU (2026-11-15, issue #198) |
+| [platform.md](platform.md) | Kubernetes lab (2026-12-18, #771): scope (local k3d, 10k and 100k, the Architecture and Performance Review), portability rules, public-repository rules, decisions K-01 to K-17 |
 | [tracking.md](tracking.md) | Progress tracker (make progress, scope.yaml); UI/MCP parity check; the board's Priority field |
