@@ -343,7 +343,8 @@ def test_closing_a_run_reads_its_gaps_once_and_lists_no_members(
     error = "boom" if second_status == "failed" else None
     billing.record_outcome(db_conn, run["id"], second, second_status, now=NOW, error=error)
     gaps, real = [], billing.outcome_gaps
-    monkeypatch.setattr(billing, "outcome_gaps", lambda *a: gaps.append(a) or real(*a))
+    # finish_run calls it in its own module
+    monkeypatch.setattr(billing.runs, "outcome_gaps", lambda *a: gaps.append(a) or real(*a))
     monkeypatch.setattr(billing, "run_members", lambda *a: pytest.fail("ids loaded"))
     closed = process.close_run(db_conn, run, clock=FixedClock(NOW), tz=TZ)
     assert len(gaps) == 1
