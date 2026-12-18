@@ -1,0 +1,42 @@
+# The non-secret settings of compose.prod.yaml, for the app, the worker and the
+# migration Job. The secrets (the database password, BSS_SERVICE_SECRET,
+# BSS_SMOKE_SECRET, BSS_METRICS_TOKEN) are in the Secrets `make lab-secrets` creates;
+# DATABASE_URL is put together in each pod from the password (api.yaml).
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: bss-config
+data:
+  APP_ENV: staging
+  LOG_LEVEL: info
+  BSS_BUILD: lab
+  BSS_ACCOUNT_PIN_REQUIRED: "false"
+  # /internal/v1/context and the account card report it; the worker writes it as
+  # paymentDueDate - same value in every role
+  BILL_PAYMENT_TERM_DAYS: "30"
+  # the sign-in throttle keys on the last X-Forwarded-For entry, set by the ingress (#776)
+  APP_TRUST_FORWARDED: "true"
+  # Two app processes per api pod (uvicorn's own variable), each with its own pool and a
+  # log-level poller connection: the connection budget (scripts/lab_manifests.py) counts
+  # api replicas x WEB_CONCURRENCY x (DB_POOL_SIZE + 1) against max_connections.
+  WEB_CONCURRENCY: "2"
+  DB_POOL_SIZE: "10"
+  DB_STATEMENT_TIMEOUT_MS: "15000"
+  MIGRATION_LOCK_TIMEOUT: 5s
+---
+# The mcp connector's settings. It reaches the app over HTTP only, through the api Service.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: bss-mcp-config
+data:
+  APP_ENV: staging
+  LOG_LEVEL: info
+  BSS_BUILD: lab
+  BSS_API_URL: http://api:8080
+  # How clients reach the connector: the OAuth issuer and the protected resource are built
+  # from it, and the MCP smoke checks them exactly. Until the ingress host of #776, the lab
+  # reaches mcp through `make lab-smoke`'s port-forward on this address.
+  MCP_PUBLIC_URL: http://127.0.0.1:8482
+  MCP_STORE: /data/mcp.db
+  MCP_TRUST_FORWARDED: "true"

@@ -1,0 +1,141 @@
+# The HTTP API (the runtime image's default command, uvicorn app.main:app): two processes
+# per pod (WEB_CONCURRENCY, bss-config). Startup and readiness on /healthz (the database
+# answers), liveness on /livez (the process answers, no database): a database outage makes
+# the pods unready, never restarts them (K-07). Hardening equals compose.prod.yaml:
+# non-root, read-only root filesystem, no capabilities, an emptyDir for /tmp.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: api
+  labels:
+    app.kubernetes.io/name: bss
+    app.kubernetes.io/component: api
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: bss
+      app.kubernetes.io/component: api
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: bss
+        app.kubernetes.io/component: api
+    spec:
+      automountServiceAccountToken: false
+      # replicas on different nodes where there is room, so one node lost is never all of them
+      affinity:
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              podAffinityTerm:
+                topologyKey: kubernetes.io/hostname
+                labelSelector:
+                  matchLabels:
+                    app.kubernetes.io/name: bss
+                    app.kubernetes.io/component: api
+      # preStop's 5 s and uvicorn's own shutdown of the requests in flight
+      terminationGracePeriodSeconds: 30
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: api
+          image: bss
+          ports:
+            - name: http
+              containerPort: 8080
+          envFrom:
+            - configMapRef:
+                name: bss-config
+          env:
+            - name: DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: bss-db-credentials
+                  key: password
+            - name: DATABASE_URL
+              value: postgresql://bss:$(DB_PASSWORD)@bss-db-rw:5432/bss
+            - name: BSS_SERVICE_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: bss-app-secrets
+                  key: BSS_SERVICE_SECRET
+            - name: BSS_SMOKE_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: bss-app-secrets
+                  key: BSS_SMOKE_SECRET
+            - name: BSS_METRICS_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: bss-app-secrets
+                  key: BSS_METRICS_TOKEN
+          # compose.prod.yaml's start_period: up to 3 minutes, probed every 2 s
+          startupProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 2
+            timeoutSeconds: 3
+            failureThreshold: 90
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3
+          livenessProbe:
+            httpGet:
+              path: /livez
+              port: http
+            periodSeconds: 20
+            timeoutSeconds: 3
+            failureThreshold: 3
+          lifecycle:
+            # the endpoint is removed before uvicorn stops taking requests
+            preStop:
+              sleep:
+                seconds: 5
+          # compose.prod.yaml: 384m and 0.5 CPU for one process; the load test, 1536m and
+          # 3 CPUs for four (384m per process)
+          resources:
+            requests:
+              cpu: 500m
+              memory: 512Mi
+            limits:
+              cpu: "1"
+              memory: 768Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: 64Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: api
+  labels:
+    app.kubernetes.io/name: bss
+    app.kubernetes.io/component: api
+spec:
+  selector:
+    app.kubernetes.io/name: bss
+    app.kubernetes.io/component: api
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http

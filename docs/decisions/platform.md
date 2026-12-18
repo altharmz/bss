@@ -151,6 +151,21 @@ can list what an overlay patches, which a values file with templated logic does 
 is the only place the injected clock is enabled, so a normal lab install runs on the
 system clock.
 
+**Implementation (#775).** `deploy/k8s/base` and `deploy/k8s/overlays/local`
+([lab.md](../lab.md#running-bss-on-the-lab)):
+
+- The overlay may only patch with inline JSON patches (`add` or `replace`) on an allowed
+  path list: replicas, container resources, placement fields, the PVC's storage class and
+  size, and the `Cluster`'s instances, resources, storage, affinity and PostgreSQL
+  parameters. It may also set `images` with `newName` only, to name the lab registry
+  (portability rule 3); a tag or a digest there is rejected. `scripts/lab_manifests.py`
+  holds the rule and `scripts/test_lab_manifests.py` applies it, and also checks that the
+  rendered overlay differs from the base only in those fields.
+- The `loadtest` component comes with the first measurement issue that needs it.
+- `MCP_PUBLIC_URL` is in the base and names the port-forward `make lab-smoke` uses
+  (`http://127.0.0.1:8482`), because the MCP smoke checks the issuer exactly. The ingress
+  host of #776 replaces it.
+
 ## K-05: the bss image by digest, without a registry account
 
 **Context.** The cluster needs the image of the commit under test, and the repository must
@@ -169,6 +184,12 @@ stays read-only. Publishing to GHCR can be added later with its own approval.
 **Consequences.** The manifests in git name the image without a digest; the digest in use
 is a property of the cluster's Application and is recorded in each run manifest (K-17).
 
+**Implementation (#775).** `make lab-build` tags the image with the commit (`-dirty` with
+uncommitted changes), pushes it to `localhost:5050` and records the digest in
+`~/.local/share/bss/lab/image.json`. Until Argo CD (#785), `make lab-apply` renders the
+`local` overlay and replaces the image of every workload with that digest before applying;
+nothing is written to git.
+
 ## K-06: PostgreSQL through CloudNativePG
 
 **Context.** The database is the system's single shared component; the lab must also test
@@ -185,6 +206,15 @@ larger infrastructure.
 **Consequences.** PostgreSQL parameters (including `max_connections`) are set in the
 Cluster resource and may be patched by the `local` overlay; the application reaches the
 primary through the operator's read-write service.
+
+**Implementation (#775).** CloudNativePG 1.31.0, installed by `make lab-apply` from the
+upstream release manifest, verified by its published SHA-256 and with the operator image
+pinned by digest (`scripts/lab_workloads.py`). PostgreSQL 16, the major version of the
+Compose database and of the load-test dumps, pinned by digest. Superuser access is
+disabled. `max_connections` is 100. The budget (portability rule 5) counts each app
+process's pool plus its log-level poller connection, each worker's two connections, the
+migration Job, 3 for tools and 5 for the operator: 57 of the 97 left after the 3
+superuser slots. A test fails when replicas or pools exceed it.
 
 ## K-07: liveness, readiness and startup probes
 
@@ -214,6 +244,11 @@ of the new version starts.
 
 **Consequences.** The application never migrates on start; the existing schema version
 check ([infra.md](infra.md)) refuses to serve a mismatched schema.
+
+**Implementation (#775).** The Job carries the PreSync hook annotations for #785. Until
+then `make lab-apply` runs it between the database and the workloads, replacing it each
+time (a Job's pod template is immutable). `backoffLimit` is 0: a failed migration is a
+finding, not something to retry.
 
 ## K-09: parallel billing and prepaid review
 
@@ -281,6 +316,12 @@ public clone could not use it. A lab needs nothing secret in git.
 
 **Consequences.** Rebuilding the lab generates new secrets; nothing outside the cluster
 depends on them. Argo CD's Applications reference Secrets by name only.
+
+**Implementation (#775).** `make lab-secrets` creates `bss-db-credentials` (the database
+owner, used by CloudNativePG's `initdb` and in each pod's `DATABASE_URL`) and
+`bss-app-secrets` (`BSS_SERVICE_SECRET`, `BSS_SMOKE_SECRET`, `BSS_METRICS_TOKEN`), each
+value 43 random URL-safe characters, passed to `kubectl` on stdin. An existing Secret is
+kept, so the database keeps its password; new secrets mean a new lab.
 
 ## K-13: observability
 

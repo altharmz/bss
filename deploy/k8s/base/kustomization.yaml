@@ -1,0 +1,19 @@
+# The bss system on Kubernetes (#775): one image in four roles - the migration Job, api,
+# worker and mcp - over PostgreSQL run by CloudNativePG. Nothing here is specific to the
+# k3d lab (docs/decisions/platform.md, portability rule 3): the registry, storage classes
+# and sizes of an environment come from its overlay (overlays/local for the lab). Secrets
+# are not here: `make lab-secrets` creates them in the cluster (K-12).
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: bss
+labels:
+  - pairs:
+      app.kubernetes.io/part-of: bss
+resources:
+  - namespace.yaml
+  - config.yaml
+  - database.yaml
+  - migrate.yaml
+  - api.yaml
+  - worker.yaml
+  - mcp.yaml

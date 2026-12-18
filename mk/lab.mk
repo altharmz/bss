@@ -2,7 +2,7 @@
 ## scripts/lab.py. Every target here is in the `lab` group, none in `ops`
 ## (scripts/test_make_help.py). Guide: docs/lab.md; decisions: docs/decisions/platform.md.
 
-.PHONY: lab-tools lab-up lab-stop lab-start lab-down lab-status
+.PHONY: lab-tools lab-up lab-stop lab-start lab-down lab-status lab-build lab-secrets lab-apply lab-restore lab-smoke
 
 lab-tools: ## [lab] Install the pinned, SHA-256-verified lab tools into ~/.local/bin (kubectl, k3d, kustomize, helm, kubeconform, kube-linter); no sudo
 	@python3 -B -u "$(HARNESS_DIR)scripts/lab.py" tools
@@ -21,3 +21,21 @@ lab-down: ## [lab] Delete the lab cluster and its registry
 
 lab-status: ## [lab] Show the lab's nodes, registry and KUBECONFIG
 	@python3 -B -u "$(HARNESS_DIR)scripts/lab.py" status
+
+# bss on the lab (#775): the image, the secrets, the install, a dataset and the smoke tests,
+# run by scripts/lab_workloads.py through scripts/lab.py.
+
+lab-build: ## [lab] Build the bss image from this clone, push it to the lab registry and print its digest (recorded outside the repository)
+	@python3 -B -u "$(HARNESS_DIR)scripts/lab.py" build
+
+lab-secrets: ## [lab] Create the lab's Secrets in the cluster only: random values of at least 32 characters; existing ones are kept
+	@python3 -B -u "$(HARNESS_DIR)scripts/lab.py" secrets
+
+lab-apply: ## [lab] Install CloudNativePG and the local overlay with the lab-build digest (not written to git): database, migration Job, api, worker, mcp; prints the time to Ready
+	@python3 -B -u "$(HARNESS_DIR)scripts/lab.py" apply
+
+lab-restore: ## [lab] Replace the lab database with ~/.local/share/bss/loadtest/<NAME>.dump, migrate it and start the workloads again (NAME=seed100k)
+	@python3 -B -u "$(HARNESS_DIR)scripts/lab.py" restore "$(NAME)"
+
+lab-smoke: ## [lab] scripts/smoke.sh and the MCP smoke against the lab, through port-forwards (127.0.0.1:8481 api, 8482 mcp)
+	@python3 -B -u "$(HARNESS_DIR)scripts/lab.py" smoke

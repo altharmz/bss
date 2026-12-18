@@ -1,0 +1,43 @@
+# PostgreSQL through CloudNativePG (K-06): one instance (two for the failover experiment).
+# The application reaches the primary through the operator's read-write Service,
+# bss-db-rw. The owner `bss` and its password come from the Secret bss-db-credentials,
+# created by `make lab-secrets`; the superuser has no password and no network access.
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: bss-db
+spec:
+  instances: 1
+  # PostgreSQL 16, the major version of Docker Compose's database and of the load-test
+  # dumps, pinned by digest (public-repository rules).
+  imageName: ghcr.io/cloudnative-pg/postgresql:16.16-standard-trixie@sha256:fc1d69e76b6af748870952705311c14d5b33df7f0d8306fa045bd67c91e32241
+  enableSuperuserAccess: false
+  bootstrap:
+    initdb:
+      database: bss
+      owner: bss
+      secret:
+        name: bss-db-credentials
+  postgresql:
+    parameters:
+      # Portability rule 5: every pool and replica count derives from this; the budget
+      # test (scripts/test_lab_manifests.py) fails when the workloads can exceed it.
+      max_connections: "100"
+      superuser_reserved_connections: "3"
+      # The load-test database's measured settings (compose.loadtest.yaml)
+      shared_buffers: 1GB
+      effective_cache_size: 2GB
+      work_mem: 16MB
+      maintenance_work_mem: 256MB
+      # Statement statistics for the measurements (as the load-test database)
+      pg_stat_statements.max: "10000"
+      pg_stat_statements.track: top
+  storage:
+    size: 10Gi
+  resources:
+    requests:
+      cpu: 500m
+      memory: 2Gi
+    limits:
+      cpu: "2"
+      memory: 3Gi

@@ -1,0 +1,101 @@
+# The billing worker (python -m app.worker). Two replicas, one active: the session advisory
+# lock (app/worker/db.py) lets one own billing, and the other backs off at every wake-up
+# and takes over when the owner's connection is gone. No Service: it serves no HTTP.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: worker
+  labels:
+    app.kubernetes.io/name: bss
+    app.kubernetes.io/component: worker
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: bss
+      app.kubernetes.io/component: worker
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: bss
+        app.kubernetes.io/component: worker
+    spec:
+      automountServiceAccountToken: false
+      # replicas on different nodes where there is room, so one node lost is never all of them
+      affinity:
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              podAffinityTerm:
+                topologyKey: kubernetes.io/hostname
+                labelSelector:
+                  matchLabels:
+                    app.kubernetes.io/name: bss
+                    app.kubernetes.io/component: worker
+      # SIGTERM finishes the account in hand, then exits; 60 s is far more than one account
+      # takes, so the SIGKILL never lands inside one (compose.prod.yaml's stop_grace_period)
+      terminationGracePeriodSeconds: 60
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: worker
+          image: bss
+          command: ["python", "-m", "app.worker"]
+          envFrom:
+            - configMapRef:
+                name: bss-config
+          env:
+            - name: DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: bss-db-credentials
+                  key: password
+            - name: DATABASE_URL
+              value: postgresql://bss:$(DB_PASSWORD)@bss-db-rw:5432/bss
+          # compose.prod.yaml's probe: the worker touches /tmp/worker-alive at every wake-up
+          # (60 s) and after every account, the standby included; older than 3 minutes (or
+          # missing) means stuck, which includes a database it cannot reach. GNU find's
+          # -mmin -3 is an exact "< 180 s".
+          startupProbe:
+            exec:
+              command: ["bash", "-c", "[[ -n $(find /tmp/worker-alive -mmin -3 2>/dev/null) ]]"]
+            periodSeconds: 2
+            timeoutSeconds: 3
+            failureThreshold: 30
+          livenessProbe:
+            exec:
+              command: ["bash", "-c", "[[ -n $(find /tmp/worker-alive -mmin -3 2>/dev/null) ]]"]
+            periodSeconds: 60
+            timeoutSeconds: 3
+            failureThreshold: 3
+          lifecycle:
+            # A short pause before the SIGTERM, as for the api: the stop itself is the
+            # worker's SIGTERM handling inside the 60 s grace period.
+            preStop:
+              sleep:
+                seconds: 5
+          # compose.prod.yaml: 256m and 0.25 CPU; the load test's 100k billing run, 1024m
+          resources:
+            requests:
+              cpu: 250m
+              memory: 256Mi
+            limits:
+              cpu: "1"
+              memory: 1Gi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: 64Mi

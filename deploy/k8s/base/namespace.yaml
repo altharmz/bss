@@ -1,0 +1,14 @@
+# Pod Security Admission `restricted` on all three modes (K-11): a pod that is not
+# non-root, seccomp-confined, capability-free and without privilege escalation is
+# rejected, and audited and warned about too.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: bss
+  labels:
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/enforce-version: latest
+    pod-security.kubernetes.io/audit: restricted
+    pod-security.kubernetes.io/audit-version: latest
+    pod-security.kubernetes.io/warn: restricted
+    pod-security.kubernetes.io/warn-version: latest

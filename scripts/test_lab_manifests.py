@@ -1,0 +1,277 @@
+"""The rendered lab manifests (#775): security, probes, resources, secrets, the sizing-only
+overlay rule (K-04) and the connection budget (portability rule 5).
+
+Renders deploy/k8s with the pinned kustomize (make lab-tools, or one on PATH); no cluster.
+"""
+
+import copy
+import re
+import sys
+import unittest
+from pathlib import Path
+
+import yaml
+
+SCRIPTS = Path(__file__).resolve().parent
+sys.path.insert(0, str(SCRIPTS))
+
+import lab  # noqa: E402
+import lab_manifests as manifests  # noqa: E402
+
+ROOT = SCRIPTS.parent
+DIGEST = re.compile(r"@sha256:[0-9a-f]{64}$")
+
+
+def rendered(directory):
+    return manifests.render(directory, lab.tool("kustomize"))
+
+
+class Rendered(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.base = rendered(manifests.BASE)
+        cls.local = rendered(manifests.LOCAL)
+
+    def deployment(self, name, docs=None):
+        return manifests.find(docs or self.local, "Deployment", name)
+
+    def container(self, name, docs=None):
+        return self.deployment(name, docs)["spec"]["template"]["spec"]["containers"][0]
+
+
+class SecurityTests(Rendered):
+    def test_the_namespace_enforces_restricted_in_every_mode(self):
+        labels = manifests.find(self.local, "Namespace", "bss")["metadata"]["labels"]
+        for mode in ("enforce", "audit", "warn"):
+            self.assertEqual(labels[f"pod-security.kubernetes.io/{mode}"], "restricted")
+
+    def test_every_pod_meets_the_restricted_profile_and_hardening(self):
+        specs = dict(manifests.pod_specs(self.local))
+        self.assertEqual(
+            set(specs), {"Deployment/api", "Deployment/worker", "Deployment/mcp", "Job/bss-migrate"}
+        )
+        for name, spec in specs.items():
+            with self.subTest(name):
+                pod = spec["securityContext"]
+                self.assertTrue(pod["runAsNonRoot"])
+                self.assertEqual(pod["runAsUser"], 1000)
+                self.assertEqual(pod["seccompProfile"], {"type": "RuntimeDefault"})
+                self.assertFalse(spec["automountServiceAccountToken"])
+                volumes = {v["name"]: v for v in spec["volumes"]}
+                self.assertIn("emptyDir", volumes["tmp"])
+                for container in spec["containers"]:
+                    context = container["securityContext"]
+                    self.assertFalse(context["allowPrivilegeEscalation"])
+                    self.assertTrue(context["readOnlyRootFilesystem"])
+                    self.assertEqual(context["capabilities"], {"drop": ["ALL"]})
+                    self.assertNotIn("privileged", context)
+                    mounts = {m["name"]: m["mountPath"] for m in container["volumeMounts"]}
+                    self.assertEqual(mounts["tmp"], "/" + "tmp")
+
+    def test_every_container_has_requests_and_limits(self):
+        for name, spec in manifests.pod_specs(self.local):
+            for container in spec["containers"]:
+                with self.subTest(name):
+                    resources = container["resources"]
+                    for key in ("requests", "limits"):
+                        self.assertEqual(set(resources[key]), {"cpu", "memory"})
+        database = manifests.find(self.local, "Cluster", "bss-db")["spec"]["resources"]
+        self.assertEqual(set(database), {"requests", "limits"})
+
+    def test_no_secret_object_and_secrets_only_by_reference(self):
+        for docs in (self.base, self.local):
+            self.assertFalse([d for d in docs if d["kind"] == "Secret"])
+        text = yaml.safe_dump_all(self.local)
+        self.assertNotRegex(text, r"(?i)password:\s*\S")
+        for doc in self.local:
+            if doc["kind"] == "ConfigMap":
+                with self.subTest(doc["metadata"]["name"]):
+                    self.assertFalse(
+                        {k for k in doc["data"] if re.search("SECRET|TOKEN|PASSWORD", k)}
+                    )
+
+    def test_nothing_under_deploy_holds_a_secret_value(self):
+        for path in sorted((ROOT / "deploy").rglob("*.yaml")):
+            with self.subTest(str(path.relative_to(ROOT))):
+                for doc in yaml.safe_load_all(path.read_text()):
+                    if isinstance(doc, dict):
+                        self.assertNotIn(doc.get("kind"), ("Secret", "SealedSecret"))
+                        self.assertNotIn("stringData", doc)
+
+    def test_the_app_reaches_the_primary_with_the_generated_password(self):
+        for name in ("api", "worker"):
+            env = {e["name"]: e for e in self.container(name)["env"]}
+            self.assertEqual(
+                env["DB_PASSWORD"]["valueFrom"]["secretKeyRef"],
+                {"name": "bss-db-credentials", "key": "password"},
+            )
+            self.assertEqual(
+                env["DATABASE_URL"]["value"], "postgresql://bss:$(DB_PASSWORD)@bss-db-rw:5432/bss"
+            )
+        cluster = manifests.find(self.local, "Cluster", "bss-db")["spec"]
+        self.assertEqual(cluster["bootstrap"]["initdb"]["secret"], {"name": "bss-db-credentials"})
+        self.assertFalse(cluster["enableSuperuserAccess"])
+
+
+class ProbeTests(Rendered):
+    def test_api_two_processes_startup_and_readiness_on_healthz_liveness_on_livez(self):
+        api = self.container("api")
+        self.assertEqual(
+            manifests.find(self.local, "ConfigMap", "bss-config")["data"]["WEB_CONCURRENCY"], "2"
+        )
+        self.assertEqual(api["startupProbe"]["httpGet"]["path"], "/healthz")
+        self.assertEqual(api["readinessProbe"]["httpGet"]["path"], "/healthz")
+        self.assertEqual(api["livenessProbe"]["httpGet"]["path"], "/livez")
+        # compose.prod.yaml's start_period: up to 3 minutes
+        probe = api["startupProbe"]
+        self.assertGreaterEqual(probe["periodSeconds"] * probe["failureThreshold"], 180)
+        self.assertIn("preStop", api["lifecycle"])
+
+    def test_worker_two_replicas_compose_probe_prestop_and_60_s_grace(self):
+        worker = self.deployment("worker")
+        self.assertEqual(worker["spec"]["replicas"], 2)
+        spec = worker["spec"]["template"]["spec"]
+        self.assertEqual(spec["terminationGracePeriodSeconds"], 60)
+        container = spec["containers"][0]
+        self.assertEqual(container["command"], ["python", "-m", "app.worker"])
+        compose = yaml.safe_load((ROOT / "compose.prod.yaml").read_text())
+        test = compose["services"]["worker"]["healthcheck"]["test"]
+        # the same command; compose doubles the $ against its own interpolation
+        expected = [part.replace("$$", "$") for part in test[1:]]
+        for probe in ("startupProbe", "livenessProbe"):
+            self.assertEqual(container[probe]["exec"]["command"], expected)
+        self.assertEqual(container["livenessProbe"]["periodSeconds"], 60)
+        self.assertIn("preStop", container["lifecycle"])
+        self.assertNotIn(
+            "Service/worker", {f"{d['kind']}/{d['metadata']['name']}" for d in self.local}
+        )
+
+    def test_mcp_one_replica_recreate_on_a_read_write_once_volume(self):
+        mcp = self.deployment("mcp")
+        self.assertEqual(mcp["spec"]["replicas"], 1)
+        self.assertEqual(mcp["spec"]["strategy"], {"type": "Recreate"})
+        claim = manifests.find(self.local, "PersistentVolumeClaim", "mcp-data")
+        self.assertEqual(claim["spec"]["accessModes"], ["ReadWriteOnce"])
+        volumes = {v["name"]: v for v in mcp["spec"]["template"]["spec"]["volumes"]}
+        self.assertEqual(volumes["data"]["persistentVolumeClaim"], {"claimName": "mcp-data"})
+        container = self.container("mcp")
+        for probe in ("startupProbe", "readinessProbe", "livenessProbe"):
+            self.assertEqual(container[probe]["httpGet"]["path"], "/healthz")
+
+    def test_migration_job_runs_alembic_once(self):
+        job = manifests.find(self.local, "Job", "bss-migrate")
+        self.assertEqual(job["spec"]["backoffLimit"], 0)
+        container = job["spec"]["template"]["spec"]["containers"][0]
+        self.assertEqual(container["command"], ["alembic", "upgrade", "head"])
+        self.assertEqual(job["metadata"]["annotations"]["argocd.argoproj.io/hook"], "PreSync")
+
+    def test_one_image_without_a_digest_and_third_party_images_pinned(self):
+        images = {
+            c["image"] for _, spec in manifests.pod_specs(self.local) for c in spec["containers"]
+        }
+        self.assertEqual(images, {"k3d-bss-lab-registry:5000/bss"})
+        base_images = {
+            c["image"] for _, spec in manifests.pod_specs(self.base) for c in spec["containers"]
+        }
+        self.assertEqual(base_images, {"bss"})
+        database = manifests.find(self.local, "Cluster", "bss-db")["spec"]["imageName"]
+        self.assertRegex(database, DIGEST)
+
+    def test_set_image_points_every_workload_at_the_digest(self):
+        docs = copy.deepcopy(self.local)
+        reference = "k3d-bss-lab-registry:5000/bss@sha256:" + "a" * 64
+        manifests.set_image(docs, "k3d-bss-lab-registry:5000/bss", reference)
+        images = {c["image"] for _, spec in manifests.pod_specs(docs) for c in spec["containers"]}
+        self.assertEqual(images, {reference})
+        with self.assertRaises(ValueError):
+            manifests.set_image(docs, "other", reference)
+
+
+class OverlayRuleTests(Rendered):
+    def overlay(self):
+        return yaml.safe_load((manifests.LOCAL / "kustomization.yaml").read_text())
+
+    def test_the_local_overlay_is_sizing_only(self):
+        self.assertEqual(manifests.overlay_violations(self.overlay()), [])
+
+    def test_the_overlay_changes_nothing_but_sizing_in_the_rendered_output(self):
+        def strip(doc):
+            doc = copy.deepcopy(doc)
+            spec = doc.get("spec", {})
+            for key in ("replicas", "resources", "storageClassName", "instances"):
+                spec.pop(key, None)
+            spec.get("storage", {}).pop("size", None)
+            spec.get("storage", {}).pop("storageClass", None)
+            spec.get("postgresql", {}).pop("parameters", None)
+            for container in spec.get("template", {}).get("spec", {}).get("containers", []):
+                container.pop("resources", None)
+                container["image"] = container["image"].rsplit("/", 1)[-1]  # the registry
+            return doc
+
+        self.assertEqual([strip(d) for d in self.base], [strip(d) for d in self.local])
+
+    def test_anything_but_sizing_is_rejected(self):
+        containers = "/spec/template/spec/containers/0"
+        bad = {
+            "env": ("Deployment", op("add", f"{containers}/env/-", {"name": "APP_ENV"})),
+            "probe": ("Deployment", op("remove", f"{containers}/livenessProbe")),
+            "security": (
+                "Deployment",
+                op("replace", "/spec/template/spec/securityContext/runAsNonRoot", False),
+            ),
+            "bootstrap": ("Cluster", op("replace", "/spec/bootstrap", {})),
+        }
+        for name, (kind, operation) in bad.items():
+            with self.subTest(name):
+                overlay = {**self.overlay(), "patches": [patch(kind, operation)]}
+                self.assertTrue(manifests.overlay_violations(overlay))
+        for key, value in (
+            ("patches", [{"target": {"kind": "Deployment"}, "path": "patch.yaml"}]),
+            ("configMapGenerator", [{"name": "x"}]),
+            ("resources", ["../../base", "extra.yaml"]),
+            ("images", [{"name": "bss", "newName": "r/bss", "digest": "sha256:" + "a" * 64}]),
+            ("components", ["../../components/loadtest"]),
+        ):
+            with self.subTest(key):
+                self.assertTrue(manifests.overlay_violations({**self.overlay(), key: value}))
+
+    def test_sizing_patches_are_accepted(self):
+        sizing = patch(
+            "Deployment",
+            op("replace", "/spec/replicas", 3),
+            op("replace", "/spec/template/spec/containers/0/resources/limits/memory", "1Gi"),
+        )
+        overlay = {**self.overlay(), "patches": [sizing]}
+        self.assertEqual(manifests.overlay_violations(overlay), [])
+
+
+def op(name, path, value=None):
+    return {"op": name, "path": path, **({} if value is None else {"value": value})}
+
+
+def patch(kind, *operations):
+    """An overlay `patches` entry: an inline JSON patch on `kind`."""
+    return {"target": {"kind": kind}, "patch": yaml.safe_dump(list(operations))}
+
+
+class ConnectionBudgetTests(Rendered):
+    def test_the_workloads_stay_below_max_connections(self):
+        for docs in (self.base, self.local):
+            budget = manifests.connection_budget(docs)
+            self.assertLess(budget.total, budget.limit, str(budget))
+
+    def test_the_budget_counts_every_process_pool_and_poller(self):
+        budget = manifests.connection_budget(self.local)
+        # 2 api pods x 2 processes x (10 + 1), 2 workers x 2, migration 1 + tools 3 + operator 5
+        self.assertEqual((budget.api, budget.worker, budget.other), (44, 4, 9))
+        self.assertEqual(budget.limit, 97)
+
+    def test_too_many_replicas_break_the_budget(self):
+        docs = copy.deepcopy(self.local)
+        self.deployment("api", docs)["spec"]["replicas"] = 4
+        budget = manifests.connection_budget(docs)
+        self.assertGreaterEqual(budget.total, budget.limit, str(budget))
+
+
+if __name__ == "__main__":
+    unittest.main()

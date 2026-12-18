@@ -1,0 +1,135 @@
+# The MCP connector (uvicorn bss_mcp.main:app). One replica with Recreate: its tokens and
+# OAuth clients live in SQLite on a ReadWriteOnce volume that one pod at a time may hold.
+# It never touches the database; it reaches the app through the api Service and refuses
+# to start until that answers as bss.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: mcp-data
+  labels:
+    app.kubernetes.io/name: bss
+    app.kubernetes.io/component: mcp
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 1Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mcp
+  labels:
+    app.kubernetes.io/name: bss
+    app.kubernetes.io/component: mcp
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: bss
+      app.kubernetes.io/component: mcp
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: bss
+        app.kubernetes.io/component: mcp
+    spec:
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 30
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: mcp
+          image: bss
+          # one process; --limit-concurrency answers 503 beyond 32 open requests
+          command: ["uvicorn", "bss_mcp.main:app", "--host", "0.0.0.0", "--port", "8080",
+                    "--workers", "1", "--limit-concurrency", "32"]
+          ports:
+            - name: http
+              containerPort: 8080
+          envFrom:
+            - configMapRef:
+                name: bss-mcp-config
+          env:
+            # the app's value: without it every tool call is a 401
+            - name: BSS_SERVICE_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: bss-app-secrets
+                  key: BSS_SERVICE_SECRET
+            - name: BSS_METRICS_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: bss-app-secrets
+                  key: BSS_METRICS_TOKEN
+          # /healthz is cheap here: the SQLite store answers. compose.prod.yaml's
+          # start_period: up to 2 minutes (tool generation, the app's identity check).
+          startupProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 2
+            timeoutSeconds: 3
+            failureThreshold: 60
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 20
+            timeoutSeconds: 3
+            failureThreshold: 3
+          # compose.prod.yaml: 192m and 0.25 CPU; the load test, 256m and 0.5 CPU
+          resources:
+            requests:
+              cpu: 100m
+              memory: 192Mi
+            limits:
+              cpu: 500m
+              memory: 256Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+            - name: data
+              mountPath: /data
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: 64Mi
+        - name: data
+          persistentVolumeClaim:
+            claimName: mcp-data
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: mcp
+  labels:
+    app.kubernetes.io/name: bss
+    app.kubernetes.io/component: mcp
+spec:
+  selector:
+    app.kubernetes.io/name: bss
+    app.kubernetes.io/component: mcp
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
