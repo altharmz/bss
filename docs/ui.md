@@ -179,7 +179,7 @@ API: `POST/PATCH /tmf-api/partyManagement/v5/{individual|organization}`,
 `POST/PATCH /tmf-api/customer/v5/customer`,
 `POST/PATCH /tmf-api/accountManagement/v5/billingAccount`.
 
-### Subscriber card (`ui.subscriber.card`) - `screens/SubscriberCard.tsx`
+### Subscriber card (`ui.subscriber.card`) - `screens/subscriber/` (`SubscriberCard.tsx` and one file per tab, #707)
 
 Ledger v2 slice 6a: the identity header has account/customer statuses, a PREPAID or POSTPAID Tag, BA Id, customer number, financial-account and Orders links, and the prepaid daily schedule. Add product is secondary. More actions opens Record payment for postpaid and offers Delete… only for an empty deletable account. Slice 6b1 adds both full-width MoneyStrips and a semantic Account KeyValue summary with the existing Refund action and financial-account link. Prepaid shows the loaded ledger/reserved/available equation, earliest paid-through with a business-date relative hint, shortfall, suspension causes and Commands link; its primary is Top up and Hold replaces the strip label Hold funds. Postpaid shows Balance, strict over-limit warning, cycle/next bill and bill dues, with primary Record payment. Prepaid balance failures render a Note below the strip. Slice 6b2 adds hash-linked Overview, Bills, Payments, Charges, Transactions, Account and prepaid-only Balance actions/Commands tabs. Existing panels remain mounted in hidden panes, preserving eager reads, retries, polling and dialog state. Counts reuse loaded lists; histories display 20+ at the loaded limit. Overview reserves a 320 px rail (400 px at 1536 px) beside its existing products; slice 7a adds Recent activity from the first eight already loaded transactions, with signed amounts, balance after, empty/error states, a prepaid ledger note and an All transactions link selecting its tab. Slice 7b adds compact products with separate Status and Since columns, one ellipsis action menu, and full-width pending-change/Undo sub-rows. Next charge remains a Since caption; Number has no value in the loaded summary, so its lazy dialog remains a menu action. Account summary and Refund live in Account; Bills contains Record payment and Bill now. Accepted watches render in the Overview In progress panel as Accepted, worker/funding/scheduled, and completion/failure steps. They stay mounted through card reloads and tab changes; last-check times use the business zone, and capped watches link to account-filtered Orders or Prepaid commands. Settlement keeps the existing immediate dismissal and toast.
 
@@ -620,7 +620,7 @@ Issue #383, the UI of roaming and international passes (#200). Decision:
   `Catalog.specifications.test.tsx` and replayed by
   `tests/internal/test_ui_requests.py::test_roaming_passes_as_the_ui_sends_them`.
 
-### E911 address (`ui.addProduct.e911`, `ui.subscriber.e911`, `ui.subscriber.e911.edit`, `ui.subscriber.e911.form`) - `screens/E911Address.tsx`, `screens/AddProduct.tsx`, `screens/SubscriberCard.tsx`
+### E911 address (`ui.addProduct.e911`, `ui.subscriber.e911`, `ui.subscriber.e911.edit`, `ui.subscriber.e911.form`) - `screens/E911Address.tsx`, `screens/AddProduct.tsx`, `screens/subscriber/ProductRow.tsx`, `screens/subscriber/Dialogs.tsx`
 
 Issue #384, the UI of the E911 address of Wi-Fi calling lines (#201). Decision:
 [frontend.md](decisions/frontend.md#e911-address-ui-2026-11-22-issue-384).

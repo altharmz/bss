@@ -766,6 +766,31 @@ The UI half of #184 ([taxes.md](taxes.md)).
   `tests/internal/test_ui_requests.py::test_service_address_writes_as_the_ui_sends_them`,
   `tests/internal/test_subscriber_search.py`, `tests/billing/test_tax_engine.py`.
 
+## Subscriber card split into one file per tab (2026-12-18, #707)
+
+`screens/SubscriberCard.tsx` (1,699 lines, the most-changed file) became the folder
+`screens/subscriber/`, with no behaviour or markup change:
+
+- `SubscriberCard.tsx` keeps the screen, the data loading (account, products, settlement,
+  prepaid balance, bills, charges, transactions), the tab list with its hash and the hidden
+  panes, in the same DOM order as before.
+- One file per area: `Header.tsx`, `MoneyStrip.tsx` (strip and its buttons), `OverviewTab.tsx`,
+  `ProductRow.tsx` (the products table row), `BillsTab.tsx` (Bills and Payments),
+  `HistoryTabs.tsx` (Charges and Transactions), `PrepaidTabs.tsx` (Usage, Balance actions,
+  Commands), `AccountTab.tsx`. Messages, Security and Usage were already their own files
+  (`screens/MessagesTab.tsx`, `SecurityTab.tsx`, `UsageTab.tsx`) and stay there: other
+  screens import from them (`AccountPinField`, `ProductUsage`).
+- `Dialogs.tsx` holds `useCardDialogs` (which dialog is open, still the card's state, as G3
+  requires) and `CardDialogs`, which renders them in the old order. An accepted order's
+  toast, follow and reload are one `ordered` helper there.
+- Every file of the folder stays under 500 lines. The tests render `App`, so they did not
+  move; splitting them along the same lines, and the Messages and Security tab files (over
+  500 lines), is #767.
+- Checked: `make web-lint`, the 14 subscriber-card test files, `make web-e2e` (77 passed),
+  and `make web-shots` before and after: 124 of 165 PNGs are pixel-identical outside the
+  sidebar; the rest differ in run noise that untouched screens show too (the e2e user's
+  random name in the sidebar, clocks, focus rings and loading states caught mid-way).
+
 ## Frontend conventions
 
 The admin UI (stage 5) lives in `frontend/`: Vite + React + TypeScript, built to static
@@ -1274,7 +1299,7 @@ The UI of roaming and international passes (#200); screens in
 ## E911 address UI (2026-11-22, issue #384)
 
 The UI of the E911 address of Wi-Fi calling lines (#201); screens in
-[ui.md](../ui.md#e911-address-uiaddproducte911-uisubscribere911-uisubscribere911edit-uisubscribere911form---screense911addresstsx-screensaddproducttsx-screenssubscribercardtsx).
+[ui.md](../ui.md#e911-address-uiaddproducte911-uisubscribere911-uisubscribere911edit-uisubscribere911form---screense911addresstsx-screensaddproducttsx-screenssubscriberproductrowtsx-screenssubscriberdialogstsx).
 
 - **The pending change comes from the server:** `pendingChanges` gains kind `e911` (an
   `update_e911` command still `pending` or `exhausted`), dated by its due date and carrying the
