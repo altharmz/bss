@@ -68,7 +68,7 @@ def _handlers() -> dict[str, Any]:
     modules = [
         importlib.import_module(m.name)
         for package in (app.api, app.internal)
-        for m in pkgutil.iter_modules(package.__path__, package.__name__ + ".")
+        for m in pkgutil.walk_packages(package.__path__, package.__name__ + ".")
     ] + [importlib.import_module("app.status"), importlib.import_module("app.main")]
     found: dict[str, Any] = {}
     for module in modules:

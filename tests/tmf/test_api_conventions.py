@@ -440,9 +440,9 @@ def test_a_broken_body_fails_contract_validation(api):
 def test_the_client_fails_a_test_when_the_api_breaks_the_contract(api, monkeypatch):
     """The wrapper in tests/apiclient.py is what makes every API test a contract test:
     here the handler is sabotaged to emit Money.value as a string."""
-    from app.api import catalog as catalog_api
+    from app.api.catalog import price as price_api
 
-    monkeypatch.setattr(catalog_api, "money", lambda amount, unit: {"unit": unit, "value": "x"})
+    monkeypatch.setattr(price_api, "money", lambda amount, unit: {"unit": unit, "value": "x"})
     with pytest.raises(AssertionError, match="does not conform to TMF620 ProductOfferingPrice"):
         api.post_raw(PRICE, price_json("19.99"))
 
