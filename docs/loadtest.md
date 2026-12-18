@@ -82,6 +82,62 @@ of DATE-1 must exist and DATE must have no run. The report, with the 25 most fre
 statements of each path, goes to `loadtest/out/round-trips-<time>.json`. The results
 are in [billing-worker.md](billing-worker.md#round-trips).
 
+## Reconciliation
+
+`make reconcile` (#773, `loadtest/reconcile.py`) proves the financial integrity of a
+database after any run: that no money was lost, duplicated or misallocated. Every
+benchmark, parallel billing run and failure experiment ends with it.
+
+| Command | Database |
+|---|---|
+| `make reconcile` | the load-test database (`lt-db`), run in `lt-tools` |
+| `make reconcile STACK=dev` | the task's dev database (the `make seed` data), run in `oneoff` |
+| `make reconcile RECONCILE_URL=postgresql://user:password@host:5432/db` | any PostgreSQL database the `lt-tools` container reaches (with `STACK=dev`: the `oneoff` container) |
+| `python -m loadtest.reconcile --url ...` | the same without make, from any shell with the project's Python environment; the URL falls back to `BSS_RECONCILE_URL`, then `DATABASE_URL` |
+
+Options: `DATE=YYYY-MM-DD` picks the daily run of the billing digest (default: the latest
+daily run) and `EXPECT=loadtest/out/reconcile-<time>.json` names an earlier report whose
+digest this run must equal. `RECONCILE_URL` reaches the container through the
+environment, so make never prints it, and the report names only the host, port and
+database, never the user or password.
+
+**How it runs.** All checks run in one `REPEATABLE READ, READ ONLY` transaction, so they
+see one snapshot and write nothing: the worker or a k6 scenario may run beside it, and
+the report records `read_only: true`. Each check is one set-based query over the whole
+database that returns its violations; none is a pass. The terminal gets one line per
+check (result, violations, seconds) with up to 10 sample violations under a failed one,
+`loadtest/out/reconcile-<time>.json` gets the full report, and the exit status is 1 when
+any check fails (2 without a database URL). A finding is not fixed by the suite: it
+becomes its own issue.
+
+| Check | What it proves |
+|---|---|
+| `usage_charges` | Every rated usage record has exactly one charge (`usage_charge`, keyed by the record), on the record's own account and product; every charge whose record is still kept belongs to a rated record; a charge that names a line names a usage line of the same account and rating pass. |
+| `balance_ledger` | The prepaid ledger of every prepaid account passes `balance_ledger_check`, the function behind the ledger's deferred constraint triggers: no payment, credit note or credit source is used beyond its amount, every source matches the balance action that introduced it, every action's consumption and reversal match its effect. One DO block calls it per account and counts the accounts that fail. |
+| `bill_totals` | Every bill collects at least one line (ABR), and its amount due is exactly the sum of its lines with their tax (`amount + tax_amount`). |
+| `line_tax` | Every line's `tax_amount` is exactly the sum of its applied taxes (`applied_tax`). |
+| `allocations` | No bill is allocated more than it is due, and no payment, credit note or credit source is used beyond its amount by allocations, payouts, outstanding funding holds and prepaid consumption together, for every account, postpaid ones included. |
+| `bill_states` | Every issued bill's state is what its allocations make it: a credit note or zero bill is `settled`; a positive bill is `sent` with nothing allocated, `partiallyPaid` with part of it, `settled` when paid in full. A bill on hold is left to the operator. |
+| `billing_outcomes` | At most one billing outcome per account and date (over every run of the date) and at most one on-cycle bill per account and bill date. |
+| `funding_holds` | Every prepaid funding hold holds exactly the sum of its sources; a converted hold was released at its conversion, its converted bills are settled and due exactly the held amount, and each held source was allocated exactly once, in full, from the same payment, credit note or credit source. |
+| `billing_digest` | The billing digest (`loadtest/billing-digest.sql`, the counts and md5 of one daily run's lines, bills and outcomes) goes into the report. With `EXPECT`, it must equal that report's digest for the same date: the proof that a changed code path (parallel billing, a failure experiment) billed exactly what the old one did. |
+
+Most of these rules are also enforced when the data is written (constraints and deferred
+constraint triggers). The suite checks the stored result independently of that path, so
+it still proves the data after triggers were bypassed, a restore, a migration or a new
+write path such as parallel billing.
+
+**Tests.** `tests/ops/test_reconcile.py` builds a small dataset through the API and the
+worker (a prepaid plan bought from the balance, rated pay-as-you-go usage, a postpaid
+bill partly paid), checks that every check passes there and that the transaction refuses
+a write, and plants one fault per check (with the triggers off) to see exactly that check
+fail.
+
+**Results.** On the `make seed` dataset every check passes in 0.1 s. On the restored
+100k dataset the suite takes about 100 s (the ledger check 95 s) and every check but
+`line_tax` passes: 526 legacy refund lines (#797). Details in
+[loadtest-results.md](loadtest-results.md#reconciliation-773).
+
 ## The dataset
 
 `make loadtest-seed N=<subscribers> [PROCESSES=4] [DAYS=90] [USAGE_DAYS=30]` runs

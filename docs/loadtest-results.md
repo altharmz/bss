@@ -583,8 +583,43 @@ same at 3x and 5x.
 A first attempt at 20x proved nothing: k6 itself was killed at its 2g limit after 63 s
 and wrote no summary (the runner reports such a run as failed, with its groups missing).
 
+## Reconciliation (#773)
+
+`make reconcile` ([loadtest.md](loadtest.md#reconciliation)) on `seed100k` restored and
+migrated to head (lt-app, lt-worker and lt-mcp stopped), 18 December 2026, `lt-db` on
+CPUs `4-7`:
+
+| Check | Result | Seconds |
+|---|---|---|
+| `usage_charges` | pass | 1.6 |
+| `balance_ledger` (70k prepaid accounts) | pass | 95.5 |
+| `bill_totals` | pass | 0.3 |
+| `line_tax` | **fail: 526 lines** | 0.1 |
+| `allocations` | pass | 0.6 |
+| `bill_states` | pass | 0.3 |
+| `billing_outcomes` | pass | 2.3 |
+| `funding_holds` | pass | 0.6 |
+| `billing_digest` (run of 4 November) | pass | 0.2 |
+| **Whole suite** | | **101.5 s** (116 s for the make target with the container start) |
+
+The ledger check, one `balance_ledger_check` call per prepaid account, is 94 % of the
+time (about 1.4 ms an account). A second run took 89.8 s.
+
+**Finding.** The 526 failing lines are refunds written on 9 and 10 November, one per
+billing run: their `tax_amount` is right, but their `applied_tax` amounts are binary
+floats stored as JSON (`-3.0199999999999998712...` for `-3.02`), the representation #515
+stopped writing on 27 November. It is legacy data in the dump, not a defect of the
+current code (the `make seed` data passes every check); it is #797. Every other check
+passes on the dataset.
+
+**A planted fault.** One bill's `amount_due` raised by 0.01 by hand (triggers off), then
+put back: the suite failed `bill_totals`, `bill_states` and `funding_holds` (the bill was
+a prepaid purchase paid by a converted hold, which all three guard), naming that bill.
+
 ## Found and left open
 
+- **Legacy refund lines with float `applied_tax` amounts** in `seed100k`: found by
+  `make reconcile` ([results](#reconciliation-773)), #797.
 - **The first wake-up of a business date took 26 to 30 minutes** after #340: the
   once-a-date full review of every prepaid account. Fixed by #404: 6.7 to 8.7 min
   ([results](#midnight-full-review-404)).

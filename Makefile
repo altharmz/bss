@@ -258,7 +258,7 @@ DAYS ?= 90
 USAGE_DAYS ?= 30
 SEED_ARGS ?=
 LT_DATA := $(or $(XDG_DATA_HOME),$(HOME)/.local/share)/bss/loadtest
-.PHONY: loadtest loadtest-round-trips loadtest-up loadtest-down loadtest-ps loadtest-logs loadtest-migrate loadtest-reset loadtest-secret loadtest-seed loadtest-dump loadtest-restore loadtest-pg-stats-reset loadtest-pg-stats loadtest-billing-run loadtest-growth
+.PHONY: loadtest reconcile loadtest-round-trips loadtest-up loadtest-down loadtest-ps loadtest-logs loadtest-migrate loadtest-reset loadtest-secret loadtest-seed loadtest-dump loadtest-restore loadtest-pg-stats-reset loadtest-pg-stats loadtest-billing-run loadtest-growth
 
 .PHONY: loadtest-plan-sweep
 loadtest-plan-sweep: ## [loadtest] Collect full-suite SQL and EXPLAIN on seed100k (PHASE=all|collect|measure [SWEEP=plan-sweep-<stamp>]); restore seed100k first
@@ -353,6 +353,20 @@ loadtest-billing-run: ## [loadtest] Measure the daily billing run of DATE on the
 	@mkdir -p loadtest/out
 	$(LT) up -d --wait lt-db lt-app
 	python3 -B loadtest/billing_run.py --date $(DATE) --cpus $(or $(CPUS),1)
+
+# The URL is handed over in the environment, never on a command line make prints
+unexport RECONCILE_URL
+reconcile: export BSS_RECONCILE_URL := $(value RECONCILE_URL)
+reconcile: ## [loadtest] Prove read-only that no money was lost, duplicated or misallocated: a pass/fail line per check, JSON in loadtest/out/, non-zero on a failure (lt-db; STACK=dev for the make seed database; RECONCILE_URL=postgresql://... for another; [DATE=] [EXPECT=<earlier report>])
+	@mkdir -p loadtest/out
+ifeq ($(STACK),dev)
+	./scripts/task-compose run --rm -e BSS_RECONCILE_URL oneoff python -m loadtest.reconcile \
+	  $(if $(DATE),--date $(DATE)) $(if $(EXPECT),--expect $(EXPECT))
+else
+	$(LT) up -d --wait lt-db
+	$(LT) run --rm -e BSS_RECONCILE_URL lt-tools python -m loadtest.reconcile \
+	  $(if $(DATE),--date $(DATE)) $(if $(EXPECT),--expect $(EXPECT))
+endif
 
 worker-once: ## [stack] One wake-up of the billing worker against the local stack (due dates, queue, flips), then exit
 	./scripts/task-compose run --rm app python -m app.worker --once
