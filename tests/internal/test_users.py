@@ -27,6 +27,7 @@ def test_every_route_inherits_authentication():
         assert authenticate in {dep.dependency for dep in dependencies}, route.path
     assert OPEN == {
         ("GET", "/"),
+        ("GET", "/livez"),
         ("GET", "/healthz"),
         ("GET", "/billing-status"),
         ("POST", SESSION),

@@ -90,7 +90,7 @@ validated against them (`tests/apiclient.py`). Per-operation reference, extensio
 
 | Path | What |
 |---|---|
-| `app/main.py` | FastAPI app: mounts the TMF routers, the internal API, `/healthz`, `/billing-status` |
+| `app/main.py` | FastAPI app: mounts the TMF routers, the internal API, `/healthz`, `/livez`, `/billing-status` |
 | `app/api/` | TMF Open API surface: one module per API plus shared conventions (`errors`, `tmfjson`, `common`, `listing`, `deps`) |
 | `app/internal/` | internal API for the admin UI |
 | `app/ordering/` | order processing (`process.py`) and the order/item state machine (`states.py`) |

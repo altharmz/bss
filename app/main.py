@@ -61,6 +61,14 @@ def root() -> JSONResponse:
     return JSONResponse(status_code=200, content={"service": "bss", "status": "ok"})
 
 
+@app.get("/livez")
+def livez() -> JSONResponse:
+    """Liveness of the process alone (K-07, docs/decisions/platform.md): no database, no
+    pool, no schema gate, no in-flight limit. A Kubernetes liveness probe restarts the pod
+    when this fails, so a database outage must not fail it; readiness stays on /healthz."""
+    return JSONResponse(status_code=200, content={"status": "ok"})
+
+
 @app.get("/healthz")
 def healthz() -> JSONResponse:
     """Liveness + dependency check.

@@ -505,6 +505,7 @@ items:
   - {id: api.internal.paymentCommand.retry, area: api, stage: 5, method: POST, path: "/internal/v1/payment/command/{command_id}/retry", title: "Return an exhausted card charge to pending"}
 
   # ---------------- api: service ----------------
+  - {id: api.service.livez, area: api, stage: 5, method: GET, path: /livez, title: "Process-only liveness, no database (K-07)"}
   - {id: api.service.healthz, area: api, stage: template, method: GET, path: /healthz, title: "Liveness with a database check"}
   - {id: api.service.billingStatus, area: api, stage: 4, method: GET, path: /billing-status, title: "Freshness signal for the external monitor"}
 
@@ -1006,6 +1007,7 @@ items:
 
 excluded:
   - {id: api.service.root, area: api, method: GET, path: /, reason: "template status root, not a product feature"}
+  - {id: mcp.service.livez, area: api, method: GET, path: /livez, reason: "the Kubernetes liveness probe of the process alone (K-07); healthz already tells a model whether the app and its database answer"}
   - {id: api.tmf678.customerBill.documentPdf, area: api, method: GET, path: "/tmf-api/customerBillManagement/v5/customerBill/{bill_id}/document.pdf", reason: "the binary PDF behind a bill's billDocument url (#202): the connector answers JSON, and get_customer_bill already carries the bill and its JSON document"}
   - {id: mcp.tmf667.document.list, area: api, method: GET, path: /tmf-api/document/v5/document, reason: "issued bill document discovery for TMF clients; get_customer_bill already includes the snapshot and PDF link"}
   - {id: mcp.tmf667.document.get, area: api, method: GET, path: "/tmf-api/document/v5/document/{document_id}", reason: "resolves a TMF678 billDocument href; get_customer_bill already includes the snapshot and PDF link"}

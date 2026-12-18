@@ -135,6 +135,7 @@ def test_the_app_rejects_at_the_limit_and_keeps_healthz_and_metrics(monkeypatch)
     assert response.json()["code"] == "overloaded"
     with patch("app.db.ping", return_value=True):
         assert client.get("/healthz").status_code == 200
+    assert client.get("/livez").status_code == 200
     assert client.get("/metrics").status_code == 404  # off without a token, never 503
 
 

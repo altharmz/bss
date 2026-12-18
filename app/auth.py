@@ -19,7 +19,7 @@ from app.config import settings
 COOKIE = "bss_session"
 CSRF_HEADER = "x-bss-request"
 SESSION_PATH = "/internal/v1/session"
-OPEN = {("GET", "/"), ("GET", "/healthz"), ("GET", "/billing-status")}
+OPEN = {("GET", "/"), ("GET", "/livez"), ("GET", "/healthz"), ("GET", "/billing-status")}
 OPEN |= {("POST", SESSION_PATH)}
 SESSION_ACTIONS = {SESSION_PATH, SESSION_PATH + "/password"}
 SELFCARE_DENIED = "operation is outside the self-care credential scope"

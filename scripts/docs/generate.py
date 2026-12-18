@@ -203,6 +203,7 @@ APIS = (
 # Operations that are not part of any spec, on purpose: (method, path) -> (page, why).
 NO_SPEC = {
     ("GET", "/"): ("service", "status root from the project template (`app/main.py`)"),
+    ("GET", "/livez"): ("service", "process-only liveness, no database (`app/main.py`)"),
     ("GET", "/healthz"): ("service", "liveness with a database check (`app/main.py`)"),
     ("GET", "/billing-status"): ("service", "billing freshness signal (`app/status.py`)"),
     ("GET", "/tmf-api/schema/BssBillingAccount.schema.json"): (
@@ -286,6 +287,7 @@ HANDLERS = {
     "/internal/v1/wholesale": "app/internal/wholesale.py",
     "/tmf-api/schema": "app/api/account.py",
     "/billing-status": "app/status.py",
+    "/livez": "app/main.py",
     "/healthz": "app/main.py",
     "/": "app/main.py",
 }
@@ -676,7 +678,8 @@ def render_api_page(api: Api, ops: list[dict], data: dict) -> str:
     if api.page == "service":
         lines.append(
             '`/healthz` answers 503 `{"status": "degraded", "db": "down"}` when the'
-            " database is unreachable. `/billing-status` answers 503 with the same three keys"
+            " database is unreachable; `/livez` never asks the database and has no error"
+            " response. `/billing-status` answers 503 with the same three keys"
             " as its 200 (see [billing-worker.md](../billing-worker.md)). Unknown query"
             " parameters on `/billing-status` are a 400 TMF `Error`.\n"
         )

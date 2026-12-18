@@ -16,7 +16,7 @@ from app.api.errors import error_response
 from app.config import settings
 
 # A probe failing under load would restart the container; a scrape is how we see the load.
-EXEMPT = {"/healthz", metrics.METRICS_PATH}
+EXEMPT = {"/livez", "/healthz", metrics.METRICS_PATH}
 RETRY_AFTER = "1"
 MESSAGE = "the server is at capacity; retry shortly"
 

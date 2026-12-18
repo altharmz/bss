@@ -29,7 +29,7 @@ security fix or a new 3.12 patch release:
 ## Layout
 
 ```
-app/main.py               FastAPI app: /healthz and a JSON status root
+app/main.py               FastAPI app: /healthz, /livez and a JSON status root
 app/config.py              settings from environment variables (pydantic-settings)
 app/db.py                  psycopg 3 connection + the liveness probe /healthz calls
 app/clock.py               Clock protocol, SystemClock, FixedClock; the only wall-clock reader
@@ -104,6 +104,12 @@ would attach the prod container to both `lab` and `shared`).
   `restart: unless-stopped` reacts to exits, not to health), and `deploy.sh` only reads
   them while it waits after `up`. Real alerting is the external monitor on `/healthz`
   and `/billing-status`.
+  - **`/livez`** (#772): `{"status": "ok"}` from the process alone - no database
+    connection, past the schema gate and the in-flight limit. It exists for the
+    Kubernetes lab's liveness probe (K-07 in [platform.md](platform.md)), where a probe
+    on `/healthz` would restart every pod during a database outage. The Compose
+    healthchecks below keep using `/healthz`; nothing in Compose or production uses
+    `/livez`.
   - **app** (Dockerfile, `dev` and `runtime`): bash `/dev/tcp` to 127.0.0.1:8080, `GET
     /healthz HTTP/1.0`, the status line must contain ` 200 `; exec form with `bash`
     (`/bin/sh` is dash, no `/dev/tcp`); `read -t 2` inside the 3 s timeout.
