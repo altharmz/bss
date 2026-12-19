@@ -1,9 +1,9 @@
 # The admin UI (#776): the web image (docker/web) serves the built UI with nginx, files
 # only, as the shared Caddy does in production: index.html for client-side routes, the
 # security headers of frontend/security-headers.json. The ingress (ingress.yaml) sends the
-# API and MCP paths elsewhere. Stateless, so two replicas on different nodes where there is
-# room. The image's user (101) on a read-only root filesystem, nginx's pid and temporary
-# files in an emptyDir for /tmp.
+# API and MCP paths elsewhere. Stateless, so two replicas spread over the agents. The
+# image's user (101) on a read-only root filesystem, nginx's pid and temporary files in an
+# emptyDir for /tmp.
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -26,16 +26,29 @@ spec:
       # its own ServiceAccount, no token (K-11, serviceaccounts.yaml)
       serviceAccountName: web
       automountServiceAccountToken: false
+      # On the agents, never a control-plane node (K-04 placement; #780), spread over them
+      # one by one: no node holds two more replicas than another, counting only the nodes
+      # the pod may use (a cordoned or drained node is left out, nodeTaintsPolicy). Losing
+      # a node loses at most its share; the PodDisruptionBudget (availability.yaml) keeps a
+      # drain from taking more than one at a time.
       affinity:
-        podAntiAffinity:
-          preferredDuringSchedulingIgnoredDuringExecution:
-            - weight: 100
-              podAffinityTerm:
-                topologyKey: kubernetes.io/hostname
-                labelSelector:
-                  matchLabels:
-                    app.kubernetes.io/name: bss
-                    app.kubernetes.io/component: web
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+              - matchExpressions:
+                  - key: node-role.kubernetes.io/control-plane
+                    operator: DoesNotExist
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: DoNotSchedule
+          nodeTaintsPolicy: Honor
+          # a rollout's new ReplicaSet is spread on its own
+          matchLabelKeys: [pod-template-hash]
+          labelSelector:
+            matchLabels:
+              app.kubernetes.io/name: bss
+              app.kubernetes.io/component: web
       terminationGracePeriodSeconds: 30
       securityContext:
         runAsNonRoot: true

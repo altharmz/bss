@@ -205,16 +205,18 @@ class MakefileTests(unittest.TestCase):
             [target for target, _ in recipes],
             [
                 *("lab-tools", "lab-up", "lab-stop", "lab-start", "lab-down", "lab-status"),
-                *("lab-build", "lab-secrets", "lab-apply", "lab-restore", "lab-smoke"),
+                *("lab-build", "lab-secrets", "lab-apply", "lab-restore", "lab-dump"),
+                "lab-smoke",
                 *("lab-e2e", "lab-check", "lab-netcheck"),
                 *("lab-monitoring", "lab-monitoring-generate", "lab-monitoring-check"),
+                "lab-experiment",
             ],
         )
         for target, recipe in recipes:
             with self.subTest(target):
                 command = target.removeprefix("lab-")
                 self.assertIn(command, lab.COMMANDS)
-                argument = ' "$(NAME)"' if command == "restore" else ""
+                argument = ' "$(NAME)"' if command in ("restore", "dump", "experiment") else ""
                 self.assertTrue(recipe.endswith(f'scripts/lab.py" {command}{argument}'), recipe)
 
     def test_unknown_command_is_usage(self):
@@ -227,13 +229,13 @@ class MakefileTests(unittest.TestCase):
         self.assertEqual(result.returncode, 2)
         self.assertIn(
             "usage: lab.py tools | up | stop | start | down | status | build | secrets | apply"
-            " | restore NAME | smoke | e2e | check | netcheck | monitoring"
-            " | monitoring-generate | monitoring-check",
+            " | restore NAME | dump NAME | smoke | e2e | check | netcheck | monitoring"
+            " | monitoring-generate | monitoring-check | experiment NAME",
             result.stderr,
         )
 
     def test_restore_needs_its_name_and_the_others_take_none(self):
-        for argv in (["restore"], ["apply", "x"], ["restore", "a", "b"]):
+        for argv in (["restore"], ["apply", "x"], ["restore", "a", "b"], ["experiment"], ["dump"]):
             with self.subTest(argv):
                 self.assertEqual(lab.main(["lab.py", *argv]), 2)
 

@@ -21,8 +21,10 @@ spec:
   postgresql:
     parameters:
       # Portability rule 5: every pool and replica count derives from this; the budget
-      # test (scripts/test_lab_manifests.py) fails when the workloads can exceed it.
-      max_connections: "100"
+      # test (scripts/test_lab_manifests.py) fails when the workloads can exceed it, and
+      # the api autoscaler's maximum is derived from it (availability.yaml): 150 leaves
+      # room for 5 api pods and a rollout's sixth (#780).
+      max_connections: "150"
       superuser_reserved_connections: "3"
       # The load-test database's measured settings (compose.loadtest.yaml)
       shared_buffers: 1GB

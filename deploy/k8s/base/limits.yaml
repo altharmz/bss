@@ -1,0 +1,38 @@
+# The namespace's bounds (#780). The LimitRange gives a container that names no resources
+# (a pod the operator or a tool creates) a small default, and caps any one container at
+# the database's size. The ResourceQuota caps the namespace at what it holds at its most:
+# every Deployment at its maximum (the api at its autoscaler's) with a rollout's extra pod,
+# the database at two instances (the failover experiment, K-06) and the operator's Job pod,
+# the migration Job and make lab-netcheck's probe pods. scripts/test_lab_manifests.py
+# computes that sum from the rendered manifests (lab_manifests.quota_needed) and fails
+# when the quota is below it, so a larger workload comes with a larger quota.
+apiVersion: v1
+kind: LimitRange
+metadata:
+  name: bss-limits
+spec:
+  limits:
+    - type: Container
+      default:
+        cpu: 250m
+        memory: 256Mi
+      defaultRequest:
+        cpu: 50m
+        memory: 64Mi
+      max:
+        cpu: "2"
+        memory: 3Gi
+---
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: bss-quota
+spec:
+  hard:
+    # needed at the most (#780): 19 pods, 5.8 CPUs and 10.3 GiB requested, 23.7 CPUs and
+    # 17.6 GiB of limits; the rest is headroom for a pod being replaced
+    pods: "30"
+    requests.cpu: "7"
+    requests.memory: 12Gi
+    limits.cpu: "26"
+    limits.memory: 20Gi

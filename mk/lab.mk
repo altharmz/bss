@@ -2,7 +2,7 @@
 ## scripts/lab.py. Every target here is in the `lab` group, none in `ops`
 ## (scripts/test_make_help.py). Guide: docs/lab.md; decisions: docs/decisions/platform.md.
 
-.PHONY: lab-tools lab-up lab-stop lab-start lab-down lab-status lab-build lab-secrets lab-apply lab-restore lab-smoke lab-e2e lab-check lab-netcheck lab-monitoring lab-monitoring-generate lab-monitoring-check
+.PHONY: lab-tools lab-up lab-stop lab-start lab-down lab-status lab-build lab-secrets lab-apply lab-restore lab-dump lab-smoke lab-e2e lab-check lab-netcheck lab-monitoring lab-monitoring-generate lab-monitoring-check lab-experiment
 
 lab-tools: ## [lab] Install the pinned, SHA-256-verified lab tools into ~/.local/bin (kubectl, k3d, kustomize, helm, kubeconform, kube-linter); no sudo
 	@python3 -B -u "$(HARNESS_DIR)scripts/lab.py" tools
@@ -37,6 +37,9 @@ lab-apply: ## [lab] Install CloudNativePG and the local overlay with the lab-bui
 lab-restore: ## [lab] Replace the lab database with ~/.local/share/bss/loadtest/<NAME>.dump, migrate it and start the workloads again (NAME=seed100k)
 	@python3 -B -u "$(HARNESS_DIR)scripts/lab.py" restore "$(NAME)"
 
+lab-dump: ## [lab] Write the lab database as it is now to ~/.local/share/bss/loadtest/<NAME>.dump for lab-restore, with the workloads running; never overwrites (NAME=)
+	@python3 -B -u "$(HARNESS_DIR)scripts/lab.py" dump "$(NAME)"
+
 lab-smoke: ## [lab] scripts/smoke.sh against the api (port-forward 127.0.0.1:8481), then through the ingress the web smoke (http://bss.lab.localhost:8480) and the MCP smoke (http://localhost:8480)
 	@python3 -B -u "$(HARNESS_DIR)scripts/lab.py" smoke
 
@@ -68,3 +71,10 @@ lab-monitoring-generate: ## [lab] Write deploy/k8s/monitoring's PrometheusRule f
 
 lab-monitoring-check: ## [lab] On the lab: every Prometheus target up, the bss alert rules loaded, the firing alerts listed, the stack's memory within 1.25 GB (kubectl top)
 	@python3 -B -u "$(HARNESS_DIR)scripts/lab.py" monitoring-check
+
+# Failure experiments and the autoscaling run (#780), run by scripts/lab_experiment.py: k6
+# outside the cluster, three phases judged apart, make reconcile before and after, a report
+# in loadtest/out/lab-<name>-<time>/.
+
+lab-experiment: ## [lab] Run an experiment under k6 load on the lab, judged in phases with make reconcile before and after (NAME=pod-kill|drain|worker-baseline|worker-failover|autoscale [EXPECT=<reconcile report>] [PHASE_SECONDS=300]); report in loadtest/out/
+	@EXPECT="$(EXPECT)" PHASE_SECONDS="$(PHASE_SECONDS)" python3 -B -u "$(HARNESS_DIR)scripts/lab.py" experiment "$(NAME)"
