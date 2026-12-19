@@ -293,7 +293,8 @@ Compose database and of the load-test dumps, pinned by digest. Superuser access 
 disabled. `max_connections` is 100. The budget (portability rule 5) counts each app
 process's pool plus its log-level poller connection, each worker's two connections, the
 migration Job, 3 for tools and 5 for the operator: 57 of the 97 left after the 3
-superuser slots. A test fails when replicas or pools exceed it.
+superuser slots. A test fails when replicas or pools exceed it. Since #780 the limit is
+150 (K-15).
 
 ## K-07: liveness, readiness and startup probes
 
@@ -509,6 +510,14 @@ and GitOps do not fight.
 and the workloads. A change reaches the lab only through a merged commit (or a pinned
 revision for measurements, K-17).
 
+**Implementation (#780): the api without `replicas`.** The api Deployment has no
+`replicas` in git; its HorizontalPodAutoscaler owns the count, and a test keeps the field
+out of the base and the overlay. Until Argo CD (#785) ignores `/spec/replicas`, `kubectl
+apply` already leaves a field that git does not name alone. One case needs a hand:
+`make lab-restore` scales the api to 0, and an autoscaler never scales up from 0, so the
+restore and `make lab-apply` set an autoscaled Deployment below its minimum back to the
+minimum.
+
 ## K-15: KEDA scales the billing worker pool
 
 **Context.** The billing worker pool (K-09) has work only around billing runs; idle
@@ -529,6 +538,59 @@ metric loss are safe by construction.
 **Consequences.** The application exposes `bss_billing_accounts_due`; the connection budget
 for the pool is written beside `max_connections` (portability rule 5).
 
+**Implementation (#780): the api's autoscaler and the budget it derives from.**
+`deploy/k8s/base/availability.yaml` ([lab.md](../lab.md#availability)). These details
+were decided here:
+
+- **CPU at 70 % of the request, 2 to 5 pods.** Utilization is of the 500m request, so
+  the api scales out well before a pod reaches its CPU limit. The minimum is 2 so that
+  one lost pod never stops the API. Scale-in waits 5 minutes (the default, written out).
+- **The maximum is derived, not chosen.** The budget now counts each Deployment at its
+  most: the api at the autoscaler's maximum, and every Deployment with one extra pod,
+  because a rollout's surge, a deleted pod's replacement and an eviction's replacement
+  each open their connections while the old pod still holds its own for its grace
+  period. `api_max_replicas` (`scripts/lab_manifests.py`) gives the whole api pods left
+  after the worker and the others, less that extra pod, and a test fails when
+  `maxReplicas` differs. The api's rollout is pinned to `maxSurge: 1, maxUnavailable: 0`,
+  so the extra pod is one and the api never drops below its count. The budget may use
+  every connection up to `max_connections` less the superuser's: the 3 tool connections
+  are already its headroom.
+- **`max_connections` 150.** With 100 the derived maximum was 2, the minimum: no room to
+  scale. 150 gives 5 (132 api connections, 147 of 147). Rejected: smaller pools or one
+  process per pod (both change the measured Compose sizing) and a pooler (PgBouncer is a
+  new component, for the review to propose if the 100k measurements show the need).
+  PostgreSQL's memory stays within its 3 GiB limit: the pools open connections on demand
+  (`min_size` 1), and a connection costs a few MB.
+- **The overlay may size the autoscaler.** `minReplicas` and `maxReplicas` are on the
+  sizing list (K-04); the budget test runs on the overlay too, so it cannot go over.
+
+**Implementation (#780): availability.** In the same file and `limits.yaml`:
+
+- **Disruption budgets** for api, worker and web, `maxUnavailable: 1` (a count that holds
+  whatever the autoscaler chose), with `unhealthyPodEvictionPolicy: AlwaysAllow` so a
+  broken pod never blocks a drain. mcp has none: one pod on a `ReadWriteOnce` volume,
+  where a budget would only block every drain of its node.
+- **Spread over the agents** with a topology spread constraint (`maxSkew: 1` per node,
+  `DoNotSchedule`, `nodeTaintsPolicy: Honor` so a drained node is not counted,
+  `matchLabelKeys: [pod-template-hash]` so a rollout spreads its new pods on their own)
+  and a required node affinity away from `node-role.kubernetes.io/control-plane`, which
+  replace the preferred anti-affinity of #775. The label is the standard one, so the rule
+  holds on any cluster (portability rule 3). kube-linter's `no-anti-affinity` check knows
+  only anti-affinity and is excluded with that reason. mcp stays where its local volume is.
+- **LimitRange and ResourceQuota.** The quota is computed, not guessed:
+  `quota_needed` sums every pod at its most (as the budget counts them), two database
+  instances for the failover experiment, the migration Job and the netcheck probes, and a
+  test fails when the quota is below it. The LimitRange gives a pod without resources
+  (one the operator or a tool creates) a small default and caps any container at the
+  database's size, so the quota can never be bypassed by a pod that names nothing.
+- **The api's CPU limit is one CPU per process (2).** With 1 CPU for its two processes, a
+  pod started during a drain spent its first minute throttled (65 % of the CFS periods)
+  importing the app, answered its first requests in 1 to 2.5 s and so went over the
+  in-flight bound (`BSS_MAX_IN_FLIGHT`, the pool size): 8 requests got 503. The request
+  stays 500m, so the autoscaler and the quota's requests are unchanged; the quota's
+  limits grew with it. Rejected: raising `BSS_MAX_IN_FLIGHT` in the lab (a lab-only
+  weakening of the overload protection Compose measures).
+
 ## K-16: k6 outside the cluster
 
 **Context.** Load measurements compare runs, so the load generator must not change what it
@@ -542,6 +604,49 @@ measures.
 
 **Consequences.** The run manifest (K-17) records the cpusets of the generator and the
 cluster.
+
+**Implementation (#780): the experiment harness.** `make lab-experiment`
+(`scripts/lab_experiment.py`, [lab.md](../lab.md#experiments)) runs the load-test image's
+k6 with `docker run` on its own cpuset and the host's network, against the ingress. These
+details were decided here:
+
+- **One client address.** Behind Traefik every request has the address Traefik saw (K-03),
+  so the sign-in throttle (20 a minute per address) would refuse k6's sign-ins. k6 gains a
+  `SHARED_ADDRESS` mode: its setup signs in one operator every 3.2 s and the `ui` VUs
+  share the operators' sessions. Rejected: trusting a client-sent `X-Forwarded-For` in
+  Traefik (a lab-only weakening of the throttle the experiments should not need).
+- **Throwaway operators.** The harness creates an admin and 20 users with one random
+  password in an api pod, changes their first password through the UI's endpoints and
+  disables them at the end, as `make lab-e2e` does. The load-test operators' password is
+  not read, so nothing outside the cluster is needed (K-12). k6 also sets the session
+  cookie by hand once: the lab's app marks it `Secure`, which k6 keeps off plain HTTP.
+- **Phases from k6's own clock.** One k6 run covers the whole experiment; its CSV output
+  (millisecond timestamps) is cut into the phases afterwards, so a phase boundary never
+  restarts the load. A failure window is at least 60 seconds, so a fast recovery is not
+  judged on a handful of requests.
+- **Reconciliation as a comparison.** `make reconcile` runs before and after. A check that
+  failed before (the known #797 finding on `seed100k`) must not grow; every other check
+  must pass. Requiring a clean pass would fail every experiment on a finding that no
+  experiment can cause or fix.
+- **The worker-failover reference.** The digest is compared with a `worker-baseline` run of
+  the same date from the same restored dataset: the same catch-up, uninterrupted, under
+  the same load. Billing follows dates, so k6's writes (dated today) do not change the
+  run of an earlier date. Rejected: a digest from the Compose load-test stack (another
+  dump state) and a copy of the database inside the cluster (K-17's frozen template comes
+  with the measurement issues).
+- **A settled dump per day.** After a restore of `seed100k` (last billed 4 November) the
+  worker's first wake-up renews the missed prepaid periods of the whole gap, about
+  2.5 hours on the lab, and a catch-up waits behind it. `make lab-dump` writes the settled
+  database (`pg_dump -Fc` in the database pod) for `make lab-restore`, so both worker
+  experiments start from the same settled state, as the load tests' settled dumps do; the
+  worker experiments also wait for the lock holder's first whole wake-up before they
+  start. Rejected: `CREATE DATABASE ... TEMPLATE` inside the cluster (K-17's frozen
+  template, with the measurement issues; it crashed the load-test database once, #404).
+- **What the drain takes.** `kubectl drain --pod-selector` evicts only the api, worker and
+  web pods, on an agent that holds neither the database nor mcp: their volumes are local
+  to the node (`local-path`), so their pods could not move, and the monitoring stack's
+  Prometheus would lose its data. The node is cordoned like any drain and uncordoned at
+  the end.
 
 ## K-17: controlled measurements
 

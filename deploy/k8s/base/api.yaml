@@ -11,7 +11,14 @@ metadata:
     app.kubernetes.io/name: bss
     app.kubernetes.io/component: api
 spec:
-  replicas: 2
+  # No `replicas`: the HorizontalPodAutoscaler (availability.yaml) owns the count, 2 to the
+  # maximum the connection budget allows (K-14, K-15). A rollout adds one pod at a time and
+  # removes none first; the budget counts that extra pod (scripts/lab_manifests.py).
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
   selector:
     matchLabels:
       app.kubernetes.io/name: bss
@@ -25,17 +32,29 @@ spec:
       # its own ServiceAccount, no token (K-11, serviceaccounts.yaml)
       serviceAccountName: api
       automountServiceAccountToken: false
-      # replicas on different nodes where there is room, so one node lost is never all of them
+      # On the agents, never a control-plane node (K-04 placement; #780), spread over them
+      # one by one: no node holds two more replicas than another, counting only the nodes
+      # the pod may use (a cordoned or drained node is left out, nodeTaintsPolicy). Losing
+      # a node loses at most its share; the PodDisruptionBudget (availability.yaml) keeps a
+      # drain from taking more than one at a time.
       affinity:
-        podAntiAffinity:
-          preferredDuringSchedulingIgnoredDuringExecution:
-            - weight: 100
-              podAffinityTerm:
-                topologyKey: kubernetes.io/hostname
-                labelSelector:
-                  matchLabels:
-                    app.kubernetes.io/name: bss
-                    app.kubernetes.io/component: api
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+              - matchExpressions:
+                  - key: node-role.kubernetes.io/control-plane
+                    operator: DoesNotExist
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: DoNotSchedule
+          nodeTaintsPolicy: Honor
+          # a rollout's new ReplicaSet is spread on its own
+          matchLabelKeys: [pod-template-hash]
+          labelSelector:
+            matchLabels:
+              app.kubernetes.io/name: bss
+              app.kubernetes.io/component: api
       # preStop's 5 s and uvicorn's own shutdown of the requests in flight
       terminationGracePeriodSeconds: 30
       securityContext:
@@ -105,13 +124,17 @@ spec:
               sleep:
                 seconds: 5
           # compose.prod.yaml: 384m and 0.5 CPU for one process; the load test, 1536m and
-          # 3 CPUs for four (384m per process)
+          # 3 CPUs for four (384m per process). The CPU limit is one CPU per process (#780):
+          # at 1 CPU for both, a new pod spent its first minute throttled (65 % of the
+          # periods) importing the app and answered its first requests in 1 to 2.5 s,
+          # which tripped the in-flight bound (503) during a drain. The autoscaler counts
+          # the 500m request.
           resources:
             requests:
               cpu: 500m
               memory: 512Mi
             limits:
-              cpu: "1"
+              cpu: "2"
               memory: 768Mi
           securityContext:
             allowPrivilegeEscalation: false

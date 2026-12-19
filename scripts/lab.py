@@ -1,8 +1,8 @@
 """lab.py: the local Kubernetes lab on k3d - pinned tools and the cluster lifecycle (#774).
 
 Usage: lab.py tools | up | stop | start | down | status | build | secrets | apply
-              | restore NAME | smoke | e2e | check | netcheck | monitoring
-              | monitoring-generate | monitoring-check
+              | restore NAME | dump NAME | smoke | e2e | check | netcheck | monitoring
+              | monitoring-generate | monitoring-check | experiment NAME
 
 `tools` installs kubectl, k3d, kustomize, helm, kubeconform and kube-linter into
 ~/.local/bin (LAB_BIN overrides), each pinned to one version and verified by SHA-256
@@ -13,7 +13,8 @@ The lifecycle commands drive the k3d cluster described by deploy/k3d/cluster.yam
 kubeconfig is written to ~/.local/share/bss/lab/kubeconfig, never merged into
 ~/.kube/config. `up` warns when Docker has less memory than the lab's 20 GB target; it
 reads the allocation only and changes no workstation setting.
-The bss workloads on the cluster (build, secrets, apply, restore, smoke; #775; e2e, #776)
+The bss workloads on the cluster (build, secrets, apply, restore, smoke; #775; e2e, #776;
+dump, #780)
 are in scripts/lab_workloads.py; `netcheck` (make lab-netcheck, #778), the network paths and
 pod security proven on the cluster, in scripts/lab_netcheck.py; `monitoring`,
 `monitoring-generate` and `monitoring-check` (#779), Prometheus and Grafana, in
@@ -457,6 +458,13 @@ def monitoring(name):
     return command
 
 
+def experiment(name):
+    """make lab-experiment: scripts/lab_experiment.py, imported only when it runs (#780)."""
+    import lab_experiment  # noqa: PLC0415 - it imports this module
+
+    return lab_experiment.cmd_experiment(name)
+
+
 def netcheck():
     """make lab-netcheck: scripts/lab_netcheck.py, imported only when it runs (#778)."""
     import lab_netcheck  # noqa: PLC0415 - it imports this module
@@ -475,6 +483,7 @@ COMMANDS = {
     "secrets": workloads("secrets"),
     "apply": workloads("apply"),
     "restore": workloads("restore"),
+    "dump": workloads("dump"),
     "smoke": workloads("smoke"),
     "e2e": workloads("e2e"),
     "check": checks,
@@ -482,8 +491,13 @@ COMMANDS = {
     "monitoring": monitoring("install"),
     "monitoring-generate": monitoring("generate"),
     "monitoring-check": monitoring("check"),
+    "experiment": experiment,
 }
-ARGUMENTS = {"restore": "NAME"}  # commands that take one argument
+ARGUMENTS = {
+    "restore": "NAME",
+    "dump": "NAME",
+    "experiment": "NAME",
+}  # commands that take one argument
 
 
 def usage():

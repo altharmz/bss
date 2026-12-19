@@ -121,7 +121,7 @@ class ChecksTests(Fixture):
         self.assertFails(["render overlays/local"], "gone.yaml")
 
     def test_kubeconform_an_unknown_field_is_refused_strictly(self):
-        self.edit("deploy/k8s/base/api.yaml", "  replicas: 2\n", "  replica: 2\n")
+        self.edit("deploy/k8s/base/worker.yaml", "  replicas: 2\n", "  replica: 2\n")
         self.assertFails(["kubeconform overlays/local"], "additional properties 'replica'")
 
     def test_kubeconform_a_crd_field_against_the_operator_schema(self):
@@ -131,19 +131,15 @@ class ChecksTests(Fixture):
     def test_kubeconform_a_kind_without_a_pinned_schema(self):
         self.write(
             "deploy/k8s/base/policy.yaml",
-            "apiVersion: policy/v1\nkind: PodDisruptionBudget\nmetadata:\n  name: api\n"
-            "spec:\n  maxUnavailable: 1\n  unhealthyPodEvictionPolicy: AlwaysAllow\n"
-            "  selector:\n    matchLabels:\n"
-            "      app.kubernetes.io/component: api\n",
+            "apiVersion: scheduling.k8s.io/v1\nkind: PriorityClass\nmetadata:\n"
+            "  name: bss-high\nvalue: 1000\n",
         )
         self.edit(
             "deploy/k8s/base/kustomization.yaml",
             "  - web.yaml\n",
             "  - web.yaml\n  - policy.yaml\n",
         )
-        self.assertFails(
-            ["kubeconform overlays/local"], "could not find schema for PodDisruptionBudget"
-        )
+        self.assertFails(["kubeconform overlays/local"], "could not find schema for PriorityClass")
 
     def test_kube_linter_a_writable_root_filesystem(self):
         self.edit(

@@ -133,7 +133,9 @@ class BuildTests(unittest.TestCase):
             commands.append(args)
             tag = args[-1]
             name = tag.split("/", 1)[1].split(":")[0]
-            listed = json.dumps([f"localhost:5050/{name}@sha256:" + ("a" if name == "bss" else "b") * 64])
+            listed = json.dumps(
+                [f"localhost:5050/{name}@sha256:" + ("a" if name == "bss" else "b") * 64]
+            )
             return SimpleNamespace(stdout=listed if capture else "")
 
         revision = "0123456789abcdef"
@@ -209,6 +211,35 @@ class OrderTests(unittest.TestCase):
         self.assertEqual([d["kind"] for d in jobs], ["Job"])
         self.assertEqual([d["kind"] for d in deployments], ["Deployment"])
 
+    def test_an_autoscaled_deployment_at_0_is_raised_to_its_minimum(self):
+        api = {"kind": "Deployment", "metadata": {"name": "api"}, "spec": {}}
+        worker = {"kind": "Deployment", "metadata": {"name": "worker"}, "spec": {"replicas": 2}}
+        hpa = {
+            "kind": "HorizontalPodAutoscaler",
+            "metadata": {"name": "api"},
+            "spec": {
+                "scaleTargetRef": {"apiVersion": "apps/v1", "kind": "Deployment", "name": "api"},
+                "minReplicas": 2,
+            },
+        }
+        docs = [api, worker, hpa]
+        self.assertEqual(workloads.floor_replicas(api, docs), 2)
+        self.assertIsNone(workloads.floor_replicas(worker, docs))  # the apply sets it
+        calls = []
+
+        def kubectl(*args, **_):
+            calls.append(args)
+            out = "0" if "get" in args else ""
+            return SimpleNamespace(returncode=0, stdout=out, stderr="")
+
+        with (
+            patch.object(workloads, "kubectl", side_effect=kubectl),
+            patch.object(workloads, "apply"),
+        ):
+            workloads.start_workloads([api, worker], docs)
+        self.assertIn(("-n", "bss", "scale", "deployment/api", "--replicas=2"), calls)
+        self.assertFalse([c for c in calls if "scale" in c and "deployment/worker" in c])
+
     def test_a_failed_migration_stops_the_install(self):
         job = {"kind": "Job", "metadata": {"name": "bss-migrate"}, "spec": {}}
 
@@ -274,11 +305,11 @@ class E2ETests(unittest.TestCase):
         image = workloads.playwright_image()
         compose = (ROOT / "compose.override.yaml").read_text()
         self.assertIn(f"image: {image}", compose)
-        command = workloads.playwright_command(image, "vol", Path("/tmp/c"))
+        command = workloads.playwright_command(image, "vol", Path("/e2e/c"))
         self.assertEqual(command[:4], ["docker", "run", "--rm", "--network"])
         self.assertEqual(command[4], "host")  # the ingress listens on the host's 127.0.0.1
         self.assertIn(f"E2E_BASE_URL={workloads.INGRESS_URL}", command)
-        self.assertIn("/tmp/c:/web/.e2e:ro", command)
+        self.assertIn("/e2e/c:/web/.e2e:ro", command)
         self.assertIn("vol:/web/node_modules", command)
         self.assertEqual(command[-4:], ["npx", "playwright", "test", "e2e/csp.spec.ts"])
         self.assertTrue((ROOT / "frontend" / command[-1]).is_file())
@@ -379,6 +410,53 @@ class RestoreTests(unittest.TestCase):
         self.assertIn("--no-owner --no-privileges --role=bss --exit-on-error", script)
         self.assertIn("ANALYZE", script)
         self.assertIn("trap 'rm -f", script)  # the copied dump never stays on the volume
+
+
+class DumpTests(unittest.TestCase):
+    def test_a_bad_name_or_an_existing_dump_is_refused_before_the_cluster(self):
+        with tempfile.TemporaryDirectory() as directory:
+            dumps = Path(directory)
+            (dumps / "seed100k.dump").write_bytes(b"PGDMP")
+            with (
+                patch.object(workloads, "DUMPS", dumps),
+                patch.object(workloads, "require_cluster", side_effect=AssertionError),
+            ):
+                for name in ("", "../x", "a/b", "-x"):
+                    with self.subTest(name), self.assertRaisesRegex(lab.LabError, "NAME="):
+                        workloads.cmd_dump(name)
+                with self.assertRaisesRegex(lab.LabError, "exists"):
+                    workloads.cmd_dump("seed100k")
+            self.assertEqual((dumps / "seed100k.dump").read_bytes(), b"PGDMP")
+
+    def test_the_dump_is_pg_dump_custom_format_and_lands_whole_or_not_at_all(self):
+        def kubectl(*args, **_):
+            return SimpleNamespace(stdout="bss-db-1")
+
+        def pg_dump(command, stdout, check):
+            self.assertEqual(command[-9:], [
+                "exec", "bss-db-1", "-c", "postgres", "--", "pg_dump", "-Fc", "-d", "bss",
+            ])  # fmt: skip
+            stdout.write(b"PGDMP-data")
+            if fail:
+                raise subprocess.CalledProcessError(1, command)
+
+        with tempfile.TemporaryDirectory() as directory:
+            dumps = Path(directory)
+            with (
+                patch.object(workloads, "DUMPS", dumps),
+                patch.object(workloads, "require_cluster"),
+                patch.object(workloads, "kubectl", side_effect=kubectl),
+                patch.object(workloads.subprocess, "run", side_effect=pg_dump),
+                patch("builtins.print"),
+            ):
+                fail = True
+                with self.assertRaises(subprocess.CalledProcessError):
+                    workloads.cmd_dump("settled")
+                self.assertEqual(list(dumps.iterdir()), [])
+                fail = False
+                self.assertEqual(workloads.cmd_dump("settled"), 0)
+            self.assertEqual((dumps / "settled.dump").read_bytes(), b"PGDMP-data")
+            self.assertEqual([p.name for p in dumps.iterdir()], ["settled.dump"])
 
 
 if __name__ == "__main__":

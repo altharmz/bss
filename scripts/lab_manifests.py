@@ -7,7 +7,8 @@ scripts/test_lab_manifests.py, which checks every rule below on the rendered out
   storage and PostgreSQL parameters, and names the lab registry for its two images (K-04,
   portability rule 3).
 - `connection_budget`: the workloads can never open more connections than PostgreSQL's
-  `max_connections` allows (portability rule 5).
+  `max_connections` allows (portability rule 5), the api at its autoscaler's maximum,
+  which `api_max_replicas` derives from the same budget (#780).
 - `network_allows`: whether the rendered NetworkPolicies allow a connection, evaluated
   as Kubernetes does (both ends must allow it; K-11, #778). make lab-netcheck tries the
   same paths on the cluster.
@@ -74,6 +75,7 @@ def set_image(docs, image, reference):
 SIZING_PATHS = (
     ("Deployment", r"/spec/replicas"),
     ("StatefulSet", r"/spec/replicas"),
+    ("HorizontalPodAutoscaler", r"/spec/(minReplicas|maxReplicas)"),
     ("Deployment", r"/spec/template/spec/containers/\d+/resources(/.*)?"),
     (
         "Deployment",
@@ -133,12 +135,48 @@ def overlay_violations(kustomization):
 MIGRATION = 1
 TOOLS = 3
 OPERATOR = 5
+API_MIN_REPLICAS = 2  # the HPA's floor: one api pod lost never stops the API (#780)
+
+
+def surge(deployment, docs=None):
+    """The pods a Deployment runs above its count while a rollout or a replacement is under
+    way: maxSurge (25 % by default, rounded up, as Kubernetes does), none for Recreate.
+    A deleted or evicted pod holds its connections through its grace period while its
+    replacement opens new ones, so the budget counts the same one extra pod."""
+    strategy = deployment["spec"].get("strategy", {})
+    if strategy.get("type") == "Recreate":
+        return 0
+    value = strategy.get("rollingUpdate", {}).get("maxSurge", "25%")
+    if isinstance(value, int):
+        return value
+    return -(-most(deployment, docs) * int(value.rstrip("%")) // 100)
+
+
+def autoscaler(docs, name):
+    """The HorizontalPodAutoscaler that scales the Deployment `name`, or None."""
+    for doc in docs:
+        target = doc.get("spec", {}).get("scaleTargetRef", {})
+        if doc["kind"] == "HorizontalPodAutoscaler" and target == {
+            "apiVersion": "apps/v1",
+            "kind": "Deployment",
+            "name": name,
+        }:
+            return doc
+    return None
+
+
+def most(deployment, docs=None):
+    """The most replicas a Deployment runs: its autoscaler's maximum, else its count."""
+    hpa = autoscaler(docs or [], deployment["metadata"]["name"])
+    if hpa is not None:
+        return hpa["spec"]["maxReplicas"]
+    return deployment["spec"].get("replicas", 1)
 
 
 @dataclass(frozen=True)
 class Budget:
-    api: int  # api replicas x processes x (pool + the log-level poller)
-    worker: int  # worker replicas x (its connection + its poller)
+    api: int  # (api maximum + surge) x processes x (pool + the log-level poller)
+    worker: int  # (worker replicas + surge) x (its connection + its poller)
     other: int
     limit: int  # max_connections - superuser_reserved_connections
 
@@ -153,21 +191,113 @@ class Budget:
         )
 
 
-def connection_budget(docs):
-    """The connections the rendered workloads can open, against what PostgreSQL allows."""
+def per_api_pod(docs):
+    """The connections one api pod can open: each process's pool and its poller."""
     config = find(docs, "ConfigMap", "bss-config")["data"]
+    return int(config["WEB_CONCURRENCY"]) * (int(config["DB_POOL_SIZE"]) + 1)
+
+
+def connection_budget(docs):
+    """The connections the rendered workloads can open at their most (the api at its
+    autoscaler's maximum, every Deployment with its rollout's extra pod), against what
+    PostgreSQL allows."""
     parameters = find(docs, "Cluster", "bss-db")["spec"]["postgresql"]["parameters"]
-    api = find(docs, "Deployment", "api")["spec"].get("replicas", 1)
-    workers = find(docs, "Deployment", "worker")["spec"].get("replicas", 1)
-    processes = int(config["WEB_CONCURRENCY"])
-    pool = int(config["DB_POOL_SIZE"])
+    api = find(docs, "Deployment", "api")
+    worker = find(docs, "Deployment", "worker")
     reserved = int(parameters.get("superuser_reserved_connections", 3))
     return Budget(
-        api=api * processes * (pool + 1),
-        worker=workers * 2,
+        api=(most(api, docs) + surge(api, docs)) * per_api_pod(docs),
+        worker=(most(worker, docs) + surge(worker, docs)) * 2,
         other=MIGRATION + TOOLS + OPERATOR,
         limit=int(parameters["max_connections"]) - reserved,
     )
+
+
+def api_max_replicas(docs):
+    """The api autoscaler's maximum that max_connections allows: what is left after the
+    worker and the other users, in whole api pods, less the rollout's extra pod."""
+    budget = connection_budget(docs)
+    api = find(docs, "Deployment", "api")
+    room = budget.limit - budget.worker - budget.other
+    return room // per_api_pod(docs) - surge(api, docs)
+
+
+# --- the namespace's quota (#780) ----------------------------------------------------
+
+# What runs in the namespace besides the Deployments at their most: the database at two
+# instances (the failover experiment, K-06) plus the operator's join or initdb Job pod,
+# the migration Job, and make lab-netcheck's probe pods (scripts/lab_netcheck.py).
+DATABASE_INSTANCES = 2
+TOOL_POD = {
+    "requests": {"cpu": "10m", "memory": "32Mi"},
+    "limits": {"cpu": "200m", "memory": "64Mi"},
+}
+TOOL_PODS = 2
+QUOTA_KEYS = ("requests.cpu", "requests.memory", "limits.cpu", "limits.memory")
+
+
+def quantity(value):
+    """A CPU or memory quantity as a number: cores, or bytes."""
+    text = str(value)
+    units = {
+        "m": 1e-3,
+        "Ki": 2**10,
+        "Mi": 2**20,
+        "Gi": 2**30,
+        "Ti": 2**40,
+        "k": 1e3,
+        "M": 1e6,
+        "G": 1e9,
+    }
+    for suffix, factor in sorted(units.items(), key=lambda item: -len(item[0])):
+        if text.endswith(suffix):
+            return float(text[: -len(suffix)]) * factor
+    return float(text)
+
+
+def pod_resources(spec):
+    """{"requests.cpu": ..., ...} of one pod as the quota counts it: the sum of its
+    containers, or its largest init container when that is more."""
+    found = {}
+    for key in QUOTA_KEYS:
+        kind, resource = key.split(".")
+        main = sum(
+            quantity(c.get("resources", {}).get(kind, {}).get(resource, 0))
+            for c in spec["containers"]
+        )
+        init = max(
+            (
+                quantity(c.get("resources", {}).get(kind, {}).get(resource, 0))
+                for c in spec.get("initContainers", [])
+            ),
+            default=0,
+        )
+        found[key] = max(main, init)
+    return found
+
+
+def quota_needed(docs):
+    """What the namespace holds at its most, per ResourceQuota key (and `pods`)."""
+    total = dict.fromkeys(QUOTA_KEYS, 0.0)
+    pods = 0
+
+    def add(resources, count):
+        nonlocal pods
+        for key in QUOTA_KEYS:
+            total[key] += resources[key] * count
+        pods += count
+
+    for doc in docs:
+        if doc["kind"] == "Deployment":
+            count = most(doc, docs) + surge(doc, docs)
+            add(pod_resources(doc["spec"]["template"]["spec"]), count)
+        elif doc["kind"] == "Job":
+            add(pod_resources(doc["spec"]["template"]["spec"]), 1)
+        elif doc["kind"] == "Cluster":
+            database = {"containers": [{"resources": doc["spec"]["resources"]}]}
+            add(pod_resources(database), DATABASE_INSTANCES + 1)
+    add(pod_resources({"containers": [{"resources": TOOL_POD}]}), TOOL_PODS)
+    return {**total, "pods": pods}
 
 
 # --- the NetworkPolicies (K-11) ------------------------------------------------------
