@@ -438,7 +438,9 @@ class SuiteStampTests(unittest.TestCase):
 
     def test_no_trigger_path_selected_is_no_suite(self):
         run(self.repo, "git", "rm", "-q", "--cached", "-r", "scripts")
-        self.assertEqual(self.states(*hook_selection.FOLLOWS), ["none", "none", "none", "run"])
+        self.assertEqual(
+            self.states(*hook_selection.FOLLOWS), ["none", "none", "none", "none", "run"]
+        )
         run(self.repo, "git", "rm", "-q", "--cached", "-r", "app", ".gitignore")
         self.assertEqual(self.states("test-smoke"), ["none"])
 
@@ -506,6 +508,29 @@ class SuiteStampTests(unittest.TestCase):
             with self.subTest(path):
                 found = [target for target in SCRIPT_SUITES if hook_selection.FOLLOWS[target](path)]
                 self.assertEqual(found, expected)
+
+    def test_the_lab_check_trigger_paths(self):
+        cases = {
+            "deploy/k8s/base/api.yaml": True,
+            "deploy/k3d/cluster.yaml": True,
+            "deploy/kube-linter.yaml": True,
+            "compose.prod.yaml": True,
+            "compose.yaml": True,
+            "compose.loadtest.yaml": True,
+            "mk/lab.mk": True,
+            "scripts/lab.py": True,
+            "scripts/lab_checks.py": True,
+            "scripts/lab_manifests.py": True,
+            "scripts/make_help.py": False,
+            "scripts/task.py": False,
+            "Makefile": False,
+            "docs/lab.md": False,
+            "app/main.py": False,
+            "frontend/src/a.ts": False,
+        }
+        for path, expected in cases.items():
+            with self.subTest(path):
+                self.assertEqual(bool(hook_selection.FOLLOWS["lab-check"](path)), expected)
 
     def test_an_unknown_target_is_refused(self):
         refused = subprocess.run(  # noqa: S603

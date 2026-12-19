@@ -2,7 +2,7 @@
 ## scripts/lab.py. Every target here is in the `lab` group, none in `ops`
 ## (scripts/test_make_help.py). Guide: docs/lab.md; decisions: docs/decisions/platform.md.
 
-.PHONY: lab-tools lab-up lab-stop lab-start lab-down lab-status lab-build lab-secrets lab-apply lab-restore lab-smoke lab-e2e
+.PHONY: lab-tools lab-up lab-stop lab-start lab-down lab-status lab-build lab-secrets lab-apply lab-restore lab-smoke lab-e2e lab-check
 
 lab-tools: ## [lab] Install the pinned, SHA-256-verified lab tools into ~/.local/bin (kubectl, k3d, kustomize, helm, kubeconform, kube-linter); no sudo
 	@python3 -B -u "$(HARNESS_DIR)scripts/lab.py" tools
@@ -42,3 +42,9 @@ lab-smoke: ## [lab] scripts/smoke.sh against the api (port-forward 127.0.0.1:848
 
 lab-e2e: ## [lab] The Playwright CSP smoke (every screen, signed in as a throwaway admin) through the ingress; needs make web-install
 	@python3 -B -u "$(HARNESS_DIR)scripts/lab.py" e2e
+
+# The manifest and secret checks without a cluster (#777), run by scripts/lab_checks.py:
+# the commit hook runs them when deploy/, a compose file, this file or a lab script changes.
+
+lab-check: ## [lab] Check the manifests offline: kustomize build, kubeconform (strict, pinned schemas), kube-linter (deploy/kube-linter.yaml), no secret under deploy/, the sizing-only overlay, compose drift, the lab group; needs make lab-tools
+	@python3 -B -u "$(HARNESS_DIR)scripts/lab.py" check

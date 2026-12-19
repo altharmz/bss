@@ -52,12 +52,14 @@ for test speed - not crash-safe; recover with `make clean && make up` ([decision
 - **Pre-commit** (`scripts/pre-commit.sh`, installed by `make hooks`): refuses the commit
   unless the working tree is exactly what is committed, then runs lint, the smoke tests and
   the tests the change affects (the whole backend suite for specs, pins, migrations or the
-  worker), plus UI and generated-docs checks when their sources change.
+  worker), plus UI and generated-docs checks when their sources change, and the lab's
+  manifest checks (`make lab-check`) when `deploy/`, a compose file or the lab's targets
+  change.
   It is the one local test run of a development cycle; the full `make test` is nightly in CI
   and by hand before a PR that touches billing, migrations or the API. Never skipped.
 - **Pre-push** (`scripts/pre-push.sh`): scans only the commits being pushed and refuses a
-  bcrypt hash, an added `.env*` path (other than `.env.example`), a branch deletion or a
-  non-fast-forward. Details: [decisions/harness.md](decisions/harness.md#development-cycle-and-gates).
+  bcrypt hash, an added `.env*` path (other than `.env.example`), secret material under
+  `deploy/` (a private key, a `Secret` with data), a branch deletion or a non-fast-forward. Details: [decisions/harness.md](decisions/harness.md#development-cycle-and-gates).
 
 ## Deploy
 

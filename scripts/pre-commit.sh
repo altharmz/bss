@@ -125,7 +125,8 @@ run make lint || fail "make lint"
 # partial run records nothing, and `all` is the whole of make runtime-check.
 suite() {
   local state chosen
-  if [[ -n "$covered" ]]; then
+  # make test does not run lab-check, so a recorded full run does not cover it
+  if [[ -n "$covered" && "$1" != lab-check ]]; then
     echo "$1: passed in the full run on this content; skipped" | tee -a "$log"
     return 0
   fi
@@ -174,6 +175,13 @@ if found="$(python3 -B "$full_suite" covers 2>&1)"; then
 elif [[ -n "$found" ]]; then
   fail "scripts/full_suite.py covers: ${found}"
 fi
+# The lab's manifest and secret checks (#777): about a second, before any test run, so a
+# manifest mistake fails in seconds; only when deploy/, a compose file, mk/lab.mk or a lab
+# script changes. kustomize build, kubeconform, kube-linter, no secret under deploy/, the
+# sizing-only overlay, compose drift, the lab group (make lab-check). Offline, from what
+# make lab-tools installed; without that it fails and names make lab-tools.
+suite lab-check
+
 plan="$(python3 -B "$selection" plan ${covered:+covered} 2>&1)" ||
   fail "scripts/hook_selection.py plan: ${plan}"
 if [[ -z "$plan" && -z "$covered" ]]; then

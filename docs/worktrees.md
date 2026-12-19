@@ -162,7 +162,8 @@ worktree's `scripts/pre-commit.sh` and `scripts/pre-push.sh`. What runs when, an
   that cover the change: `make runtime-check RUNTIME_SUITES="scripts/test_task.py"` for
   harness scripts (include a suite whose fixtures copy the script), `make test-files
   TESTS=tests/a.py,tests/b.py` for backend tests.
-- **pre-push** refuses bcrypt hashes, `.env*` paths, branch deletions and non-fast-forwards.
+- **pre-push** refuses bcrypt hashes, `.env*` paths, secret material under `deploy/`,
+  branch deletions and non-fast-forwards.
 - `make review-task` prints JSON about task identity, slot, runtime, changed files and
   suspicious paths; it reads no secrets and changes nothing. `make check` (optional) runs
   migration preflight, lint, the full backend suite, generated docs checks and the UI and
