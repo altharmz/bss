@@ -111,7 +111,8 @@ Short trial runs (`PHASE_SECONDS=30` and `60`) before the measured ones:
   it and 101 in the 5 minutes before it (just after the restore, with cold caches), and
   write p99 was 1.9 s in the 5 minutes after it, while the worker went on with the day's
   prepaid commands. The worker experiments therefore run at #281's billing-night share,
-  0.2x (K-16 in [platform.md](decisions/platform.md)).
+  0.2x (K-16 in [platform.md](decisions/platform.md)); the 1x peak during the daily run is
+  #806.
 - **Billing after a restore.** The worker's first wake-up after `make lab-restore
   NAME=seed100k` renews the prepaid periods missed since 4 November, about 2 h 55 min on
   the lab, and a catch-up waits behind it. The worker experiments therefore start from a

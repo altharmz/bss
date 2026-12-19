@@ -628,7 +628,7 @@ details were decided here:
   and write p99 reached 1.9 s in the 5 minutes after it. Rejected: 1x with the
   normal-operation targets waived for these two (the targets are the rule for every
   phase), and a larger in-flight bound in the lab (it would hide the overload Compose
-  shows).
+  shows). Whether the 1x peak during a daily run is a requirement is #806.
 - **Phases from k6's own clock.** One k6 run covers the whole experiment; its CSV output
   (millisecond timestamps) is cut into the phases afterwards, so a phase boundary never
   restarts the load. A failure window is at least 60 seconds, so a fast recovery is not
