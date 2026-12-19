@@ -1,5 +1,6 @@
 # The bss system on Kubernetes (#775): one image in four roles - the migration Job, api,
-# worker and mcp - over PostgreSQL run by CloudNativePG. Nothing here is specific to the
+# worker and mcp - over PostgreSQL run by CloudNativePG, and the admin UI's web image
+# behind one ingress host (#776). Nothing here is specific to the
 # k3d lab (docs/decisions/platform.md, portability rule 3): the registry, storage classes
 # and sizes of an environment come from its overlay (overlays/local for the lab). Secrets
 # are not here: `make lab-secrets` creates them in the cluster (K-12).
@@ -17,3 +18,5 @@ resources:
   - api.yaml
   - worker.yaml
   - mcp.yaml
+  - web.yaml
+  - ingress.yaml

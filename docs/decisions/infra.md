@@ -500,6 +500,9 @@ header {
   `scripts/test_web_smoke.py` checks that the Caddy block above equals the file. A change to
   the file is therefore also a vps-infra change, which the human applies before the deploy
   (the order below).
+  The Kubernetes lab sends the same file from its web image and its ingress
+  (`docker/web/security-headers.conf`, the `security-headers` Middleware; [lab.md](../lab.md#access)),
+  each checked against it by a test.
 - **The values:**
   - HSTS for one year, without `includeSubDomains` or `preload`, because these are
     shared duckdns names.

@@ -1,7 +1,7 @@
 """lab.py: the local Kubernetes lab on k3d - pinned tools and the cluster lifecycle (#774).
 
 Usage: lab.py tools | up | stop | start | down | status | build | secrets | apply
-              | restore NAME | smoke
+              | restore NAME | smoke | e2e
 
 `tools` installs kubectl, k3d, kustomize, helm, kubeconform and kube-linter into
 ~/.local/bin (LAB_BIN overrides), each pinned to one version and verified by SHA-256
@@ -10,8 +10,8 @@ The lifecycle commands drive the k3d cluster described by deploy/k3d/cluster.yam
 kubeconfig is written to ~/.local/share/bss/lab/kubeconfig, never merged into
 ~/.kube/config. `up` warns when Docker has less memory than the lab's 20 GB target; it
 reads the allocation only and changes no workstation setting.
-The bss workloads on the cluster (build, secrets, apply, restore, smoke; #775) are in
-scripts/lab_workloads.py.
+The bss workloads on the cluster (build, secrets, apply, restore, smoke; #775; e2e, #776)
+are in scripts/lab_workloads.py.
 Decisions: docs/decisions/platform.md (K-03). Guide: docs/lab.md.
 """
 
@@ -441,6 +441,7 @@ COMMANDS = {
     "apply": workloads("apply"),
     "restore": workloads("restore"),
     "smoke": workloads("smoke"),
+    "e2e": workloads("e2e"),
 }
 ARGUMENTS = {"restore": "NAME"}  # commands that take one argument
 

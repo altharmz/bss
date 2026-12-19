@@ -1,0 +1,14 @@
+# The build context of docker/web/Dockerfile (it replaces the root .dockerignore, which
+# leaves frontend/ out of the bss image): the UI's sources, the specs it generates its
+# types from and the server's configuration - nothing else.
+*
+!frontend/
+frontend/node_modules/
+frontend/dist/
+frontend/src/api/generated/
+frontend/.coverage/
+frontend/.e2e/
+frontend/.shots/
+!spec/
+!docker/web/nginx.conf
+!docker/web/security-headers.conf

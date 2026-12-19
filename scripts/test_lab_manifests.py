@@ -1,10 +1,12 @@
 """The rendered lab manifests (#775): security, probes, resources, secrets, the sizing-only
-overlay rule (K-04) and the connection budget (portability rule 5).
+overlay rule (K-04) and the connection budget (portability rule 5); the web Deployment and
+the ingress routes and headers (#776).
 
 Renders deploy/k8s with the pinned kustomize (make lab-tools, or one on PATH); no cluster.
 """
 
 import copy
+import json
 import re
 import sys
 import unittest
@@ -20,6 +22,10 @@ import lab_manifests as manifests  # noqa: E402
 
 ROOT = SCRIPTS.parent
 DIGEST = re.compile(r"@sha256:[0-9a-f]{64}$")
+HEADERS = json.loads((ROOT / "frontend" / "security-headers.json").read_text())
+HOST = "bss.lab.localhost"
+# the users of the images: the bss runtime image's and nginx-unprivileged's (docker/web)
+USERS = {"Deployment/web": 101}
 
 
 def rendered(directory):
@@ -48,13 +54,17 @@ class SecurityTests(Rendered):
     def test_every_pod_meets_the_restricted_profile_and_hardening(self):
         specs = dict(manifests.pod_specs(self.local))
         self.assertEqual(
-            set(specs), {"Deployment/api", "Deployment/worker", "Deployment/mcp", "Job/bss-migrate"}
+            set(specs),
+            {
+                *("Deployment/api", "Deployment/worker", "Deployment/mcp", "Deployment/web"),
+                "Job/bss-migrate",
+            },
         )
         for name, spec in specs.items():
             with self.subTest(name):
                 pod = spec["securityContext"]
                 self.assertTrue(pod["runAsNonRoot"])
-                self.assertEqual(pod["runAsUser"], 1000)
+                self.assertEqual(pod["runAsUser"], USERS.get(name, 1000))
                 self.assertEqual(pod["seccompProfile"], {"type": "RuntimeDefault"})
                 self.assertFalse(spec["automountServiceAccountToken"])
                 volumes = {v["name"]: v for v in spec["volumes"]}
@@ -165,24 +175,34 @@ class ProbeTests(Rendered):
         self.assertEqual(container["command"], ["alembic", "upgrade", "head"])
         self.assertEqual(job["metadata"]["annotations"]["argocd.argoproj.io/hook"], "PreSync")
 
-    def test_one_image_without_a_digest_and_third_party_images_pinned(self):
+    def test_two_images_without_a_digest_and_third_party_images_pinned(self):
         images = {
             c["image"] for _, spec in manifests.pod_specs(self.local) for c in spec["containers"]
         }
-        self.assertEqual(images, {"k3d-bss-lab-registry:5000/bss"})
+        self.assertEqual(
+            images, {"k3d-bss-lab-registry:5000/bss", "k3d-bss-lab-registry:5000/bss-web"}
+        )
         base_images = {
             c["image"] for _, spec in manifests.pod_specs(self.base) for c in spec["containers"]
         }
-        self.assertEqual(base_images, {"bss"})
+        self.assertEqual(base_images, {"bss", "bss-web"})
+        self.assertEqual(self.container("web")["image"], "k3d-bss-lab-registry:5000/bss-web")
         database = manifests.find(self.local, "Cluster", "bss-db")["spec"]["imageName"]
         self.assertRegex(database, DIGEST)
 
     def test_set_image_points_every_workload_at_the_digest(self):
         docs = copy.deepcopy(self.local)
         reference = "k3d-bss-lab-registry:5000/bss@sha256:" + "a" * 64
+        web = "k3d-bss-lab-registry:5000/bss-web@sha256:" + "b" * 64
         manifests.set_image(docs, "k3d-bss-lab-registry:5000/bss", reference)
-        images = {c["image"] for _, spec in manifests.pod_specs(docs) for c in spec["containers"]}
-        self.assertEqual(images, {reference})
+        manifests.set_image(docs, "k3d-bss-lab-registry:5000/bss-web", web)
+        images = {
+            name: container["image"]
+            for name, spec in manifests.pod_specs(docs)
+            for container in spec["containers"]
+        }
+        self.assertEqual(images.pop("Deployment/web"), web)
+        self.assertEqual(set(images.values()), {reference})
         with self.assertRaises(ValueError):
             manifests.set_image(docs, "other", reference)
 
@@ -230,6 +250,8 @@ class OverlayRuleTests(Rendered):
             ("configMapGenerator", [{"name": "x"}]),
             ("resources", ["../../base", "extra.yaml"]),
             ("images", [{"name": "bss", "newName": "r/bss", "digest": "sha256:" + "a" * 64}]),
+            ("images", [{"name": "bss-web", "newName": "r/bss-web", "newTag": "1"}]),
+            ("images", [{"name": "nginx", "newName": "r/nginx"}]),
             ("components", ["../../components/loadtest"]),
         ):
             with self.subTest(key):
@@ -252,6 +274,107 @@ def op(name, path, value=None):
 def patch(kind, *operations):
     """An overlay `patches` entry: an inline JSON patch on `kind`."""
     return {"target": {"kind": kind}, "patch": yaml.safe_dump(list(operations))}
+
+
+class WebTests(Rendered):
+    def test_web_two_replicas_on_port_8080_probed_on_the_ui(self):
+        web = self.deployment("web")
+        self.assertEqual(web["spec"]["replicas"], 2)
+        container = self.container("web")
+        self.assertEqual(container["ports"], [{"name": "http", "containerPort": 8080}])
+        for probe in ("startupProbe", "readinessProbe", "livenessProbe"):
+            self.assertEqual(container[probe]["httpGet"], {"path": "/", "port": "http"})
+        self.assertIn("preStop", container["lifecycle"])
+        anti = web["spec"]["template"]["spec"]["affinity"]["podAntiAffinity"]
+        self.assertTrue(anti["preferredDuringSchedulingIgnoredDuringExecution"])
+        service = manifests.find(self.local, "Service", "web")["spec"]
+        self.assertEqual(service["ports"][0]["targetPort"], "http")
+
+    def test_the_web_image_runs_as_the_user_the_manifest_names(self):
+        dockerfile = (ROOT / "docker" / "web" / "Dockerfile").read_text()
+        users = re.findall(r"(?m)^USER (\S+)$", dockerfile)
+        self.assertEqual(users[-1], str(USERS["Deployment/web"]))
+        self.assertIn("listen 8080;", (ROOT / "docker" / "web" / "nginx.conf").read_text())
+
+
+class IngressTests(Rendered):
+    # (path, path type) -> service, as the shared Caddy routes production (docs/mcp.md,
+    # docs/decisions/infra.md)
+    MCP = (
+        *("/mcp", "/authorize", "/token", "/register", "/revoke", "/login"),
+        "/.well-known/oauth-protected-resource",
+        "/.well-known/oauth-protected-resource/mcp",
+        "/.well-known/oauth-authorization-server",
+        "/.well-known/openid-configuration",
+    )
+
+    def ingresses(self):
+        return {d["metadata"]["name"]: d for d in self.local if d["kind"] == "Ingress"}
+
+    def routes(self, ingress):
+        """The routes of the host; `localhost` (the connector's name until TLS) has the
+        same ones."""
+        rules = {rule["host"]: rule["http"]["paths"] for rule in ingress["spec"]["rules"]}
+        self.assertEqual(set(rules), {HOST, "localhost"})
+        self.assertEqual(rules[HOST], rules["localhost"])
+        self.assertEqual(ingress["spec"]["ingressClassName"], "traefik")
+        return {
+            (p["path"], p["pathType"]): p["backend"]["service"]["name"] for p in rules[HOST]
+        }
+
+    def test_one_host_routed_as_production(self):
+        ingresses = self.ingresses()
+        self.assertEqual(set(ingresses), {"bss-mcp", "bss-monitoring", "bss-api", "bss-web"})
+        self.assertEqual(
+            self.routes(ingresses["bss-mcp"]), {(path, "Exact"): "mcp" for path in self.MCP}
+        )
+        self.assertEqual(
+            self.routes(ingresses["bss-monitoring"]),
+            {("/healthz", "Exact"): "api", ("/billing-status", "Exact"): "api"},
+        )
+        self.assertEqual(
+            self.routes(ingresses["bss-api"]),
+            {("/tmf-api", "Prefix"): "api", ("/internal", "Prefix"): "api"},
+        )
+        self.assertEqual(self.routes(ingresses["bss-web"]), {("/", "Prefix"): "web"})
+        services = {d["metadata"]["name"] for d in self.local if d["kind"] == "Service"}
+        self.assertLessEqual({"api", "mcp", "web"}, services)
+
+    def test_the_catch_all_ranks_below_every_other_route(self):
+        annotations = self.ingresses()["bss-web"]["metadata"]["annotations"]
+        self.assertEqual(annotations["traefik.ingress.kubernetes.io/router.priority"], "1")
+        for name in ("bss-mcp", "bss-monitoring", "bss-api"):
+            with self.subTest(name):
+                annotations = self.ingresses()[name]["metadata"].get("annotations", {})
+                self.assertNotIn("traefik.ingress.kubernetes.io/router.priority", annotations)
+
+    def test_the_api_routes_send_exactly_the_security_headers(self):
+        middleware = manifests.find(self.local, "Middleware", "security-headers")
+        self.assertEqual(middleware["metadata"]["namespace"], "bss")
+        self.assertEqual(middleware["spec"]["headers"]["customResponseHeaders"], HEADERS)
+        reference = "bss-security-headers@kubernetescrd"  # <namespace>-<name>
+        for name, ingress in self.ingresses().items():
+            with self.subTest(name):
+                middlewares = (
+                    ingress["metadata"]
+                    .get("annotations", {})
+                    .get("traefik.ingress.kubernetes.io/router.middlewares")
+                )
+                # the UI's headers come from the web image; the connector's login page and
+                # the monitoring routes get none, as in Caddy
+                self.assertEqual(middlewares, reference if name == "bss-api" else None)
+
+    def test_the_connector_and_lab_smoke_use_the_ingress(self):
+        config = manifests.find(self.local, "ConfigMap", "bss-mcp-config")["data"]
+        cluster = yaml.safe_load((ROOT / "deploy" / "k3d" / "cluster.yaml").read_text())
+        (port,) = [p["port"] for p in cluster["ports"] if p["port"].endswith(":80")]
+        host_port = port.split(":")[1]
+        # a plain-HTTP OAuth issuer must be localhost for the MCP SDK until TLS (#787)
+        self.assertEqual(config["MCP_PUBLIC_URL"], f"http://localhost:{host_port}")
+        import lab_workloads  # noqa: PLC0415 - only for its constants
+
+        self.assertEqual(lab_workloads.MCP_URL, config["MCP_PUBLIC_URL"])
+        self.assertEqual(lab_workloads.INGRESS_URL, f"http://{HOST}:{host_port}")
 
 
 class ConnectionBudgetTests(Rendered):

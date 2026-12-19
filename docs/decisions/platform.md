@@ -131,6 +131,34 @@ class) stay in the `local` overlay and the lab make targets, never in the base.
   the whole cluster back on its first failed pull.
 - The registry is on 127.0.0.1:5050 and Traefik on 127.0.0.1:8480.
 
+**Implementation (#776): the ingress.** The bundled Traefik serves one host,
+`bss.lab.localhost` ([lab.md](../lab.md#access)), so the lab needs no `hosts` entry or
+DNS (`.localhost` names are loopback, RFC 6761):
+
+- Four standard `Ingress` objects route as the shared Caddy does in production: the MCP
+  connector's exact paths (`pathType: Exact`, case-sensitive like Caddy's expression
+  matcher), `/healthz` and `/billing-status` exactly, `/tmf-api` and `/internal` by
+  prefix to the api, and everything else to the UI. Traefik ranks routers by the length
+  of their rule, and `PathPrefix(/)` outranks `Path(/mcp)`, so the UI's catch-all has
+  router priority 1.
+- The API routes get the security headers from a Traefik `Middleware`
+  (`customResponseHeaders`), the only controller-specific object in the base. The UI's
+  headers come from its own image, so they do not depend on the ingress. Rejected:
+  proxying the API through the UI's nginx (a second hop and a second routing table) and
+  Gateway API filters (Traefik's Gateway provider is off in k3s, and the issue asks for an
+  Ingress). A test keeps the Middleware equal to `frontend/security-headers.json`.
+- Every route is served for `localhost` too, and `MCP_PUBLIC_URL` is
+  `http://localhost:8480`: the MCP SDK refuses a plain-HTTP OAuth issuer on any other
+  name, and the lab has no TLS yet. With TLS (#787) the connector moves to the lab host
+  and the second name goes. Rejected: keeping the connector on a port-forward (the
+  ingress would not be its entry point) and patching the SDK's check.
+- The host and `MCP_PUBLIC_URL` are in the base, as the port-forward address was before:
+  the sizing-only overlay (K-04) cannot change them. Another environment needs its own
+  host there; that is a decision for when one exists.
+- Traefik replaces a client-sent `X-Forwarded-For`, so `APP_TRUST_FORWARDED` and
+  `MCP_TRUST_FORWARDED` read the address Traefik saw. Behind k3d's load balancer that is
+  one address for every workstation client, which is acceptable in a local lab.
+
 ## K-04: Kustomize with a sizing-only overlay
 
 **Context.** The lab and any future environment need the same manifests with different
@@ -163,8 +191,8 @@ system clock.
   rendered overlay differs from the base only in those fields.
 - The `loadtest` component comes with the first measurement issue that needs it.
 - `MCP_PUBLIC_URL` is in the base and names the port-forward `make lab-smoke` uses
-  (`http://127.0.0.1:8482`), because the MCP smoke checks the issuer exactly. The ingress
-  host of #776 replaces it.
+  (`http://127.0.0.1:8482`), because the MCP smoke checks the issuer exactly. Since #776
+  it names the ingress as `localhost` instead (K-03).
 
 ## K-05: the bss image by digest, without a registry account
 
@@ -189,6 +217,16 @@ uncommitted changes), pushes it to `localhost:5050` and records the digest in
 `~/.local/share/bss/lab/image.json`. Until Argo CD (#785), `make lab-apply` renders the
 `local` overlay and replaces the image of every workload with that digest before applying;
 nothing is written to git.
+
+**Implementation (#776): the web image.** The admin UI is a second image, `bss-web`
+(`docker/web/Dockerfile`): the UI built on the compose `web` service's Node image and
+served by `nginxinc/nginx-unprivileged`, both pinned by digest, as user 101 on port 8080
+with a read-only root filesystem. It is lab-only: Compose and production keep serving
+the UI from `frontend/dist` (K-01). `make lab-build` builds and pushes both images with
+one tag (the commit), which is also the UI's `bss-build` marker, and records both
+digests; the overlay may name the registry for `bss` and `bss-web` only. This is not a
+second application image in the sense of K-02: the UI holds no logic of the system and
+was always deployed apart from it.
 
 ## K-06: PostgreSQL through CloudNativePG
 

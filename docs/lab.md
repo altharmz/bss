@@ -2,7 +2,8 @@
 
 The Kubernetes lab runs bss on a local multi-node k3s cluster, created with k3d in Docker
 (#774). On it run PostgreSQL (through CloudNativePG), the migration Job, the api, the
-worker and the MCP connector, all from manifests in this repository (#775). Later work
+worker and the MCP connector, all from manifests in this repository (#775), and the admin
+UI behind one ingress host, `http://bss.lab.localhost:8480` (#776). Later work
 adds Argo CD, autoscaling and the measurements at 10k and 100k subscribers. The decisions behind it are in
 [decisions/platform.md](decisions/platform.md) (K-03 for k3d). The lab is additive:
 Docker Compose (`make up`), the load tests and production are unchanged (K-01).
@@ -56,7 +57,7 @@ by hand, add it to your `PATH`.
 - **At most 256 processes per pod** (kubelet `podPidsLimit`, set with
   `--kubelet-arg=pod-max-pids=256`), so a runaway pod cannot exhaust a node.
 - **Traefik is kept.** It is k3s's bundled ingress controller, reachable on
-  `127.0.0.1:8480`.
+  `127.0.0.1:8480`. It serves the lab's ingress host (see [Access](#access)).
 - **Its own kubeconfig.** The kubeconfig is written to
   `~/.local/share/bss/lab/kubeconfig`. `~/.kube/config` and your current context are not
   touched. To use kubectl by hand, run
@@ -92,11 +93,11 @@ network. Measured times are recorded in the pull request that introduced the lab
 
 `deploy/k8s` holds the manifests, rendered with Kustomize:
 
-- **`base/`** describes the system and nothing specific to the lab: the namespace `bss`,
-  the configuration, the database, the migration Job and the three workloads.
+- **`base/`** describes the system: the namespace `bss`, the configuration, the database,
+  the migration Job, the three workloads, the admin UI and the ingress.
 - **`overlays/local/`** is the lab. It may change only sizing, replicas, placement,
   storage and PostgreSQL parameters, and name the lab registry (K-04). Today it sets the
-  registry, the `local-path` storage class and a 20 GiB database volume.
+  registry for both images, the `local-path` storage class and a 20 GiB database volume.
   `scripts/test_lab_manifests.py` rejects anything else.
 
 | Workload | What runs | Replicas | Probes |
@@ -106,11 +107,12 @@ network. Measured times are recorded in the pull request that introduced the lab
 | `api` | `uvicorn app.main:app`, 2 processes per pod | 2 | startup and readiness on `/healthz`, liveness on `/livez` |
 | `worker` | `python -m app.worker` | 2, one active | startup and liveness: `/tmp/worker-alive` newer than 3 minutes |
 | `mcp` | `uvicorn bss_mcp.main:app` | 1, `Recreate` | startup, readiness and liveness on `/healthz` |
+| `web` | nginx serving the built UI (the `bss-web` image) | 2 | startup, readiness and liveness on `/` |
 
 Every pod meets the `restricted` Pod Security profile, which the namespace enforces,
 audits and warns about. The pods run as a non-root user, on a read-only root filesystem,
 with no capabilities, the `RuntimeDefault` seccomp profile, no service account token and
-an `emptyDir` for `/tmp`. Requests and limits follow the Docker Compose figures
+an `emptyDir` for `/tmp`. The bss pods run as user 1000; `web` runs as nginx's user 101. Requests and limits follow the Docker Compose figures
 (`compose.prod.yaml`, and the load test for the 100k billing run).
 
 - **The worker.** Both replicas run. The advisory lock lets one of them own billing; the
@@ -121,33 +123,77 @@ an `emptyDir` for `/tmp`. Requests and limits follow the Docker Compose figures
   `Recreate`. It reaches the app through the `api` Service only.
 - **The database.** The app connects to the operator's read-write Service, `bss-db-rw`.
   The `postgres` superuser has no password and cannot be reached over the network.
+- **The admin UI.** `docker/web/Dockerfile` builds the UI from `frontend/` and `spec/`
+  (`npm ci`, `npm run build`, on the Node image of the compose `web` service) and serves
+  it with `nginxinc/nginx-unprivileged`, pinned by digest, on port 8080 as user 101. Its
+  `nginx.conf` does what the shared Caddy does in production: every unknown path gets
+  `index.html` (client-side routes), `index.html` is `no-cache`, `/assets/*` is cached for
+  a year, and every answer carries the headers of `frontend/security-headers.json`
+  (`docker/web/security-headers.conf`, checked against the file by
+  `scripts/test_web_image.py`). The pid and temporary files are in `/tmp`, so the root
+  filesystem stays read-only. Docker Compose and production do not use this image.
 
 ### Install
 
 On a running lab (`make lab-up`), from a clone:
 
 ```sh
-make lab-build     # build the bss image, push it to the lab registry, print its digest
+make lab-build     # build the bss and web images, push them to the lab registry
 make lab-secrets   # create the lab's Secrets in the cluster
-make lab-apply     # CloudNativePG, the database, the migration Job, api, worker, mcp
+make lab-apply     # CloudNativePG, the database, the migration Job, api, worker, mcp, web
 ```
 
-- **`make lab-build`** builds the runtime image of this clone (the `runtime` target of the
-  Dockerfile), tags it with the commit (`-dirty` when there are uncommitted changes),
-  pushes it to `localhost:5050` and prints its digest. The digest is recorded in
-  `~/.local/share/bss/lab/image.json`, outside the repository.
+- **`make lab-build`** builds two images of this clone: the runtime image (the `runtime`
+  target of the Dockerfile) and the web image (`docker/web/Dockerfile`). It tags both
+  with the commit (`-dirty` when there are uncommitted changes), which is also the UI's
+  `bss-build` marker, pushes them to `localhost:5050` and prints their digests. The
+  digests are recorded in `~/.local/share/bss/lab/image.json`, outside the repository.
+  The first build of the web image downloads the UI's npm packages, about 2 minutes.
 - **`make lab-apply`** installs the CloudNativePG operator 1.31.0 first: its release
   manifest, checked against its published SHA-256 (cached in `~/.cache/bss/lab-tools`),
   with the operator image pinned by digest. It then renders the `local` overlay, points
-  every workload at the recorded digest and applies the result in order: the database
-  (waiting until it is Ready), the migration Job (until it is Completed; a failed
-  migration stops the install and prints its log), then the Deployments (until each has
-  rolled out). It prints the time taken. The digest is never written to git (K-05).
+  every workload at its recorded digest and applies the result in order: the database
+  (waiting until it is Ready) with the Services and the ingress, the migration Job (until
+  it is Completed; a failed migration stops the install and prints its log), then the
+  Deployments (until each has rolled out). It prints the time taken and the URL. The
+  digests are never written to git (K-05).
   Run it again after every `make lab-build`; the migration Job is replaced each time.
 
 The first install pulls the operator and PostgreSQL images, so its time depends mostly
 on the network. Measured on a fresh lab (#775): `make lab-apply` took 186 s to Ready,
 including the image pulls; the migration Job itself took 21 s.
+
+### Access
+
+Everything is served on one host, **`http://bss.lab.localhost:8480`**, by Traefik
+(`deploy/k8s/base/ingress.yaml`). Names under `.localhost` mean this machine (RFC 6761):
+browsers, curl and the system resolver send them to `127.0.0.1` without any `hosts`
+entry. The routes follow the shared Caddy of production:
+
+| Path | Goes to | Security headers |
+|---|---|---|
+| `/mcp`, `/authorize`, `/token`, `/register`, `/revoke`, `/login`, the four `/.well-known/` paths of the connector, each exactly (case-sensitive) | `mcp` | none: the login page sends its own CSP |
+| `/healthz`, `/billing-status`, exactly | `api` | none, as for the external monitor in production |
+| `/tmf-api/...`, `/internal/...` | `api` | from Traefik's `security-headers` Middleware |
+| everything else (`/`, `/catalog`, `/MCP`, `/mcp/x`, ...) | `web` (the UI) | from the web image |
+
+The two sources of the security headers both equal `frontend/security-headers.json`
+(`scripts/test_lab_manifests.py`, `scripts/test_web_image.py`), and `make lab-smoke`
+compares what is served with the file.
+
+Every route is also served for the name `localhost`, and the MCP connector's public URL
+(`MCP_PUBLIC_URL`, its OAuth issuer) is **`http://localhost:8480`**: the MCP SDK refuses
+a plain-HTTP issuer on any name but `localhost`, `127.0.0.1` and `[::1]` (RFC 8414 asks
+for HTTPS). MCP clients therefore connect to `http://localhost:8480/mcp`. With TLS (#787)
+the connector moves to the lab host and the `localhost` name can go; until then HSTS,
+sent over plain HTTP, is ignored by browsers.
+
+To sign in to the UI, create a user in the api pod (the password is read from stdin):
+
+```sh
+export KUBECONFIG=~/.local/share/bss/lab/kubeconfig
+kubectl -n bss exec -i deploy/api -- python -m app.users create <name> --role admin
+```
 
 ### Secrets
 
@@ -208,12 +254,40 @@ On `seed100k` it gives the result Docker Compose gives: every check passes but
 make lab-smoke
 ```
 
-This runs the Docker Compose smoke tests against the lab: `scripts/smoke.sh` against the
-api, then the MCP smoke as `make mcp-smoke` runs it (discovery and the 401 challenge, the
-prepaid tools with a throwaway write token, and the OAuth login with throwaway accounts;
-the token is revoked and the accounts disabled afterwards). Until the ingress of #776, it
-reaches the lab through `kubectl port-forward` on `127.0.0.1:8481` (api) and
-`127.0.0.1:8482` (mcp); `MCP_PUBLIC_URL` names the second, so both ports must be free.
+This runs the smoke tests of Docker Compose and of a deploy against the lab:
+
+1. `scripts/smoke.sh` against the api, through `kubectl port-forward` on
+   `127.0.0.1:8481` (the port must be free): its `/` is the app's own root, which the
+   ingress gives to the UI.
+2. Through the ingress, `scripts/web-smoke.sh`, the web smoke of `make deploy`:
+   `index.html` of this build (the `bss-build` marker is the `make lab-build` tag), a deep
+   link and a hashed asset, `/internal` and `/tmf-api` answered by the app, the smoke
+   secret read-only, `/healthz` open, and the served security headers of `/` and
+   `/internal/v1/context` compared with `frontend/security-headers.json`, value for value.
+   The smoke secret is read from the cluster's Secret into the script's environment,
+   never printed.
+3. Through the ingress as `localhost`, the MCP smoke as `make mcp-smoke` runs it (discovery and the 401
+   challenge, the prepaid tools with a throwaway write token, and the OAuth login with
+   throwaway accounts; the token is revoked and the accounts disabled afterwards), with
+   the routing checks of its Caddy mode: `/MCP`, `/mcp/x` and other near misses reach the
+   UI, not the connector.
+
+### Playwright smoke
+
+```sh
+make web-install   # once per worktree: the UI's packages, which Playwright runs from
+make lab-e2e
+```
+
+This runs `frontend/e2e/csp.spec.ts` in the official Playwright image of `make web-e2e`
+(pinned by digest in `compose.override.yaml`) against `http://bss.lab.localhost:8480`, on
+the host network where the ingress listens. It checks the security headers of `/`, signs
+in as a throwaway admin and opens every screen of the sidebar, failing on any CSP
+violation. The admin is created in the api pod with a random password, which is changed
+through the UI's endpoints (a new user must change it at the first sign-in), and is
+disabled afterwards whether the run passed or not. It needs no
+seeded data, so it runs on an empty lab or a restored dataset. The data-dependent
+`make web-e2e` suite stays on the seeded Compose stack.
 
 ### Connections
 

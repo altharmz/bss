@@ -82,6 +82,7 @@ class PlanTests(unittest.TestCase):
             "mk/lab.mk",
             "deploy/k3d/cluster.yaml",
             "deploy/k8s/base/api.yaml",
+            "docker/web/nginx.conf",
             "README.md",
         ):
             with self.subTest(path):
@@ -489,6 +490,10 @@ class SuiteStampTests(unittest.TestCase):
             "mk/lab.mk": ["runtime-check"],
             "deploy/k3d/cluster.yaml": ["runtime-check"],
             "deploy/k8s/overlays/local/kustomization.yaml": ["runtime-check"],
+            "docker/web/Dockerfile": ["runtime-check"],
+            # the web image and the ingress Middleware repeat it (test_web_image.py,
+            # test_lab_manifests.py)
+            "frontend/security-headers.json": ["runtime-check"],
             ".github/workflows/ci.yml": ["runtime-check"],
             "scripts/deploy.sh": ["runtime-check", "deploy-check"],
             "scripts/mcp-smoke.sh": ["runtime-check", "deploy-check"],
