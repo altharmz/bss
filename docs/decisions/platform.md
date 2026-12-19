@@ -620,6 +620,15 @@ details were decided here:
   disables them at the end, as `make lab-e2e` does. The load-test operators' password is
   not read, so nothing outside the cluster is needed (K-12). k6 also sets the session
   cookie by hand once: the lab's app marks it `Secure`, which k6 keeps off plain HTTP.
+- **The load of the billing experiments.** `worker-baseline` and `worker-failover` run
+  k6's steady mix at 0.2x, the share #281's `billing-night` scenario gives the night's
+  daily run; pod-kill and drain run at the 1x peak. Measured first at 1x: the run of
+  100,000 accounts took 59 minutes; the api answered 154 requests with 503 from its
+  in-flight bound during it (and 101 in the 5 minutes before it, just after the restore),
+  and write p99 reached 1.9 s in the 5 minutes after it. Rejected: 1x with the
+  normal-operation targets waived for these two (the targets are the rule for every
+  phase), and a larger in-flight bound in the lab (it would hide the overload Compose
+  shows).
 - **Phases from k6's own clock.** One k6 run covers the whole experiment; its CSV output
   (millisecond timestamps) is cut into the phases afterwards, so a phase boundary never
   restarts the load. A failure window is at least 60 seconds, so a fast recovery is not
@@ -636,7 +645,7 @@ details were decided here:
   with the measurement issues).
 - **A settled dump per day.** After a restore of `seed100k` (last billed 4 November) the
   worker's first wake-up renews the missed prepaid periods of the whole gap, about
-  2.5 hours on the lab, and a catch-up waits behind it. `make lab-dump` writes the settled
+  2 h 55 min on the lab, and a catch-up waits behind it. `make lab-dump` writes the settled
   database (`pg_dump -Fc` in the database pod) for `make lab-restore`, so both worker
   experiments start from the same settled state, as the load tests' settled dumps do; the
   worker experiments also wait for the lock holder's first whole wake-up before they

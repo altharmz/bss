@@ -311,7 +311,8 @@ class SecretTests(unittest.TestCase):
 class K6CommandTests(unittest.TestCase):
     def test_k6_runs_outside_the_cluster_with_secrets_by_name_only(self):
         run = SimpleNamespace(k6="lab-k6-x", label="lab-pod-kill-20261219T100000",
-                              stamp="20261219T100000", admin="lx-admin", prefix="lx-")  # fmt: skip
+                              stamp="20261219T100000", admin="lx-admin", prefix="lx-",
+                              mult=1)  # fmt: skip
         command = experiment.k6_command(run, "grafana/k6@sha256:0", "steady")
         self.assertEqual(command[:2], ["docker", "run"])
         self.assertIn("--cpuset-cpus", command)
@@ -320,8 +321,23 @@ class K6CommandTests(unittest.TestCase):
         self.assertIn("LOADTEST_OPERATOR_PASSWORD", command)
         self.assertIn("LOADTEST_MCP_TOKENS", command)
         self.assertIn("SHARED_ADDRESS=1", command)
+        self.assertIn("MULT=1", command)
         self.assertIn("BASE=http://localhost:8480", command)
         self.assertIn("csv=/out/lab-pod-kill-20261219T100000/k6.csv.gz", command)
+
+    def test_the_billing_experiments_run_at_the_billing_night_share(self):
+        self.assertEqual(experiment.load_multiplier("pod-kill"), 1)
+        self.assertEqual(experiment.load_multiplier("drain"), 1)
+        self.assertEqual(experiment.load_multiplier("worker-baseline"), 0.2)
+        self.assertEqual(experiment.load_multiplier("worker-failover"), 0.2)
+        run = SimpleNamespace(k6="k", label="l", stamp="20261219T100000", admin="a",
+                              prefix="p", mult=0.2)  # fmt: skip
+        self.assertIn("MULT=0.2", experiment.k6_command(run, "grafana/k6@sha256:0", "steady"))
+
+    def test_the_report_names_the_load(self):
+        self.assertIn("steady 1x", experiment.load_description("drain", 1))
+        self.assertIn("steady 0.2x", experiment.load_description("worker-failover", 0.2))
+        self.assertIn("stress 1x, 2x, 3x, 5x", experiment.load_description("autoscale", 1))
 
     def test_the_k6_image_is_the_load_tests_pinned_one(self):
         self.assertRegex(experiment.k6_image(), r"^ghcr.io/grafana/k6:[\d.]+@sha256:[0-9a-f]{64}$")

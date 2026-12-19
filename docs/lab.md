@@ -292,9 +292,10 @@ make lab-dump NAME=seed100k-lab-settled-20261219
 
 writes the lab database as it is now to `~/.local/share/bss/loadtest/<NAME>.dump`
 (`pg_dump -Fc` in the database pod; the workloads keep running, pg_dump reads one
-snapshot; an existing dump is never overwritten), for `make lab-restore NAME=` later. After
+snapshot; an existing dump is never overwritten), for `make lab-restore NAME=` later
+(`seed100k` settled: 594 MiB in 259 s, #780). After
 a restore of an older dump the worker's first wake-up renews the missed prepaid periods of
-the whole gap: on `seed100k` (last billed 4 November) it took about 2.5 hours on
+the whole gap: on `seed100k` (last billed 4 November) it took about 2 h 55 min on
 19 December (#780). Dump the dataset once it has settled and restore that dump before each
 run of the same day, as the load tests do with their settled dumps
 ([loadtest.md](loadtest.md)).
@@ -596,7 +597,7 @@ make lab-experiment NAME=autoscale
 ```
 
 `scripts/lab_experiment.py` runs one experiment against the lab as installed and serving
-a restored dataset (`make lab-restore NAME=seed100k`). Each takes 15 to 45 minutes:
+a restored dataset (`make lab-restore NAME=seed100k`). Each takes 20 to 75 minutes:
 
 | Experiment | The disruption | Failure window | Recovery |
 |---|---|---|---|
@@ -606,8 +607,11 @@ a restored dataset (`make lab-restore NAME=seed100k`). Each takes 15 to 45 minut
 | `worker-failover` | the same catch-up; when 10 % of its accounts are done, the worker that holds the billing lock is deleted with no grace period | no account billed twice | another worker holds the lock within one wake-up (75 s), the run completes, and its digest equals the latest `worker-baseline` of the same date |
 | `autoscale` | k6's stress scenario: 1x, 2x, 3x and 5x of the mix, 4 minutes each | none (a ceiling to find) | the api scaled out above 2 pods, never above 5, back at 2 afterwards, and the database's client connections never above the budget |
 
-**The phases.** Every failure experiment runs k6's `steady` mix at 1x
-(`loadtest/k6/main.js`, as `make loadtest SCENARIO=steady`) from start to end, and is
+**The phases.** Every failure experiment runs k6's `steady` mix (`loadtest/k6/main.js`,
+as `make loadtest SCENARIO=steady`) from start to end: at 1x, the peak, for `pod-kill` and
+`drain`; at 0.2x, #281's `billing-night` share, for the two worker experiments, whose
+daily run is the night's work (at the 1x peak on top of the run the lab's api answered
+some requests with 503 from its in-flight bound and write p99 passed 1.5 s). Each is
 judged in phases with separate criteria:
 
 1. **Normal operation before**: 5 minutes (`PHASE_SECONDS=`), after k6's setup and a

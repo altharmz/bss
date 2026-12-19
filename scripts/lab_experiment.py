@@ -12,8 +12,9 @@
   in the middle of the run, so the standby takes it over;
 - autoscale: k6's stress scenario (1x, 2x, 3x, 5x), with the api's autoscaler watched.
 
-Each failure experiment runs k6's steady mix at 1x throughout (outside the cluster, K-16)
-and is judged in three phases, each with its own criteria:
+Each failure experiment runs k6's steady mix throughout (outside the cluster, K-16), at 1x
+(the peak) or, for the billing experiments, at BILLING_MULT (#281's billing night), and is
+judged in three phases, each with its own criteria:
 
 1. normal operation, before the disruption and again after it: #281's targets per
    endpoint group (p95 below 1 s, p99 below 1.5 s, errors below 0.1 %);
@@ -74,6 +75,10 @@ LOCK_LIMIT = WAKE_SECONDS + 15  # one wake-up, and the time to take the lock in 
 KILL_AT = 0.10  # worker-failover: the share of the run done when the lock holder dies
 OWNERSHIP = (1651733249, 1)  # pg_locks objid, objsubid of app/worker/db.py's key
 SAMPLE_SECONDS = 15
+# The load during the billing experiments: #281's billing-night share of the mix. The
+# daily run is the night's work; at the 1x peak on top of it the lab's api sheds load
+# (503 from its in-flight bound) and write p99 passes 1.5 s, measured on 19 December.
+BILLING_MULT = 0.2
 SETTLE_TIMEOUT = 4 * 3600  # worker-*: the first wake-up after a restore
 SCALE_IN_TIMEOUT = 900  # autoscale: the wait for the api to be back at its minimum
 STRESS_STEP = "4m"  # autoscale: minutes per load step of k6's stress scenario
@@ -438,6 +443,7 @@ class Run:
         self.samples = []
         self.stop_sampling = threading.Event()
         self.day = None  # the billing experiments' run date
+        self.mult = load_multiplier(name)
         self.secrets = [self.initial, self.password]  # never written to the run's files
 
     def event(self, text):
@@ -586,12 +592,22 @@ def k6_command(run, image, scenario, extra=()):
         "-e", "LOADTEST_OPERATOR_PASSWORD", "-e", "LOADTEST_MCP_TOKENS",
         "-e", "K6_CSV_TIME_FORMAT=unix_milli",
         image, "run", "--quiet",
-        "-e", f"SCENARIO={scenario}", "-e", f"RUN={run.label}", "-e", "MULT=1",
+        "-e", f"SCENARIO={scenario}", "-e", f"RUN={run.label}", "-e", f"MULT={run.mult:g}",
         "-e", f"RUN_TAG={int(run.stamp[-6:])}", "-e", "DURATION=6h",
         "-e", f"BASE={BASE_URL}", "-e", f"MCP={BASE_URL}/mcp", "-e", "SHARED_ADDRESS=1",
         "-e", f"ADMIN_USER={run.admin}", "-e", f"OPERATOR_PREFIX={run.prefix}op-",
         *extra, "--out", f"csv=/out/{run.label}/k6.csv.gz", "/scripts/main.js",
     ]  # fmt: skip
+
+
+def load_multiplier(name):
+    """k6's MULT: the billing-night share for the billing experiments, the peak otherwise."""
+    return BILLING_MULT if name.startswith("worker-") else 1
+
+
+def load_description(name, mult):
+    scenario = "stress 1x, 2x, 3x, 5x" if name == "autoscale" else f"steady {mult:g}x"
+    return f"k6 {scenario} (loadtest/k6/main.js) through the ingress, one client address"
 
 
 def mcp_tokens(top_mult):
@@ -620,7 +636,7 @@ def environment(run, docs):
         },
         "manifests_sha256": hashlib.sha256(rendered).hexdigest()[:16],
         "dataset": {"latest daily run": dataset[0][0], "billing accounts": dataset[1][0]},
-        "load": "k6 steady 1x (loadtest/k6/main.js) through the ingress, one client address",
+        "load": load_description(run.name, run.mult),
         "k6_cpuset": K6_CPUS,
         "nodes": nodes(),
         "pods": [{k: p[k] for k in ("name", "node", "component")} for p in pods()],
