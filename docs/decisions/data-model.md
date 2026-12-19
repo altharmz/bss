@@ -229,3 +229,31 @@ one.
   (a removed card) are status updates and count as never deleted.
 - **Partitioned tables** are checked on the parent; its partitions inherit the foreign key
   and the index.
+
+## Work queues of the parallel worker (design, 2026-12-20, #781)
+
+**Status: approved (2026-12-20, on #781).** The design and its reasons
+are in [worker.md](worker.md#parallel-billing-run-and-prepaid-review-design-2026-12-20-781).
+Two tables are added. No existing table changes.
+
+- **`billing_run_queue (run_id, billing_account_id, enqueued_at)`**, `PRIMARY KEY (run_id,
+  billing_account_id)`, `run_id REFERENCES billing_run`. A row means an account still to
+  process in a running daily run. `start_run` inserts the rows under the run's lock. A
+  drainer deletes its row in the account's transaction, so the claim commits with the
+  outcome or rolls back with it. No foreign key to `billing_account`: a member's delete
+  would have to lock the queue row the worker already holds, a lock-order deadlock. The
+  worker finds the account gone and drops the row instead. The table is transient: it
+  is empty between runs, except for a run that failed as a whole, whose unprocessed
+  accounts wait in it for the retry. It has `autovacuum_vacuum_scale_factor = 0.01`.
+- **`review_queue (pass, billing_account_id, generation)`**, `PRIMARY KEY (pass,
+  billing_account_id)`, `pass` the enum `review_pass` (`lifecycle`, `entitlements`),
+  `generation` from a sequence, one per enqueued pass. A row means a prepaid account the
+  full review must still evaluate in that pass. It has no foreign key, for the same
+  reason.
+- **`billing_run`'s stored counts** keep their columns. They move from every outcome
+  write to the coordinator's recount: every 5 s while a run is running, and exactly at
+  close. A deviation from #284's "outcome counts move with the outcome row", and the
+  reason is in worker.md.
+- **Foreign key indexes** (#680): `billing_run_queue.run_id` is covered by the primary
+  key's leading column, and `review_queue` has no foreign key, so
+  `tests/schema/fk-unindexed.txt` does not change.

@@ -430,3 +430,347 @@ usage stops being rated without a signal.
   interrupted; the wake-up log line carries it, and a step over 60 s logs a WARNING. The
   log line is the only channel: no worker metrics endpoint (a scrape target needs the
   worker liveness design first).
+
+## Parallel billing run and prepaid review (design, 2026-12-20, #781)
+
+**Status: approved (2026-12-20, on #781).**
+Implementation: #782 (billing), #783 (prepaid review), #784 (KEDA). Platform decisions:
+K-09 and K-15 in [platform.md](platform.md). This design extends the parallel step that
+#283 approved and did not build (owner process, `BILLING_PROCESSES` children over a
+queue, [above](#billing-run-capacity-2026-11-11-283)): the owner becomes the
+coordinator, the children become a pool of billing workers in their own processes or
+pods, and the queue is a table. It was checked against `app/worker/` at efd8806 and the
+invariants in [billing-core.md](billing-core.md).
+
+### What must not change
+
+- **One transaction per account**: the account's charges, bills, settlement and outcome
+  row commit together or not at all (stage 4, slice b2).
+- **Per-account date order**: an account is billed for D only after D-1. Blocked and
+  retry semantics (Q2, D-W17) stay as they are.
+- **"Completed" means every member is ok**, decided from the outcome rows
+  (`outcome_gaps`), never from the counts.
+- **The account lock serialises billing against the API** (`lock_account FOR UPDATE`,
+  `lock_timeout` 30 s). A lock held past the timeout is still a whole-run failure.
+- **One worker, the same results**: with no pool the run processes the accounts in id
+  order on one connection, as today, and the billing digest
+  (`loadtest/billing-digest.sql`) is the same.
+
+### Roles
+
+- **Coordinator**: today's worker (`python -m app.worker`), kept single by the
+  ownership advisory lock. It plans dates, starts, reopens and takes over runs, runs
+  the status flips, puts a run's accounts in the queue, and closes the run. It also
+  does everything else in the wake-up (requests, prepaid, dunning, notifications,
+  deliveries, housekeeping). **It always drains the queue itself as well**: it is the
+  in-process billing worker. So a run finishes with no pool at all. That is the Compose
+  case, and the Kubernetes case when the pool is at 0 or KEDA is missing.
+- **Billing worker (pool role)**: `python -m app.worker --role pool`. It takes no
+  ownership lock and does nothing but claim and process queued accounts (billing first,
+  then review accounts, below). It looks for work every 2 s when idle, using two
+  index-only reads. It has its own connection with `application_name`
+  `bss-billing-worker`, `lock_timeout` 30 s and `idle_in_transaction_session_timeout`
+  60 s.
+- **The standby coordinator** (the second `worker` replica on Kubernetes) stays passive.
+  It backs off while it does not hold the lock and does not drain, so "N workers" in
+  every measurement means the coordinator plus N-1 pool workers.
+- **Compose**: the compose files do not change. The worker runs the coordinator role,
+  which drains alone, so it behaves as it does today. **Kubernetes**: a separate
+  `billing-worker` Deployment (same image, `--role pool`) with its ServiceAccount and a
+  NetworkPolicy to the database only. It has fixed replicas until #784; under KEDA from
+  #784 on.
+
+### The billing queue
+
+A new table, `billing_run_queue`:
+
+| Column | |
+|---|---|
+| `run_id` | `uuid NOT NULL REFERENCES billing_run` |
+| `billing_account_id` | `uuid NOT NULL`, **no foreign key** (reason below) |
+| `enqueued_at` | `timestamptz NOT NULL DEFAULT now()` |
+| | `PRIMARY KEY (run_id, billing_account_id)` |
+
+- **A row is an account still to process in a running run.** The queue is a separate
+  table, not a `pending` status on `billing_run_account`. The outcome rows, their
+  constraints, the partial index `billing_run_account_unresolved`, the internal API, the
+  UI and the retention rules stay as they are.
+- **Enqueue happens in `start_run`'s transaction**, under the run's `FOR UPDATE` lock, for
+  a new run, a reopen and a takeover alike. A new run or a takeover enqueues the members
+  without an `ok` outcome (`INSERT ... SELECT ... ON CONFLICT DO NOTHING`), the same set
+  `DateRun` processes today. A retry's reopen enqueues only the accounts it retries
+  (`only`). The run lock means no pool transaction is in flight while the set is read,
+  because every pool transaction holds the run in `KEY SHARE` (below). An account that
+  is being committed `ok` therefore cannot be enqueued again. 100k rows are one
+  `INSERT ... SELECT` of about a second.
+- **No foreign key to `billing_account`.** Deleting a member account (only one without
+  history) would otherwise have to lock its queue row. The worker holds the queue row
+  and then waits for the account, while the delete holds the account and would wait for
+  the queue row: a deadlock. Without the key, the worker finds the account gone
+  (`lock_account` returns None, as today) and removes the row. `forget_member` is
+  unchanged.
+
+### One account, in one transaction
+
+Every drainer, coordinator or pool, runs the same step:
+
+1. `SELECT ... FROM billing_run WHERE id = $run AND status = 'running' FOR KEY SHARE`.
+   This is the guard that `bill_account`'s `running_run` gives today, taken first so
+   that the run's lock always comes before the account's. No row means the run is no
+   longer running: stop claiming from it.
+2. **Claim**: `DELETE FROM billing_run_queue WHERE (run_id, billing_account_id) =
+   (SELECT ... WHERE run_id = $run AND billing_account_id > $last ORDER BY
+   billing_account_id LIMIT 1 FOR UPDATE SKIP LOCKED) RETURNING billing_account_id`.
+   When nothing is found after `$last`, it searches again from the start. `$last` is the
+   drainer's previous claim. The keyset keeps a claim from scanning the index entries of
+   rows that are already gone, and one drainer alone claims in id order, as today.
+3. `lock_account`, the blocked check, `bill_account`, `record_outcome`: today's
+   `DateRun.process`, unchanged.
+4. Commit. The deleted queue row, the charges and the outcome become visible together.
+
+**The claim is the transaction, so no lease is needed.** Until commit, the deleted row is
+locked: other drainers skip it (`SKIP LOCKED`) and every other session still sees it.
+When the drainer dies mid-account (SIGKILL, a lost pod, a dropped connection), its
+transaction rolls back and the row is back in the queue, unlocked, with nothing of the
+account written. PostgreSQL notices a dead client at once when the kernel closes the
+socket. It notices a vanished peer (a lost node) through
+`idle_in_transaction_session_timeout` (60 s) on the pool's sessions, and through
+server-side TCP keepalives (`tcp_keepalives_idle` 60, `interval` 10, `count` 3, set in
+the CloudNativePG Cluster: a Kubernetes-only parameter, Compose unchanged). Those two
+settings are the "lease expiry" #782 tests. Nothing in the account transaction may wait
+longer than the 60 s on anything but the database. A tax engine call inside
+`bill_account` must keep a client timeout below it; #782 checks every call path for
+this.
+
+`BillingError` still records `failed` inside the same transaction: the savepoint around
+`bill_account` rolls back the account's writes, and the claim and the outcome stay.
+
+### Contention found in today's code
+
+- **`running_run` takes `FOR SHARE`, and `record_outcome` updates `billing_run` in the
+  same transaction.** With two drainers, both hold `SHARE` on the run and then both want
+  its row for the update (`FOR NO KEY UPDATE` conflicts with `SHARE`): a deadlock on every
+  pair of concurrent accounts. The guard becomes `FOR KEY SHARE`, which conflicts only
+  with `FOR UPDATE`. `finish_run` already locks the run `FOR UPDATE`. `fail_run` (through
+  `_end_run`) and `start_run` (`lock_run`) do too, so ending, reopening or taking over a
+  run still waits for the accounts in flight, and no outcome is ever written into a run
+  that is not running. #782 reproduces the deadlock with `FOR SHARE` as the negative
+  proof.
+- **The run's stored counts and heartbeat** (`ok_count`, `failed_count`,
+  `blocked_count`, `heartbeat_at`, #284) are one row that every account would update.
+  Even without the deadlock, the drainers would queue on that row for every commit.
+  **`record_outcome` no longer writes `billing_run`.** The coordinator recounts the run's
+  outcome rows by status (one scan of the run's primary-key range, about 20 ms at 100k)
+  and stores the counts with `heartbeat_at`. It does this every 5 s while it waits for
+  the queue to drain, and in the transaction that closes the run. **Deviation from #284**:
+  while a run is running, its counts in the runs view may be up to 5 s behind; once it
+  is closed they are exact, and `tests/run_counts.py` still compares them with a live
+  recount. `member_count` is unchanged (`start_run`, `forget_member`).
+- **Per-drainer state**: the blockers (`earliest_failures_before`) and `RunPrices` are
+  read once per drainer and per `(run, attempt)`. Both stay exact for the reasons #283
+  and #305 give: there is still one running run at a time, and only it writes outcomes.
+  A retry's reopen increments `attempt`, so a drainer reads the blockers again after an
+  earlier date changed them.
+
+### The coordinator's run
+
+`bill_date` becomes: `start_run` (with the enqueue), `flip_statuses` (as today, before
+waiting), then **drain**. The coordinator claims and processes accounts as above until
+a claim finds nothing. Then, once a second, it does three things: it tries to claim
+again (a crashed pool worker's account comes back), it refreshes the counts every 5 s,
+and it honours the checkpoint. It stops when the run's queue is empty, then calls
+`close_run`. The flips may overlap the pool's first accounts on a takeover. That is
+harmless: billing follows dates and takes no product locks, and the flips are
+idempotent.
+
+- **Date order across runs**: there is at most one running daily run. The coordinator
+  starts D+1 only after D is closed, and a takeover resumes the earliest unfinished run
+  first, as today. The pool claims only from a `running` run. A run that failed as a
+  whole keeps its queue rows but is not `running`, so nobody claims from it, and
+  `HeldBack` stops later dates.
+- **Retry** (`retry_run`, `_redo`): a reopen enqueues the failed accounts, the pool
+  helps, and the coordinator closes the run. The later blocked dates are retried one run
+  at a time, exactly as today.
+- **Whole-run failure**: an error other than `BillingError` in a drainer (a lock past
+  `lock_timeout`, a bug) rolls back that account, and the drainer marks the run `failed`
+  with `failure_kind 'run'`, as the worker does today. `fail_run` waits, through
+  `FOR UPDATE`, for the accounts already in flight. Every other drainer's next step 1
+  finds the run no longer running. The coordinator sees it and raises `RunAborted`.
+  Unprocessed accounts stay queued for the scheduled retry after its backoff. A pool
+  worker whose connection breaks marks nothing: its account goes back to the queue and
+  the run goes on. That is more lenient than today, where a broken connection leaves the
+  run to a takeover.
+- **A billing worker crashing mid-account**: its account rolls back and is claimed again
+  by another drainer, the coordinator included. Nobody is billed twice: the account's
+  writes were not committed. Even a repeat would write nothing (`bill_account` is
+  idempotent within a run, and `abr_no_overlap` stays as a constraint).
+- **The coordinator failing over mid-run**: its connection, and with it the ownership
+  lock, goes away. The pool keeps draining. The standby takes the lock at its next tick
+  (13.7 s in `worker-failover`), and `unfinished_run` and `start_run` take the run over
+  (attempt + 1, `started_at` = now). The enqueue adds nothing, because the queued rows
+  are still there and the ok accounts are excluded. The new coordinator drains with the
+  pool and closes the run. As with every takeover, the bills issued after it carry the
+  new attempt's `started_at`. The digest has no wall times.
+
+### SIGTERM and the grace period
+
+- **Pool**: SIGTERM finishes the account in hand (its transaction), stops claiming,
+  closes the connection and exits 0. A kill before that only rolls back that account.
+  **Correctness never depends on the grace period**, which only spares repeated work.
+- **Coordinator**: as today (D-W11). It finishes the account in hand and stops between
+  accounts with `Stopped`. The run stays `running`, and the pool keeps going until the
+  next coordinator takes it over.
+- **Grace period**: an account can wait up to `lock_timeout` (30 s) for its lock and
+  then take its billing time. The pool's `terminationGracePeriodSeconds` starts at 60 s,
+  the same as the worker's `stop_grace_period`. Each drainer logs its longest account
+  per run, and #784 sets the grace to at least the longest measured account plus 30 s.
+
+### The metric `bss_billing_accounts_due`
+
+`DbCollector` (app/metrics.py) exports the number of queue rows of `running` runs, in the
+scrape's read-only transaction and cached 30 s with the other database series:
+
+    SELECT count(*) FROM billing_run_queue q JOIN billing_run r ON r.id = q.run_id
+     WHERE r.status = 'running'
+
+A claimed account's row is deleted only at commit, so the scrape still sees it. The
+count is therefore **unclaimed plus claimed but not finished**, as K-15 requires, and it
+reaches 0 only when no account transaction is open. A run that failed as a whole counts
+0 until it is reopened. `bss_worker_active_statement_seconds` also covers
+`bss-billing-worker` sessions. No new endpoint and no worker scrape target: the series
+comes through the api's `/metrics`, like the other worker series (#692).
+
+### The full prepaid review
+
+The first wake-up of a business date runs the three passes of #292/#404 over every
+prepaid account. Two of them run per account under the account lock and parallelise the
+same way as billing: **lifecycle** (`process_lifecycle`, 105-126 s at 100k) and
+**entitlements** (`observe_entitlements`, 18-20 s).
+
+- **Per-account claims instead of account ranges**. Rejected: ranges of account ids per
+  worker. A range outlives a transaction, so claiming it needs a lease with renewal and
+  expiry, or a session lock per range. Either one adds a second claim mechanism next to
+  billing's, along with its failure cases. A per-account queue row claimed inside the
+  account's own transaction is released by the rollback, as in billing. With ids
+  claimed in keyset order, each drainer still works through contiguous stretches of the
+  id space.
+- **Table `review_queue`**: `pass` (enum `review_pass`: `lifecycle`, `entitlements`),
+  `billing_account_id` (no foreign key, for billing's reason), `generation` (bigint from a
+  sequence, one per enqueued pass), `PRIMARY KEY (pass, billing_account_id)`.
+- **Only the full sweep uses it.** The coordinator runs each pass's finding query (`DUE`,
+  `_STALE_STATUS`), which takes a few statements, at the same point of the wake-up as
+  today. It enqueues the accounts found and drains them with the pool. Then it waits
+  for the pass's queue to empty before the next step. So lifecycle is complete before
+  `process_commands`, and entitlements is complete before dunning, as today. A tick that
+  evaluates only marked accounts keeps today's in-process loop: a few accounts, not
+  worth a queue or a scale-out.
+- **The per-account step**: claim (`DELETE ... FOR UPDATE SKIP LOCKED RETURNING`), then
+  `load_account_row`, then the pass's per-account code (`_account`, the entitlement
+  loop), then commit. The settings are read once per drainer and per `generation`
+  (#305's "once per pass"). `today` comes from the clock per account, as it does now.
+- **The pool's order of work**: billing queue rows first (money, and the 90-min window),
+  then review rows.
+- **Stop and failure**: a killed drainer's account rolls back and is claimed again, so
+  no account is evaluated twice and none is skipped. A SIGTERM'd coordinator stops as
+  today: `account_review.finish` is not called and no sweep is recorded, so the next
+  tick sweeps again. Rows left in the queue are evaluated by whoever claims them: each
+  pass decides under the account lock from current data and records its effects with
+  the existing dedupe (lifecycle attempts, `existing_events`), so a repeat changes
+  nothing.
+- **The metric**: `bss_review_accounts_due` (the queue's rows). #784 adds it as a second
+  trigger of the ScaledObject, so the pool is still up for the review that follows the
+  00:30 run.
+- **Not parallelised**: the low-balance and grace detector (part of
+  `process_notifications`, 84-92 s at 100k) finds its events in set-based statements and
+  sends messages through the provider. `produce_renewals` (105-223 s) runs on every
+  tick and is not part of the review. Both stay in the coordinator. The review
+  (`docs/review/`) reports them from the 100k measurements if they are the next limit.
+
+### Connection budget
+
+Each pool pod opens 2 connections: its worker connection and the log-level poller, the
+same as the worker. At `max_connections` 150 the budget is already full: the api at its
+maximum of 5 uses 147 of 147 (K-15, #780). **`max_connections` becomes 160** in the
+Cluster, and `pool_max_replicas` (scripts/lab_manifests.py) is derived like
+`api_max_replicas`: the whole pool pods left after the api at its maximum, the workers
+and the others, less the rollout's extra pod. At 160 that is (157 - 147) / 2 - 1 =
+**4 pool workers**, enough for the 1, 2 and 4 worker measurements (coordinator plus 0, 1
+and 3 pool workers) and one spare. The budget test fails when the pool's replicas, or
+from #784 its ScaledObject's maximum, exceed it. Compose is unchanged: one worker, which
+drains alone.
+
+### Schema change (migration in #782 and #783)
+
+- #782: `billing_run_queue`, with its primary key as the only index. It has
+  `autovacuum_vacuum_scale_factor = 0.01`, because it gains and loses 100k rows a run.
+  The foreign key to `billing_run` is covered by the primary key. No change to
+  `billing_run` or `billing_run_account`.
+- #783: `review_queue`, `review_pass` and the generation sequence.
+- The details are in [data-model.md](data-model.md#work-queues-of-the-parallel-worker-design-2026-12-20-781).
+
+### Test plan
+
+**#782, database tests** (two or more connections on one test database):
+
+- A claim skips a row another transaction holds, and takes the next one in id order.
+  One drainer claims in exactly the order of `run_members`.
+- A claim held by a connection that is terminated (`pg_terminate_backend(pid, 5000)`),
+  or that stays idle in its transaction past `idle_in_transaction_session_timeout`
+  (shortened in the test), comes back to the queue unbilled: the lease expiry.
+- The enqueue at a takeover waits for an account in flight, then excludes it once it is
+  committed `ok`, and excludes every other ok account. A reopen for a retry enqueues
+  only the retried accounts.
+- `finish_run` and `fail_run` wait for an account in flight. After `fail_run`, a
+  drainer's step 1 claims nothing.
+- Two drainers on one run produce no deadlock. With `running_run` back on `FOR SHARE`
+  and the outcome write updating `billing_run`, the same test gets
+  `DeadlockDetected`: the negative proof.
+- A queued account deleted before its claim leaves no outcome and no queue row, and the
+  run completes.
+- The stored counts equal the live recount at close (`tests/run_counts.py`), after a
+  clean run, an accounts failure, a retry, a pool kill and a coordinator takeover.
+- `bss_billing_accounts_due` counts an unclaimed row and a claimed row whose transaction
+  is still open. It drops only at commit and is 0 for a run that failed as a whole.
+- The statement shape is pinned again (`tests/perf/test_worker_run_cost.py`): one
+  drainer may add at most 2 statements per account, the claim and the run's `KEY SHARE`,
+  and loses the `billing_run` update.
+- A migration test for `billing_run_queue`.
+
+**#782, process tests** (real `python -m app.worker` processes on a pinned clock, as in
+`tests/worker/test_worker_signals.py`):
+
+- **Digest equality at 1, 2 and 4 workers**: the coordinator alone, then with 1 and 3
+  pool processes. Each runs the same dated run on the same seed data, and the billing
+  digest (ABRs, bills, outcomes) equals the single-process run of today's code. The run
+  includes an account that fails (`BillingError`), a blocked account and a deleted one.
+- **Billing-worker kill**: a pool process is held inside an account's transaction (a
+  test-only pause after the claim) and SIGKILLed. The run completes, every member has
+  exactly one outcome, no account has two charges of one period, and the digest is
+  equal.
+- **Coordinator failover**: the coordinator is SIGKILLed mid-run with the pool running.
+  A second worker takes the run over (attempt 2), the run completes, and the digest is
+  equal.
+- **SIGTERM**: a pool process finishes the account in hand and exits 0, and the account
+  is ok.
+- **Compose behaviour**: the existing `tests/worker/` suite passes unchanged except for
+  the statement count and the counts timing above. `make up`, `make smoke` and
+  `make mcp-smoke` pass.
+- **The lab**: the daily run of `seed100k` with 1, 2 and 4 workers gives equal digests
+  and records the preliminary throughput. A coordinator variant of `worker-failover`
+  completes with an equal digest. `make reconcile` passes after each.
+
+**#783**:
+
+- **Prepaid-review outcome equality at 1, 2 and 4 workers** on the seed data, then on
+  100k in the lab: product statuses, lifecycle attempts, `balance_zero_since`, emitted
+  events and queued messages hash the same as a one-process review. These are #404's
+  comparison set.
+- **A killed drainer mid-review**: no account is evaluated twice (one attempt row and
+  one event per transition) and none is skipped (the hash is equal).
+- A marked-only tick still runs in process. A stopped full review records no sweep.
+- The review's timings at 1, 2 and 4 workers on 100k are recorded, and
+  `make reconcile` passes.
+
+**#784** builds on these: the metric's in-flight count above, the ScaledObject's bounds
+against `pool_max_replicas`, scale-in during open transactions, and the fallback when
+the metric is missing.
