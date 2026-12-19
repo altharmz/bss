@@ -200,12 +200,13 @@ class ClusterConfigTests(unittest.TestCase):
 
 class MakefileTests(unittest.TestCase):
     def test_every_lab_target_runs_the_lab_script(self):
-        recipes = re.findall(r"^(lab-[a-z]+):.*\n\t(.*)$", LAB_MK.read_text(), re.M)
+        recipes = re.findall(r"^(lab-[a-z0-9]+):.*\n\t(.*)$", LAB_MK.read_text(), re.M)
         self.assertEqual(
             [target for target, _ in recipes],
             [
                 *("lab-tools", "lab-up", "lab-stop", "lab-start", "lab-down", "lab-status"),
                 *("lab-build", "lab-secrets", "lab-apply", "lab-restore", "lab-smoke"),
+                "lab-e2e",
             ],
         )
         for target, recipe in recipes:
@@ -225,7 +226,7 @@ class MakefileTests(unittest.TestCase):
         self.assertEqual(result.returncode, 2)
         self.assertIn(
             "usage: lab.py tools | up | stop | start | down | status | build | secrets | apply"
-            " | restore NAME | smoke",
+            " | restore NAME | smoke | e2e",
             result.stderr,
         )
 

@@ -11,6 +11,8 @@ images:
   # the k3d registry as the nodes reach it (deploy/k3d/cluster.yaml)
   - name: bss
     newName: k3d-bss-lab-registry:5000/bss
+  - name: bss-web
+    newName: k3d-bss-lab-registry:5000/bss-web
 patches:
   # k3s's local-path provisioner; room for the restored 100k dataset and its dump
   - target:

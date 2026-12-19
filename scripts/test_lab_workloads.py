@@ -1,14 +1,17 @@
 """lab_workloads.py (#775): the generated secrets, what lab-secrets sends where, the image
-digest, the operator pin, the install order and the restore's name check.
+digests, the operator pin, the install order and the restore's name check; the two
+images, the smoke through the ingress and the Playwright run (#776).
 
 No test talks to a cluster or Docker: kubectl is replaced by a recorder.
 """
 
+import base64
 import json
 import subprocess
 import sys
 import tempfile
 import unittest
+from contextlib import contextmanager
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -106,12 +109,69 @@ class BuildTests(unittest.TestCase):
             workloads.repo_digest(["localhost:5050/bss@sha256:short"], "localhost:5050/bss")
 
     def test_without_a_build_apply_says_what_to_run(self):
+        with tempfile.TemporaryDirectory() as directory:
+            state = Path(directory) / "image.json"
+            # none; the state of #775 (the bss image only); the web image missing
+            for content in (
+                None,
+                {"image": "r/bss@sha256:" + "a" * 64, "digest": "sha256:" + "a" * 64},
+                {"images": {workloads.LOCAL_IMAGE: "x"}, "build": "abc"},
+            ):
+                if content is not None:
+                    state.write_text(json.dumps(content))
+                with (
+                    self.subTest(content),
+                    patch.object(workloads, "IMAGE_STATE", state),
+                    self.assertRaisesRegex(lab.LabError, "make lab-build"),
+                ):
+                    workloads.built_images()
+
+    def run_build(self, dirty):
+        commands = []
+
+        def run(args, capture=False, **_):
+            commands.append(args)
+            tag = args[-1]
+            name = tag.split("/", 1)[1].split(":")[0]
+            listed = json.dumps([f"localhost:5050/{name}@sha256:" + ("a" if name == "bss" else "b") * 64])
+            return SimpleNamespace(stdout=listed if capture else "")
+
+        revision = "0123456789abcdef"
         with (
             tempfile.TemporaryDirectory() as directory,
             patch.object(workloads, "IMAGE_STATE", Path(directory) / "image.json"),
-            self.assertRaisesRegex(lab.LabError, "make lab-build"),
+            patch.object(workloads, "require_cluster"),
+            patch.object(workloads, "git", side_effect=[revision, " M x" if dirty else ""]),
+            patch.object(lab, "run", side_effect=run),
         ):
-            workloads.built_image()
+            self.assertEqual(workloads.cmd_build(), 0)
+            return commands, workloads.built_state()
+
+    def test_build_pushes_both_images_and_records_their_digests(self):
+        commands, state = self.run_build(dirty=True)
+        builds = [c for c in commands if c[:2] == ["docker", "build"]]
+        self.assertEqual(len(builds), 2)
+        self.assertIn("runtime", builds[0])
+        web = builds[1]
+        self.assertEqual(web[web.index("-f") + 1], str(ROOT / "docker" / "web" / "Dockerfile"))
+        # the UI's bss-build marker is the build, which scripts/web-smoke.sh checks
+        self.assertIn("BSS_BUILD=0123456789ab-dirty", web)
+        self.assertEqual(web[-2:], ["localhost:5050/bss-web:0123456789ab-dirty", str(ROOT)])
+        pushes = [c[-1] for c in commands if c[:2] == ["docker", "push"]]
+        self.assertEqual(
+            pushes,
+            ["localhost:5050/bss:0123456789ab-dirty", "localhost:5050/bss-web:0123456789ab-dirty"],
+        )
+        self.assertEqual(state["build"], "0123456789ab-dirty")
+        self.assertEqual(
+            state["images"],
+            {
+                workloads.LOCAL_IMAGE: f"{workloads.LOCAL_IMAGE}@sha256:" + "a" * 64,
+                workloads.LOCAL_WEB_IMAGE: f"{workloads.LOCAL_WEB_IMAGE}@sha256:" + "b" * 64,
+            },
+        )
+        _, clean = self.run_build(dirty=False)
+        self.assertEqual(clean["build"], "0123456789ab")
 
     def test_the_image_state_lives_outside_the_repository(self):
         self.assertFalse(workloads.IMAGE_STATE.is_relative_to(ROOT))
@@ -162,6 +222,143 @@ class OrderTests(unittest.TestCase):
             self.assertRaisesRegex(lab.LabError, "job/bss-migrate failed"),
         ):
             workloads.migrate([job])
+
+
+class SmokeTests(unittest.TestCase):
+    def test_lab_smoke_goes_through_the_ingress(self):
+        scripts, events = [], []
+        secret = "s" * 43
+
+        @contextmanager
+        def port_forward(service, port):
+            events.append(f"forward {service}")
+            yield f"http://127.0.0.1:{port}"
+            events.append(f"closed {service}")
+
+        def script(*args, env=None):
+            scripts.append((args, env))
+            events.append(args[0])
+
+        encoded = SimpleNamespace(stdout=base64.b64encode(secret.encode()).decode())
+        with (
+            patch.object(workloads, "require_cluster"),
+            patch.object(workloads, "built_state", return_value={"build": "abc-dirty"}),
+            patch.object(workloads, "port_forward", port_forward),
+            patch.object(workloads, "script", side_effect=script),
+            patch.object(workloads, "kubectl", return_value=encoded) as kubectl,
+            patch.object(workloads, "prepaid_smoke") as prepaid,
+            patch.object(workloads, "oauth_smoke") as oauth,
+        ):
+            self.assertEqual(workloads.cmd_smoke(), 0)
+        url, mcp = workloads.INGRESS_URL, workloads.MCP_URL
+        self.assertEqual(
+            [args for args, _ in scripts],
+            [
+                ("scripts/smoke.sh", "http://127.0.0.1:8481"),
+                ("scripts/web-smoke.sh", url, "abc-dirty"),
+                ("scripts/mcp-smoke.sh", mcp, "caddy"),
+            ],
+        )
+        # only smoke.sh uses the port-forward; nothing else talks to a port-forward of mcp
+        self.assertEqual(events[:3], ["forward api", "scripts/smoke.sh", "closed api"])
+        # the smoke secret goes to the web smoke in its environment, never on a command line
+        self.assertEqual(scripts[1][1], {"BSS_SMOKE_SECRET": secret})
+        self.assertFalse([a for args, _ in scripts for a in args if secret in a])
+        self.assertFalse([a for a in kubectl.call_args.args if secret in a])
+        prepaid.assert_called_once_with(mcp)
+        oauth.assert_called_once_with(mcp)
+
+
+class E2ETests(unittest.TestCase):
+    def test_playwright_runs_the_pinned_image_against_the_ingress(self):
+        image = workloads.playwright_image()
+        compose = (ROOT / "compose.override.yaml").read_text()
+        self.assertIn(f"image: {image}", compose)
+        command = workloads.playwright_command(image, "vol", Path("/tmp/c"))
+        self.assertEqual(command[:4], ["docker", "run", "--rm", "--network"])
+        self.assertEqual(command[4], "host")  # the ingress listens on the host's 127.0.0.1
+        self.assertIn(f"E2E_BASE_URL={workloads.INGRESS_URL}", command)
+        self.assertIn("/tmp/c:/web/.e2e:ro", command)
+        self.assertIn("vol:/web/node_modules", command)
+        self.assertEqual(command[-4:], ["npx", "playwright", "test", "e2e/csp.spec.ts"])
+        self.assertTrue((ROOT / "frontend" / command[-1]).is_file())
+
+    def test_the_throwaway_admin_is_disabled_even_when_the_run_fails(self):
+        calls = []
+
+        def in_pod(workload, *args, text_input=None, check=True):
+            calls.append(args[3])
+            return SimpleNamespace(stdout="", stderr="")
+
+        def run(args, **_):
+            raise subprocess.CalledProcessError(1, args)
+
+        with (
+            patch.object(workloads, "require_cluster"),
+            patch.object(workloads, "first_password"),
+            patch.object(workloads, "playwright_image", return_value="img"),
+            patch.object(workloads, "node_modules_volume", return_value="vol"),
+            patch.object(workloads, "in_pod", side_effect=in_pod),
+            patch.object(lab, "run", side_effect=run),
+            self.assertRaises(subprocess.CalledProcessError),
+        ):
+            workloads.cmd_e2e()
+        self.assertEqual(calls, ["create", "disable"])
+
+    def test_the_first_password_change_goes_through_the_ui_endpoints(self):
+        calls = []
+
+        def ui_request(path, body, cookie=None):
+            calls.append((path, body, cookie))
+            if path.endswith("/session"):
+                return 200, "bss_session=tok; HttpOnly; Path=/; SameSite=strict"
+            return 204, ""
+
+        with patch.object(workloads, "ui_request", side_effect=ui_request):
+            workloads.first_password("e2e-x", "initial-password", "new-password-1")
+        self.assertEqual(
+            calls,
+            [
+                (
+                    "/internal/v1/session",
+                    {"username": "e2e-x", "password": "initial-password"},
+                    None,
+                ),
+                (
+                    "/internal/v1/session/password",
+                    {"currentPassword": "initial-password", "newPassword": "new-password-1"},
+                    "bss_session=tok",
+                ),
+            ],
+        )
+        with (
+            patch.object(workloads, "ui_request", return_value=(401, "")),
+            self.assertRaisesRegex(lab.LabError, "could not sign in"),
+        ):
+            workloads.first_password("e2e-x", "a", "b")
+
+    def test_the_ui_packages_of_this_task_worktree_are_used(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            with (
+                patch.object(lab, "ROOT", root),
+                self.assertRaisesRegex(lab.LabError, "task worktree"),
+            ):
+                workloads.node_modules_volume()
+            (root / ".task").mkdir()
+            (root / ".task" / "runtime.json").write_text(json.dumps({"task_id": "issue-1-x"}))
+            volume = "bss-issue-1-x_web_node_modules"
+            with (
+                patch.object(lab, "ROOT", root),
+                patch.object(lab, "run", return_value=SimpleNamespace(stdout="")),
+                self.assertRaisesRegex(lab.LabError, "make web-install"),
+            ):
+                workloads.node_modules_volume()
+            with (
+                patch.object(lab, "ROOT", root),
+                patch.object(lab, "run", return_value=SimpleNamespace(stdout=volume + "\n")),
+            ):
+                self.assertEqual(workloads.node_modules_volume(), volume)
 
 
 class RestoreTests(unittest.TestCase):

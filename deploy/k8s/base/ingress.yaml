@@ -1,0 +1,144 @@
+# One entry point for the admin UI, the API and the MCP connector (#776), routed as the
+# shared Caddy routes production (docs/decisions/infra.md, Deploying the UI; docs/mcp.md).
+# Its name is bss.lab.localhost. Every route is also served for `localhost`, the MCP
+# connector's public URL until TLS (#787): the MCP SDK refuses a plain-HTTP OAuth issuer
+# other than localhost (RFC 8414 requires HTTPS).
+#
+#
+# - bss-mcp: the connector's exact paths (case-sensitive, like Caddy's expression matcher);
+#   /MCP, /mcp/x or /authorize/x are the UI's. No security headers: the login page sends
+#   its own CSP, and a second one would also be enforced.
+# - bss-monitoring: /healthz and /billing-status, open, without the security headers.
+# - bss-api: /tmf-api and /internal to the app, with the security headers (the Middleware
+#   below), as in Caddy's final handle.
+# - bss-web: everything else is the UI; the web image sends the headers itself. It has
+#   the lowest priority, so every route above wins over its catch-all.
+#
+# The ingress controller is Traefik (k3s's, kept by K-03); the headers come from its
+# Middleware, the only Traefik-specific object. TLS follows in #787.
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: security-headers
+spec:
+  headers:
+    # frontend/security-headers.json, exactly (scripts/test_lab_manifests.py checks it)
+    customResponseHeaders:
+      Strict-Transport-Security: max-age=31536000
+      Content-Security-Policy: "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+      X-Content-Type-Options: nosniff
+      Referrer-Policy: no-referrer
+      Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(), usb=()
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: bss-mcp
+spec:
+  ingressClassName: traefik
+  rules:
+    - host: bss.lab.localhost
+      http:
+        paths:
+          - {path: /mcp, pathType: Exact, backend: {service: {name: mcp, port: {name: http}}}}
+          - {path: /authorize, pathType: Exact, backend: {service: {name: mcp, port: {name: http}}}}
+          - {path: /token, pathType: Exact, backend: {service: {name: mcp, port: {name: http}}}}
+          - {path: /register, pathType: Exact, backend: {service: {name: mcp, port: {name: http}}}}
+          - {path: /revoke, pathType: Exact, backend: {service: {name: mcp, port: {name: http}}}}
+          - {path: /login, pathType: Exact, backend: {service: {name: mcp, port: {name: http}}}}
+          - path: /.well-known/oauth-protected-resource
+            pathType: Exact
+            backend: {service: {name: mcp, port: {name: http}}}
+          - path: /.well-known/oauth-protected-resource/mcp
+            pathType: Exact
+            backend: {service: {name: mcp, port: {name: http}}}
+          - path: /.well-known/oauth-authorization-server
+            pathType: Exact
+            backend: {service: {name: mcp, port: {name: http}}}
+          - path: /.well-known/openid-configuration
+            pathType: Exact
+            backend: {service: {name: mcp, port: {name: http}}}
+    - host: localhost
+      http:
+        paths:
+          - {path: /mcp, pathType: Exact, backend: {service: {name: mcp, port: {name: http}}}}
+          - {path: /authorize, pathType: Exact, backend: {service: {name: mcp, port: {name: http}}}}
+          - {path: /token, pathType: Exact, backend: {service: {name: mcp, port: {name: http}}}}
+          - {path: /register, pathType: Exact, backend: {service: {name: mcp, port: {name: http}}}}
+          - {path: /revoke, pathType: Exact, backend: {service: {name: mcp, port: {name: http}}}}
+          - {path: /login, pathType: Exact, backend: {service: {name: mcp, port: {name: http}}}}
+          - path: /.well-known/oauth-protected-resource
+            pathType: Exact
+            backend: {service: {name: mcp, port: {name: http}}}
+          - path: /.well-known/oauth-protected-resource/mcp
+            pathType: Exact
+            backend: {service: {name: mcp, port: {name: http}}}
+          - path: /.well-known/oauth-authorization-server
+            pathType: Exact
+            backend: {service: {name: mcp, port: {name: http}}}
+          - path: /.well-known/openid-configuration
+            pathType: Exact
+            backend: {service: {name: mcp, port: {name: http}}}
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: bss-monitoring
+spec:
+  ingressClassName: traefik
+  rules:
+    - host: bss.lab.localhost
+      http:
+        paths:
+          - {path: /healthz, pathType: Exact, backend: {service: {name: api, port: {name: http}}}}
+          - path: /billing-status
+            pathType: Exact
+            backend: {service: {name: api, port: {name: http}}}
+    - host: localhost
+      http:
+        paths:
+          - {path: /healthz, pathType: Exact, backend: {service: {name: api, port: {name: http}}}}
+          - path: /billing-status
+            pathType: Exact
+            backend: {service: {name: api, port: {name: http}}}
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: bss-api
+  annotations:
+    # <namespace>-<name> of the Middleware above
+    traefik.ingress.kubernetes.io/router.middlewares: bss-security-headers@kubernetescrd
+spec:
+  ingressClassName: traefik
+  rules:
+    - host: bss.lab.localhost
+      http:
+        paths:
+          - {path: /tmf-api, pathType: Prefix, backend: {service: {name: api, port: {name: http}}}}
+          - {path: /internal, pathType: Prefix, backend: {service: {name: api, port: {name: http}}}}
+    - host: localhost
+      http:
+        paths:
+          - {path: /tmf-api, pathType: Prefix, backend: {service: {name: api, port: {name: http}}}}
+          - {path: /internal, pathType: Prefix, backend: {service: {name: api, port: {name: http}}}}
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: bss-web
+  annotations:
+    # Traefik ranks routers by the length of their rule, and `PathPrefix(/)` is longer than
+    # `Path(/mcp)`: the catch-all must rank below every other route
+    traefik.ingress.kubernetes.io/router.priority: "1"
+spec:
+  ingressClassName: traefik
+  rules:
+    - host: bss.lab.localhost
+      http:
+        paths:
+          - {path: /, pathType: Prefix, backend: {service: {name: web, port: {name: http}}}}
+    - host: localhost
+      http:
+        paths:
+          - {path: /, pathType: Prefix, backend: {service: {name: web, port: {name: http}}}}

@@ -1,32 +1,41 @@
 """lab_workloads.py: bss on the k3d lab - image, secrets, install, restore and smoke (#775).
 
 Commands, run through scripts/lab.py (make lab-build, lab-secrets, lab-apply,
-lab-restore, lab-smoke):
+lab-restore, lab-smoke, lab-e2e):
 
-- build: builds the runtime image from this clone, pushes it to the lab registry and
-  records its digest outside the repository (~/.local/share/bss/lab/image.json).
+- build: builds the runtime image and the admin UI's web image (docker/web, #776) from
+  this clone, pushes both to the lab registry and records their digests outside the
+  repository (~/.local/share/bss/lab/image.json).
 - secrets: creates the lab's Secrets in the cluster only, with random values of at least
   32 characters; existing ones are kept, so the database keeps its password.
 - apply: installs the pinned CloudNativePG operator, then the `local` overlay with the
-  recorded digest (never written to git): the database, the migration Job, then api,
-  worker and mcp; prints the time until everything is Ready.
+  recorded digests (never written to git): the database, the migration Job, then api,
+  worker, mcp and web, and the ingress; prints the time until everything is Ready.
 - restore NAME: replaces the lab database with ~/.local/share/bss/loadtest/<NAME>.dump,
   then migrates it and starts the workloads again.
-- smoke: scripts/smoke.sh and the MCP smoke (as make mcp-smoke runs it) against the lab,
-  through port-forwards until the ingress of #776.
+- smoke: scripts/smoke.sh against the api (a port-forward), then through the ingress
+  the web smoke of a deploy (UI, API routes, security headers) and the MCP smoke (as
+  make mcp-smoke runs it, with the routing checks of the Caddy mode).
+- e2e: the Playwright CSP smoke (frontend/e2e/csp.spec.ts) in the official image against
+  the ingress host, signed in as a throwaway admin disabled afterwards.
 
 Decisions: docs/decisions/platform.md (K-04 to K-08, K-12). Guide: docs/lab.md.
 """
 
+import base64
 import json
 import os
 import re
 import secrets
 import socket
 import subprocess
+import tempfile
 import time
+import urllib.error
+import urllib.request
 from contextlib import contextmanager
 from datetime import UTC, datetime
+from pathlib import Path
 
 import lab
 import lab_manifests as manifests
@@ -34,12 +43,16 @@ import lab_manifests as manifests
 NAMESPACE = "bss"
 PUSH_REGISTRY = "localhost:5050"  # the lab registry from the workstation
 IMAGE_STATE = lab.DATA_HOME / "bss" / "lab" / "image.json"
-LOCAL_IMAGE = "k3d-bss-lab-registry:5000/bss"  # what the overlay names (deploy/k8s/overlays/local)
+# What the overlay names (deploy/k8s/overlays/local); the image in the base -> its build
+LOCAL_IMAGE = "k3d-bss-lab-registry:5000/bss"
+LOCAL_WEB_IMAGE = "k3d-bss-lab-registry:5000/bss-web"
 DUMPS = lab.DATA_HOME / "bss" / "loadtest"  # make loadtest-dump's directory
-WORKLOADS = ("api", "worker", "mcp")
-# Port-forwards of lab-smoke; MCP_PUBLIC_URL (deploy/k8s/base/config.yaml) names the mcp one
-API_PORT = 8481
-MCP_PORT = 8482
+# The ingress host (deploy/k8s/base/ingress.yaml) on Traefik's lab port
+# (deploy/k3d/cluster.yaml), and the same routes as `localhost`, the connector's public URL
+# (MCP_PUBLIC_URL, deploy/k8s/base/config.yaml) until TLS (#787).
+INGRESS_URL = "http://bss.lab.localhost:8480"
+MCP_URL = "http://localhost:8480"
+API_PORT = 8481  # lab-smoke's port-forward to the api, for scripts/smoke.sh
 
 # The CloudNativePG operator: the upstream release manifest, verified by its published
 # SHA-256, with its image pinned by digest (public-repository rules).
@@ -149,36 +162,69 @@ def repo_digest(repo_digests, repository):
     raise lab.LabError(f"no digest for {repository} after the push")
 
 
-def cmd_build():
-    require_cluster()
-    revision = git("rev-parse", "HEAD")
-    dirty = bool(git("status", "--porcelain"))
-    repository = f"{PUSH_REGISTRY}/bss"
-    tag = f"{repository}:{revision[:12]}{'-dirty' if dirty else ''}"
-    lab.run(["docker", "build", "--target", "runtime", "-t", tag, str(lab.ROOT)])
+# The images lab-build builds: (name in the registry, image the overlay names, docker
+# build arguments before the context; BUILD is replaced by the build's name).
+BUILDS = (
+    ("bss", LOCAL_IMAGE, ("--target", "runtime")),
+    (
+        "bss-web",
+        LOCAL_WEB_IMAGE,
+        ("-f", str(lab.ROOT / "docker" / "web" / "Dockerfile"), "--build-arg", "BSS_BUILD"),
+    ),
+)
+
+
+def build_push(name, arguments, build):
+    """Build one image, push it to the lab registry; its digest."""
+    repository = f"{PUSH_REGISTRY}/{name}"
+    tag = f"{repository}:{build}"
+    arguments = [f"BSS_BUILD={build}" if a == "BSS_BUILD" else a for a in arguments]
+    lab.run(["docker", "build", *arguments, "-t", tag, str(lab.ROOT)])
     lab.run(["docker", "push", "--quiet", tag])
     listed = lab.run(
         ["docker", "image", "inspect", "--format", "{{json .RepoDigests}}", tag], capture=True
     ).stdout
     digest = repo_digest(json.loads(listed), repository)
+    print(f"lab-build: {tag} pushed; digest {digest}")
+    return digest
+
+
+def cmd_build():
+    require_cluster()
+    revision = git("rev-parse", "HEAD")
+    dirty = bool(git("status", "--porcelain"))
+    # the tag of both images and the web image's bss-build marker (scripts/web-smoke.sh)
+    build = f"{revision[:12]}{'-dirty' if dirty else ''}"
+    images = {
+        local: f"{local}@{build_push(name, arguments, build)}"
+        for name, local, arguments in BUILDS
+    }
     state = {
-        "image": f"{LOCAL_IMAGE}@{digest}",
-        "digest": digest,
+        "images": images,
+        "build": build,
         "revision": revision,
         "dirty": dirty,
         "built": datetime.now(UTC).isoformat(timespec="seconds"),
     }
     IMAGE_STATE.parent.mkdir(parents=True, exist_ok=True)
     IMAGE_STATE.write_text(json.dumps(state, indent=2) + "\n")
-    print(f"lab-build: {tag} pushed; digest {digest}")
     return 0
 
 
-def built_image():
+def built_state():
+    """What lab-build recorded: {"images": {overlay image: reference}, "build": ...}."""
     try:
-        return json.loads(IMAGE_STATE.read_text())["image"]
-    except (OSError, ValueError, KeyError):
-        raise lab.LabError("no lab image recorded: run make lab-build") from None
+        state = json.loads(IMAGE_STATE.read_text())
+        images = state["images"]
+        if {local for _, local, _ in BUILDS} - set(images) or not state["build"]:
+            raise KeyError("images")
+    except (OSError, ValueError, KeyError, TypeError):
+        raise lab.LabError("no lab images recorded: run make lab-build") from None
+    return state
+
+
+def built_images():
+    return built_state()["images"]
 
 
 # --- secrets ---------------------------------------------------------------------------
@@ -237,9 +283,11 @@ def phases(docs):
     return rest, jobs, deployments
 
 
-def rendered(image):
+def rendered(images):
     docs = manifests.render(manifests.LOCAL, lab.tool("kustomize"))
-    return manifests.set_image(docs, LOCAL_IMAGE, image)
+    for local, reference in images.items():
+        manifests.set_image(docs, local, reference)
+    return docs
 
 
 def require_secrets():
@@ -287,9 +335,9 @@ def start_workloads(deployments):
 def cmd_apply():
     started = time.monotonic()
     require_cluster()
-    image = built_image()
+    images = built_images()
     install_operator()
-    rest, jobs, deployments = phases(rendered(image))
+    rest, jobs, deployments = phases(rendered(images))
     require_secrets()
     apply(rest, attempts=12)
     kubectl(
@@ -303,7 +351,8 @@ def cmd_apply():
     )
     migrate(jobs)
     start_workloads(deployments)
-    print(f"lab-apply: {image} Ready after {time.monotonic() - started:.0f} s")
+    print(f"lab-apply: {', '.join(images.values())} Ready after {time.monotonic() - started:.0f} s")
+    print(f"lab-apply: the UI and the API at {INGRESS_URL}, the MCP connector at {MCP_URL}")
     return 0
 
 
@@ -346,8 +395,7 @@ def cmd_restore(name):
     dump = dump_path(name)
     started = time.monotonic()
     require_cluster()
-    image = built_image()
-    _, jobs, deployments = phases(rendered(image))
+    _, jobs, deployments = phases(rendered(built_images()))
     kubectl("-n", NAMESPACE, "scale", "deployment/api", "deployment/worker", "--replicas=0")
     kubectl(
         "-n",
@@ -511,12 +559,159 @@ def oauth_smoke(mcp):
         raise lab.LabError("the smoke client registration was not pruned")
 
 
+def cluster_secret(name, key):
+    """One value of a lab Secret, for a smoke's environment; never printed."""
+    encoded = kubectl(
+        "-n", NAMESPACE, "get", "secret", name, "-o", f"jsonpath={{.data.{key}}}"
+    ).stdout.strip()
+    if not encoded:
+        raise lab.LabError(f"no {key} in the Secret {name}: run make lab-secrets")
+    return base64.b64decode(encoded).decode()
+
+
 def cmd_smoke():
     require_cluster()
-    with port_forward("api", API_PORT) as api, port_forward("mcp", MCP_PORT) as mcp:
-        script("scripts/smoke.sh", api)
-        script("scripts/mcp-smoke.sh", mcp, "local")
-        prepaid_smoke(mcp)
-        oauth_smoke(mcp)
-    print("lab-smoke: passed")
+    build = built_state()["build"]
+    with port_forward("api", API_PORT) as api:
+        script("scripts/smoke.sh", api)  # the API contract: / is the app's own root here
+    smoke_secret = cluster_secret("bss-app-secrets", "BSS_SMOKE_SECRET")
+    script("scripts/web-smoke.sh", INGRESS_URL, build, env={"BSS_SMOKE_SECRET": smoke_secret})
+    # the Caddy mode adds the routing checks: only the connector's exact paths reach it
+    script("scripts/mcp-smoke.sh", MCP_URL, "caddy")
+    prepaid_smoke(MCP_URL)
+    oauth_smoke(MCP_URL)
+    print(f"lab-smoke: passed through {INGRESS_URL} and {MCP_URL}")
+    return 0
+
+
+# --- e2e -------------------------------------------------------------------------------
+
+E2E_SPEC = "e2e/csp.spec.ts"  # every screen under the CSP, signed in; needs no seeded data
+
+
+def playwright_image():
+    """The Playwright image of make web-e2e (compose.override.yaml), pinned by digest."""
+    text = (lab.ROOT / "compose.override.yaml").read_text()  # Compose's own tags: no yaml
+    found = re.search(r"(?m)^  e2e:\n    image: (\S+@sha256:[0-9a-f]{64})$", text)
+    if not found:
+        raise lab.LabError("no e2e image pinned by digest in compose.override.yaml")
+    return found.group(1)
+
+
+def node_modules_volume():
+    """The UI packages of this task worktree (make web-install), as make web-e2e uses them."""
+    try:
+        task = json.loads((lab.ROOT / ".task" / "runtime.json").read_text())["task_id"]
+    except (OSError, ValueError, KeyError):
+        raise lab.LabError("make lab-e2e runs in a task worktree (make start-task)") from None
+    volume = f"bss-{task}_web_node_modules"
+    listed = lab.run(
+        ["docker", "volume", "ls", "-q", "--filter", f"name=^{re.escape(volume)}$"],
+        capture=True,
+    ).stdout.split()
+    if volume not in listed:
+        raise lab.LabError(f"no UI packages ({volume}): run make web-install")
+    return volume
+
+
+def playwright_command(image, volume, credentials):
+    """docker run of the Playwright smoke on the host network, where the ingress listens;
+    the throwaway credentials are mounted read-only where e2e/auth.ts reads them."""
+    return [
+        "docker",
+        "run",
+        "--rm",
+        "--network",
+        "host",
+        "--user",
+        "1000:1000",
+        "--shm-size",
+        "1g",
+        "--workdir",
+        "/web",
+        "-e",
+        "HOME=/tmp",
+        "-e",
+        f"E2E_BASE_URL={INGRESS_URL}",
+        "-v",
+        f"{lab.ROOT / 'frontend'}:/web",
+        "-v",
+        f"{volume}:/web/node_modules",
+        "-v",
+        f"{credentials}:/web/.e2e:ro",
+        image,
+        "npx",
+        "playwright",
+        "test",
+        E2E_SPEC,
+    ]
+
+
+def ui_request(path, body, cookie=None):
+    """A JSON POST of the UI to the app through the ingress: (status, Set-Cookie)."""
+    request = urllib.request.Request(  # noqa: S310 - the lab's fixed http URL
+        f"{INGRESS_URL}{path}",
+        data=json.dumps(body).encode(),
+        method="POST",
+        headers={
+            "Content-Type": "application/json",
+            "X-Bss-Request": "1",  # the UI's CSRF header
+            **({"Cookie": cookie} if cookie else {}),
+        },
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=30) as response:  # noqa: S310 - as above
+            return response.status, response.headers.get("Set-Cookie", "")
+    except urllib.error.HTTPError as error:
+        return error.code, ""
+
+
+def first_password(name, initial, password):
+    """A new UI user must change the password the CLI set at the first sign-in; done here
+    through the UI's own endpoints, so the browser signs in to the app directly."""
+    status, cookie = ui_request(
+        "/internal/v1/session", {"username": name, "password": initial}
+    )
+    if status != 200 or not cookie:
+        raise lab.LabError(f"the throwaway admin could not sign in ({status})")
+    status, _ = ui_request(
+        "/internal/v1/session/password",
+        {"currentPassword": initial, "newPassword": password},
+        cookie=cookie.split(";", 1)[0],
+    )
+    if status != 204:
+        raise lab.LabError(f"the throwaway admin's password change answered {status}")
+
+
+def cmd_e2e():
+    require_cluster()
+    image, volume = playwright_image(), node_modules_volume()
+    name = f"e2e-{os.getpid()}-{int(time.time())}"
+    initial, password = secrets.token_urlsafe(24), secrets.token_urlsafe(24)
+    try:
+        in_pod(
+            "api",
+            "python",
+            "-m",
+            "app.users",
+            "create",
+            name,
+            "--role",
+            "admin",
+            text_input=initial + "\n",
+        )
+        first_password(name, initial, password)
+        # the mount point, made by this user (Docker would create it as root); gitignored
+        (lab.ROOT / "frontend" / ".e2e").mkdir(exist_ok=True)
+        with tempfile.TemporaryDirectory(prefix="bss-lab-e2e-") as directory:
+            credentials = Path(directory)
+            credentials.chmod(0o755)  # the container's user 1000 reads it
+            account = {"username": name, "password": password}
+            (credentials / "credentials.json").write_text(
+                json.dumps({"admin": account, "user": account})
+            )
+            lab.run(playwright_command(image, volume, credentials))
+    finally:
+        in_pod("api", "python", "-m", "app.users", "disable", name, check=False)
+    print(f"lab-e2e: passed through {INGRESS_URL}")
     return 0

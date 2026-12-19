@@ -4,7 +4,8 @@ Used by `make lab-apply` (which renders the `local` overlay) and by
 scripts/test_lab_manifests.py, which checks every rule below on the rendered output:
 
 - `overlay_violations`: the `local` overlay patches only sizing, replicas, placement,
-  storage and PostgreSQL parameters, and names the lab registry (K-04, portability rule 3).
+  storage and PostgreSQL parameters, and names the lab registry for its two images (K-04,
+  portability rule 3).
 - `connection_budget`: the workloads can never open more connections than PostgreSQL's
   `max_connections` allows (portability rule 5).
 
@@ -23,6 +24,8 @@ K8S = ROOT / "deploy" / "k8s"
 BASE = K8S / "base"
 LOCAL = K8S / "overlays" / "local"
 IMAGE = "bss"  # the image name in the base; an overlay names its registry
+WEB_IMAGE = "bss-web"  # the admin UI's image (docker/web, #776)
+IMAGES = (IMAGE, WEB_IMAGE)
 
 
 def render(directory, kustomize):
@@ -98,8 +101,11 @@ def overlay_violations(kustomization):
     if kustomization.get("resources") != ["../../base"]:
         found.append("resources: must be exactly the base (../../base)")
     for image in kustomization.get("images", []):
-        if set(image) != {"name", "newName"} or image["name"] != IMAGE:
-            found.append(f"images: only a registry for {IMAGE} (newName), never a tag or digest")
+        if set(image) != {"name", "newName"} or image["name"] not in IMAGES:
+            found.append(
+                f"images: only a registry for {' or '.join(IMAGES)} (newName), never a tag or"
+                " digest"
+            )
     for entry in kustomization.get("patches", []):
         kind = entry.get("target", {}).get("kind")
         try:

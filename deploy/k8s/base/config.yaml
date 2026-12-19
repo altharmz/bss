@@ -14,7 +14,8 @@ data:
   # /internal/v1/context and the account card report it; the worker writes it as
   # paymentDueDate - same value in every role
   BILL_PAYMENT_TERM_DAYS: "30"
-  # the sign-in throttle keys on the last X-Forwarded-For entry, set by the ingress (#776)
+  # the sign-in throttle keys on the last X-Forwarded-For entry, set by the ingress
+  # (Traefik replaces a client-sent one)
   APP_TRUST_FORWARDED: "true"
   # Two app processes per api pod (uvicorn's own variable), each with its own pool and a
   # log-level poller connection: the connection budget (scripts/lab_manifests.py) counts
@@ -35,8 +36,9 @@ data:
   BSS_BUILD: lab
   BSS_API_URL: http://api:8080
   # How clients reach the connector: the OAuth issuer and the protected resource are built
-  # from it, and the MCP smoke checks them exactly. Until the ingress host of #776, the lab
-  # reaches mcp through `make lab-smoke`'s port-forward on this address.
-  MCP_PUBLIC_URL: http://127.0.0.1:8482
+  # from it, and the MCP smoke checks them exactly. The ingress (ingress.yaml) on the lab's
+  # Traefik port (deploy/k3d/cluster.yaml), named `localhost` until TLS (#787): the MCP SDK
+  # refuses a plain-HTTP issuer on any other name.
+  MCP_PUBLIC_URL: http://localhost:8480
   MCP_STORE: /data/mcp.db
   MCP_TRUST_FORWARDED: "true"
