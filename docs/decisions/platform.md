@@ -347,7 +347,7 @@ database is already the queue, and a broker would add a second source of truth.
 **Consequences.** The billing worker becomes its own workload that scales out (K-15); a
 worker that dies leaves its accounts to be taken over, as a stale run is today.
 
-**Design (#781, proposed, awaiting approval).** [worker.md](worker.md#parallel-billing-run-and-prepaid-review-design-2026-12-20-781):
+**Design (#781, approved 2026-12-20).** [worker.md](worker.md#parallel-billing-run-and-prepaid-review-design-2026-12-20-781):
 the queue is the table `billing_run_queue`. A drainer claims an account by deleting its
 row `FOR UPDATE SKIP LOCKED` inside the account's own transaction, so a crash returns
 the account to the queue and needs no lease. The coordinator always drains as well (the
@@ -547,7 +547,7 @@ metric loss are safe by construction.
 **Consequences.** The application exposes `bss_billing_accounts_due`; the connection budget
 for the pool is written beside `max_connections` (portability rule 5).
 
-**Design (#781, proposed).** `bss_billing_accounts_due` is the number of
+**Design (#781, approved 2026-12-20).** `bss_billing_accounts_due` is the number of
 `billing_run_queue` rows of running runs. A claimed row is deleted only at commit, so
 the count includes the accounts in flight. `bss_review_accounts_due` is the second
 trigger, for the full prepaid review. The pool's maximum is derived as

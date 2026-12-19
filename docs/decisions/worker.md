@@ -433,7 +433,7 @@ usage stops being rated without a signal.
 
 ## Parallel billing run and prepaid review (design, 2026-12-20, #781)
 
-**Status: proposed; awaiting the human's approval on #781 before #782 starts.**
+**Status: approved (2026-12-20, on #781).**
 Implementation: #782 (billing), #783 (prepaid review), #784 (KEDA). Platform decisions:
 K-09 and K-15 in [platform.md](platform.md). This design extends the parallel step that
 #283 approved and did not build (owner process, `BILLING_PROCESSES` children over a
