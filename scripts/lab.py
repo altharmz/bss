@@ -1,7 +1,7 @@
 """lab.py: the local Kubernetes lab on k3d - pinned tools and the cluster lifecycle (#774).
 
 Usage: lab.py tools | up | stop | start | down | status | build | secrets | apply
-              | restore NAME | smoke | e2e | check
+              | restore NAME | smoke | e2e | check | netcheck
 
 `tools` installs kubectl, k3d, kustomize, helm, kubeconform and kube-linter into
 ~/.local/bin (LAB_BIN overrides), each pinned to one version and verified by SHA-256
@@ -13,7 +13,8 @@ kubeconfig is written to ~/.local/share/bss/lab/kubeconfig, never merged into
 ~/.kube/config. `up` warns when Docker has less memory than the lab's 20 GB target; it
 reads the allocation only and changes no workstation setting.
 The bss workloads on the cluster (build, secrets, apply, restore, smoke; #775; e2e, #776)
-are in scripts/lab_workloads.py.
+are in scripts/lab_workloads.py; `netcheck` (make lab-netcheck, #778), the network paths and
+pod security proven on the cluster, in scripts/lab_netcheck.py.
 Decisions: docs/decisions/platform.md (K-03). Guide: docs/lab.md.
 """
 
@@ -441,6 +442,13 @@ def checks():
     return lab_checks.cmd_check()
 
 
+def netcheck():
+    """make lab-netcheck: scripts/lab_netcheck.py, imported only when it runs (#778)."""
+    import lab_netcheck  # noqa: PLC0415 - it imports this module
+
+    return lab_netcheck.cmd_netcheck()
+
+
 COMMANDS = {
     "tools": cmd_tools,
     "up": cmd_up,
@@ -455,6 +463,7 @@ COMMANDS = {
     "smoke": workloads("smoke"),
     "e2e": workloads("e2e"),
     "check": checks,
+    "netcheck": netcheck,
 }
 ARGUMENTS = {"restore": "NAME"}  # commands that take one argument
 

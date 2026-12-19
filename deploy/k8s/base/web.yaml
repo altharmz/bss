@@ -23,6 +23,8 @@ spec:
         app.kubernetes.io/name: bss
         app.kubernetes.io/component: web
     spec:
+      # its own ServiceAccount, no token (K-11, serviceaccounts.yaml)
+      serviceAccountName: web
       automountServiceAccountToken: false
       affinity:
         podAntiAffinity:

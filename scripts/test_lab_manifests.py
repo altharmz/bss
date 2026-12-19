@@ -1,6 +1,6 @@
 """The rendered lab manifests (#775): security, probes, resources, secrets, the sizing-only
 overlay rule (K-04) and the connection budget (portability rule 5); the web Deployment and
-the ingress routes and headers (#776).
+the ingress routes and headers (#776); the ServiceAccounts and NetworkPolicies (K-11, #778).
 
 Renders deploy/k8s with the pinned kustomize (make lab-tools, or one on PATH); no cluster.
 """
@@ -19,6 +19,7 @@ sys.path.insert(0, str(SCRIPTS))
 
 import lab  # noqa: E402
 import lab_manifests as manifests  # noqa: E402
+import lab_netcheck as netcheck  # noqa: E402
 
 ROOT = SCRIPTS.parent
 DIGEST = re.compile(r"@sha256:[0-9a-f]{64}$")
@@ -77,6 +78,21 @@ class SecurityTests(Rendered):
                     self.assertNotIn("privileged", context)
                     mounts = {m["name"]: m["mountPath"] for m in container["volumeMounts"]}
                     self.assertEqual(mounts["tmp"], "/" + "tmp")
+
+    def test_the_one_shot_database_users_wait_for_the_policy_to_reach_them(self):
+        # a new pod's NetworkPolicy rules arrive seconds after it starts (#778)
+        for kind, name in (("Job", "bss-migrate"), ("Deployment", "worker")):
+            with self.subTest(name):
+                spec = manifests.find(self.local, kind, name)["spec"]["template"]["spec"]
+                (wait,) = spec["initContainers"]
+                self.assertEqual(wait["name"], "wait-for-database")
+                self.assertIn('("bss-db-rw", 5432)', wait["command"][-1])
+                self.assertEqual(wait["image"], spec["containers"][0]["image"])
+                context = wait["securityContext"]
+                self.assertFalse(context["allowPrivilegeEscalation"])
+                self.assertTrue(context["readOnlyRootFilesystem"])
+                self.assertEqual(context["capabilities"], {"drop": ["ALL"]})
+                self.assertEqual(set(wait["resources"]), {"requests", "limits"})
 
     def test_every_container_has_requests_and_limits(self):
         for name, spec in manifests.pod_specs(self.local):
@@ -223,7 +239,8 @@ class OverlayRuleTests(Rendered):
             spec.get("storage", {}).pop("size", None)
             spec.get("storage", {}).pop("storageClass", None)
             spec.get("postgresql", {}).pop("parameters", None)
-            for container in spec.get("template", {}).get("spec", {}).get("containers", []):
+            pod = spec.get("template", {}).get("spec", {})
+            for container in pod.get("initContainers", []) + pod.get("containers", []):
                 container.pop("resources", None)
                 container["image"] = container["image"].rsplit("/", 1)[-1]  # the registry
             return doc
@@ -318,9 +335,7 @@ class IngressTests(Rendered):
         self.assertEqual(set(rules), {HOST, "localhost"})
         self.assertEqual(rules[HOST], rules["localhost"])
         self.assertEqual(ingress["spec"]["ingressClassName"], "traefik")
-        return {
-            (p["path"], p["pathType"]): p["backend"]["service"]["name"] for p in rules[HOST]
-        }
+        return {(p["path"], p["pathType"]): p["backend"]["service"]["name"] for p in rules[HOST]}
 
     def test_one_host_routed_as_production(self):
         ingresses = self.ingresses()
@@ -394,6 +409,107 @@ class ConnectionBudgetTests(Rendered):
         self.deployment("api", docs)["spec"]["replicas"] = 4
         budget = manifests.connection_budget(docs)
         self.assertGreaterEqual(budget.total, budget.limit, str(budget))
+
+
+class ServiceAccountTests(Rendered):
+    def test_every_workload_has_its_own_service_account_without_a_token(self):
+        accounts = {d["metadata"]["name"]: d for d in self.local if d["kind"] == "ServiceAccount"}
+        used = {}
+        for name, spec in manifests.pod_specs(self.local):
+            with self.subTest(name):
+                account = spec.get("serviceAccountName")
+                self.assertNotIn(account, (None, "default"))
+                self.assertNotIn(account, used, f"shared with {used.get(account)}")
+                used[account] = name
+                self.assertFalse(spec["automountServiceAccountToken"])
+                self.assertIn(account, accounts)
+                self.assertIs(accounts[account]["automountServiceAccountToken"], False)
+        self.assertEqual(set(accounts), set(used), "an account no workload uses")
+
+    def test_nothing_is_bound_to_the_accounts(self):
+        kinds = {d["kind"] for d in self.local}
+        self.assertFalse(kinds & {"Role", "RoleBinding", "ClusterRole", "ClusterRoleBinding"})
+
+
+class NetworkPolicyTests(Rendered):
+    def setUp(self):
+        self.policies = [d for d in self.local if d["kind"] == "NetworkPolicy"]
+
+    def test_everything_is_denied_unless_allowed(self):
+        deny = manifests.find(self.local, "NetworkPolicy", "default-deny")["spec"]
+        self.assertEqual(deny, {"podSelector": {}, "policyTypes": ["Ingress", "Egress"]})
+
+    def test_every_pod_is_selected_by_its_own_policy_in_both_directions(self):
+        pods = [
+            (f"{d['kind']}/{d['metadata']['name']}", d["spec"]["template"]["metadata"]["labels"])
+            for d in self.local
+            if d["kind"] in ("Deployment", "Job")
+        ]
+        pods.append(("Cluster/bss-db", netcheck.PEERS["db"].endpoint.labels))
+        for name, labels in pods:
+            with self.subTest(name):
+                own = [
+                    p
+                    for p in self.policies
+                    if p["spec"]["podSelector"]
+                    and manifests.selects(p["spec"]["podSelector"], labels)
+                ]
+                self.assertEqual(len(own), 1, [p["metadata"]["name"] for p in own])
+                self.assertEqual(own[0]["spec"]["policyTypes"], ["Ingress", "Egress"])
+
+    def test_the_policies_allow_exactly_the_netcheck_table(self):
+        for path in netcheck.PATHS:
+            source, target = netcheck.PEERS[path.source], netcheck.PEERS[path.target]
+            with self.subTest(f"{path.source} -> {path.target}:{path.port}"):
+                allowed = manifests.network_allows(
+                    self.local, source.endpoint, target.endpoint, path.port, path.protocol
+                )
+                self.assertEqual(allowed, path.allowed)
+
+    def test_only_api_worker_and_the_migration_job_reach_the_database(self):
+        database = netcheck.PEERS["db"].endpoint
+        for name, _spec in manifests.pod_specs(self.local):
+            kind, _, short = name.partition("/")
+            labels = manifests.find(self.local, kind, short)["spec"]["template"]["metadata"][
+                "labels"
+            ]
+            source = manifests.Endpoint("bss", labels)
+            with self.subTest(name):
+                self.assertEqual(
+                    manifests.network_allows(self.local, source, database, 5432),
+                    labels["app.kubernetes.io/component"] in ("api", "worker", "migrate"),
+                )
+
+    def test_without_the_policies_everything_is_open(self):
+        docs = [d for d in self.local if d["kind"] != "NetworkPolicy"]
+        web, database = netcheck.PEERS["web"].endpoint, netcheck.PEERS["db"].endpoint
+        self.assertTrue(manifests.network_allows(docs, web, database, 5432))
+
+    def test_the_evaluator_reads_selectors_ports_and_ip_blocks(self):
+        self.assertTrue(
+            manifests.selects(
+                {"matchExpressions": [{"key": "a", "operator": "In", "values": ["1"]}]}, {"a": "1"}
+            )
+        )
+        self.assertFalse(
+            manifests.selects(
+                {"matchExpressions": [{"key": "a", "operator": "DoesNotExist"}]}, {"a": "1"}
+            )
+        )
+        self.assertTrue(manifests.port_matches([{"port": 1000, "endPort": 1010}], 1005, "TCP"))
+        self.assertFalse(manifests.port_matches([{"port": 53, "protocol": "UDP"}], 53, "TCP"))
+        block = {"ipBlock": {"cidr": "10.0.0.0/8", "except": ["10.1.0.0/16"]}}
+        self.assertTrue(
+            manifests.peer_matches(block, "bss", manifests.Endpoint(None, {}, "10.2.0.1"))
+        )
+        self.assertFalse(
+            manifests.peer_matches(block, "bss", manifests.Endpoint(None, {}, "10.1.0.1"))
+        )
+        self.assertFalse(manifests.peer_matches(block, "bss", manifests.Endpoint("bss", {})))
+        # a podSelector alone means the policy's own namespace
+        self.assertFalse(
+            manifests.peer_matches({"podSelector": {}}, "bss", manifests.Endpoint("other", {}))
+        )
 
 
 if __name__ == "__main__":

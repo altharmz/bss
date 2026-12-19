@@ -379,6 +379,44 @@ explicit allows.
 dropped, no privilege escalation, a seccomp profile) and is reachable only on the paths its
 NetworkPolicy allows.
 
+**Implementation (#778).** `deploy/k8s/base/serviceaccounts.yaml` and
+`networkpolicies.yaml`; proven on the cluster by `make lab-netcheck`
+([lab.md](../lab.md#security)). These details were decided here:
+
+- **Accounts.** One ServiceAccount per workload, named after it, with
+  `automountServiceAccountToken: false` on the account and on the pod, and no Role. The
+  CloudNativePG pods keep the operator's account and its token: their instance manager
+  needs the Kubernetes API. That is the one exception to "no bss pod mounts a token".
+- **Policies.** `default-deny` (both directions, every pod) plus one policy per workload
+  with its own ingress and egress, and `allow-dns` for every pod. A path is written at
+  both ends, so the database's policy names its three clients, and each client's policy
+  names the database. Peers outside the namespace are selected by the standard
+  `kubernetes.io/metadata.name` label and the labels their charts set: Traefik in
+  `kube-system`, as k3s installs it (K-03 keeps it, and the ingress already names it),
+  the operator in `cnpg-system`, Prometheus in `monitoring` (#779). These names are in
+  the base. Another cluster with other names needs a decision then, as for the ingress
+  host.
+- **The Kubernetes API from the database pods.** Its address is the cluster's own (the
+  Service, then a node or the control plane), so the rule allows ports 443 and 6443 on the
+  private ranges (RFC 1918) rather than a lab-specific address (portability rule 3). The
+  internet stays closed.
+- **Propagation.** k3s's policy controller applies a new pod's rules about 4 s after it
+  starts, and rejects its connections until then. The migration Job (`backoffLimit: 0`)
+  and the worker (whose next try comes after its startup probe has given up) start with a
+  `wait-for-database` init container that waits up to 2 minutes for the database port.
+  The api and mcp retry through their probes. Rejected: retries on the Job (a failed
+  migration stays a finding, K-08) and a longer worker startup probe (a minute lost on
+  every start).
+- **What counts as denied.** k3s rejects a denied connection (ICMP port unreachable),
+  which looks like a closed port. `make lab-netcheck` therefore counts a denial only when
+  an allowed path reached the same target and port in the same run, with a control pod
+  without policies for the internet. `scripts/test_lab_manifests.py` evaluates the same
+  table against the rendered policies, so the table, the manifests and the cluster cannot
+  drift apart.
+- **kube-linter** cannot see the database pods (the operator creates them), so the
+  policies that select them or name them as a peer carry a
+  `ignore-check.kube-linter.io/dangling-*` annotation with the reason.
+
 ## K-12: lab secrets generated at install
 
 **Context.** The application needs a database password, shared secrets and TLS, and the
