@@ -81,6 +81,7 @@ class PlanTests(unittest.TestCase):
             "Makefile",
             "mk/lab.mk",
             "deploy/k3d/cluster.yaml",
+            "deploy/k8s/base/api.yaml",
             "README.md",
         ):
             with self.subTest(path):
@@ -487,6 +488,7 @@ class SuiteStampTests(unittest.TestCase):
             "Makefile": ["runtime-check"],
             "mk/lab.mk": ["runtime-check"],
             "deploy/k3d/cluster.yaml": ["runtime-check"],
+            "deploy/k8s/overlays/local/kustomization.yaml": ["runtime-check"],
             ".github/workflows/ci.yml": ["runtime-check"],
             "scripts/deploy.sh": ["runtime-check", "deploy-check"],
             "scripts/mcp-smoke.sh": ["runtime-check", "deploy-check"],

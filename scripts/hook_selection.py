@@ -96,7 +96,7 @@ STAMP = ".testmon/full-suite"
 # A DATA path below them still gets its readers, and the map itself is backend code
 # (tests/conftest.py imports it).
 NO_BACKEND = re.compile(
-    r"^(docs|scripts|mk|deploy/k3d|frontend|design-ref|\.claude|\.codex|\.github)/|^Makefile$"
+    r"^(docs|scripts|mk|deploy|frontend|design-ref|\.claude|\.codex|\.github)/|^Makefile$"
     r"|^[^/]*\.md$"
 )
 
@@ -110,7 +110,7 @@ def backend(path):
 # uses the runtime-check paths (scripts/test_ci_workflow.py keeps the two the same).
 SUITES = {
     "runtime-check": re.compile(
-        r"^(scripts/|mk/|deploy/k3d/|\.claude/|\.codex/|\.github/workflows/|Makefile$"
+        r"^(scripts/|mk/|deploy/|\.claude/|\.codex/|\.github/workflows/|Makefile$"
         r"|compose\.prod\.yaml$)"
     ),
     # Of the Makefile the deploy suite reads one recipe (DEPLOY_RECIPE): only a change to

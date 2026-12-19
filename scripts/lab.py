@@ -1,6 +1,7 @@
 """lab.py: the local Kubernetes lab on k3d - pinned tools and the cluster lifecycle (#774).
 
-Usage: lab.py tools | up | stop | start | down | status
+Usage: lab.py tools | up | stop | start | down | status | build | secrets | apply
+              | restore NAME | smoke
 
 `tools` installs kubectl, k3d, kustomize, helm, kubeconform and kube-linter into
 ~/.local/bin (LAB_BIN overrides), each pinned to one version and verified by SHA-256
@@ -9,6 +10,8 @@ The lifecycle commands drive the k3d cluster described by deploy/k3d/cluster.yam
 kubeconfig is written to ~/.local/share/bss/lab/kubeconfig, never merged into
 ~/.kube/config. `up` warns when Docker has less memory than the lab's 20 GB target; it
 reads the allocation only and changes no workstation setting.
+The bss workloads on the cluster (build, secrets, apply, restore, smoke; #775) are in
+scripts/lab_workloads.py.
 Decisions: docs/decisions/platform.md (K-03). Guide: docs/lab.md.
 """
 
@@ -415,6 +418,17 @@ def cmd_status():
     return 0
 
 
+def workloads(name):
+    """A command of scripts/lab_workloads.py, imported only when it runs."""
+
+    def command(*args):
+        import lab_workloads  # noqa: PLC0415 - it imports this module
+
+        return getattr(lab_workloads, f"cmd_{name}")(*args)
+
+    return command
+
+
 COMMANDS = {
     "tools": cmd_tools,
     "up": cmd_up,
@@ -422,15 +436,27 @@ COMMANDS = {
     "start": cmd_start,
     "down": cmd_down,
     "status": cmd_status,
+    "build": workloads("build"),
+    "secrets": workloads("secrets"),
+    "apply": workloads("apply"),
+    "restore": workloads("restore"),
+    "smoke": workloads("smoke"),
 }
+ARGUMENTS = {"restore": "NAME"}  # commands that take one argument
+
+
+def usage():
+    return " | ".join(
+        f"{name} {ARGUMENTS[name]}" if name in ARGUMENTS else name for name in COMMANDS
+    )
 
 
 def main(argv):
-    if len(argv) != 2 or argv[1] not in COMMANDS:
-        print(f"usage: lab.py {' | '.join(COMMANDS)}", file=sys.stderr)
+    if len(argv) < 2 or argv[1] not in COMMANDS or len(argv) != 2 + (argv[1] in ARGUMENTS):
+        print(f"usage: lab.py {usage()}", file=sys.stderr)
         return 2
     try:
-        return COMMANDS[argv[1]]()
+        return COMMANDS[argv[1]](*argv[2:])
     except LabError as error:
         print(f"lab-{argv[1]}: {error}", file=sys.stderr)
         return 1
@@ -440,4 +466,6 @@ def main(argv):
 
 
 if __name__ == "__main__":
+    # lab_workloads imports this module as `lab`: one module, so its LabError is caught above
+    sys.modules.setdefault("lab", sys.modules[__name__])
     sys.exit(main(sys.argv))

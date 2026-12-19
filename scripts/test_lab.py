@@ -203,13 +203,17 @@ class MakefileTests(unittest.TestCase):
         recipes = re.findall(r"^(lab-[a-z]+):.*\n\t(.*)$", LAB_MK.read_text(), re.M)
         self.assertEqual(
             [target for target, _ in recipes],
-            ["lab-tools", "lab-up", "lab-stop", "lab-start", "lab-down", "lab-status"],
+            [
+                *("lab-tools", "lab-up", "lab-stop", "lab-start", "lab-down", "lab-status"),
+                *("lab-build", "lab-secrets", "lab-apply", "lab-restore", "lab-smoke"),
+            ],
         )
         for target, recipe in recipes:
             with self.subTest(target):
                 command = target.removeprefix("lab-")
                 self.assertIn(command, lab.COMMANDS)
-                self.assertTrue(recipe.endswith(f'scripts/lab.py" {command}'), recipe)
+                argument = ' "$(NAME)"' if command == "restore" else ""
+                self.assertTrue(recipe.endswith(f'scripts/lab.py" {command}{argument}'), recipe)
 
     def test_unknown_command_is_usage(self):
         result = subprocess.run(  # noqa: S603 - fixed interpreter and repository script
@@ -219,7 +223,27 @@ class MakefileTests(unittest.TestCase):
             check=False,
         )
         self.assertEqual(result.returncode, 2)
-        self.assertIn("usage: lab.py tools | up | stop | start | down | status", result.stderr)
+        self.assertIn(
+            "usage: lab.py tools | up | stop | start | down | status | build | secrets | apply"
+            " | restore NAME | smoke",
+            result.stderr,
+        )
+
+    def test_restore_needs_its_name_and_the_others_take_none(self):
+        for argv in (["restore"], ["apply", "x"], ["restore", "a", "b"]):
+            with self.subTest(argv):
+                self.assertEqual(lab.main(["lab.py", *argv]), 2)
+
+    def test_an_error_of_the_workload_commands_is_reported_not_raised(self):
+        # lab_workloads imports `lab`; run as a script, both must share one LabError
+        result = subprocess.run(  # noqa: S603 - fixed interpreter and repository script
+            [sys.executable, "-B", str(SCRIPTS / "lab.py"), "restore", "../etc/passwd"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn("lab-restore: NAME=<dump name> is required", result.stderr)
 
 
 if __name__ == "__main__":

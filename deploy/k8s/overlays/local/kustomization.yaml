@@ -1,0 +1,32 @@
+# The k3d lab (#775). Sizing only (K-04): this overlay may set replicas, resources,
+# placement, storage and PostgreSQL parameters, and name the lab registry (portability
+# rule 3); everything else belongs in the base. scripts/test_lab_manifests.py enforces it.
+# The image digest is never written here: `make lab-apply` sets the one `make lab-build`
+# pushed (K-05).
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../../base
+images:
+  # the k3d registry as the nodes reach it (deploy/k3d/cluster.yaml)
+  - name: bss
+    newName: k3d-bss-lab-registry:5000/bss
+patches:
+  # k3s's local-path provisioner; room for the restored 100k dataset and its dump
+  - target:
+      kind: Cluster
+      name: bss-db
+    patch: |-
+      - op: add
+        path: /spec/storage/storageClass
+        value: local-path
+      - op: replace
+        path: /spec/storage/size
+        value: 20Gi
+  - target:
+      kind: PersistentVolumeClaim
+      name: mcp-data
+    patch: |-
+      - op: add
+        path: /spec/storageClassName
+        value: local-path
