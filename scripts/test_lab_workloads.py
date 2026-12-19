@@ -337,12 +337,28 @@ class E2ETests(unittest.TestCase):
         ):
             workloads.first_password("e2e-x", "a", "b")
 
-    def test_a_worktree_without_ui_packages_says_what_to_run(self):
-        with (
-            patch.object(lab, "run", return_value=SimpleNamespace(stdout="")),
-            self.assertRaisesRegex(lab.LabError, "make web-install"),
-        ):
-            workloads.node_modules_volume()
+    def test_the_ui_packages_of_this_task_worktree_are_used(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            with (
+                patch.object(lab, "ROOT", root),
+                self.assertRaisesRegex(lab.LabError, "task worktree"),
+            ):
+                workloads.node_modules_volume()
+            (root / ".task").mkdir()
+            (root / ".task" / "runtime.json").write_text(json.dumps({"task_id": "issue-1-x"}))
+            volume = "bss-issue-1-x_web_node_modules"
+            with (
+                patch.object(lab, "ROOT", root),
+                patch.object(lab, "run", return_value=SimpleNamespace(stdout="")),
+                self.assertRaisesRegex(lab.LabError, "make web-install"),
+            ):
+                workloads.node_modules_volume()
+            with (
+                patch.object(lab, "ROOT", root),
+                patch.object(lab, "run", return_value=SimpleNamespace(stdout=volume + "\n")),
+            ):
+                self.assertEqual(workloads.node_modules_volume(), volume)
 
 
 class RestoreTests(unittest.TestCase):
