@@ -2,7 +2,7 @@
 ## scripts/lab.py. Every target here is in the `lab` group, none in `ops`
 ## (scripts/test_make_help.py). Guide: docs/lab.md; decisions: docs/decisions/platform.md.
 
-.PHONY: lab-tools lab-up lab-stop lab-start lab-down lab-status lab-build lab-secrets lab-apply lab-restore lab-smoke lab-e2e lab-check lab-netcheck
+.PHONY: lab-tools lab-up lab-stop lab-start lab-down lab-status lab-build lab-secrets lab-apply lab-restore lab-smoke lab-e2e lab-check lab-netcheck lab-monitoring lab-monitoring-generate lab-monitoring-check
 
 lab-tools: ## [lab] Install the pinned, SHA-256-verified lab tools into ~/.local/bin (kubectl, k3d, kustomize, helm, kubeconform, kube-linter); no sudo
 	@python3 -B -u "$(HARNESS_DIR)scripts/lab.py" tools
@@ -55,3 +55,16 @@ lab-check: ## [lab] Check the manifests offline: kustomize build, kubeconform (s
 
 lab-netcheck: ## [lab] Prove the NetworkPolicies on the lab: each allowed and denied path in a table, tried with a real connection from its own pod; no bss pod mounts a token; a privileged pod is rejected
 	@python3 -B -u "$(HARNESS_DIR)scripts/lab.py" netcheck
+
+# Monitoring (#779), run by scripts/lab_monitoring.py: kube-prometheus-stack from the pinned
+# chart, the monitors, the alert rules generated from ops/monitoring/alerts.yml and the
+# dashboards (deploy/k8s/monitoring).
+
+lab-monitoring: ## [lab] Install Prometheus (3-day retention) and Grafana (http://grafana.lab.localhost:8480, a generated admin password) from the pinned chart, then the bss monitors, alert rules and dashboards; after make lab-apply
+	@python3 -B -u "$(HARNESS_DIR)scripts/lab.py" monitoring
+
+lab-monitoring-generate: ## [lab] Write deploy/k8s/monitoring's PrometheusRule from ops/monitoring/alerts.yml and its dashboards (the ops dashboard and the lab's own); make lab-check fails when they are out of date
+	@python3 -B -u "$(HARNESS_DIR)scripts/lab.py" monitoring-generate
+
+lab-monitoring-check: ## [lab] On the lab: every Prometheus target up, the bss alert rules loaded, the firing alerts listed, the stack's memory within 1.25 GB (kubectl top)
+	@python3 -B -u "$(HARNESS_DIR)scripts/lab.py" monitoring-check

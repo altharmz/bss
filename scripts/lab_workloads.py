@@ -196,8 +196,7 @@ def cmd_build():
     # the tag of both images and the web image's bss-build marker (scripts/web-smoke.sh)
     build = f"{revision[:12]}{'-dirty' if dirty else ''}"
     images = {
-        local: f"{local}@{build_push(name, arguments, build)}"
-        for name, local, arguments in BUILDS
+        local: f"{local}@{build_push(name, arguments, build)}" for name, local, arguments in BUILDS
     }
     state = {
         "images": images,
@@ -440,20 +439,20 @@ def cmd_restore(name):
 
 
 @contextmanager
-def port_forward(service, port):
-    """kubectl port-forward of service:8080 to 127.0.0.1:port while the block runs."""
+def port_forward(service, port, namespace=NAMESPACE, target=8080):
+    """kubectl port-forward of service:target to 127.0.0.1:port while the block runs."""
     process = subprocess.Popen(  # noqa: S603 - the lab's kubectl and fixed arguments
         [
             lab.tool("kubectl"),
             "--kubeconfig",
             str(lab.KUBECONFIG),
             "-n",
-            NAMESPACE,
+            namespace,
             "port-forward",
             "--address",
             "127.0.0.1",
             f"service/{service}",
-            f"{port}:8080",
+            f"{port}:{target}",
         ],
         stdout=subprocess.DEVNULL,
         stderr=subprocess.PIPE,
@@ -669,9 +668,7 @@ def ui_request(path, body, cookie=None):
 def first_password(name, initial, password):
     """A new UI user must change the password the CLI set at the first sign-in; done here
     through the UI's own endpoints, so the browser signs in to the app directly."""
-    status, cookie = ui_request(
-        "/internal/v1/session", {"username": name, "password": initial}
-    )
+    status, cookie = ui_request("/internal/v1/session", {"username": name, "password": initial})
     if status != 200 or not cookie:
         raise lab.LabError(f"the throwaway admin could not sign in ({status})")
     status, _ = ui_request(

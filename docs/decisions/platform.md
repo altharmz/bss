@@ -456,6 +456,41 @@ is needed only for investigations.
 **Consequences.** One alert definition serves Compose and the lab; the logs profile is
 installed by its own make target when needed.
 
+**Implementation (#779).** `make lab-monitoring` installs kube-prometheus-stack 96.8.2
+(SHA-256-verified) with `deploy/k8s/monitoring/stack-values.yaml`, then the kustomization
+`deploy/k8s/monitoring`; `make lab-monitoring-check` proves it on the cluster
+([lab.md](../lab.md#monitoring)). These details were decided here:
+
+- **Generated from `ops/monitoring`.** The PrometheusRule is the groups of
+  `ops/monitoring/alerts.yml` unchanged, and the Compose dashboard is reused with the lab's
+  data source. `make lab-monitoring-generate` writes both and the lab's own dashboards
+  (from `scripts/lab_monitoring.py`). `make lab-check` and the tests fail on any
+  difference, so nothing is copied by hand. The monitors set the `job` labels of
+  `prometheus-scrape.example.yml`, so the same expressions work in both places.
+- **The worker has no target.** It serves no `/metrics`: its series are read from the
+  database by the api's scrape, as under Compose. Stopping it is seen through
+  `BssWorkerDown` (10 minutes), not through a target going down. Rejected: a metrics
+  endpoint in the worker. Its state is already in the database the api reads, so the
+  endpoint would add an application change and a target but no information.
+- **Separate from the base.** The monitors and rules live in `deploy/k8s/monitoring`,
+  not in `deploy/k8s/base`, so bss still deploys on a cluster without the monitoring
+  CRDs. The ServiceMonitors are in `bss`, because the operator reads the bearer token
+  (`BSS_METRICS_TOKEN`) from the monitor's own namespace; Prometheus selects monitors
+  and rules in every namespace.
+- **Trimmed to the budget (1.25 GB).** No Alertmanager (the lab notifies no one), no
+  admission webhook (the rules are checked offline instead), no monitors for the control
+  plane that k3s runs in one process. The kubelet's and API server's series are cut to
+  what the default rules and dashboards read: k3s exports about 61,000 control-plane
+  series through the kubelet alone, about half of Prometheus's memory. The Grafana data
+  source is provisioned once, so no sidecar watches for more.
+- **Nothing from the internet at run time.** Every chart image is pinned by digest (a
+  `make lab-check` step renders the chart offline and fails on a tag); Grafana's plugin
+  preinstall, update checks and news feed are off.
+- **`privileged` namespace.** The node exporters need the host's network and `/proc`.
+  The `monitoring` namespace says so explicitly; `bss` stays `restricted` (K-11).
+- **Grafana password.** Generated into the Secret `grafana-admin` in the cluster, kept
+  on reinstall, never written to git or the disk (K-12).
+
 ## K-14: GitOps with anonymous, read-only Argo CD
 
 **Context.** The lab should be rebuilt from git alone, and autoscaled workloads must not be

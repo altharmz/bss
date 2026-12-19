@@ -1,0 +1,75 @@
+# What Prometheus scrapes in bss (K-13, #779), with the token /metrics requires
+# (BSS_METRICS_TOKEN, the Secret make lab-secrets creates; the operator reads it from the
+# monitor's own namespace, so the monitors live in bss). The `job` label is set to the
+# names of ops/monitoring/prometheus-scrape.example.yml, so the alert rules generated from
+# ops/monitoring/alerts.yml (rules.yaml) apply unchanged: one alert definition for Compose
+# and the lab.
+#
+# The worker serves no /metrics: its series (bss_worker_connected,
+# bss_worker_active_statement_seconds, the queues and the billing run) are read from the
+# database by the api's scrape, as under Compose (ops/monitoring/README.md). Its pods'
+# memory, CPU and restarts come from the kubelet and kube-state-metrics.
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: api
+  namespace: bss
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: bss
+      app.kubernetes.io/component: api
+  endpoints:
+    - port: http
+      path: /metrics
+      interval: 30s
+      authorization:
+        type: Bearer
+        credentials:
+          name: bss-app-secrets
+          key: BSS_METRICS_TOKEN
+      relabelings:
+        - targetLabel: job
+          replacement: bss-app
+---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: mcp
+  namespace: bss
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: bss
+      app.kubernetes.io/component: mcp
+  endpoints:
+    - port: http
+      path: /metrics
+      interval: 30s
+      authorization:
+        type: Bearer
+        credentials:
+          name: bss-app-secrets
+          key: BSS_METRICS_TOKEN
+      relabelings:
+        - targetLabel: job
+          replacement: bss-mcp
+---
+# PostgreSQL: CloudNativePG's exporter on every instance (port `metrics`, 9187), the
+# operator's default queries. A PodMonitor rather than the Cluster's own
+# `monitoring.enablePodMonitor`, which CloudNativePG deprecates in its favour.
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: bss-db
+  namespace: bss
+spec:
+  selector:
+    matchLabels:
+      cnpg.io/cluster: bss-db
+  podMetricsEndpoints:
+    - port: metrics
+      interval: 30s
+      relabelings:
+        - targetLabel: job
+          replacement: bss-db

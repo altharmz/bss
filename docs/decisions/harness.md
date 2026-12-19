@@ -66,9 +66,10 @@ in the invoking worktree):
   recorded (`make test-recorded`), for `spec/`, dependency pins, `Dockerfile`, compose files,
   `app/worker/` or `alembic/`;
 - `make lab-check` (about a second, before any test run; #777) when `deploy/`, a compose
-  file, `mk/lab.mk` or a lab script (`scripts/lab*.py`) changes: `kustomize build`,
-  kubeconform, kube-linter, no secret under `deploy/`, the sizing-only overlay, compose
-  drift and the lab group ([lab.md](../lab.md#checks)). Offline, from what
+  file, `mk/lab.mk`, a lab script (`scripts/lab*.py`) or `ops/monitoring/alerts.yml` or
+  `grafana-dashboard.json` (#779) changes: `kustomize build`, kubeconform, kube-linter, no
+  secret under `deploy/`, the sizing-only overlay, compose drift, the lab group and the
+  generated monitoring files ([lab.md](../lab.md#checks)). Offline, from what
   `make lab-tools` installed; it has a stamp like the script suites, and a recorded full
   run does not cover it (`make test` does not run it);
 - `make docs-check` (about 7 s) when `app/`, `alembic/`, `spec/`, `scripts/docs/` or

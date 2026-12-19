@@ -15,6 +15,7 @@ import os
 import shutil
 import subprocess
 import sys
+import tarfile
 import tempfile
 import unittest
 from pathlib import Path
@@ -26,6 +27,8 @@ sys.path.insert(0, str(SCRIPTS))
 
 import lab  # noqa: E402
 import lab_checks as checks  # noqa: E402
+import lab_monitoring as monitoring  # noqa: E402
+import lab_workloads  # noqa: E402
 
 ROOT = SCRIPTS.parent
 IDENTITY = ("-c", "user.name=t", "-c", "user.email=t@t")
@@ -233,6 +236,24 @@ class ChecksTests(Fixture):
         )
         self.assertFails(["kubeconform overlays/local+components/loadtest"], "envFrm")
 
+    def test_a_hand_edited_monitoring_rule_is_out_of_date(self):
+        self.edit("deploy/k8s/monitoring/rules.yaml", "for: 5m", "for: 1m")
+        self.assertFails(["monitoring files generated"], "make lab-monitoring-generate")
+
+    def test_a_monitor_field_against_the_chart_s_schema(self):
+        self.edit(
+            "deploy/k8s/monitoring/monitors.yaml", "      interval: 30s", "      intervl: 30s"
+        )
+        self.assertFails(["kubeconform monitoring"], "intervl")
+
+    def test_a_chart_image_by_tag_is_refused(self):
+        self.edit(
+            "deploy/k8s/monitoring/stack-values.yaml",
+            "  image:\n    sha: ",
+            "  image:\n    shaa: ",
+        )
+        self.assertFails(["monitoring chart images by digest"], "not pinned by digest")
+
     def test_the_tools_get_no_network(self):
         environment = checks.offline_env()
         for key in ("HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy"):
@@ -324,6 +345,39 @@ class SchemaTests(unittest.TestCase):
         ):
             checks.install_schemas(target, self.root / "cache", core=[good, bad], crds=())
         self.assertEqual(sorted(p.name for p in target.iterdir()), ["PINS", "configmap-v1.json"])
+
+    def test_the_monitoring_crds_are_read_from_the_chart(self):
+        crd = yaml.safe_dump(
+            {
+                "kind": "CustomResourceDefinition",
+                "spec": {
+                    "group": "monitoring.coreos.com",
+                    "names": {"kind": "PodMonitor"},
+                    "versions": [{"name": "v1", "schema": {"openAPIV3Schema": {}}}],
+                },
+            }
+        )
+        archive = io.BytesIO()
+        with tarfile.open(fileobj=archive, mode="w:gz") as packed:
+            for name, text in (
+                (f"{monitoring.CHART_CRDS}crd-podmonitors.yaml", crd),
+                ("kube-prometheus-stack/templates/other.yaml", "kind: ConfigMap\n"),
+            ):
+                info = tarfile.TarInfo(name)
+                info.size = len(text.encode())
+                packed.addfile(info, io.BytesIO(text.encode()))
+        texts = checks.crd_texts(monitoring.CHART, archive.getvalue())
+        self.assertEqual(texts, [crd])
+        self.assertEqual(checks.crd_texts(lab_workloads.CNPG, b"kind: X\n"), ["kind: X\n"])
+
+    def test_an_unquoted_equals_sign_in_a_crd_is_a_string(self):
+        crd = (
+            "kind: CustomResourceDefinition\nspec:\n  group: g.io\n  names: {kind: T}\n"
+            "  versions:\n    - name: v1\n      schema:\n        openAPIV3Schema:\n"
+            "          type: string\n          enum:\n            - =\n            - '!='\n"
+        )
+        ((_, schema),) = checks.crd_schemas(crd)
+        self.assertEqual(schema["enum"], ["=", "!="])
 
     def test_missing_or_stale_schemas_name_make_lab_tools(self):
         with self.assertRaisesRegex(lab.LabError, "run make lab-tools"):
@@ -499,6 +553,7 @@ class PrePushTests(CommitRepository):
             "lab_checks.py",
             "lab.py",
             "lab_manifests.py",
+            "lab_monitoring.py",
             "lab_workloads.py",
         ):
             shutil.copy(SCRIPTS / name, hook_dir / name)

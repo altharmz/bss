@@ -1,0 +1,36 @@
+# Monitoring for bss on Kubernetes (K-13, #779), beside the kube-prometheus-stack chart that
+# make lab-monitoring installs with stack-values.yaml: what Prometheus scrapes in bss
+# (monitors.yaml), the alert rules (rules.yaml) and the Grafana dashboards (dashboards/).
+# Kept apart from ../base, so bss deploys on a cluster without the monitoring CRDs.
+#
+# rules.yaml and dashboards/bss-overview.json are generated from ops/monitoring (alerts.yml,
+# grafana-dashboard.json), and the lab's own dashboards from scripts/lab_monitoring.py:
+# make lab-monitoring-generate writes them, and make lab-check and the tests fail when they
+# differ from what it would write.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+labels:
+  - pairs:
+      app.kubernetes.io/part-of: bss
+resources:
+  - namespace.yaml
+  - monitors.yaml
+  - rules.yaml
+# One ConfigMap of dashboards for Grafana's sidecar (its label), shown in the `bss` folder
+# (its annotation). No name suffix: the sidecar follows the label, not the name.
+generatorOptions:
+  disableNameSuffixHash: true
+  labels:
+    grafana_dashboard: "1"
+  annotations:
+    grafana_folder: bss
+configMapGenerator:
+  - name: bss-dashboards
+    namespace: monitoring
+    files:
+      - dashboards/bss-overview.json
+      - dashboards/bss-api.json
+      - dashboards/bss-billing.json
+      - dashboards/bss-ingestion.json
+      - dashboards/bss-memory.json
+      - dashboards/bss-postgresql.json
