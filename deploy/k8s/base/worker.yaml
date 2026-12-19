@@ -23,17 +23,29 @@ spec:
       # its own ServiceAccount, no token (K-11, serviceaccounts.yaml)
       serviceAccountName: worker
       automountServiceAccountToken: false
-      # replicas on different nodes where there is room, so one node lost is never all of them
+      # On the agents, never a control-plane node (K-04 placement; #780), spread over them
+      # one by one: no node holds two more replicas than another, counting only the nodes
+      # the pod may use (a cordoned or drained node is left out, nodeTaintsPolicy). Losing
+      # a node loses at most its share; the PodDisruptionBudget (availability.yaml) keeps a
+      # drain from taking more than one at a time.
       affinity:
-        podAntiAffinity:
-          preferredDuringSchedulingIgnoredDuringExecution:
-            - weight: 100
-              podAffinityTerm:
-                topologyKey: kubernetes.io/hostname
-                labelSelector:
-                  matchLabels:
-                    app.kubernetes.io/name: bss
-                    app.kubernetes.io/component: worker
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+              - matchExpressions:
+                  - key: node-role.kubernetes.io/control-plane
+                    operator: DoesNotExist
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: DoNotSchedule
+          nodeTaintsPolicy: Honor
+          # a rollout's new ReplicaSet is spread on its own
+          matchLabelKeys: [pod-template-hash]
+          labelSelector:
+            matchLabels:
+              app.kubernetes.io/name: bss
+              app.kubernetes.io/component: worker
       # SIGTERM finishes the account in hand, then exits; 60 s is far more than one account
       # takes, so the SIGKILL never lands inside one (compose.prod.yaml's stop_grace_period)
       terminationGracePeriodSeconds: 60

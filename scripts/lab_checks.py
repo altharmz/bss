@@ -74,13 +74,21 @@ SCHEMA_COMMIT = "d1c4696e4196b30341bd6831f1eaead0585ce936"
 CORE_SCHEMAS = {
     "configmap-v1": "fed751af12c2873a7db2b4cd1294c2959497fda8520f1fc8e5d21adf967ad72e",
     "deployment-apps-v1": "0b64451c0b8c36ea06dfebf952718810ae24a07779fb0ed2a6b03f1cc8735a54",
+    "horizontalpodautoscaler-autoscaling-v2": (
+        "932a0ed880648021d4ed951b65d2818980d6ecbf39663daa81951c5b974a38a2"
+    ),
     "ingress-networking-v1": "4e0f63ad84c2bf22565e489d1f4b885ddaa9f6bf7cff1ddd562553760afe4d79",
     "job-batch-v1": "1dbe7c98d227ab2614d85d4e70c2d04872239bb91c4ed30abc2cfadccef40e4b",
+    "limitrange-v1": "de9bfabf9ea0bff36b71e5e686d3ecce5246b098061f39a70549f82f8f03acd7",
     "namespace-v1": "324fae677b98d1a6d54340db0c334d053e8ffbafceb3f73326e41de2610d5843",
     "networkpolicy-networking-v1": (
         "f6324cc464f62228b0418f438d167208e4f86c7e3677ba30f608e79a8b26ba79"
     ),
     "persistentvolumeclaim-v1": "71ef77ba30d96ec6d07bcfd8af9884ab83f4d877484579cad7f517804216bc1c",
+    "poddisruptionbudget-policy-v1": (
+        "0f7e20f2683a2c5a1b890a14f8837d41c70dd0237eb44ba1f4204ae9c2138f4d"
+    ),
+    "resourcequota-v1": "9546ed313e622ea84a0ab1ec7ef7e683f05acfbfe97beb746f0b5be6407691df",
     "service-v1": "8bf019854daed511e7c174896a898173fa65d88ec5937c687a37303d4cc9351b",
     "serviceaccount-v1": "8193d6c3561475c6d3d5c44e1faedb1df53905373d904bc17015694326d659cf",
 }

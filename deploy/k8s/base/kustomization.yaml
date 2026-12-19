@@ -5,7 +5,9 @@
 # and sizes of an environment come from its overlay (overlays/local for the lab). Secrets
 # are not here: `make lab-secrets` creates them in the cluster (K-12). Each workload has its
 # own token-free ServiceAccount, and NetworkPolicies deny every path but the ones listed in
-# networkpolicies.yaml (K-11, #778).
+# networkpolicies.yaml (K-11, #778). The api scales on CPU within the connection budget,
+# disruption budgets bound what a drain takes, and a LimitRange and ResourceQuota bound
+# the namespace (availability.yaml, limits.yaml; #780).
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 namespace: bss
@@ -24,3 +26,5 @@ resources:
   - mcp.yaml
   - web.yaml
   - ingress.yaml
+  - availability.yaml
+  - limits.yaml

@@ -1,6 +1,7 @@
 """The rendered lab manifests (#775): security, probes, resources, secrets, the sizing-only
 overlay rule (K-04) and the connection budget (portability rule 5); the web Deployment and
-the ingress routes and headers (#776); the ServiceAccounts and NetworkPolicies (K-11, #778).
+the ingress routes and headers (#776); the ServiceAccounts and NetworkPolicies (K-11, #778);
+the api's autoscaler, the disruption budgets, the spread and the namespace's limits (#780).
 
 Renders deploy/k8s with the pinned kustomize (make lab-tools, or one on PATH); no cluster.
 """
@@ -234,7 +235,14 @@ class OverlayRuleTests(Rendered):
         def strip(doc):
             doc = copy.deepcopy(doc)
             spec = doc.get("spec", {})
-            for key in ("replicas", "resources", "storageClassName", "instances"):
+            for key in (
+                "replicas",
+                "resources",
+                "storageClassName",
+                "instances",
+                "minReplicas",
+                "maxReplicas",
+            ):
                 spec.pop(key, None)
             spec.get("storage", {}).pop("size", None)
             spec.get("storage", {}).pop("storageClass", None)
@@ -302,8 +310,8 @@ class WebTests(Rendered):
         for probe in ("startupProbe", "readinessProbe", "livenessProbe"):
             self.assertEqual(container[probe]["httpGet"], {"path": "/", "port": "http"})
         self.assertIn("preStop", container["lifecycle"])
-        anti = web["spec"]["template"]["spec"]["affinity"]["podAntiAffinity"]
-        self.assertTrue(anti["preferredDuringSchedulingIgnoredDuringExecution"])
+        # spread over the agents (AvailabilityTests)
+        self.assertTrue(web["spec"]["template"]["spec"]["topologySpreadConstraints"])
         service = manifests.find(self.local, "Service", "web")["spec"]
         self.assertEqual(service["ports"][0]["targetPort"], "http")
 
@@ -396,19 +404,174 @@ class ConnectionBudgetTests(Rendered):
     def test_the_workloads_stay_below_max_connections(self):
         for docs in (self.base, self.local):
             budget = manifests.connection_budget(docs)
-            self.assertLess(budget.total, budget.limit, str(budget))
+            self.assertLessEqual(budget.total, budget.limit, str(budget))
 
     def test_the_budget_counts_every_process_pool_and_poller(self):
         budget = manifests.connection_budget(self.local)
-        # 2 api pods x 2 processes x (10 + 1), 2 workers x 2, migration 1 + tools 3 + operator 5
-        self.assertEqual((budget.api, budget.worker, budget.other), (44, 4, 9))
-        self.assertEqual(budget.limit, 97)
+        # (5 api pods at the autoscaler's maximum + 1 rollout pod) x 2 processes x (10 + 1),
+        # (2 workers + 1) x 2, migration 1 + tools 3 + operator 5
+        self.assertEqual((budget.api, budget.worker, budget.other), (132, 6, 9))
+        self.assertEqual(budget.limit, 147)
 
     def test_too_many_replicas_break_the_budget(self):
         docs = copy.deepcopy(self.local)
-        self.deployment("api", docs)["spec"]["replicas"] = 4
+        manifests.find(docs, "HorizontalPodAutoscaler", "api")["spec"]["maxReplicas"] = 6
         budget = manifests.connection_budget(docs)
-        self.assertGreaterEqual(budget.total, budget.limit, str(budget))
+        self.assertGreater(budget.total, budget.limit, str(budget))
+
+    def test_a_surge_counts_against_the_budget(self):
+        docs = copy.deepcopy(self.local)
+        self.deployment("api", docs)["spec"]["strategy"]["rollingUpdate"]["maxSurge"] = 2
+        budget = manifests.connection_budget(docs)
+        self.assertGreater(budget.total, budget.limit, str(budget))
+        worker = self.deployment("worker")
+        self.assertEqual(manifests.surge(worker), 1)  # the default 25 % of 2, rounded up
+        recreate = self.deployment("mcp")
+        self.assertEqual(manifests.surge(recreate), 0)
+
+
+class AutoscalerTests(Rendered):
+    def hpa(self, docs=None):
+        return manifests.find(docs or self.local, "HorizontalPodAutoscaler", "api")
+
+    def test_the_api_scales_on_cpu_from_two(self):
+        spec = self.hpa()["spec"]
+        self.assertEqual(
+            spec["scaleTargetRef"], {"apiVersion": "apps/v1", "kind": "Deployment", "name": "api"}
+        )
+        self.assertEqual(spec["minReplicas"], manifests.API_MIN_REPLICAS)
+        (metric,) = spec["metrics"]
+        self.assertEqual(metric["resource"]["name"], "cpu")
+        self.assertEqual(metric["resource"]["target"]["type"], "Utilization")
+        # utilization is of the request, so the pods must request CPU
+        self.assertIn("cpu", self.container("api")["resources"]["requests"])
+
+    def test_the_maximum_is_derived_from_max_connections(self):
+        for docs in (self.base, self.local):
+            self.assertEqual(
+                self.hpa(docs)["spec"]["maxReplicas"], manifests.api_max_replicas(docs)
+            )
+        self.assertEqual(self.hpa()["spec"]["maxReplicas"], 5)
+        self.assertGreater(self.hpa()["spec"]["maxReplicas"], self.hpa()["spec"]["minReplicas"])
+
+    def test_the_derived_maximum_follows_max_connections(self):
+        docs = copy.deepcopy(self.local)
+        parameters = manifests.find(docs, "Cluster", "bss-db")["spec"]["postgresql"]["parameters"]
+        parameters["max_connections"] = "100"
+        # 97 - 6 - 9 = 82 connections: 3 pods of 22, less the rollout's one
+        self.assertEqual(manifests.api_max_replicas(docs), 2)
+
+    def test_no_replicas_on_the_api_in_git(self):
+        for docs in (self.base, self.local):
+            self.assertNotIn("replicas", self.deployment("api", docs)["spec"])
+        overlay = (manifests.LOCAL / "kustomization.yaml").read_text()
+        self.assertNotIn("name: api", overlay)
+
+    def test_a_rollout_adds_one_api_pod_and_removes_none_first(self):
+        strategy = self.deployment("api")["spec"]["strategy"]
+        self.assertEqual(strategy["rollingUpdate"], {"maxSurge": 1, "maxUnavailable": 0})
+
+
+class AvailabilityTests(Rendered):
+    SPREAD = ("api", "worker", "web")
+
+    def test_a_disruption_budget_for_api_worker_and_web(self):
+        budgets = [d for d in self.local if d["kind"] == "PodDisruptionBudget"]
+        self.assertEqual(sorted(b["metadata"]["name"] for b in budgets), sorted(self.SPREAD))
+        for budget in budgets:
+            name = budget["metadata"]["name"]
+            spec = budget["spec"]
+            self.assertEqual(spec["maxUnavailable"], 1, name)
+            self.assertEqual(spec["unhealthyPodEvictionPolicy"], "AlwaysAllow", name)
+            pod_labels = self.deployment(name)["spec"]["template"]["metadata"]["labels"]
+            self.assertTrue(manifests.selects(spec["selector"], pod_labels), name)
+            # the budget leaves at least one pod of each standing
+            least = self.hpa_min(name)
+            self.assertGreater(least - spec["maxUnavailable"], 0, name)
+
+    def hpa_min(self, name):
+        hpa = manifests.autoscaler(self.local, name)
+        return hpa["spec"]["minReplicas"] if hpa else self.deployment(name)["spec"]["replicas"]
+
+    def test_spread_over_the_agents_one_by_one(self):
+        for name in self.SPREAD:
+            spec = self.deployment(name)["spec"]["template"]["spec"]
+            (term,) = spec["affinity"]["nodeAffinity"][
+                "requiredDuringSchedulingIgnoredDuringExecution"
+            ]["nodeSelectorTerms"]
+            self.assertEqual(
+                term["matchExpressions"],
+                [{"key": "node-role.kubernetes.io/control-plane", "operator": "DoesNotExist"}],
+            )
+            (spread,) = spec["topologySpreadConstraints"]
+            self.assertEqual(spread["topologyKey"], "kubernetes.io/hostname")
+            self.assertEqual(spread["maxSkew"], 1)
+            self.assertEqual(spread["whenUnsatisfiable"], "DoNotSchedule")
+            self.assertEqual(spread["nodeTaintsPolicy"], "Honor")  # a drained node is left out
+            labels = self.deployment(name)["spec"]["template"]["metadata"]["labels"]
+            self.assertEqual(spread["labelSelector"]["matchLabels"], labels)
+            self.assertNotIn("podAntiAffinity", spec["affinity"])
+
+    def test_mcp_stays_where_its_volume_is(self):
+        spec = self.deployment("mcp")["spec"]["template"]["spec"]
+        self.assertNotIn("topologySpreadConstraints", spec)
+        self.assertNotIn(
+            "PodDisruptionBudget/mcp", {f"{d['kind']}/{d['metadata']['name']}" for d in self.local}
+        )
+
+
+class NamespaceLimitTests(Rendered):
+    def quota(self, docs=None):
+        return manifests.find(docs or self.local, "ResourceQuota", "bss-quota")["spec"]["hard"]
+
+    def test_the_quota_holds_the_namespace_at_its_most(self):
+        for docs in (self.base, self.local):
+            needed = manifests.quota_needed(docs)
+            hard = self.quota(docs)
+            for key, value in needed.items():
+                self.assertGreaterEqual(manifests.quantity(hard[key]), value, key)
+
+    def test_a_larger_workload_needs_a_larger_quota(self):
+        docs = copy.deepcopy(self.local)
+        self.deployment("worker", docs)["spec"]["replicas"] = 12
+        needed = manifests.quota_needed(docs)
+        hard = self.quota(docs)
+        self.assertTrue(any(manifests.quantity(hard[key]) < value for key, value in needed.items()))
+
+    def test_the_quota_counts_the_largest_init_container(self):
+        spec = {
+            "containers": [{"resources": {"requests": {"cpu": "100m", "memory": "64Mi"}}}],
+            "initContainers": [{"resources": {"requests": {"cpu": "1", "memory": "32Mi"}}}],
+        }
+        found = manifests.pod_resources(spec)
+        self.assertEqual(found["requests.cpu"], 1.0)
+        self.assertEqual(found["requests.memory"], 64 * 2**20)
+        self.assertEqual(found["limits.cpu"], 0)
+
+    def test_every_container_fits_the_limit_range(self):
+        (limits,) = manifests.find(self.local, "LimitRange", "bss-limits")["spec"]["limits"]
+        self.assertEqual(limits["type"], "Container")
+        for key in ("default", "defaultRequest"):
+            self.assertLessEqual(
+                manifests.quantity(limits[key]["memory"]),
+                manifests.quantity(limits["max"]["memory"]),
+            )
+        biggest = {"cpu": 0.0, "memory": 0.0}
+        for _, spec in manifests.pod_specs(self.local):
+            for container in spec.get("initContainers", []) + spec["containers"]:
+                for resource in biggest:
+                    value = manifests.quantity(container["resources"]["limits"][resource])
+                    biggest[resource] = max(biggest[resource], value)
+        database = manifests.find(self.local, "Cluster", "bss-db")["spec"]["resources"]["limits"]
+        for resource, cap in limits["max"].items():
+            self.assertLessEqual(biggest[resource], manifests.quantity(cap), resource)
+            self.assertLessEqual(manifests.quantity(database[resource]), manifests.quantity(cap))
+
+    def test_quantities(self):
+        self.assertEqual(manifests.quantity("250m"), 0.25)
+        self.assertEqual(manifests.quantity("2"), 2.0)
+        self.assertEqual(manifests.quantity("3Gi"), 3 * 2**30)
+        self.assertEqual(manifests.quantity("64Mi"), 64 * 2**20)
 
 
 class ServiceAccountTests(Rendered):

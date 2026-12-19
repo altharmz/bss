@@ -20,6 +20,16 @@ const PASSWORD = __ENV.LOADTEST_OPERATOR_PASSWORD;
 // several service tokens: bss-mcp limits each principal to 60 calls a minute
 const MCP_TOKENS = (__ENV.LOADTEST_MCP_TOKENS || '').split(',').filter(Boolean);
 const RUN_TAG = __ENV.RUN_TAG || '0'; // names of the run's new subscribers
+// The operators: the load-test dataset's by default; the lab's experiments create their own
+// throwaway ones (scripts/lab_experiment.py, #780).
+const ADMIN = __ENV.ADMIN_USER || 'lt-admin';
+const OPERATOR_PREFIX = __ENV.OPERATOR_PREFIX || 'lt-op-';
+// Behind the lab's ingress every request arrives from one address, so the sign-in throttle
+// (20 a minute per address, app/internal/users.py) allows paced sign-ins only: setup()
+// signs in one every SIGN_IN_GAP seconds, and the ui VUs share the operators' sessions
+// instead of signing in themselves (#780).
+const SHARED_ADDRESS = __ENV.SHARED_ADDRESS === '1';
+const SIGN_IN_GAP = 3.2;
 
 export const GROUPS = ['read', 'list', 'write', 'auth', 'ui', 'mcp', 'usage-post'];
 // rates per second at 1x (the human's peak, 2026-11-09); list is inside the read budget
@@ -222,7 +232,7 @@ function post(grp, name, url, body, key) {
 }
 
 const OPERATORS = 20;
-const operator = (i) => `lt-op-${String((i % OPERATORS) + 1).padStart(2, '0')}`;
+const operator = (i) => `${OPERATOR_PREFIX}${String((i % OPERATORS) + 1).padStart(2, '0')}`;
 
 function signInRequest(user, extra) {
   return http.post(BASE + P.session, JSON.stringify({ username: user, password: PASSWORD }), {
@@ -243,7 +253,11 @@ function useSession(data) {
 
 // ui VUs sign in themselves, staggered half a second apart, then keep their session
 let uiSignedIn = false;
-function uiSignIn() {
+function uiSignIn(data) {
+  if (SHARED_ADDRESS) {
+    useSession(data);
+    return;
+  }
   if (uiSignedIn) return;
   sleep((exec.vu.idInTest % 200) * 0.5);
   uiSignedIn = ok(signInRequest(operator(exec.vu.idInTest)), 'auth sign-in');
@@ -253,11 +267,14 @@ function uiSignIn() {
 
 export function setup() {
   const jar = http.cookieJar();
-  const res = http.post(BASE + P.session, JSON.stringify({ username: 'lt-admin', password: PASSWORD }), {
+  const res = http.post(BASE + P.session, JSON.stringify({ username: ADMIN, password: PASSWORD }), {
     headers: headers(true),
     tags: { grp: 'setup' },
   });
   if (res.status !== 200 && res.status !== 201) throw new Error(`setup sign-in: ${res.status} ${res.body}`);
+  // set by hand: the lab's app (APP_ENV=staging) marks the cookie Secure, which k6 keeps
+  // off plain HTTP
+  jar.set(BASE, 'bss_session', res.cookies.bss_session[0].value);
   const offerings = {};
   for (const code of ['MOB-S', 'MOB-L']) {
     const r = http.get(`${BASE}${P.offering}?externalIdentifier.id=${code}`, { headers: headers(false), tags: { grp: 'setup' } });
@@ -266,11 +283,13 @@ export function setup() {
   jar.clear(BASE);
   const sessions = [];
   for (let i = 0; i < OPERATORS; i += 1) {
+    if (SHARED_ADDRESS) sleep(SIGN_IN_GAP);
     const r = signInRequest(operator(i), { 'X-Forwarded-For': `10.255.0.${i + 1}` });
     if (!ok(r, 'auth sign-in')) throw new Error(`setup sign-in ${operator(i)}: ${r.status}`);
     sessions.push(r.cookies.bss_session[0].value);
     jar.clear(BASE);
   }
+  console.log('setup done'); // the lab's experiment harness starts its clock here
   return { offerings, sessions };
 }
 
@@ -466,8 +485,8 @@ function accountCard(account) {
   out.forEach((r, i) => ok(r, `ui ${reqs[i][0]}`));
 }
 
-export function ui() {
-  uiSignIn();
+export function ui(data) {
+  uiSignIn(data);
   const kind = Math.random();
   if (kind < 0.7) accountCard(pick(d().accounts));
   else get('ui', 'billingAccounts', `${P.account}?offset=0&limit=20`);
@@ -476,7 +495,7 @@ export function ui() {
 
 // billing-night: the operator's catch-up of CATCHUP_DATE (the worker runs it)
 export function catchup() {
-  const res = http.post(BASE + P.session, JSON.stringify({ username: 'lt-admin', password: PASSWORD }), {
+  const res = http.post(BASE + P.session, JSON.stringify({ username: ADMIN, password: PASSWORD }), {
     headers: headers(true), tags: { grp: 'setup' },
   });
   if (res.status >= 300) throw new Error(`catch-up sign-in: ${res.status}`);
@@ -490,7 +509,7 @@ export function catchup() {
 // smoke: every request type once, all must pass
 export function smoke(data) {
   useSession(data);
-  uiSignIn();
+  uiSignIn(data);
   get('read', 'customer', `${P.customer}/${d().customers[0]}`);
   get('read', 'billingAccount', `${P.account}/${d().accounts[0]}`);
   get('read', 'product', `${P.product}/${d().products[0]}`);

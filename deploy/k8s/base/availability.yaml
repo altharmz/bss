@@ -1,0 +1,82 @@
+# Availability (#780): the api's autoscaler and the disruption budgets.
+#
+# The HorizontalPodAutoscaler owns the api's replica count (api.yaml has no `replicas`,
+# K-14): it scales on CPU, 70 % of the 500m request, from 2 pods to the most the
+# connection budget allows. That maximum is derived from max_connections (database.yaml),
+# not chosen: scripts/lab_manifests.py's api_max_replicas() computes it and
+# scripts/test_lab_manifests.py fails when maxReplicas differs (portability rule 5).
+# Scaling in waits for 5 minutes of lower load, so a short dip does not remove a pod.
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: api
+  labels:
+    app.kubernetes.io/name: bss
+    app.kubernetes.io/component: api
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: api
+  minReplicas: 2
+  maxReplicas: 5
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 70
+  behavior:
+    scaleDown:
+      stabilizationWindowSeconds: 300
+---
+# A voluntary disruption (a drain, an eviction) takes at most one pod of a workload at a
+# time, and waits until its replacement is Ready before taking the next. A pod that is not
+# Ready may always go, so a broken pod never blocks a drain. mcp has none: it is one pod on
+# a ReadWriteOnce volume (mcp.yaml), so a budget would only block every drain of its node.
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: api
+  labels:
+    app.kubernetes.io/name: bss
+    app.kubernetes.io/component: api
+spec:
+  maxUnavailable: 1
+  unhealthyPodEvictionPolicy: AlwaysAllow
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: bss
+      app.kubernetes.io/component: api
+---
+# One of the two workers at a time: the other holds or takes the billing lock.
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: worker
+  labels:
+    app.kubernetes.io/name: bss
+    app.kubernetes.io/component: worker
+spec:
+  maxUnavailable: 1
+  unhealthyPodEvictionPolicy: AlwaysAllow
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: bss
+      app.kubernetes.io/component: worker
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: web
+  labels:
+    app.kubernetes.io/name: bss
+    app.kubernetes.io/component: web
+spec:
+  maxUnavailable: 1
+  unhealthyPodEvictionPolicy: AlwaysAllow
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: bss
+      app.kubernetes.io/component: web

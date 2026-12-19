@@ -1,0 +1,361 @@
+"""The lab's experiment harness (#780): the phase evaluation, the reconciliation rule, the
+choices it makes on the cluster and the report format. No cluster: scripts/lab_experiment.py
+is fed made-up k6 rows, pods and reports.
+"""
+
+import csv
+import gzip
+import io
+import json
+import sys
+import tempfile
+import unittest
+from datetime import date
+from pathlib import Path
+from types import SimpleNamespace
+
+SCRIPTS = Path(__file__).resolve().parent
+sys.path.insert(0, str(SCRIPTS))
+
+import lab  # noqa: E402
+import lab_experiment as experiment  # noqa: E402
+
+COLUMNS = (
+    "metric_name,timestamp,metric_value,check,error,error_code,expected_response,group,method,"
+    "name,proto,scenario,service,status,subproto,tls_version,url,extra_tags,metadata"
+).split(",")
+
+
+def k6_csv(path, rows):
+    """A gzipped k6 CSV of (metric, unix ms, value, extra_tags) rows."""
+    text = io.StringIO()
+    writer = csv.DictWriter(text, COLUMNS)
+    writer.writeheader()
+    for metric, ms, value, tags in rows:
+        writer.writerow({"metric_name": metric, "timestamp": ms, "metric_value": value,
+                         "extra_tags": tags})  # fmt: skip
+    with gzip.open(path, "wt") as stream:
+        stream.write(text.getvalue())
+
+
+def requests(*rows):
+    """Requests of (time, group, ms, failed)."""
+    found = experiment.Requests()
+    for at, grp, ms, failed in rows:
+        found.durations.append((at, grp, ms))
+        found.failures.append((at, grp, failed))
+    return found
+
+
+class K6CsvTests(unittest.TestCase):
+    def test_durations_and_failures_by_group_without_setup(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "k6.csv.gz"
+            k6_csv(
+                path,
+                [
+                    ("http_req_duration", 1000500, 12.5, "step=0&grp=read"),
+                    ("http_req_failed", 1000500, 0, "step=0&grp=read"),
+                    ("http_req_duration", 1001000, 900, "grp=write&step=0"),
+                    ("http_req_failed", 1001000, 1, "grp=write&step=0"),
+                    ("http_reqs", 1001000, 1, "grp=write&step=0"),
+                    ("http_req_duration", 999000, 30, "grp=setup"),
+                    ("http_req_failed", 999000, 0, ""),
+                ],
+            )
+            found = experiment.read_k6_csv(path)
+        self.assertEqual(found.durations, [(1000.5, "read", 12.5), (1001.0, "write", 900.0)])
+        self.assertEqual(found.failures, [(1000.5, "read", False), (1001.0, "write", True)])
+
+
+class PhaseTests(unittest.TestCase):
+    def test_a_window_counts_only_its_own_requests(self):
+        rows = [(10 + i * 0.1, "read", 100.0 + i, False) for i in range(100)]
+        rows += [(5, "read", 9999.0, True), (30, "read", 9999.0, True)]  # outside
+        stats = experiment.window_stats(requests(*rows), 10, 20)
+        self.assertEqual(stats["total"]["requests"], 100)
+        self.assertEqual(stats["total"]["failed"], 0)
+        self.assertEqual(stats["groups"]["read"]["p95"], 194.0)
+        self.assertEqual(stats["groups"]["read"]["p99"], 198.0)
+        self.assertEqual(stats["seconds"], 10)
+
+    def test_normal_operation_meets_every_target_per_group(self):
+        good = [(i, "read", 200.0, False) for i in range(1000)]
+        good += [(i, "write", 400.0, False) for i in range(1000)]
+        criteria = experiment.normal_criteria(experiment.window_stats(requests(*good), 0, 1000))
+        self.assertTrue(experiment.verdict(criteria), criteria)
+
+    def test_a_slow_group_fails_normal_operation(self):
+        rows = [(i, "read", 200.0, False) for i in range(100)]
+        rows += [(i, "list", 1200.0, False) for i in range(100)]  # p95 over 1 s
+        criteria = experiment.normal_criteria(experiment.window_stats(requests(*rows), 0, 100))
+        self.assertFalse(experiment.verdict(criteria))
+        self.assertFalse(criteria["list: p95 < 1 s, p99 < 1.5 s, errors < 0.1 %"])
+        self.assertTrue(criteria["read: p95 < 1 s, p99 < 1.5 s, errors < 0.1 %"])
+
+    def test_errors_at_0_1_percent_fail_the_target(self):
+        rows = [(i, "read", 10.0, i == 0) for i in range(1000)]  # 1 of 1000
+        stats = experiment.window_stats(requests(*rows), 0, 1000)
+        self.assertFalse(experiment.error_rate_below(stats, experiment.ERRORS))
+        rows = [(i, "read", 10.0, i == 0) for i in range(1001)]
+        stats = experiment.window_stats(requests(*rows), 0, 1001)
+        self.assertTrue(experiment.error_rate_below(stats, experiment.ERRORS))
+
+    def test_an_empty_window_never_passes(self):
+        stats = experiment.window_stats(requests(), 0, 10)
+        self.assertFalse(experiment.verdict(experiment.normal_criteria(stats)))
+        self.assertFalse(experiment.error_rate_below(stats, experiment.ERRORS))
+
+    def test_a_phase_passes_only_when_every_criterion_is_true(self):
+        self.assertTrue(experiment.phase_report({}, {"a": True})["pass"])
+        self.assertFalse(experiment.phase_report({}, {"a": True, "b": False})["pass"])
+        self.assertFalse(experiment.phase_report({}, {"a": None})["pass"])
+
+
+def reconcile_report(**checks):
+    return {
+        "passed": all(v == 0 for v in checks.values()),
+        "checks": [
+            {"name": name, "status": "pass" if count == 0 else "fail", "violations": count}
+            for name, count in checks.items()
+        ],
+    }
+
+
+class ReconcileTests(unittest.TestCase):
+    def test_every_check_that_passed_before_must_pass_after(self):
+        before = reconcile_report(usage_charges=0, line_tax=526, billing_digest=0)
+        after = reconcile_report(usage_charges=0, line_tax=526, billing_digest=0)
+        criteria = experiment.reconcile_criteria(before, after, expect_digest=False)
+        self.assertTrue(experiment.verdict(criteria), criteria)
+        self.assertIn("line_tax: no new violations (known, 526 before)", criteria)
+        broken = reconcile_report(usage_charges=3, line_tax=526, billing_digest=0)
+        self.assertFalse(experiment.verdict(experiment.reconcile_criteria(before, broken, False)))
+
+    def test_a_known_finding_must_not_grow(self):
+        before = reconcile_report(line_tax=526)
+        grown = reconcile_report(line_tax=527)
+        self.assertFalse(experiment.verdict(experiment.reconcile_criteria(before, grown, False)))
+
+    def test_the_digest_counts_only_against_an_expected_run(self):
+        before = reconcile_report(billing_digest=0)
+        differs = reconcile_report(billing_digest=2)
+        self.assertTrue(experiment.verdict(experiment.reconcile_criteria(before, differs, False)))
+        criteria = experiment.reconcile_criteria(before, differs, True)
+        self.assertEqual(criteria, {"digest equals the uninterrupted run's": False})
+
+    def test_no_report_after_fails(self):
+        self.assertFalse(experiment.verdict(experiment.reconcile_criteria({}, None, False)))
+
+
+def pod(name, node, component, ip=None):
+    return {"name": name, "node": node, "component": component, "ip": ip}
+
+
+class ChoiceTests(unittest.TestCase):
+    NODES = [
+        {"name": "server-0", "control_plane": True},
+        {"name": "agent-0", "control_plane": False},
+        {"name": "agent-1", "control_plane": False},
+        {"name": "agent-2", "control_plane": False},
+    ]
+
+    def test_the_drained_agent_holds_no_database_or_mcp_and_the_most_pods(self):
+        pods = [
+            pod("bss-db-1", "agent-0", "database"),
+            pod("api-a", "agent-0", "api"),
+            pod("api-b", "agent-1", "api"),
+            pod("web-a", "agent-1", "web"),
+            pod("worker-a", "agent-2", "worker"),
+            pod("web-b", "agent-2", "web"),
+            pod("worker-b", "agent-2", "worker"),
+            pod("mcp-a", "server-0", "mcp"),
+            pod("api-c", "server-0", "api"),
+        ]
+        # agent-2 has more pods, but agent-1 has an api pod: the experiment is the api's
+        self.assertEqual(experiment.choose_drain_node(self.NODES, pods), "agent-1")
+        pods.append(pod("api-d", "agent-2", "api"))
+        self.assertEqual(experiment.choose_drain_node(self.NODES, pods), "agent-2")
+
+    def test_no_agent_when_each_holds_the_database_or_mcp_or_nothing(self):
+        pods = [
+            pod("bss-db-1", "agent-0", "database"),
+            pod("mcp-a", "agent-1", "mcp"),
+            pod("api-a", "server-0", "api"),
+        ]
+        self.assertIsNone(experiment.choose_drain_node(self.NODES, pods))
+
+    def test_the_lock_holder_is_the_worker_at_the_address(self):
+        pods = [pod("api-a", "a", "api", "10.0.0.1"), pod("worker-a", "a", "worker", "10.0.0.2")]
+        self.assertEqual(experiment.holder_pod("10.0.0.2", pods), "worker-a")
+        self.assertIsNone(experiment.holder_pod("10.0.0.1", pods))
+        self.assertIsNone(experiment.holder_pod(None, pods))
+
+    def test_the_run_date_is_the_first_unbilled_one_before_today(self):
+        day = experiment.run_date_to_bill(date(2026, 11, 4), date(2026, 12, 19))
+        self.assertEqual(day, date(2026, 11, 5))
+        with self.assertRaisesRegex(lab.LabError, "no unbilled date"):
+            experiment.run_date_to_bill(date(2026, 12, 18), date(2026, 12, 19))
+        with self.assertRaisesRegex(lab.LabError, "restore a dataset"):
+            experiment.run_date_to_bill(None, date(2026, 12, 19))
+
+
+class AutoscaleTests(unittest.TestCase):
+    HPA = {"minReplicas": 2, "maxReplicas": 5}
+
+    def samples(self, replicas, connections=40):
+        return [
+            {"t": str(i), "replicas": r, "connections": connections} for i, r in enumerate(replicas)
+        ]
+
+    def test_out_and_back_in_within_the_bounds(self):
+        facts, criteria = experiment.autoscale_report(
+            self.samples([2, 3, 5, 5, 3, 2]), self.HPA, 147
+        )
+        self.assertTrue(experiment.verdict(criteria), criteria)
+        self.assertEqual(facts["most replicas seen"], 5)
+
+    def test_never_scaling_out_or_staying_out_fails(self):
+        _, criteria = experiment.autoscale_report(self.samples([2, 2, 2]), self.HPA, 147)
+        self.assertFalse(criteria["scaled out above the minimum"])
+        _, criteria = experiment.autoscale_report(self.samples([2, 4, 4]), self.HPA, 147)
+        self.assertFalse(criteria["back at the minimum"])
+
+    def test_above_the_maximum_or_the_connection_budget_fails(self):
+        _, criteria = experiment.autoscale_report(self.samples([2, 6, 2]), self.HPA, 147)
+        self.assertFalse(criteria["never above the maximum"])
+        _, criteria = experiment.autoscale_report(self.samples([2, 3, 2], 148), self.HPA, 147)
+        self.assertFalse(criteria["connections within the budget"])
+
+    def test_failed_samples_are_skipped(self):
+        samples = self.samples([2, 3, 2]) + [{"t": "x", "error": "kubectl failed"}]
+        _, criteria = experiment.autoscale_report(samples, self.HPA, 147)
+        self.assertTrue(experiment.verdict(criteria))
+
+
+class ReportTests(unittest.TestCase):
+    def report(self):
+        stats = experiment.window_stats(requests((1, "read", 10.0, False)), 0, 60)
+        return {
+            "experiment": "pod-kill",
+            "started": "2026-12-19T10:00:00+00:00",
+            "pass": False,
+            "summary": "pod-kill: failed recovery: replacement Ready within 60 s.",
+            "environment": {
+                "revision": "abc",
+                "images": {"bss": "sha256:1", "built from": "abc"},
+                "manifests_sha256": "f00",
+                "dataset": {"latest daily run": "2026-11-05"},
+                "load": "k6 steady 1x",
+                "k6_cpuset": "8-9",
+            },
+            "phases": {
+                "normal (before)": experiment.phase_report(stats, {"requests measured": True}),
+                "recovery": experiment.phase_report(
+                    {},
+                    {"replacement Ready within 60 s": False},
+                    {"replacement Ready after (s)": 75},
+                ),
+            },
+            "events": [{"t": "2026-12-19T10:05:00+00:00", "event": "pod-kill: api-x killed"}],
+        }
+
+    def test_markdown_has_the_verdict_environment_phases_and_events(self):
+        text = experiment.markdown(self.report())
+        self.assertIn("Verdict: **FAIL**", text)
+        self.assertIn("| revision | abc |", text)
+        self.assertIn("| images | bss sha256:1, built from abc |", text)
+        self.assertIn("## normal (before): pass", text)
+        self.assertIn("| read | 1 | 0 | 0.000% | 10.0 | 10.0 |", text)
+        self.assertIn("## recovery: FAIL", text)
+        self.assertIn("| replacement Ready after (s) | 75 |", text)
+        self.assertIn("| replacement Ready within 60 s | FAIL |", text)
+        self.assertIn("| 2026-12-19T10:05:00+00:00 | pod-kill: api-x killed |", text)
+
+    def test_the_summary_names_every_failed_criterion(self):
+        phases = self.report()["phases"]
+        self.assertEqual(
+            experiment.summary("pod-kill", phases),
+            "pod-kill: failed recovery: replacement Ready within 60 s.",
+        )
+        phases["recovery"]["criteria"]["replacement Ready within 60 s"] = True
+        self.assertEqual(
+            experiment.summary("pod-kill", phases),
+            "pod-kill: every criterion of every phase passed.",
+        )
+
+    def test_the_report_is_json(self):
+        json.dumps(self.report())
+
+
+class SecretTests(unittest.TestCase):
+    def test_files_with_a_secret_are_deleted_and_named(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "report.json").write_text('{"ok": 1}')
+            (root / "k6.log").write_text("token s3cr3t-value here")
+            with gzip.open(root / "k6.csv.gz", "wt") as stream:
+                stream.write("password other-secret")
+            found = experiment.leaked(root, ["s3cr3t-value", "other-secret", ""])
+            self.assertEqual(sorted(found), ["k6.csv.gz", "k6.log"])
+            self.assertEqual([p.name for p in root.iterdir()], ["report.json"])
+
+    def test_the_summary_loses_setup_data(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "k6-summary.json"
+            path.write_text(json.dumps({"metrics": {}, "setup_data": {"sessions": ["cookie"]}}))
+            experiment.strip_setup_data(path)
+            self.assertEqual(json.loads(path.read_text()), {"metrics": {}})
+
+
+class K6CommandTests(unittest.TestCase):
+    def test_k6_runs_outside_the_cluster_with_secrets_by_name_only(self):
+        run = SimpleNamespace(k6="lab-k6-x", label="lab-pod-kill-20261219T100000",
+                              stamp="20261219T100000", admin="lx-admin", prefix="lx-",
+                              mult=1)  # fmt: skip
+        command = experiment.k6_command(run, "grafana/k6@sha256:0", "steady")
+        self.assertEqual(command[:2], ["docker", "run"])
+        self.assertIn("--cpuset-cpus", command)
+        self.assertEqual(command[command.index("--network") + 1], "host")
+        # the values come from the environment of the call, never the command line
+        self.assertIn("LOADTEST_OPERATOR_PASSWORD", command)
+        self.assertIn("LOADTEST_MCP_TOKENS", command)
+        self.assertIn("SHARED_ADDRESS=1", command)
+        self.assertIn("MULT=1", command)
+        self.assertIn("BASE=http://localhost:8480", command)
+        self.assertIn("csv=/out/lab-pod-kill-20261219T100000/k6.csv.gz", command)
+
+    def test_the_billing_experiments_run_at_the_billing_night_share(self):
+        self.assertEqual(experiment.load_multiplier("pod-kill"), 1)
+        self.assertEqual(experiment.load_multiplier("drain"), 1)
+        self.assertEqual(experiment.load_multiplier("worker-baseline"), 0.2)
+        self.assertEqual(experiment.load_multiplier("worker-failover"), 0.2)
+        run = SimpleNamespace(k6="k", label="l", stamp="20261219T100000", admin="a",
+                              prefix="p", mult=0.2)  # fmt: skip
+        self.assertIn("MULT=0.2", experiment.k6_command(run, "grafana/k6@sha256:0", "steady"))
+
+    def test_the_report_names_the_load(self):
+        self.assertIn("steady 1x", experiment.load_description("drain", 1))
+        self.assertIn("steady 0.2x", experiment.load_description("worker-failover", 0.2))
+        self.assertIn("stress 1x, 2x, 3x, 5x", experiment.load_description("autoscale", 1))
+
+    def test_the_k6_image_is_the_load_tests_pinned_one(self):
+        self.assertRegex(experiment.k6_image(), r"^ghcr.io/grafana/k6:[\d.]+@sha256:[0-9a-f]{64}$")
+
+    def test_enough_mcp_tokens_for_the_rate_limit(self):
+        self.assertEqual(experiment.mcp_tokens(1), 3)  # 120 calls a minute, 40 per token
+        self.assertEqual(experiment.mcp_tokens(5), 15)
+
+
+class SettledTests(unittest.TestCase):
+    def test_only_a_whole_wake_up_counts(self):
+        back_off = '{"msg": "wake-up: Tick(backed_off=True, gap=None)", "process": "worker"}'
+        missed = '{"msg": "billing dates 2026-11-05 to 2026-12-17 were missed"}'
+        whole = '{"msg": "wake-up: Tick(backed_off=False, gap=None)", "process": "worker"}'
+        self.assertFalse(experiment.settled(""))
+        self.assertFalse(experiment.settled(back_off + "\n" + missed))
+        self.assertTrue(experiment.settled(missed + "\n" + whole))
+
+
+if __name__ == "__main__":
+    unittest.main()

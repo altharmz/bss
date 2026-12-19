@@ -28,3 +28,6 @@ checks:
     # BeforeHookCreation); a TTL would delete the record of a failed migration - a finding
     # to read - before anyone read it.
     - job-ttl-seconds-after-finished
+    # The replicas are spread with topologySpreadConstraints over the agents (#780), a
+    # firmer rule than a preferred anti-affinity; this check knows only the latter.
+    - no-anti-affinity

@@ -4,8 +4,11 @@ The Kubernetes lab runs bss on a local multi-node k3s cluster, created with k3d 
 (#774). On it run PostgreSQL (through CloudNativePG), the migration Job, the api, the
 worker and the MCP connector, all from manifests in this repository (#775), and the admin
 UI behind one ingress host, `http://bss.lab.localhost:8480` (#776), with Prometheus and
-Grafana beside them (#779, [Monitoring](#monitoring)). Later work
-adds Argo CD, autoscaling and the measurements at 10k and 100k subscribers. The decisions behind it are in
+Grafana beside them (#779, [Monitoring](#monitoring)). The api scales on CPU within the
+connection budget, disruption budgets and a spread over the agents keep the workloads
+serving through a drain, and scripted experiments prove it under load (#780,
+[Availability](#availability), [Experiments](#experiments)). Later work adds Argo CD and
+the measurements at 10k and 100k subscribers. The decisions behind it are in
 [decisions/platform.md](decisions/platform.md) (K-03 for k3d). The lab is additive:
 Docker Compose (`make up`), the load tests and production are unchanged (K-01).
 
@@ -152,7 +155,7 @@ network. Measured times are recorded in the pull request that introduced the lab
 |---|---|---|---|
 | `bss-db` (CloudNativePG `Cluster`) | PostgreSQL 16, database and owner `bss` | 1 instance | the operator's |
 | `bss-migrate` (Job) | `alembic upgrade head` | runs once per install | none (it ends) |
-| `api` | `uvicorn app.main:app`, 2 processes per pod | 2 | startup and readiness on `/healthz`, liveness on `/livez` |
+| `api` | `uvicorn app.main:app`, 2 processes per pod | 2 to 5, by its autoscaler | startup and readiness on `/healthz`, liveness on `/livez` |
 | `worker` | `python -m app.worker` | 2, one active | startup and liveness: `/tmp/worker-alive` newer than 3 minutes |
 | `mcp` | `uvicorn bss_mcp.main:app` | 1, `Recreate` | startup, readiness and liveness on `/healthz` |
 | `web` | nginx serving the built UI (the `bss-web` image) | 2 | startup, readiness and liveness on `/` |
@@ -283,6 +286,20 @@ taken. Measured (#775): `seed100k` (a 554 MB dump, a 4.2 GB database) restored, 
 and served in 556 s. After a restore the worker catches billing up to today, as it does
 under Docker Compose.
 
+```sh
+make lab-dump NAME=seed100k-lab-settled-20261219
+```
+
+writes the lab database as it is now to `~/.local/share/bss/loadtest/<NAME>.dump`
+(`pg_dump -Fc` in the database pod; the workloads keep running, pg_dump reads one
+snapshot; an existing dump is never overwritten), for `make lab-restore NAME=` later
+(`seed100k` settled: 594 MiB in 259 s, #780). After
+a restore of an older dump the worker's first wake-up renews the missed prepaid periods of
+the whole gap: on `seed100k` (last billed 4 November) it took about 2 h 55 min on
+19 December (#780). Dump the dataset once it has settled and restore that dump before each
+run of the same day, as the load tests do with their settled dumps
+([loadtest.md](loadtest.md)).
+
 To check the restored money with `make reconcile` ([loadtest.md](loadtest.md)), forward
 the database to an address the task's containers reach and pass the URL in the
 environment, never printed:
@@ -340,17 +357,24 @@ seeded data, so it runs on an empty lab or a restored dataset. The data-dependen
 
 ### Connections
 
-Portability rule 5 says pools derive from PostgreSQL's `max_connections`. The budget, checked by
-`scripts/test_lab_manifests.py` against the rendered manifests:
+Portability rule 5 says pools derive from PostgreSQL's `max_connections`. The budget,
+checked by `scripts/test_lab_manifests.py` against the rendered manifests, counts every
+workload at its most: the api at its autoscaler's maximum, and each Deployment with the
+one extra pod a rollout, a deleted pod's replacement or an eviction runs beside the old
+one while that one still holds its connections.
 
 | Who | Connections |
 |---|---|
-| api: 2 pods x 2 processes x (a pool of 10 + the log-level poller) | 44 |
-| worker: 2 pods x (its connection + the poller) | 4 |
+| api: (5 pods at the autoscaler's maximum + 1 during a rollout) x 2 processes x (a pool of 10 + the log-level poller) | 132 |
+| worker: (2 pods + 1 during a rollout) x (its connection + the poller) | 6 |
 | the migration Job, 3 for tools (a restore, `psql`, reconciliation), 5 for the operator | 9 |
-| **Total**, of `max_connections` 100 less 3 reserved for the superuser | **57 of 97** |
+| **Total**, of `max_connections` 150 less 3 reserved for the superuser | **147 of 147** |
 
-A change to replicas, processes or pool sizes that goes over the limit fails the test.
+The autoscaler's maximum is not chosen but derived: what is left after the worker and the
+others, in whole api pods, less the rollout's pod (`api_max_replicas` in
+`scripts/lab_manifests.py`). The test fails when `maxReplicas` differs from it, so a change
+to `max_connections`, the processes or the pool sizes changes the maximum with it. With
+`max_connections` 100 it would be 2, the minimum, which is why #780 raised it to 150.
 
 ### Security
 
@@ -519,6 +543,119 @@ reach the api and mcp on 8080 and the database on 9187 ([Security](#security)).
 
 Measured on the lab (#779): every target up, the 16 bss alerts loaded, the stack at
 0.97 GB of its 1.25 GB budget. The figures and dashboards are in the pull request.
+
+### Availability
+
+`deploy/k8s/base/availability.yaml` and `limits.yaml` (#780):
+
+- **The api's autoscaler.** A HorizontalPodAutoscaler scales `api` on CPU, at 70 % of the
+  500m request, from 2 pods to 5. The maximum comes from the connection budget
+  ([Connections](#connections)). The Deployment has no `replicas` in git, so applying the
+  manifests never resets what the autoscaler chose (K-14). After `make lab-restore`, which
+  scales the api to 0, `make lab-apply` and the restore set it back to the minimum,
+  because an autoscaler never scales up from 0. Scaling in waits for 5 minutes of lower
+  load. k3s's bundled metrics-server provides the CPU figures. A rollout of the api adds
+  one pod and removes none first (`maxSurge` 1, `maxUnavailable` 0).
+- **Disruption budgets.** `api`, `worker` and `web` each have a PodDisruptionBudget with
+  `maxUnavailable: 1`: a drain or an eviction takes one pod of each at a time and waits
+  for its replacement to be Ready before it takes the next. A pod that is not Ready may
+  always go (`unhealthyPodEvictionPolicy: AlwaysAllow`), so a broken pod never blocks a
+  drain. `mcp` has none, because it is one pod on a `ReadWriteOnce` volume.
+  CloudNativePG gives the database its own budget (`bss-db-primary`).
+- **Spread over the agents.** `api`, `worker` and `web` run on nodes without the
+  `node-role.kubernetes.io/control-plane` label, the three agents of the lab, and a
+  topology spread constraint keeps the difference between any two agents at one pod at
+  most (`maxSkew: 1`, `DoNotSchedule`). A cordoned or drained node is left out of that
+  count (`nodeTaintsPolicy: Honor`), so the replacements go to the other agents.
+  `mcp` stays where its local volume is. The database is placed by its operator.
+- **LimitRange and ResourceQuota.** A container that names no resources (a pod the operator
+  or a tool creates) gets 50m and 64 MiB requested and 250m and 256 MiB as limits; no
+  container may ask for more than 2 CPUs or 3 GiB. The quota of the namespace is what it
+  holds at its most: every Deployment at its maximum with a rollout's pod, two database
+  instances (the failover experiment, K-06) and the operator's Job pod, the migration
+  Job and `make lab-netcheck`'s probe pods, about 19 pods, 5.8 CPUs and 10.3 GiB
+  requested and 23.7 CPUs and 17.6 GiB as limits. `scripts/test_lab_manifests.py` computes that from the rendered manifests
+  and fails when the quota is below it.
+
+To watch the autoscaler:
+
+```sh
+export KUBECONFIG=~/.local/share/bss/lab/kubeconfig
+kubectl -n bss get hpa api --watch
+```
+
+### Experiments
+
+```sh
+make lab-experiment NAME=pod-kill
+make lab-experiment NAME=drain
+make lab-restore NAME=<settled dump>        # see "Restore a dataset"
+make lab-experiment NAME=worker-baseline    # the uninterrupted run, the reference
+make lab-restore NAME=<settled dump>        # the same starting point again
+make lab-experiment NAME=worker-failover    # compared with the latest worker-baseline
+make lab-experiment NAME=autoscale
+```
+
+`scripts/lab_experiment.py` runs one experiment against the lab as installed and serving
+a restored dataset (`make lab-restore NAME=seed100k`). Each takes 20 to 75 minutes:
+
+| Experiment | The disruption | Failure window | Recovery |
+|---|---|---|---|
+| `pod-kill` | one Ready api pod, chosen at random, deleted with no grace period (`--grace-period=0 --force`) | errors below 0.1 % | a replacement Ready within 60 s |
+| `drain` | `kubectl drain` of the agent with the most bss pods that holds neither the database nor mcp; only the `api`, `worker` and `web` pods are evicted, through their disruption budgets | zero failed requests | every evicted pod running on another node, the time recorded; the node is uncordoned afterwards |
+| `worker-baseline` | none: the operator's catch-up of the first unbilled date, run to its end | no account billed twice | the run completed |
+| `worker-failover` | the same catch-up; when 10 % of its accounts are done, the worker that holds the billing lock is deleted with no grace period | no account billed twice | another worker holds the lock within one wake-up (75 s), the run completes, and its digest equals the latest `worker-baseline` of the same date |
+| `autoscale` | k6's stress scenario: 1x, 2x, 3x and 5x of the mix, 4 minutes each | none (a ceiling to find) | the api scaled out above 2 pods, never above 5, back at 2 afterwards, and the database's client connections never above the budget |
+
+**The phases.** Every failure experiment runs k6's `steady` mix (`loadtest/k6/main.js`,
+as `make loadtest SCENARIO=steady`) from start to end: at 1x, the peak, for `pod-kill` and
+`drain`; at 0.2x, #281's `billing-night` share, for the two worker experiments, whose
+daily run is the night's work (at the 1x peak on top of the run the lab's api answered
+some requests with 503 from its in-flight bound and write p99 passed 1.5 s). Each is
+judged in phases with separate criteria:
+
+1. **Normal operation before**: 5 minutes (`PHASE_SECONDS=`), after k6's setup and a
+   minute of warm-up. Every endpoint group meets #281's targets: p95 below 1 s, p99 below
+   1.5 s and errors below 0.1 %.
+2. **The failure window**: from the disruption until the recovery below is complete, and
+   at least 60 seconds. Its own limit is in the table.
+3. **Recovery**: the experiment's times and outcomes, in the table.
+4. **Normal operation after**: 5 minutes more, with the same targets as before.
+5. **Reconciliation**: `make reconcile` (#773) before the experiment and after it, against
+   the lab database through a port-forward. Every check that passed before must pass
+   after. A check that failed before must not have more violations: on `seed100k` that is
+   `line_tax`, the legacy refund lines of #797. For `worker-failover` the digest of the
+   run's date must equal the `worker-baseline` report's (`EXPECT=` names another).
+
+The experiment passes when every phase does. Two runs of one billing date bill the same
+only from the same starting point, so restore the dataset between `worker-baseline` and
+`worker-failover`, best from a settled dump of the same day (`make lab-dump`). After a
+restore the worker's first wake-up renews the missed prepaid periods up to today and a
+catch-up waits behind it, so both worker experiments first wait (up to 4 hours) until the
+billing lock's holder has logged a whole wake-up. Billing follows dates: k6 writes with today's dates, which a run of an
+earlier date does not read, so the load does not change the digest.
+
+**The load, from outside the cluster (K-16).** k6 runs with `docker run`, in the pinned
+image of the load-test stack, on its own cpuset (`LAB_K6_CPUS`, default `8-9`) and the
+host's network, against the ingress at `http://localhost:8480`. Behind the ingress every
+request comes from one client address, so the sign-in throttle (20 a minute per address)
+allows only paced sign-ins: with `SHARED_ADDRESS=1` k6 signs its operators in 3.2 seconds
+apart and the `ui` VUs share their sessions. The operators are throwaway ones: an admin
+and 20 users with one random password, created with the users CLI in an api pod and
+disabled at the end, as `make lab-e2e` does, with read-only MCP tokens revoked at the end.
+The load-test operators' password stays out of it. k6's output is written as CSV with
+millisecond timestamps, from which every phase is cut.
+
+**The report.** Each run writes `loadtest/out/lab-<name>-<time>/` (ignored by git):
+`report.json` and `report.md` (the verdict, the environment, a table per phase, the
+events), k6's CSV, summary and log, the two reconciliations and `samples.jsonl` (every
+15 s: the autoscaler's replicas and CPU, the Ready api pods, the database's client
+connections). The environment names the Git revision, the image digests and the commit
+they were built from, a hash of the rendered manifests, the dataset's latest billing run,
+the nodes and the placement of every pod (portability rule 6). The harness deletes any
+file that holds one of the run's secrets and fails.
+
+**Results** (#780, `seed100k` on the lab): [lab-experiments.md](lab-experiments.md).
 
 ### Look around
 

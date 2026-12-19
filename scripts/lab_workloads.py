@@ -317,8 +317,29 @@ def migrate(jobs):
             raise lab.LabError(f"job/{name} did not finish in time")
 
 
-def start_workloads(deployments):
+def floor_replicas(deployment, docs):
+    """The count to restore a Deployment that git gives no `replicas` (K-14) to: its
+    autoscaler's minimum. None for the others, whose count the apply sets."""
+    if "replicas" in deployment["spec"]:
+        return None
+    hpa = manifests.autoscaler(docs, deployment["metadata"]["name"])
+    return hpa["spec"]["minReplicas"] if hpa else None
+
+
+def start_workloads(deployments, docs):
+    """Apply the Deployments and wait for each. An autoscaled one that a restore scaled to
+    0 is set to its autoscaler's minimum first: an autoscaler never scales up from 0, and
+    the apply leaves a count that git does not name alone."""
     apply(deployments)
+    for deployment in deployments:
+        least = floor_replicas(deployment, docs)
+        name = deployment["metadata"]["name"]
+        if least is not None:
+            current = kubectl(
+                "-n", NAMESPACE, "get", "deployment", name, "-o", "jsonpath={.spec.replicas}"
+            ).stdout.strip()
+            if int(current or 0) < least:
+                kubectl("-n", NAMESPACE, "scale", f"deployment/{name}", f"--replicas={least}")
     for deployment in deployments:
         kubectl(
             "-n",
@@ -336,7 +357,8 @@ def cmd_apply():
     require_cluster()
     images = built_images()
     install_operator()
-    rest, jobs, deployments = phases(rendered(images))
+    docs = rendered(images)
+    rest, jobs, deployments = phases(docs)
     require_secrets()
     apply(rest, attempts=12)
     kubectl(
@@ -349,7 +371,7 @@ def cmd_apply():
         capture=False,
     )
     migrate(jobs)
-    start_workloads(deployments)
+    start_workloads(deployments, docs)
     print(f"lab-apply: {', '.join(images.values())} Ready after {time.monotonic() - started:.0f} s")
     print(f"lab-apply: the UI and the API at {INGRESS_URL}, the MCP connector at {MCP_URL}")
     return 0
@@ -390,11 +412,50 @@ def dump_path(name):
     return path
 
 
+def cmd_dump(name):
+    """The lab database, as it is now, written to ~/.local/share/bss/loadtest/<NAME>.dump
+    for `make lab-restore NAME=` (#780: a dataset settled once and restored before each
+    run of the same day). The workloads keep running: pg_dump reads one snapshot. An
+    existing dump is never overwritten."""
+    if not name or not NAME.fullmatch(name):
+        raise lab.LabError("NAME=<dump name> is required (letters, digits, . _ -)")
+    path = DUMPS / f"{name}.dump"
+    if path.exists():
+        raise lab.LabError(f"{path} exists: choose another NAME=")
+    started = time.monotonic()
+    require_cluster()
+    primary = kubectl(
+        "-n", NAMESPACE, "get", "cluster", "bss-db", "-o", "jsonpath={.status.currentPrimary}"
+    ).stdout.strip()
+    if not primary:
+        raise lab.LabError("the database has no primary: make lab-apply")
+    DUMPS.mkdir(parents=True, exist_ok=True)
+    partial = path.with_name(f".{path.name}.partial")
+    print(f"lab-dump: dumping bss from {primary}")
+    try:
+        with partial.open("wb") as stream:
+            subprocess.run(  # noqa: S603 - the lab's kubectl and fixed arguments
+                [
+                    lab.tool("kubectl"), "--kubeconfig", str(lab.KUBECONFIG), "-n", NAMESPACE,
+                    "exec", primary, "-c", "postgres", "--", "pg_dump", "-Fc", "-d", "bss",
+                ],
+                check=True,
+                stdout=stream,
+            )  # fmt: skip
+        partial.rename(path)
+    finally:
+        partial.unlink(missing_ok=True)
+    size = path.stat().st_size / 2**20
+    print(f"lab-dump: {path} ({size:.0f} MiB) after {time.monotonic() - started:.0f} s")
+    return 0
+
+
 def cmd_restore(name):
     dump = dump_path(name)
     started = time.monotonic()
     require_cluster()
-    _, jobs, deployments = phases(rendered(built_images()))
+    docs = rendered(built_images())
+    _, jobs, deployments = phases(docs)
     kubectl("-n", NAMESPACE, "scale", "deployment/api", "deployment/worker", "--replicas=0")
     kubectl(
         "-n",
@@ -430,7 +491,7 @@ def cmd_restore(name):
             capture=False,
         )
     migrate(jobs)
-    start_workloads(deployments)
+    start_workloads(deployments, docs)
     print(f"lab-restore: {name} restored and served after {time.monotonic() - started:.0f} s")
     return 0
 
@@ -439,8 +500,8 @@ def cmd_restore(name):
 
 
 @contextmanager
-def port_forward(service, port, namespace=NAMESPACE, target=8080):
-    """kubectl port-forward of service:target to 127.0.0.1:port while the block runs."""
+def port_forward(service, port, namespace=NAMESPACE, target=8080, address="127.0.0.1"):
+    """kubectl port-forward of service:target to address:port while the block runs."""
     process = subprocess.Popen(  # noqa: S603 - the lab's kubectl and fixed arguments
         [
             lab.tool("kubectl"),
@@ -450,7 +511,7 @@ def port_forward(service, port, namespace=NAMESPACE, target=8080):
             namespace,
             "port-forward",
             "--address",
-            "127.0.0.1",
+            address,
             f"service/{service}",
             f"{port}:{target}",
         ],
@@ -461,7 +522,7 @@ def port_forward(service, port, namespace=NAMESPACE, target=8080):
         deadline = time.monotonic() + 30
         while True:
             try:
-                socket.create_connection(("127.0.0.1", port), timeout=1).close()
+                socket.create_connection((address, port), timeout=1).close()
                 break
             except OSError:
                 if process.poll() is not None or time.monotonic() > deadline:
@@ -470,7 +531,7 @@ def port_forward(service, port, namespace=NAMESPACE, target=8080):
                         f"port-forward to {service} failed {error}".strip()
                     ) from None
                 time.sleep(0.5)
-        yield f"http://127.0.0.1:{port}"
+        yield f"http://{address}:{port}"
     finally:
         process.terminate()
         process.wait(timeout=10)
