@@ -194,6 +194,47 @@ system clock.
   (`http://127.0.0.1:8482`), because the MCP smoke checks the issuer exactly. Since #776
   it names the ingress as `localhost` instead (K-03).
 
+**Implementation (#777): the manifest checks.** `make lab-check` (`scripts/lab_checks.py`)
+checks the manifests without a cluster ([lab.md](../lab.md#checks)). The commit hook runs
+it when `deploy/`, a compose file, `mk/lab.mk` or `scripts/lab*.py` changes. These details
+were decided here:
+
+- **Schemas, offline.** kubeconform runs strict against schemas that `make lab-tools`
+  installs. The Kubernetes ones are the `v1.37.4-standalone-strict` files of
+  yannh/kubernetes-json-schema for the kinds in use, from a fixed commit, each pinned by
+  SHA-256. The CRD ones are
+  generated from manifests that are already verified: CloudNativePG's release manifest
+  (the one `lab-apply` installs) and Traefik's Middleware CRD from the chart that k3s
+  v1.37.4 bundles (42.4.1). The generator makes every object with `properties` refuse
+  other keys, except where the CRD preserves unknown fields, as kubeconform's own
+  converter does. A kind without a pinned schema fails, so a new kind comes with its pin.
+  Rejected: kubeconform's default remote schema location (network at check time) and the
+  datree CRD catalog (an unpinned third-party copy).
+- **No network by construction.** Every tool runs with `HTTP(S)_PROXY` pointing at a
+  closed local port. kube-linter's `schema-validation` check (an embedded kubeconform that
+  downloads schemas) is never enabled: it made a run hang for 15 s whenever the network
+  was slow.
+- **kube-linter's configuration** (`deploy/kube-linter.yaml`): the default checks plus
+  the RBAC, dangling-object and pod checks that apply to the lab. The one exclusion is
+  `job-ttl-seconds-after-finished`: the migration Job is replaced on each apply, and a TTL
+  would delete a failed migration before anyone read it. The objects are linted with the
+  images pinned by a placeholder digest, as `lab-apply` deploys them. The checks that
+  report something the lab chose deliberately were left out: three replicas, a rolling
+  strategy for mcp's `Recreate`, a readiness probe on the worker, secrets read from
+  environment variables, owner labels and annotations.
+- **Components** are rendered on top of the `local` overlay, because a Kustomize component
+  cannot be built by itself. Until the `loadtest` component exists, the check renders the
+  `local` overlay only.
+- **Compose drift** maps each `compose.prod.yaml` service to the workload that plays its
+  role (app to api, worker, mcp). Each setting must reach that workload through its
+  ConfigMap, its `env` or a Secret key, or be listed in `DRIFT_ALLOWED` with a reason. A
+  listed setting that has disappeared from compose, or that is now in the lab, fails as
+  well, so the list cannot go stale.
+- **Secrets** (K-12): no file under `deploy/` may hold private-key material, a `Secret`
+  with data or a sealed secret, and no render may contain a `Secret`. The pre-push hook
+  runs the same file scan on the `deploy/` files of each pushed commit, and prints the
+  file and the reason, never the value.
+
 ## K-05: the bss image by digest, without a registry account
 
 **Context.** The cluster needs the image of the commit under test, and the repository must

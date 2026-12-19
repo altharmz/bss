@@ -123,6 +123,12 @@ SUITES = {
     ),
     # The shell cases of the hook's own scripts (make hook-cases).
     "hook-cases": re.compile(r"^scripts/"),
+    # The lab's manifest and secret checks (make lab-check, #777): the manifests, the
+    # compose files the drift check reads, the lab's targets and the scripts of the checks.
+    "lab-check": re.compile(
+        r"^(deploy/|mk/lab\.mk$|compose[a-z.]*\.yaml$"
+        r"|scripts/lab[a-z_]*\.py$)"
+    ),
 }
 # A change to these runs every harness suite: what any suite may depend on.
 WHOLE_RUN = ("Makefile", "scripts/run_suites.py", SELF)

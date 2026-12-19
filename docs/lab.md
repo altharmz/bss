@@ -43,6 +43,9 @@ Verified downloads are cached in `~/.cache/bss/lab-tools`, so running the target
 works offline. To upgrade a tool, change its version, URL and checksum together in one
 commit.
 
+The same target installs the schemas that `make lab-check` validates against into
+`~/.local/share/bss/lab/schemas` (see [Checks](#checks)).
+
 If `~/.local/bin` is not on your `PATH`, the targets still find the tools. To use them
 by hand, add it to your `PATH`.
 
@@ -76,10 +79,48 @@ by hand, add it to your `PATH`.
 `make help GROUP=lab` lists these targets. None of them is a human-only `ops` target, and
 none of them changes a production path.
 
+## Checks
+
+`make lab-check` checks the manifests without a cluster, in about a second. The commit
+hook runs it when a commit changes `deploy/`, a compose file, `mk/lab.mk` or a lab script
+(`scripts/lab*.py`), before any test run. When nothing relevant changed, it does not run
+and adds no time. After a pass it does not run again on the same content. It runs these
+checks and reports every failure:
+
+| Check | What fails it |
+|---|---|
+| render | `kustomize build` fails for an overlay in `deploy/k8s/overlays`, or for the `local` overlay with a component from `deploy/k8s/components` (such as the `loadtest` component, K-04) |
+| kubeconform | an object that does not match its schema; strict, so an unknown or misspelt field fails too. An object whose kind has no pinned schema fails as well |
+| kube-linter | a finding from the reviewed configuration `deploy/kube-linter.yaml`. The images are pinned by a digest first, as `make lab-apply` deploys them |
+| no Secret in the render | any `Secret` in a render: the lab's secrets are created in the cluster (K-12) |
+| secrets under `deploy/` | a file that holds private-key material, a `Secret` with `data` or `stringData`, or a sealed secret. Only the file and the reason are printed, never the value |
+| overlay rule | an overlay that patches anything but sizing (K-04) |
+| compose drift | a setting that `compose.prod.yaml` gives the app, the worker or mcp but the matching lab workload does not get (from its ConfigMap, its env or a Secret key). The exceptions are listed in `DRIFT_ALLOWED` in `scripts/lab_checks.py`, each with a reason. An exception that is no longer needed fails too |
+| lab targets | a target in `mk/lab.mk` outside the `lab` group of `make help`, for example in `ops` |
+
+The checks need no network. kubeconform reads only the schemas that `make lab-tools`
+installed:
+
+- the Kubernetes v1.37.4 schemas of the kinds in use, pinned by SHA-256;
+- the CloudNativePG and Traefik CRD schemas, generated from their verified manifests.
+
+The tools run with an unreachable proxy, so an attempt to fetch anything fails instead
+of passing. Missing or outdated schemas fail the check with "run make lab-tools".
+kube-linter's `schema-validation` check is never enabled, because it downloads schemas
+while it runs.
+
+A new kind needs its schema pinned in `CORE_SCHEMAS` (or a CRD source in
+`CRD_SOURCES`) in `scripts/lab_checks.py`, then `make lab-tools`.
+
+The pre-push hook also scans `deploy/`. A push is refused when one of its commits adds
+or changes a file there that holds private-key material, a `Secret` with data or a sealed
+secret. The hook names the commit, the file and the reason.
+
 ## From a clean clone
 
 ```sh
 make lab-tools   # once; about 2 minutes on a slow connection, seconds when cached
+make lab-check   # the manifests, offline (the commit hook runs it too)
 make lab-up      # 4 Ready nodes
 make lab-status
 make lab-stop    # at the end of the day; make lab-start the next

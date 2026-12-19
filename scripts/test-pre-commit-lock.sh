@@ -197,8 +197,27 @@ expect 0 "lint runtime-check hook-cases" "a script runs the suites that name it"
 said 'RUNTIME_SUITES=scripts/test_x.py' "a partial harness run"
 expect 0 "lint runtime-check" "a partial run is not recorded: a retry runs it again"
 
-# A merge commit: the checks are chosen from the task's side, not from what comes in (#366).
 commit -m harness
+
+# The lab's manifest checks (#777): a deploy/ path runs them before any test run, a failure
+# stops the commit there, a retry on content they passed on skips them, and a change
+# outside their paths never runs them.
+mkdir -p "${repo}/deploy/k8s"
+echo a >"${repo}/deploy/k8s/a.yaml"
+git -C "${repo}" add deploy
+FAKE_MAKE_FAIL=lab-check expect 1 "lint lab-check" \
+  "a manifest mistake stops the commit at the lab checks, before any suite"
+expect 0 "lint lab-check runtime-check" "a deploy/ path runs the lab checks and the harness suites"
+expect 0 "lint" "a retry on the same manifests skips the lab checks"
+said 'lab-check: passed on this content already; skipped' "a skipped lab check"
+commit -m manifests
+mkdir -p "${repo}/docs"
+echo unrelated >"${repo}/docs/unrelated.txt"
+git -C "${repo}" add docs
+expect 0 "lint" "an unrelated change runs no lab check"
+commit -m unrelated
+
+# A merge commit: the checks are chosen from the task's side, not from what comes in (#366).
 trunk="$(git -C "${tmp}/primary" symbolic-ref --short HEAD)"
 # incoming <name>: master moves on with a migration, worker code, a script and a UI source
 incoming() {

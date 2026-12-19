@@ -206,7 +206,7 @@ class MakefileTests(unittest.TestCase):
             [
                 *("lab-tools", "lab-up", "lab-stop", "lab-start", "lab-down", "lab-status"),
                 *("lab-build", "lab-secrets", "lab-apply", "lab-restore", "lab-smoke"),
-                "lab-e2e",
+                *("lab-e2e", "lab-check"),
             ],
         )
         for target, recipe in recipes:
@@ -226,7 +226,7 @@ class MakefileTests(unittest.TestCase):
         self.assertEqual(result.returncode, 2)
         self.assertIn(
             "usage: lab.py tools | up | stop | start | down | status | build | secrets | apply"
-            " | restore NAME | smoke | e2e",
+            " | restore NAME | smoke | e2e | check",
             result.stderr,
         )
 

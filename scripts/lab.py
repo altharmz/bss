@@ -1,11 +1,13 @@
 """lab.py: the local Kubernetes lab on k3d - pinned tools and the cluster lifecycle (#774).
 
 Usage: lab.py tools | up | stop | start | down | status | build | secrets | apply
-              | restore NAME | smoke | e2e
+              | restore NAME | smoke | e2e | check
 
 `tools` installs kubectl, k3d, kustomize, helm, kubeconform and kube-linter into
 ~/.local/bin (LAB_BIN overrides), each pinned to one version and verified by SHA-256
-before it is installed; a wrong checksum installs nothing. No root is needed.
+before it is installed; a wrong checksum installs nothing. No root is needed. It also
+installs the schemas `check` (make lab-check, scripts/lab_checks.py, #777) validates
+against, so the checks need no network.
 The lifecycle commands drive the k3d cluster described by deploy/k3d/cluster.yaml. Its
 kubeconfig is written to ~/.local/share/bss/lab/kubeconfig, never merged into
 ~/.kube/config. `up` warns when Docker has less memory than the lab's 20 GB target; it
@@ -196,6 +198,9 @@ def cmd_tools():
         )
     target = bin_dir()
     install(TOOLS, target, DOWNLOADS)
+    import lab_checks  # noqa: PLC0415 - it imports this module
+
+    lab_checks.install_schemas()  # make lab-check runs offline from these (#777)
     if str(target) not in os.environ.get("PATH", "").split(os.pathsep):
         print(f"lab-tools: add {target} to PATH to use the tools outside make")
     return 0
@@ -429,6 +434,13 @@ def workloads(name):
     return command
 
 
+def checks():
+    """make lab-check: scripts/lab_checks.py, imported only when it runs (#777)."""
+    import lab_checks  # noqa: PLC0415 - it imports this module
+
+    return lab_checks.cmd_check()
+
+
 COMMANDS = {
     "tools": cmd_tools,
     "up": cmd_up,
@@ -442,6 +454,7 @@ COMMANDS = {
     "restore": workloads("restore"),
     "smoke": workloads("smoke"),
     "e2e": workloads("e2e"),
+    "check": checks,
 }
 ARGUMENTS = {"restore": "NAME"}  # commands that take one argument
 

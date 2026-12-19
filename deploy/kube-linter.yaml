@@ -1,0 +1,30 @@
+# kube-linter's configuration for the rendered lab manifests (make lab-check, #777).
+# Reviewed: kube-linter's default checks (security contexts, resources, image tags, probe
+# ports, selectors, host namespaces and mounts) plus the ones below; a change here is a
+# reviewed change of what the lab must keep (docs/lab.md, "Checks").
+# Never `schema-validation`: it downloads schemas at run time, and kubeconform already
+# validates every object against the pinned ones, offline.
+checks:
+  include:
+    # RBAC, when the lab grants any (K-11)
+    - access-to-create-pods
+    - access-to-secrets
+    - cluster-admin-role-binding
+    - wildcard-in-rules
+    # objects that point at nothing
+    - dangling-horizontalpodautoscaler
+    - dangling-ingress
+    - dangling-networkpolicy
+    - dangling-networkpolicypeer-podselector
+    # pods
+    - default-service-account
+    - privileged-ports
+    - unsafe-proc-mount
+    - writable-host-mount
+    - exposed-services
+    - use-namespace
+  exclude:
+    # The migration Job (K-08) is replaced by each apply (lab-apply, Argo CD's
+    # BeforeHookCreation); a TTL would delete the record of a failed migration - a finding
+    # to read - before anyone read it.
+    - job-ttl-seconds-after-finished

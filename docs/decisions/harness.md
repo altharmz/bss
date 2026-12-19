@@ -65,6 +65,12 @@ in the invoking worktree):
   `docs/progress/scope.yaml`, `scripts/ui_mcp_parity.py`); or the whole backend suite,
   recorded (`make test-recorded`), for `spec/`, dependency pins, `Dockerfile`, compose files,
   `app/worker/` or `alembic/`;
+- `make lab-check` (about a second, before any test run; #777) when `deploy/`, a compose
+  file, `mk/lab.mk` or a lab script (`scripts/lab*.py`) changes: `kustomize build`,
+  kubeconform, kube-linter, no secret under `deploy/`, the sizing-only overlay, compose
+  drift and the lab group ([lab.md](../lab.md#checks)). Offline, from what
+  `make lab-tools` installed; it has a stamp like the script suites, and a recorded full
+  run does not cover it (`make test` does not run it);
 - `make docs-check` (about 7 s) when `app/`, `alembic/`, `spec/`, `scripts/docs/` or
   `tests/docs_collect*` change: a stale `docs/api` or `docs/db` is refused;
 - `make docs-links` when any Markdown file is staged: every relative link and `#anchor`
@@ -89,8 +95,9 @@ in the invoking worktree):
 
 **Pre-push** (`scripts/pre-push.sh`) scans only the commits being pushed: it refuses an added
 bcrypt hash (unless the line carries `pre-push: allow-dummy-hash`), an added or changed
-`.env*` path (except `.env.example`), a branch deletion and a non-fast-forward. It names the
-commit and file, never the value.
+`.env*` path (except `.env.example`), a file under `deploy/` with private-key material, a
+`Secret` with data or a sealed secret (`scripts/lab_checks.py scan-commit`, #777), a branch
+deletion and a non-fast-forward. It names the commit and file, never the value.
 
 **Script test durations** (stated here only). `scripts/run_suites.py` runs the suites in
 parallel and each suite in parts: a suite's tests are dealt out over up to as many
