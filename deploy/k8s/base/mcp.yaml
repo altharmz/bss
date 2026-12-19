@@ -36,6 +36,8 @@ spec:
         app.kubernetes.io/name: bss
         app.kubernetes.io/component: mcp
     spec:
+      # its own ServiceAccount, no token (K-11, serviceaccounts.yaml)
+      serviceAccountName: mcp
       automountServiceAccountToken: false
       terminationGracePeriodSeconds: 30
       securityContext:

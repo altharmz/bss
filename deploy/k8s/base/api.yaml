@@ -22,6 +22,8 @@ spec:
         app.kubernetes.io/name: bss
         app.kubernetes.io/component: api
     spec:
+      # its own ServiceAccount, no token (K-11, serviceaccounts.yaml)
+      serviceAccountName: api
       automountServiceAccountToken: false
       # replicas on different nodes where there is room, so one node lost is never all of them
       affinity:

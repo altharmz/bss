@@ -134,8 +134,9 @@ network. Measured times are recorded in the pull request that introduced the lab
 
 `deploy/k8s` holds the manifests, rendered with Kustomize:
 
-- **`base/`** describes the system: the namespace `bss`, the configuration, the database,
-  the migration Job, the three workloads, the admin UI and the ingress.
+- **`base/`** describes the system: the namespace `bss`, the ServiceAccounts and
+  NetworkPolicies, the configuration, the database, the migration Job, the three
+  workloads, the admin UI and the ingress.
 - **`overlays/local/`** is the lab. It may change only sizing, replicas, placement,
   storage and PostgreSQL parameters, and name the lab registry (K-04). Today it sets the
   registry for both images, the `local-path` storage class and a 20 GiB database volume.
@@ -152,8 +153,9 @@ network. Measured times are recorded in the pull request that introduced the lab
 
 Every pod meets the `restricted` Pod Security profile, which the namespace enforces,
 audits and warns about. The pods run as a non-root user, on a read-only root filesystem,
-with no capabilities, the `RuntimeDefault` seccomp profile, no service account token and
-an `emptyDir` for `/tmp`. The bss pods run as user 1000; `web` runs as nginx's user 101. Requests and limits follow the Docker Compose figures
+with no capabilities, the `RuntimeDefault` seccomp profile, their own ServiceAccount with
+no token, and an `emptyDir` for `/tmp`. NetworkPolicies allow only the paths each
+workload needs (see [Security](#security)). The bss pods run as user 1000; `web` runs as nginx's user 101. Requests and limits follow the Docker Compose figures
 (`compose.prod.yaml`, and the load test for the 100k billing run).
 
 - **The worker.** Both replicas run. The advisory lock lets one of them own billing; the
@@ -343,6 +345,86 @@ Portability rule 5 says pools derive from PostgreSQL's `max_connections`. The bu
 | **Total**, of `max_connections` 100 less 3 reserved for the superuser | **57 of 97** |
 
 A change to replicas, processes or pool sizes that goes over the limit fails the test.
+
+### Security
+
+The namespace follows the security baseline of K-11 ([decisions/platform.md](decisions/platform.md)):
+Pod Security Admission, a ServiceAccount per workload and default-deny NetworkPolicies.
+It needs no policy engine or other controller: k3s enforces NetworkPolicies itself.
+
+- **Pod Security Admission.** The namespace enforces the `restricted` profile. A pod that
+  runs as root, keeps capabilities, allows privilege escalation or has no seccomp profile
+  is rejected when it is created.
+- **ServiceAccounts.** `api`, `worker`, `mcp`, `web` and `bss-migrate` each run under
+  their own ServiceAccount (`deploy/k8s/base/serviceaccounts.yaml`). No Role is bound to
+  them, and neither the account nor the pod mounts a token
+  (`automountServiceAccountToken: false` on both), because no bss process calls the
+  Kubernetes API. The database pods are the exception. CloudNativePG creates them, and
+  their instance manager reads its `Cluster` through the API, so they keep the token of
+  the account the operator gives them.
+- **NetworkPolicies** (`deploy/k8s/base/networkpolicies.yaml`). `default-deny` blocks
+  every connection into and out of every pod in `bss`. The other policies each allow one
+  workload's paths, and a connection must be allowed at both ends.
+
+| From | To | Port | Why |
+|---|---|---|---|
+| the ingress controller (Traefik, `kube-system`) | `web`, `api`, `mcp` | 8080 | the routes of [Access](#access) |
+| `mcp` | `api` | 8080 | the connector calls the app |
+| `api`, `worker`, the migration Job | the database | 5432 | the only clients of PostgreSQL |
+| the CloudNativePG operator (`cnpg-system`) | the database pods | 8000 | the operator reads each instance's status |
+| the database pods | each other | 5432, 8000 | replication, for the failover experiment's second instance |
+| the database pods | the Kubernetes API (private addresses only) | 443, 6443 | the instance manager watches its `Cluster` |
+| Prometheus (`monitoring`, #779) | `api`, `mcp`; the database pods | 8080; 9187 | metrics, ready before the monitoring stack exists |
+| every pod | cluster DNS (`kube-system`) | 53 | name lookups |
+
+Everything else is denied. That includes `web` or `mcp` to the database, `worker` or
+`web` to `api`, any other pod or namespace to the workloads, and every pod to the
+internet. `kubectl port-forward` (used by `make lab-smoke`, the restore and the
+reconciliation) and `kubectl exec` enter the pod directly and need no rule.
+
+A new pod gets its rules a few seconds after it starts: about 4 s measured on the lab.
+Until then the database rejects it. The api retries through its readiness probe. The
+worker would otherwise wait for its next wake-up, after its startup probe gives up, and
+the migration Job runs only once. So both start with a `wait-for-database` init container
+that waits up to 2 minutes for the database port.
+
+#### Proving it
+
+```sh
+make lab-netcheck
+```
+
+This tries every path in the table above, and the denied ones, with a real connection.
+It runs on a lab installed with `make lab-apply` and takes about 30 seconds:
+
+- **From a running workload** (api, worker, mcp, web, the database), it runs
+  `kubectl exec` in a Ready pod of that workload. The connection then has that pod's own
+  address and labels. The probe is Python in the bss image, bash's `/dev/tcp` in the
+  database image, and busybox `nc` in the web image.
+- **From the migration Job, another pod in `bss`, another namespace and Prometheus**,
+  none of which has a running pod, it uses short-lived probe pods. They have those
+  labels and the bss image, and they are deleted afterwards. They also end by themselves
+  after 10 minutes. The namespace `bss-netcheck`, and `monitoring` while #779 has not
+  created it, exist only during the run.
+- **From the ingress controller**, it sends a request through Traefik to each backend's
+  route. A 502, 503 or 504 means Traefik could not reach the pods.
+- **From the CloudNativePG operator**, it asks for a reconcile (an annotation on the
+  `Cluster`, removed afterwards). The operator then calls every instance's status
+  endpoint. Its `Cluster` stays healthy only if it reaches them all.
+
+k3s's policy controller rejects a denied connection, so the client sees "connection
+refused". A closed port gives the same answer. A denial therefore counts only when an
+allowed path reached the same port of the same target in the same run. For the internet
+(1.1.1.1:443, by address so DNS plays no part), a probe pod in a namespace without
+policies is that control. A denial without a passing control is reported as
+`no control` and fails the run.
+
+Then it checks the pods. Every bss pod must run under its own ServiceAccount and mount
+no token; the database pods are listed as `exempt`. A privileged pod must be rejected by
+Pod Security Admission. That test is a server-side dry run, so it passes through
+admission without creating anything. The command prints both tables and exits non-zero
+on any failure. Measured on the lab (#778): all 47 checks passed in about 25 seconds.
+The table is in the pull request.
 
 ### Look around
 

@@ -3,7 +3,9 @@
 # behind one ingress host (#776). Nothing here is specific to the
 # k3d lab (docs/decisions/platform.md, portability rule 3): the registry, storage classes
 # and sizes of an environment come from its overlay (overlays/local for the lab). Secrets
-# are not here: `make lab-secrets` creates them in the cluster (K-12).
+# are not here: `make lab-secrets` creates them in the cluster (K-12). Each workload has its
+# own token-free ServiceAccount, and NetworkPolicies deny every path but the ones listed in
+# networkpolicies.yaml (K-11, #778).
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 namespace: bss
@@ -12,6 +14,8 @@ labels:
       app.kubernetes.io/part-of: bss
 resources:
   - namespace.yaml
+  - serviceaccounts.yaml
+  - networkpolicies.yaml
   - config.yaml
   - database.yaml
   - migrate.yaml

@@ -24,6 +24,8 @@ spec:
         app.kubernetes.io/component: migrate
     spec:
       restartPolicy: Never
+      # its own ServiceAccount, no token (K-11, serviceaccounts.yaml)
+      serviceAccountName: bss-migrate
       automountServiceAccountToken: false
       securityContext:
         runAsNonRoot: true
@@ -32,6 +34,38 @@ spec:
         fsGroup: 1000
         seccompProfile:
           type: RuntimeDefault
+      # A new pod's NetworkPolicy rules reach every node a few seconds after it starts
+      # (about 4 s measured on the lab); until then the database rejects it. The Job runs
+      # once (backoffLimit 0), so it first waits up to 2 minutes for the database port.
+      initContainers:
+        - name: wait-for-database
+          image: bss
+          command:
+            - python
+            - -c
+            - |
+              import socket, time
+              deadline = time.monotonic() + 120
+              while True:
+                  try:
+                      socket.create_connection(("bss-db-rw", 5432), timeout=2).close()
+                      break
+                  except OSError as error:
+                      if time.monotonic() > deadline:
+                          raise SystemExit(f"bss-db-rw:5432 not reachable: {error}")
+                      time.sleep(1)
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              cpu: 100m
+              memory: 64Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
       containers:
         - name: migrate
           image: bss

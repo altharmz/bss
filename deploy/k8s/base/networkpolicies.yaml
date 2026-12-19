@@ -1,0 +1,268 @@
+# Least privilege on the network inside the bss namespace (K-11, #778): everything is
+# denied in both directions, then each workload gets exactly the paths it needs. Policies
+# add up, so a pod may use a path when any policy that selects it allows it, and the other
+# end allows it too. `make lab-netcheck` proves every path below with a real connection
+# (docs/lab.md, "Security"); scripts/test_lab_manifests.py evaluates the same table here.
+#
+#   ingress controller (Traefik)   -> web, api, mcp            8080
+#   mcp                            -> api                      8080
+#   api, worker, migration Job     -> database                 5432
+#   CloudNativePG operator         -> database instances       8000 (instance status)
+#   database instances             -> each other               5432, 8000 (replication)
+#   database instances             -> the Kubernetes API       443, 6443
+#   Prometheus (monitoring, #779)  -> api, mcp 8080; database 9187
+#   every pod                      -> cluster DNS              53
+#
+# Not allowed, among others: web or mcp to the database, any other pod or namespace to the
+# workloads, and any pod to the internet. A port-forward (make lab-smoke, a restore, a
+# reconciliation) enters the pod's own network namespace and needs no rule.
+#
+# The peers outside this namespace are named by the standard namespace label and the
+# labels their charts set: Traefik as k3s installs it (kube-system), the CloudNativePG
+# operator (cnpg-system), cluster DNS (k8s-app: kube-dns) and Prometheus in `monitoring`.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-dns
+spec:
+  podSelector: {}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - {protocol: UDP, port: 53}
+        - {protocol: TCP, port: 53}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: api
+  annotations:
+    ignore-check.kube-linter.io/dangling-networkpolicypeer-podselector: >-
+      the database peer is the CloudNativePG instance pods, which the operator creates
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: bss
+      app.kubernetes.io/component: api
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: traefik
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: bss
+              app.kubernetes.io/component: mcp
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: monitoring
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: prometheus
+      ports:
+        - {protocol: TCP, port: 8080}
+  egress:
+    - to:
+        - podSelector:
+            matchLabels:
+              cnpg.io/cluster: bss-db
+      ports:
+        - {protocol: TCP, port: 5432}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: worker
+  annotations:
+    ignore-check.kube-linter.io/dangling-networkpolicypeer-podselector: >-
+      the database peer is the CloudNativePG instance pods, which the operator creates
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: bss
+      app.kubernetes.io/component: worker
+  # nothing connects to the worker; it reaches the database only
+  policyTypes: [Ingress, Egress]
+  egress:
+    - to:
+        - podSelector:
+            matchLabels:
+              cnpg.io/cluster: bss-db
+      ports:
+        - {protocol: TCP, port: 5432}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: bss-migrate
+  annotations:
+    ignore-check.kube-linter.io/dangling-networkpolicypeer-podselector: >-
+      the database peer is the CloudNativePG instance pods, which the operator creates
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: bss
+      app.kubernetes.io/component: migrate
+  policyTypes: [Ingress, Egress]
+  egress:
+    - to:
+        - podSelector:
+            matchLabels:
+              cnpg.io/cluster: bss-db
+      ports:
+        - {protocol: TCP, port: 5432}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: mcp
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: bss
+      app.kubernetes.io/component: mcp
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: traefik
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: monitoring
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: prometheus
+      ports:
+        - {protocol: TCP, port: 8080}
+  # the connector never touches the database: it calls the app through the api Service
+  egress:
+    - to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: bss
+              app.kubernetes.io/component: api
+      ports:
+        - {protocol: TCP, port: 8080}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: web
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: bss
+      app.kubernetes.io/component: web
+  # files only: reached by the ingress controller, reaches nothing
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: traefik
+      ports:
+        - {protocol: TCP, port: 8080}
+---
+# The database pods are the operator's (CloudNativePG creates them from the Cluster), so no
+# pod in this render carries their label: kube-linter's dangling checks are told why.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: bss-db
+  annotations:
+    ignore-check.kube-linter.io/dangling-networkpolicy: >-
+      selects the CloudNativePG instance pods, which the operator creates
+    ignore-check.kube-linter.io/dangling-networkpolicypeer-podselector: >-
+      the peers are the CloudNativePG instance pods, which the operator creates
+spec:
+  podSelector:
+    matchLabels:
+      cnpg.io/cluster: bss-db
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: bss
+              app.kubernetes.io/component: api
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: bss
+              app.kubernetes.io/component: worker
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: bss
+              app.kubernetes.io/component: migrate
+      ports:
+        - {protocol: TCP, port: 5432}
+    # the operator asks each instance manager for its status
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: cnpg-system
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: cloudnative-pg
+      ports:
+        - {protocol: TCP, port: 8000}
+    # a replica streams from the primary (the failover experiment's second instance)
+    - from:
+        - podSelector:
+            matchLabels:
+              cnpg.io/cluster: bss-db
+      ports:
+        - {protocol: TCP, port: 5432}
+        - {protocol: TCP, port: 8000}
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: monitoring
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: prometheus
+      ports:
+        - {protocol: TCP, port: 9187}
+  egress:
+    - to:
+        - podSelector:
+            matchLabels:
+              cnpg.io/cluster: bss-db
+      ports:
+        - {protocol: TCP, port: 5432}
+        - {protocol: TCP, port: 8000}
+    # The instance manager watches its Cluster through the Kubernetes API. Its address is
+    # the cluster's own (a node or the control plane), so only the private ranges on the
+    # API ports, never the internet.
+    - to:
+        - ipBlock: {cidr: 10.0.0.0/8}
+        - ipBlock: {cidr: 172.16.0.0/12}
+        - ipBlock: {cidr: 192.168.0.0/16}
+      ports:
+        - {protocol: TCP, port: 443}
+        - {protocol: TCP, port: 6443}
