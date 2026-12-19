@@ -34,18 +34,21 @@ Decisions: docs/decisions/platform.md (K-04, K-12). Guide: docs/lab.md ("Checks"
 
 import copy
 import hashlib
+import io
 import json
 import os
 import re
 import shutil
 import subprocess
 import sys
+import tarfile
 import tempfile
 import time
 from pathlib import Path
 
 import lab
 import lab_manifests as manifests
+import lab_monitoring
 import lab_workloads
 import yaml
 
@@ -82,7 +85,9 @@ CORE_SCHEMAS = {
     "serviceaccount-v1": "8193d6c3561475c6d3d5c44e1faedb1df53905373d904bc17015694326d659cf",
 }
 # The CRDs in use: CloudNativePG's from the release manifest lab-apply installs, Traefik's
-# Middleware from the chart k3s v1.37.4 bundles (traefik-crd 42.4.1).
+# Middleware from the chart k3s v1.37.4 bundles (traefik-crd 42.4.1), and the monitoring
+# ones (ServiceMonitor, PodMonitor, PrometheusRule) from the kube-prometheus-stack chart
+# make lab-monitoring installs (#779).
 TRAEFIK_CRDS = lab.Tool(
     "traefik-middleware-crd",
     "42.4.1",
@@ -90,7 +95,7 @@ TRAEFIK_CRDS = lab.Tool(
     "traefik.io_middlewares.yaml",
     "74e5a59b03ab51915e22f7c7476e08612e0b58400193704cc9d0baa3c5fa286e",
 )
-CRD_SOURCES = (lab_workloads.CNPG, TRAEFIK_CRDS)
+CRD_SOURCES = (lab_workloads.CNPG, TRAEFIK_CRDS, lab_monitoring.CHART)
 CONVERTER = 1  # the version of crd_schemas: a change installs the schemas again
 
 
@@ -147,9 +152,20 @@ def strict(node):
     return node
 
 
+class CrdLoader(yaml.SafeLoader):
+    """SafeLoader without YAML 1.1's `=` value tag: a CRD's enum may list "=" unquoted
+    (the monitoring chart's do), which is a plain string to Kubernetes."""
+
+
+CrdLoader.yaml_implicit_resolvers = {
+    first: [r for r in resolvers if r[0] != "tag:yaml.org,2002:value"]
+    for first, resolvers in yaml.SafeLoader.yaml_implicit_resolvers.items()
+}
+
+
 def crd_schemas(text):
     """(file name, strict JSON schema) of every served version of every CRD in `text`."""
-    for doc in yaml.safe_load_all(text):
+    for doc in yaml.load_all(text, Loader=CrdLoader):  # noqa: S506 - a SafeLoader
         if not isinstance(doc, dict) or doc.get("kind") != "CustomResourceDefinition":
             continue
         spec = doc["spec"]
@@ -160,6 +176,21 @@ def crd_schemas(text):
                 yield name, strict(copy.deepcopy(schema))
 
 
+def crd_texts(source, data):
+    """The YAML texts holding the CRDs of a verified source: the manifest itself, or for
+    the monitoring chart the files of its CRD directory."""
+    if source != lab_monitoring.CHART:
+        return [data.decode()]
+    with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as archive:
+        return [
+            archive.extractfile(member).read().decode()
+            for member in sorted(archive.getmembers(), key=lambda m: m.name)
+            if member.isfile()
+            and member.name.startswith(lab_monitoring.CHART_CRDS)
+            and member.name.endswith(".yaml")
+        ]
+
+
 def install_schemas(target=SCHEMAS, downloads=lab.DOWNLOADS, core=None, crds=CRD_SOURCES):
     """Verify every pinned source (`core`: the Kubernetes schema downloads, `crds`: the
     manifests with CRDs), then replace `target` with the schemas: a bad checksum installs
@@ -167,8 +198,9 @@ def install_schemas(target=SCHEMAS, downloads=lab.DOWNLOADS, core=None, crds=CRD
     core = core_tools() if core is None else core
     files = {f"{t.name.removeprefix('schema-')}.json": lab.fetch(t, downloads) for t in core}
     for source in crds:
-        for name, schema in crd_schemas(lab.fetch(source, downloads).decode()):
-            files[name] = json.dumps(schema, indent=1).encode()
+        for text in crd_texts(source, lab.fetch(source, downloads)):
+            for name, schema in crd_schemas(text):
+                files[name] = json.dumps(schema, indent=1).encode()
     target.parent.mkdir(parents=True, exist_ok=True)
     staging = Path(tempfile.mkdtemp(dir=target.parent, prefix=".schemas."))
     for name, content in files.items():
@@ -210,12 +242,14 @@ def tool_run(args, stdin=None):
 
 
 def targets(k8s=K8S):
-    """(name, directory to build, component or None): every overlay, and the `local`
-    overlay with each component."""
+    """(name, directory to build, component or None): every overlay, the `local` overlay
+    with each component, and the monitoring kustomization (#779)."""
     overlays = sorted(
         p for p in (k8s / "overlays").glob("*") if (p / "kustomization.yaml").is_file()
     )
     found = [(f"overlays/{p.name}", p, None) for p in overlays]
+    if (k8s / "monitoring" / "kustomization.yaml").is_file():
+        found.append(("monitoring", k8s / "monitoring", None))
     for component in sorted((k8s / "components").glob("*")):
         if (component / "kustomization.yaml").is_file():
             found.append(
@@ -329,6 +363,41 @@ def rendered_secrets(docs):
         for doc in docs
         if doc["kind"] == "Secret"
     ]
+
+
+def cached(tool, downloads=lab.DOWNLOADS):
+    """A verified download make lab-tools left in the cache; never fetched here."""
+    path = downloads / f"{tool.name}-{tool.version}-{tool.sha256[:12]}"
+    if not path.is_file() or hashlib.sha256(path.read_bytes()).hexdigest() != tool.sha256:
+        raise Failed(f"{tool.name} {tool.version} is not in {downloads}: run make lab-tools")
+    return path
+
+
+def chart_images(values, helm, downloads=lab.DOWNLOADS):
+    """`helm template` of the pinned monitoring chart with `values`, offline: every image
+    it runs must be pinned by digest (public-repository rules). The image count."""
+    chart = cached(lab_monitoring.CHART, downloads)
+    result = tool_run(
+        [
+            helm,
+            "template",
+            lab_monitoring.RELEASE,
+            str(chart),
+            "--namespace",
+            lab_monitoring.NAMESPACE,
+            "--values",
+            str(values),
+        ]
+    )
+    if result.returncode:
+        raise Failed(result.stderr.strip() or f"helm exited {result.returncode}")
+    images = lab_monitoring.chart_images(result.stdout)
+    if not images:
+        raise Failed("the chart renders no image")
+    found = lab_monitoring.unpinned(images)
+    if found:
+        raise Failed("\n".join(f"{image}: not pinned by digest" for image in found))
+    return f"{len(set(images))} images"
 
 
 def overlay_findings(k8s=K8S):
@@ -474,6 +543,22 @@ def run_checks(
     if local is not None:
         step("compose drift", lambda: listed(drift_findings(compose.read_text(), pinned(local))))
     step("lab targets not in ops", lambda: listed(lab_target_findings(lab_mk.read_text())))
+    monitoring = k8s / "monitoring"
+    if (monitoring / "kustomization.yaml").is_file():
+        step(
+            "monitoring files generated",
+            lambda: listed(
+                [
+                    f"{name}: out of date - run make lab-monitoring-generate"
+                    for name in lab_monitoring.stale(monitoring)
+                ]
+            ),
+        )
+        step(
+            "monitoring chart images by digest",
+            lambda: chart_images(monitoring / "stack-values.yaml", lab.tool("helm")),
+            show=True,
+        )
     return failures
 
 

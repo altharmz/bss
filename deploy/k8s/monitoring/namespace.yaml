@@ -1,0 +1,10 @@
+# The monitoring stack's namespace (K-13, #779). The node exporters read the nodes' own
+# /proc and /sys on the host network, which only the `privileged` profile allows, so this
+# namespace does not get bss's `restricted` (K-11): the stack is third-party and the
+# exception is written here rather than left to a default.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: monitoring
+  labels:
+    pod-security.kubernetes.io/enforce: privileged
