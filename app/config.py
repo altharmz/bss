@@ -85,6 +85,10 @@ class Settings(BaseSettings):
         le=23,
         validation_alias=AliasChoices("BSS_STUB_USAGE_HOUR", "stub_usage_hour"),
     )
+    # The worker gives the C heap's free pages back to the kernel (glibc malloc_trim(0))
+    # after each wake-up and each drained burst of a billing worker (#683,
+    # docs/decisions/worker.md "Worker memory").
+    worker_malloc_trim: bool = False
     # Number Transfer PIN validity in days (docs/decisions/numbers.md); optional.
     number_transfer_pin_days: int = Field(
         default=7,

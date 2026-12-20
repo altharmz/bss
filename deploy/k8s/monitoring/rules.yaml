@@ -87,6 +87,14 @@ spec:
         severity: critical
       annotations:
         summary: A statement of the billing worker has been running for over 30 minutes.
+    - alert: BssWorkerMemoryHigh
+      expr: bss_worker_memory_rss_bytes / bss_worker_memory_limit_bytes > 0.8
+      for: 5m
+      labels:
+        severity: warning
+      annotations:
+        summary: The {{ $labels.role }} worker {{ $labels.instance }} has used over 80% of its memory
+          limit for 5 minutes.
     - alert: BssOverloadRejections
       expr: sum(increase(bss_http_rejected_overload_total[10m])) > 0
       for: 10m

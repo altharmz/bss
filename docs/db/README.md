@@ -2,7 +2,7 @@
 
 # Database reference
 
-PostgreSQL schema at Alembic head **0118**, read from `pg_catalog` of a throwaway database migrated to head (`tests/docs_collect.py`). Descriptions are the tables' and columns' `COMMENT`s (migration `alembic/versions/0005_schema_comments.py`). Migrations live in [`alembic/versions/`](../../alembic/versions/); the schema rules behind them are explained in [domain.md](../domain.md).
+PostgreSQL schema at Alembic head **0119**, read from `pg_catalog` of a throwaway database migrated to head (`tests/docs_collect.py`). Descriptions are the tables' and columns' `COMMENT`s (migration `alembic/versions/0005_schema_comments.py`). Migrations live in [`alembic/versions/`](../../alembic/versions/); the schema rules behind them are explained in [domain.md](../domain.md).
 
 | Table | Area | Description |
 |---|---|---|
@@ -91,6 +91,7 @@ PostgreSQL schema at Alembic head **0118**, read from `pg_catalog` of a throwawa
 | [`account_review`](account_review.md) | worker | Prepaid accounts whose money or products changed since the worker last evaluated them (lifecycle, entitlement and notification passes). Written by triggers; the worker deletes the versions it evaluated. |
 | [`account_review_sweep`](account_review_sweep.md) | worker | The last full sweep of the per-account passes (one row): a later business date or other settings start a new one. |
 | [`review_queue`](review_queue.md) | worker | Prepaid accounts the full review of a business date must still evaluate, per pass (#783): the coordinator inserts the accounts a pass's finding query found, a drainer deletes its row in the account's own transaction (the claim commits with the pass's effects or rolls back with them). Empty between full reviews, except the accounts of a review that was stopped. |
+| [`worker_memory`](worker_memory.md) | worker | The latest memory reading of each worker process (#683), written by the process every LOG_POLL_SECONDS over its log level poller's connection and exported by the app's /metrics as bss_worker_memory_rss_bytes and bss_worker_memory_limit_bytes while that session is alive. |
 | [`event_subscription`](event_subscription.md) | events | TMF hub subscriptions of every API; deleted ones are kept (deleted_at) for their deliveries. |
 | [`event`](event.md) | events | TMF events some hub wanted, as sent; stored in the transaction of the change. |
 | [`event_delivery`](event_delivery.md) | events | One event to one subscription: pending until the worker delivers it or gives up. |
@@ -219,6 +220,7 @@ flowchart LR
     account_review[account_review]
     account_review_sweep[account_review_sweep]
     review_queue[review_queue]
+    worker_memory[worker_memory]
   end
   subgraph area_events["Event notifications (TMF hubs)"]
     event_subscription[event_subscription]
@@ -1760,6 +1762,14 @@ erDiagram
     uuid billing_account_id PK
     bigint generation
   }
+  worker_memory {
+    integer backend_pid PK
+    text role
+    text instance
+    bigint rss_bytes
+    bigint limit_bytes
+    timestamptz reported_at
+  }
   billing_account {
     uuid id PK
   }
@@ -2222,4 +2232,4 @@ TMF-derived enums are verbatim from `spec/` (camelCase included) and locked by `
 | `trouble_ticket_status_type` | `acknowledged`, `rejected`, `pending`, `held`, `inProgress`, `cancelled`, `closed`, `resolved` | [`trouble_ticket.status`](trouble_ticket.md), [`trouble_ticket_status_change.status`](trouble_ticket_status_change.md) |
 | `worker_request_kind` | `catchUp`, `retry` | [`worker_request.kind`](worker_request.md) |
 
-Every table except `billing_run_account`, `billing_run_queue` and `review_queue` has the audit columns `id` (uuid, `gen_random_uuid()`), `created_at` and `updated_at` (database `now()`; a `BEFORE UPDATE` trigger calling `set_updated_at()` maintains `updated_at`). The extension `btree_gist` backs the exclusion constraints.
+Every table except `billing_run_account`, `billing_run_queue`, `review_queue` and `worker_memory` has the audit columns `id` (uuid, `gen_random_uuid()`), `created_at` and `updated_at` (database `now()`; a `BEFORE UPDATE` trigger calling `set_updated_at()` maintains `updated_at`). The extension `btree_gist` backs the exclusion constraints.

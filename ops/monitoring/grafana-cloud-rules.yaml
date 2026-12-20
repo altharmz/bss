@@ -136,6 +136,18 @@ rules:
     severity: critical
     summary: A statement of the billing worker has been running for over 30 minutes.
 
+  # new on the stack (#683): one instance per worker process, from the reading it writes to
+  # the database (no limit, no series, so an unlimited worker never fires). A killed worker's
+  # series is missing until it reports again: Keep Last State.
+  - uid: bss-worker-memory-high
+    title: BssWorkerMemoryHigh
+    expr: bss_worker_memory_rss_bytes / bss_worker_memory_limit_bytes
+    threshold: {gt: 0.8}  # 80 % of the container's limit
+    for: 5m
+    no_data: KeepLast
+    severity: warning
+    summary: "The {{ $labels.role }} worker {{ $labels.instance }} has used over 80% of its memory limit for 5 minutes."
+
   # new on the stack (#694): the two 503s the app counts apart from BssHigh5xxRate's rate.
   # The overload counter has no labels and exists at 0 from start, so it needs no anchor.
   - uid: bss-overload-rejections

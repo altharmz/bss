@@ -587,6 +587,47 @@
           "legendFormat": "{{job}}"
         }
       ]
+    },
+    {
+      "id": 19,
+      "title": "Worker memory (RSS and limit)",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 48,
+        "w": 8,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
+          "expr": "bss_worker_memory_rss_bytes",
+          "legendFormat": "{{role}} {{instance}}"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
+          "expr": "bss_worker_memory_limit_bytes",
+          "legendFormat": "limit {{role}} {{instance}}"
+        }
+      ]
     }
   ]
 }

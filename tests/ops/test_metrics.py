@@ -16,6 +16,7 @@ from app.main import app
 from app.repository import billing, network_commands, ports, review_queue, usage_bars
 from app.repository import prepaid_commands as commands
 from app.worker import db as worker_db
+from app.worker import memory
 from app.worker.process import mark_failed
 from app.worker.runs import start_run
 from tests import factories
@@ -48,6 +49,8 @@ FAMILIES = (
     "bss_worker_active_statement_seconds",
     "bss_billing_accounts_due",
     "bss_review_accounts_due",
+    "bss_worker_memory_rss_bytes",
+    "bss_worker_memory_limit_bytes",
 )
 
 
@@ -413,6 +416,45 @@ def test_a_long_statement_on_a_billing_worker_connection_counts_too(client, migr
         pool.close()
 
 
+def test_worker_memory_is_each_live_worker_sessions_latest_reading(client, migrated_db_url):
+    """#683: a worker's reading shows per role and instance while its session lives; no
+    limit series without a limit; a reading older than 5 minutes or of an ended session is
+    not exported."""
+    coordinator = worker_db.connect(migrated_db_url)
+    billing_worker = worker_db.connect(migrated_db_url)
+    try:
+        memory.Reporter("coordinator", "worker-0", rss=lambda: 150 << 20, limit=lambda: 256 << 20)(
+            coordinator
+        )
+        memory.Reporter("pool", "billing-worker-a", rss=lambda: 90 << 20, limit=lambda: None)(
+            billing_worker
+        )
+        text = fresh(client)
+        assert sample(
+            text, "bss_worker_memory_rss_bytes", role="coordinator", instance="worker-0"
+        ) == float(150 << 20)
+        assert sample(
+            text, "bss_worker_memory_limit_bytes", role="coordinator", instance="worker-0"
+        ) == float(256 << 20)
+        assert sample(
+            text, "bss_worker_memory_rss_bytes", role="pool", instance="billing-worker-a"
+        ) == float(90 << 20)
+        assert sample(text, "bss_worker_memory_limit_bytes", role="pool") is None
+        coordinator.execute(
+            "UPDATE worker_memory SET reported_at = now() - interval '6 minutes'"
+            " WHERE backend_pid = pg_backend_pid()"
+        )
+        billing_worker.close()
+        text = fresh(client)
+        assert sample(text, "bss_worker_memory_rss_bytes", role="coordinator") is None
+        assert sample(text, "bss_worker_memory_rss_bytes", role="pool") is None
+    finally:
+        coordinator.close()
+        billing_worker.close()
+        with psycopg.connect(migrated_db_url, autocommit=True) as conn:
+            conn.execute("DELETE FROM worker_memory")
+
+
 def test_database_failure_gives_db_up_zero_and_no_other_database_series(client):
     with patch("app.metrics.db.connection", side_effect=RuntimeError("down")):
         text = client.get("/metrics", headers=AUTH).text
@@ -421,6 +463,7 @@ def test_database_failure_gives_db_up_zero_and_no_other_database_series(client):
     assert "bss_products{" not in text
     assert "bss_billing_last_run_status{" not in text
     assert sample(text, "bss_worker_connected") is None
+    assert "bss_worker_memory_rss_bytes{" not in text
 
 
 def test_a_scrape_sums_the_counters_of_every_app_process(client):

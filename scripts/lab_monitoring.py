@@ -365,8 +365,9 @@ DASHBOARDS = {
     "bss-memory.json": dashboard(
         "bss-lab-memory",
         "bss lab: memory per pod",
-        "Working set per pod against its limit, per namespace and for the monitoring "
-        "stack against its 1.25 GB budget; restarts and OOM kills.",
+        "Working set per pod against its limit, each worker's own resident set (#683), "
+        "per namespace and for the monitoring stack against its 1.25 GB budget; restarts "
+        "and OOM kills.",
         [
             (
                 "bss working set per pod",
@@ -383,6 +384,22 @@ DASHBOARDS = {
                         f' (kube_pod_container_resource_limits{{{BSS},resource="memory"}})',
                         "{{pod}} {{container}}",
                     )
+                ],
+            ),
+            (
+                # the worker's own reading through the api's scrape (#683): every api pod
+                # exports the same rows, so max, never sum; instance is the worker's pod
+                "Worker resident set (its own report) and limit",
+                "bytes",
+                [
+                    (
+                        "max by (role, instance) (bss_worker_memory_rss_bytes)",
+                        "{{role}} {{instance}}",
+                    ),
+                    (
+                        "max by (role, instance) (bss_worker_memory_limit_bytes)",
+                        "limit {{role}} {{instance}}",
+                    ),
                 ],
             ),
             (

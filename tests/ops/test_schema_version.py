@@ -107,7 +107,7 @@ def worker(monkeypatch, tmp_path, checked, migrated_db_url):
         worker_main, "clock_from_environment", lambda: SimpleNamespace(now=lambda: None)
     )
     monkeypatch.setattr(worker_main.logsetup, "configure", lambda name: None)
-    monkeypatch.setattr(worker_main.logsetup, "start_db_poller", lambda now: None)
+    monkeypatch.setattr(worker_main.logsetup, "start_db_poller", lambda now, report=None: None)
     monkeypatch.setattr(worker_main, "tick", lambda conn, **kwargs: ticks.append(1) or "ok")
     monkeypatch.setenv(worker_main.LIVENESS, str(tmp_path / "alive"))
     yield SimpleNamespace(at=checked, ticks=ticks)

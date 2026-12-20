@@ -1,7 +1,7 @@
 {
   "uid": "bss-lab-memory",
   "title": "bss lab: memory per pod",
-  "description": "Working set per pod against its limit, per namespace and for the monitoring stack against its 1.25 GB budget; restarts and OOM kills.",
+  "description": "Working set per pod against its limit, each worker's own resident set (#683), per namespace and for the monitoring stack against its 1.25 GB budget; restarts and OOM kills.",
   "id": null,
   "schemaVersion": 39,
   "version": 1,
@@ -82,7 +82,7 @@
     },
     {
       "id": 3,
-      "title": "Working set per namespace",
+      "title": "Worker resident set (its own report) and limit",
       "type": "timeseries",
       "datasource": {
         "type": "prometheus",
@@ -107,14 +107,23 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (namespace) (container_memory_working_set_bytes{container!=\"\",image!=\"\"})",
-          "legendFormat": "{{namespace}}"
+          "expr": "max by (role, instance) (bss_worker_memory_rss_bytes)",
+          "legendFormat": "{{role}} {{instance}}"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "max by (role, instance) (bss_worker_memory_limit_bytes)",
+          "legendFormat": "limit {{role}} {{instance}}"
         }
       ]
     },
     {
       "id": 4,
-      "title": "Monitoring stack against its budget",
+      "title": "Working set per namespace",
       "type": "timeseries",
       "datasource": {
         "type": "prometheus",
@@ -123,6 +132,38 @@
       "gridPos": {
         "x": 12,
         "y": 8,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (namespace) (container_memory_working_set_bytes{container!=\"\",image!=\"\"})",
+          "legendFormat": "{{namespace}}"
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "title": "Monitoring stack against its budget",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 16,
         "w": 12,
         "h": 8
       },
@@ -154,7 +195,7 @@
       ]
     },
     {
-      "id": 5,
+      "id": 6,
       "title": "Container restarts (1 h)",
       "type": "timeseries",
       "datasource": {
@@ -162,7 +203,7 @@
         "uid": "prometheus"
       },
       "gridPos": {
-        "x": 0,
+        "x": 12,
         "y": 16,
         "w": 12,
         "h": 8
@@ -184,7 +225,7 @@
       ]
     },
     {
-      "id": 6,
+      "id": 7,
       "title": "Last termination: OOM killed",
       "type": "timeseries",
       "datasource": {
@@ -192,8 +233,8 @@
         "uid": "prometheus"
       },
       "gridPos": {
-        "x": 12,
-        "y": 16,
+        "x": 0,
+        "y": 24,
         "w": 12,
         "h": 8
       },

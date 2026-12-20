@@ -13,7 +13,9 @@ WAKE_SECONDS; SIGTERM (what `docker compose stop` / `up` send) and SIGINT finish
 account in hand, leave the run running for the next worker, close the connection (which
 releases the ownership lock) and exit 0 (D-W11). The liveness file is touched on every
 wake-up and after every account of every path - retries included, through the heartbeat -
-for the container healthcheck (slice f: unhealthy when older than 3 minutes).
+for the container healthcheck (slice f: unhealthy when older than 3 minutes). The log
+level poller's thread also writes the process's memory reading (#683, app/worker/memory.py);
+with WORKER_MALLOC_TRIM the C heap is trimmed after each wake-up.
 """
 
 import argparse
@@ -31,7 +33,7 @@ import psycopg
 from app import logsetup, schema_version
 from app.config import settings
 from app.integrations.network.usage_load import LoadRefused, check_allowed
-from app.worker import db, pool
+from app.worker import db, memory, pool
 from app.worker.loop import tick
 from app.worker.runtime import StartRefused, check_run_at, clock_from_environment
 
@@ -78,10 +80,18 @@ def main(argv: list[str] | None = None) -> int:
     conn: psycopg.Connection | None = None
     failed = False
     # independent of the tick: a long billing run still sees a log level change (#274)
-    poller = logsetup.start_db_poller(clock.now)
+    # its memory reading rides on the poller's connection (#683)
+    poller = logsetup.start_db_poller(clock.now, report=memory.Reporter(args.role))
     if args.role == "pool":
         try:
-            return pool.run(clock=clock, tz=tz, stop=stop, liveness=liveness, once=args.once)
+            return pool.run(
+                clock=clock,
+                tz=tz,
+                stop=stop,
+                liveness=liveness,
+                once=args.once,
+                trim=settings.worker_malloc_trim,
+            )
         finally:
             if poller is not None:
                 poller.stop()
@@ -105,6 +115,7 @@ def main(argv: list[str] | None = None) -> int:
                 )
                 liveness.touch()
                 log.info("wake-up: %s", result)
+                memory.trim(settings.worker_malloc_trim)
                 failed = False
             except psycopg.OperationalError:
                 log.exception("database unreachable; trying again at the next wake-up")

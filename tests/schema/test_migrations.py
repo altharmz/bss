@@ -386,7 +386,7 @@ def test_cloned_test_databases_are_at_the_current_head(db_conn):
         " t.schemaname, t.tablename)::regclass WHERE t.schemaname = 'public'"
         " AND NOT c.relispartition"
     ).fetchone()[0]
-    assert tables == 111  # 110 domain tables + alembic_version
+    assert tables == 112  # 111 domain tables + alembic_version
 
 
 @pytest.mark.migration_history
@@ -1507,4 +1507,45 @@ def test_0118_review_queue(temp_db_url):
             "SELECT to_regclass('review_queue'), to_regclass('review_generation'),"
             " to_regtype('review_pass')"
         ).fetchone() == (None, None, None)
+    command.upgrade(cfg, "head")
+
+
+def test_0119_worker_memory(temp_db_url):
+    """#683: one memory reading per worker session - keyed by the backend pid, the role
+    coordinator or pool, a limit that may be NULL (no limit) but never 0, the primary key the
+    only index, a fill factor for heap-only updates; the downgrade drops the table."""
+    cfg = Config("alembic.ini")
+    command.upgrade(cfg, "0119")
+    insert = (
+        "INSERT INTO worker_memory (backend_pid, role, instance, rss_bytes, limit_bytes)"
+        " VALUES (%s, %s, 'host', %s, %s)"
+    )
+    with psycopg.connect(temp_db_url) as conn:
+        conn.execute(insert, (1, "coordinator", 100, 268435456))
+        conn.execute(insert, (2, "pool", 100, None))
+    for row, error in (
+        ((1, "pool", 1, None), psycopg.errors.UniqueViolation),
+        ((3, "api", 1, None), psycopg.errors.CheckViolation),
+        ((3, "pool", -1, None), psycopg.errors.CheckViolation),
+        ((3, "pool", 1, 0), psycopg.errors.CheckViolation),
+    ):
+        with psycopg.connect(temp_db_url) as conn, pytest.raises(error):
+            conn.execute(insert, row)
+    with psycopg.connect(temp_db_url) as conn:
+        rows = conn.execute(
+            "SELECT backend_pid, role, limit_bytes, reported_at IS NOT NULL FROM worker_memory"
+            " ORDER BY 1"
+        ).fetchall()
+        indexes = conn.execute(
+            "SELECT indexname FROM pg_indexes WHERE tablename = 'worker_memory'"
+        ).fetchall()
+        options = conn.execute(
+            "SELECT reloptions FROM pg_class WHERE relname = 'worker_memory'"
+        ).fetchone()[0]
+        assert rows == [(1, "coordinator", 268435456, True), (2, "pool", None, True)]
+        assert indexes == [("worker_memory_pkey",)]
+        assert options == ["fillfactor=50"]
+    command.downgrade(cfg, "0118")
+    with psycopg.connect(temp_db_url) as conn:
+        assert conn.execute("SELECT to_regclass('worker_memory')").fetchone() == (None,)
     command.upgrade(cfg, "head")

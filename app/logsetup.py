@@ -229,9 +229,15 @@ class LevelPoller:
 class DbLevelSource:
     """Reads log_setting over its own autocommit connection (reconnects after an error)."""
 
-    def __init__(self, url: str | None = None) -> None:
+    def __init__(
+        self,
+        url: str | None = None,
+        report: Callable[[psycopg.Connection], None] | None = None,
+    ) -> None:
         self.url = url or settings.database_url
         self.conn: psycopg.Connection | None = None
+        # the worker's memory report rides on this connection (#683, app/worker/memory.py)
+        self.report = report
 
     def __call__(self) -> tuple[str | None, datetime | None]:
         try:
@@ -240,6 +246,8 @@ class DbLevelSource:
                     self.url, autocommit=True, connect_timeout=settings.db_connect_timeout
                 )
             row = self.conn.execute("SELECT base_level, debug_until FROM log_setting").fetchone()
+            if self.report is not None:
+                self.report(self.conn)
         except Exception:
             self.close()
             raise
@@ -254,12 +262,15 @@ class DbLevelSource:
             self.conn = None
 
 
-def start_db_poller(now: Callable[[], datetime]) -> LevelPoller | None:
-    """The app's and the worker's poller (None when LOG_POLL_SECONDS is 0)."""
+def start_db_poller(
+    now: Callable[[], datetime], report: Callable[[psycopg.Connection], None] | None = None
+) -> LevelPoller | None:
+    """The app's and the worker's poller (None when LOG_POLL_SECONDS is 0); the worker
+    passes its memory `report`, written after each reading of the setting."""
     if settings.log_poll_seconds == 0:
         return None
     return LevelPoller(
-        now, settings.log_level, DbLevelSource(), interval=settings.log_poll_seconds
+        now, settings.log_level, DbLevelSource(report=report), interval=settings.log_poll_seconds
     ).start()
 
 
