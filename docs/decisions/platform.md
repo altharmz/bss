@@ -374,6 +374,13 @@ design listed in [worker.md](worker.md#as-built-billing-782); the lab part is
   a restore, with no load: the throughput and the digest comparison of the acceptance
   criteria, reproducible.
 
+**Implementation (#783): the full prepaid review in the pool.** The same billing workers
+claim the review's accounts from `review_queue` once no billing account is claimable
+([worker.md](worker.md#as-built-prepaid-review-783)); no new workload, no change to the
+connection budget. `bss_review_accounts_due` is on the api's `/metrics` for #784's second
+trigger. `make lab-experiment NAME=review-scale` measures the review at each worker count
+from a restore with the worker held at 0 until the billing workers are Ready.
+
 ## K-10: usage intake stays in the worker until measured
 
 **Context.** Usage records arrive through the network usage feed and are rated by the
@@ -577,7 +584,8 @@ to the running runs), and `bss_worker_connected` counts the billing workers' ses
 (`application_name` `bss-billing-worker`) beside the worker's. `pool_max_replicas`
 (`scripts/lab_manifests.py`) is the largest pool whose pods, with a rollout's extra one,
 fit in what is left after the api at its maximum: 4 with `max_connections` 160 (151 of
-157). The quota counts the pool at that maximum. #784 adds the ScaledObject.
+157). The quota counts the pool at that maximum. #784 adds the ScaledObject. Since #783
+`/metrics` also exposes `bss_review_accounts_due` (the rows of `review_queue`).
 
 **Implementation (#780): the api's autoscaler and the budget it derives from.**
 `deploy/k8s/base/availability.yaml` ([lab.md](../lab.md#availability)). These details

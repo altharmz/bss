@@ -23,6 +23,7 @@ Decisions: docs/decisions/platform.md (K-04 to K-08, K-12). Guide: docs/lab.md.
 """
 
 import base64
+import copy
 import json
 import os
 import re
@@ -455,7 +456,17 @@ def cmd_dump(name):
 DATABASE_USERS = "app.kubernetes.io/component in (api,worker,billing-worker)"
 
 
-def cmd_restore(name):
+def hold(deployment):
+    """A copy of the Deployment at 0 replicas."""
+    held = copy.deepcopy(deployment)
+    held["spec"]["replicas"] = 0
+    return held
+
+
+def cmd_restore(name, held=()):
+    """Restore the dump `name` and start the workloads again; the Deployments named in
+    `held` stay at 0 replicas (lab-experiment's review-scale starts the worker itself,
+    #783)."""
     dump = dump_path(name)
     started = time.monotonic()
     require_cluster()
@@ -497,6 +508,7 @@ def cmd_restore(name):
             capture=False,
         )
     migrate(jobs)
+    deployments = [hold(d) if d["metadata"]["name"] in held else d for d in deployments]
     start_workloads(deployments, docs)
     print(f"lab-restore: {name} restored and served after {time.monotonic() - started:.0f} s")
     return 0

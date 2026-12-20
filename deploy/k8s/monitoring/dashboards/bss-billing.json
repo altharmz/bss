@@ -100,6 +100,15 @@
           },
           "expr": "max(bss_billing_accounts_due)",
           "legendFormat": "accounts due"
+        },
+        {
+          "refId": "C",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "max(bss_review_accounts_due)",
+          "legendFormat": "review accounts due"
         }
       ]
     },

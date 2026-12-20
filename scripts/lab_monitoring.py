@@ -256,6 +256,7 @@ DASHBOARDS = {
                         "billing workers",
                     ),
                     ("max(bss_billing_accounts_due)", "accounts due"),
+                    ("max(bss_review_accounts_due)", "review accounts due"),
                 ],
             ),
             (

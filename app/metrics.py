@@ -45,6 +45,7 @@ from app.api.deps import get_clock
 from app.clock import Clock, SystemClock
 from app.config import settings
 from app.repository.billing import ACCOUNTS_DUE
+from app.repository.review_queue import ACCOUNTS_DUE as REVIEW_ACCOUNTS_DUE
 from app.status import freshness
 from app.worker.db import CONNECTION as WORKER_CONNECTION
 from app.worker.db import OWNERSHIP_KEY, POOL_APPLICATION
@@ -322,6 +323,8 @@ class DbCollector(Collector):
             ).fetchone()
             # the running run's queue: unclaimed plus claimed but not committed (#782)
             accounts_due = conn.execute(ACCOUNTS_DUE).fetchone()[0]
+            # the full prepaid review's queue, counted the same way (#783)
+            review_due = conn.execute(REVIEW_ACCOUNTS_DUE).fetchone()[0]
             conn.rollback()
 
         families = []
@@ -404,7 +407,13 @@ class DbCollector(Collector):
             " drainer whose transaction is still open.",
         )
         due.add_metric([], accounts_due)
-        families += [connected, running, due]
+        review = GaugeMetricFamily(
+            "bss_review_accounts_due",
+            "Prepaid accounts the full review must still evaluate: queued, or claimed by a"
+            " drainer whose transaction is still open.",
+        )
+        review.add_metric([], review_due)
+        families += [connected, running, due, review]
         return families
 
 

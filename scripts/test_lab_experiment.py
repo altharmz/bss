@@ -397,6 +397,56 @@ class K6CommandTests(unittest.TestCase):
         self.assertIn("| 2 | 1 | 900.0 | 100000 | 111.1 | 1.9 | 1 | pass | equal |", text)
         self.assertIn("Verdict: **PASS**", text)
 
+    def test_review_scale_reads_the_wake_ups_durations_and_each_drainers_share(self):
+        """#783: the passes' times from the worker's first whole wake-up, the accounts each
+        drainer reviewed from the logs."""
+        back_off = '{"msg": "wake-up: Tick(backed_off=True, gap=None)"}'
+        whole = (
+            '{"msg": "wake-up: Tick(backed_off=False, gap=None, reviewed=None, stopped=False,'
+            " durations={'billing': 0.012, 'lifecycle': 61.5, 'entitlements': 9.25,"
+            " 'housekeeping': 0.003})\"}"
+        )
+        self.assertIsNone(experiment.wake_up_durations(back_off))
+        self.assertEqual(
+            experiment.wake_up_durations(back_off + "\n" + whole),
+            {"billing": 0.012, "lifecycle": 61.5, "entitlements": 9.25, "housekeeping": 0.003},
+        )
+        logs = "\n".join(
+            [
+                "the coordinator reviewed 700 accounts of the lifecycle pass (generation 3)",
+                "this billing worker reviewed 650 accounts of the lifecycle pass (generation 3)",
+                "this billing worker reviewed 640 accounts of the lifecycle pass (generation 3)",
+                "this billing worker reviewed 12 accounts of the entitlements pass (generation 4)",
+                "this billing worker billed 5 accounts of the run of 2026-12-19 (attempt 1)",
+            ]
+        )
+        self.assertEqual(
+            experiment.reviewed_counts(logs),
+            {
+                ("coordinator", "lifecycle"): 700,
+                ("pool", "lifecycle"): 1290,
+                ("pool", "entitlements"): 12,
+            },
+        )
+        self.assertNotIn(experiment.REVIEW_SCALE, experiment.EXPERIMENTS)  # no load, no phases
+
+    def test_the_review_scale_report_has_a_row_per_count(self):
+        row = {"workers": 4, "lifecycle": 40.0, "entitlements": 6.0, "review": 46.0,
+               "speedup": 2.5, "wake_up": 400.0, "messages": 1200, "reconciled": True,
+               "digest_equal": True,
+               "accounts": {"lifecycle": {"coordinator": 900, "pool": 2700},
+                            "entitlements": {"coordinator": 10, "pool": 30}}}  # fmt: skip
+        report = {
+            "started": "2026-12-20T10:00:00Z", "pass": True, "summary": "ok", "dump": "d",
+            "day": "2026-12-20", "environment": {"revision": "abc"}, "runs": [row],
+        }  # fmt: skip
+        text = experiment.review_markdown(report)
+        self.assertIn(
+            "| 4 | 3 | 40.0 | 6.0 | 46.0 | 2.5 | lifecycle 900 / 2700 entitlements 10 / 30 |"
+            " 400.0 | 1200 | pass | equal |",
+            text,
+        )
+
     def test_the_report_names_the_load(self):
         self.assertIn("steady 1x", experiment.load_description("drain", 1))
         self.assertIn("steady 0.2x", experiment.load_description("worker-failover", 0.2))
