@@ -18,6 +18,7 @@
   "1 2 4"), a restore of DUMP, the coordinator plus count - 1 billing workers, the
   operator's catch-up of the first unbilled date timed, and make reconcile, whose digest
   must equal the first count's: the throughput at 1, 2 and 4 workers;
+- billing-autoscale (#784): KEDA's scaling of the pool, in scripts/lab_billing_autoscale.py;
 - review-scale: no load and no phases (#783): for each count in WORKERS, a restore of
   DUMP with the worker held at 0, count - 1 billing workers Ready, then the worker: its
   first wake-up is the full prepaid review of the date, whose lifecycle and entitlement
@@ -68,6 +69,7 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 import lab
+import lab_autoscaling
 import lab_manifests as manifests
 import lab_workloads as workloads
 import yaml
@@ -123,6 +125,7 @@ SCALE_WORKERS = "1 2 4"
 SCALE_DUMP = "seed100k-lab-settled-20261219"  # docs/lab-experiments.md
 SCALE_RUN_TIMEOUT = 3 * 3600
 REVIEW_SCALE = "review-scale"  # not in EXPERIMENTS either (cmd_review_scale, #783)
+AUTOSCALE = "billing-autoscale"  # KEDA's scaling of the pool (lab_billing_autoscale.py, #784)
 REVIEW_DIGEST = ROOT / "loadtest" / "review-digest.sql"
 REVIEW_PASSES = ("lifecycle", "entitlements")
 # The parts of the review digest the review decides. The messages of the date are reported,
@@ -1076,12 +1079,20 @@ def scale_counts(text, most):
 
 
 def scale_pool(count):
-    """The billing-worker Deployment at `count` replicas, all Ready."""
-    kubectl("-n", NAMESPACE, "scale", "deployment/billing-worker", f"--replicas={count}")
+    """The billing-worker Deployment at `count` replicas, all Ready: KEDA holds it there
+    when it scales the pool (#784), otherwise it is scaled."""
+    if not lab_autoscaling.pause(count):
+        kubectl("-n", NAMESPACE, "scale", "deployment/billing-worker", f"--replicas={count}")
     wait_for(
         lambda: deployments_ready(("billing-worker",)) and pool_ready() == count,
         600, f"{count} billing workers Ready", every=2,
     )  # fmt: skip
+
+
+def release_pool(count):
+    """After a measurement: the pool back to KEDA, or without KEDA at `count`."""
+    if not lab_autoscaling.resume():
+        kubectl("-n", NAMESPACE, "scale", "deployment/billing-worker", f"--replicas={count}")
 
 
 def run_times(day):
@@ -1179,7 +1190,7 @@ def cmd_billing_scale():
             )
     finally:
         run.clean_up()
-        scale_pool(manifests.find(docs, "Deployment", "billing-worker")["spec"]["replicas"])
+        release_pool(1)
     report["ended"] = iso(time.time())
     report["events"] = run.events
     report["pass"] = all(
@@ -1337,7 +1348,7 @@ def cmd_review_scale():
     finally:
         run.clean_up()
         kubectl("-n", NAMESPACE, "scale", "deployment/worker", f"--replicas={worker_replicas}")
-        scale_pool(manifests.find(docs, "Deployment", "billing-worker")["spec"]["replicas"])
+        release_pool(1)
     report["ended"] = iso(time.time())
     report["events"] = run.events
     report["pass"] = all(r["reconciled"] and r["digest_equal"] for r in report["runs"])
@@ -1361,8 +1372,14 @@ def cmd_experiment(name):
         return cmd_billing_scale()
     if name == REVIEW_SCALE:
         return cmd_review_scale()
+    if name == AUTOSCALE:
+        import lab_billing_autoscale  # noqa: PLC0415 - it imports this module
+
+        return lab_billing_autoscale.cmd_billing_autoscale()
     if name not in EXPERIMENTS:
-        raise lab.LabError(f"NAME= one of {', '.join((*EXPERIMENTS, SCALE, REVIEW_SCALE))}")
+        raise lab.LabError(
+            f"NAME= one of {', '.join((*EXPERIMENTS, SCALE, REVIEW_SCALE, AUTOSCALE))}"
+        )
     workloads.require_cluster()
     phase_seconds = int(os.environ.get("PHASE_SECONDS") or PHASE_SECONDS)
     expect = os.environ.get("EXPECT") or None
@@ -1370,9 +1387,14 @@ def cmd_experiment(name):
     budget = manifests.connection_budget(docs)
     if not deployments_ready(("api", "worker", "web", "mcp")):
         raise lab.LabError("the workloads are not all available: make lab-apply")
-    if name == WITH_POOL and (not deployments_ready(("billing-worker",)) or pool_ready() < 1):
+    if (
+        name == WITH_POOL
+        and lab_autoscaling.scaled_object() is None
+        and (not deployments_ready(("billing-worker",)) or pool_ready() < 1)
+    ):
         raise lab.LabError(
-            "no billing worker is Ready: kubectl scale deployment/billing-worker --replicas=1"
+            "no billing worker is Ready and KEDA does not scale the pool:"
+            " kubectl scale deployment/billing-worker --replicas=1"
         )
     run = Run(name)
     report = {"experiment": name, "started": iso(time.time())}

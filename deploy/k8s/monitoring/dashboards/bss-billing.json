@@ -1,7 +1,7 @@
 {
   "uid": "bss-lab-billing",
   "title": "bss lab: billing pool",
-  "description": "The worker Deployment and its billing workers (#782): the lock holder, the longest statement, the accounts of the running run still due, the billing run and the queues it works.",
+  "description": "The worker Deployment and its billing workers (#782), scaled by KEDA on the accounts due (#784): the lock holder, the longest statement, the accounts of the running run still due, the billing run and the queues it works.",
   "id": null,
   "schemaVersion": 39,
   "version": 1,
@@ -98,11 +98,20 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
+          "expr": "kube_deployment_spec_replicas{namespace=\"bss\",deployment=\"billing-worker\"}",
+          "legendFormat": "desired (KEDA)"
+        },
+        {
+          "refId": "C",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
           "expr": "max(bss_billing_accounts_due)",
           "legendFormat": "accounts due"
         },
         {
-          "refId": "C",
+          "refId": "D",
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus"

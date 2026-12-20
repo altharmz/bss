@@ -209,6 +209,7 @@ class MakefileTests(unittest.TestCase):
                 "lab-smoke",
                 *("lab-e2e", "lab-check", "lab-netcheck"),
                 *("lab-monitoring", "lab-monitoring-generate", "lab-monitoring-check"),
+                "lab-autoscaling",
                 "lab-experiment",
             ],
         )
@@ -230,7 +231,7 @@ class MakefileTests(unittest.TestCase):
         self.assertIn(
             "usage: lab.py tools | up | stop | start | down | status | build | secrets | apply"
             " | restore NAME | dump NAME | smoke | e2e | check | netcheck | monitoring"
-            " | monitoring-generate | monitoring-check | experiment NAME",
+            " | monitoring-generate | monitoring-check | autoscaling | experiment NAME",
             result.stderr,
         )
 

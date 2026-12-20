@@ -1,0 +1,76 @@
+# KEDA scales the billing workers of the pool (K-15, #784) on the work queued for them:
+# bss_billing_accounts_due (the running daily run's queue: unclaimed accounts plus the ones
+# claimed by a transaction still open, #782) and bss_review_accounts_due (the full prepaid
+# review's queue, #783), both from the api's /metrics through Prometheus, so KEDA adds no
+# path to the database. The coordinator (the `worker`) always drains both queues itself,
+# so every bound here changes how fast a run ends, never whether it ends.
+#
+# - 0 to 4 billing workers. The maximum is `pool_max_replicas` (scripts/lab_manifests.py),
+#   what max_connections leaves after the api at its maximum; a test fails when it differs.
+# - Scale-in is safe by construction: the count includes the accounts in flight, and a
+#   billing worker told to stop (SIGTERM) finishes the account in hand within its grace
+#   period (billing-worker.yaml); a kill only rolls that account back into the queue.
+# - A metric that is missing or stale (no sample in the last 90 s: three missed scrapes) is
+#   an error, never a 0: `ignoreNullValues: "false"` and the freshness guard in each query.
+#   After 3 failed polls the fallback holds at least 2 billing workers, and never takes
+#   workers from a pool already larger (`currentReplicasIfHigher`). KEDA applies a fallback
+#   only to a pool that is not at 0 (an HPA at 0 replicas computes nothing): a pool at 0
+#   stays at 0 and the coordinator drains alone, as under Docker Compose.
+# - The pool goes back to 0 five minutes after the last account due (cooldownPeriod); the
+#   HPA below KEDA scales in between 1 and 4 with the same five minutes of stabilization.
+# - git gives the Deployment no `replicas` (K-14): KEDA owns the count.
+# Decisions: docs/decisions/platform.md (K-15). Guide: docs/lab.md ("Autoscaling").
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: billing-worker
+  namespace: bss
+  labels:
+    app.kubernetes.io/name: bss
+    app.kubernetes.io/component: billing-worker
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: billing-worker
+  minReplicaCount: 0
+  maxReplicaCount: 4
+  pollingInterval: 15
+  cooldownPeriod: 300
+  fallback:
+    failureThreshold: 3
+    replicas: 2
+    behavior: currentReplicasIfHigher
+  advanced:
+    horizontalPodAutoscalerConfig:
+      behavior:
+        scaleDown:
+          stabilizationWindowSeconds: 300
+  triggers:
+    # One billing worker per 1,000 accounts due: about 20 s of one drainer's work at the 50
+    # accounts a second measured in #782, so 100,000 accounts ask for the maximum at once.
+    - type: prometheus
+      name: billing
+      metricType: AverageValue
+      metadata:
+        serverAddress: http://kps-prometheus.monitoring.svc:9090
+        query: >-
+          max(bss_billing_accounts_due{job="bss-app"})
+          and on() (time() - max(timestamp(bss_billing_accounts_due{job="bss-app"})) < 90)
+        threshold: "1000"
+        activationThreshold: "0"
+        ignoreNullValues: "false"
+    # One per 250 review accounts due: about 12 s of one drainer's work at the 20 accounts
+    # a second measured in #783 (2,284 accounts in 113 s), so the review after the 00:30
+    # run keeps the pool up.
+    - type: prometheus
+      name: review
+      metricType: AverageValue
+      metadata:
+        serverAddress: http://kps-prometheus.monitoring.svc:9090
+        query: >-
+          max(bss_review_accounts_due{job="bss-app"})
+          and on() (time() - max(timestamp(bss_review_accounts_due{job="bss-app"})) < 90)
+        threshold: "250"
+        activationThreshold: "0"
+        ignoreNullValues: "false"

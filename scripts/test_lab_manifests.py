@@ -415,16 +415,19 @@ class ConnectionBudgetTests(Rendered):
 
     def test_the_billing_workers_stay_within_their_derived_maximum(self):
         """#782: what max_connections leaves after the api at its maximum: (157 - 147) / 2
-        pods, less the rollout's extra one, is 4; the pool's replicas stay within it."""
+        pods, less the rollout's extra one, is 4; the pool stays within it, from #784 at
+        its ScaledObject's maximum (scripts/test_lab_autoscaling.py checks that one)."""
+        scaled = rendered(manifests.AUTOSCALING)
         for docs in (self.base, self.local):
             self.assertEqual(manifests.pool_max_replicas(docs), 4)
-            pool = self.deployment("billing-worker", docs)["spec"]["replicas"]
+            pool = manifests.most(self.deployment("billing-worker", docs), docs + scaled)
             self.assertLessEqual(pool, manifests.pool_max_replicas(docs))
-        docs = copy.deepcopy(self.local)
-        self.deployment("billing-worker", docs)["spec"]["replicas"] = 4
+        docs = copy.deepcopy(self.local) + copy.deepcopy(scaled)
+        keda = manifests.find(docs, "ScaledObject", "billing-worker")
+        keda["spec"]["maxReplicaCount"] = 4
         budget = manifests.connection_budget(docs)
         self.assertLessEqual(budget.total, budget.limit, str(budget))  # 4 and their surge fit
-        self.deployment("billing-worker", docs)["spec"]["replicas"] = 5
+        keda["spec"]["maxReplicaCount"] = 5
         budget = manifests.connection_budget(docs)
         self.assertGreater(budget.total, budget.limit, str(budget))
 

@@ -2,7 +2,7 @@
 
 Usage: lab.py tools | up | stop | start | down | status | build | secrets | apply
               | restore NAME | dump NAME | smoke | e2e | check | netcheck | monitoring
-              | monitoring-generate | monitoring-check | experiment NAME
+              | monitoring-generate | monitoring-check | autoscaling | experiment NAME
 
 `tools` installs kubectl, k3d, kustomize, helm, kubeconform and kube-linter into
 ~/.local/bin (LAB_BIN overrides), each pinned to one version and verified by SHA-256
@@ -18,7 +18,8 @@ dump, #780)
 are in scripts/lab_workloads.py; `netcheck` (make lab-netcheck, #778), the network paths and
 pod security proven on the cluster, in scripts/lab_netcheck.py; `monitoring`,
 `monitoring-generate` and `monitoring-check` (#779), Prometheus and Grafana, in
-scripts/lab_monitoring.py.
+scripts/lab_monitoring.py; `autoscaling` (#784), KEDA and the billing workers'
+ScaledObject, in scripts/lab_autoscaling.py.
 Decisions: docs/decisions/platform.md (K-03). Guide: docs/lab.md.
 """
 
@@ -458,6 +459,13 @@ def monitoring(name):
     return command
 
 
+def autoscaling():
+    """make lab-autoscaling: scripts/lab_autoscaling.py, imported only when it runs (#784)."""
+    import lab_autoscaling  # noqa: PLC0415 - it imports this module
+
+    return lab_autoscaling.cmd_install()
+
+
 def experiment(name):
     """make lab-experiment: scripts/lab_experiment.py, imported only when it runs (#780)."""
     import lab_experiment  # noqa: PLC0415 - it imports this module
@@ -491,6 +499,7 @@ COMMANDS = {
     "monitoring": monitoring("install"),
     "monitoring-generate": monitoring("generate"),
     "monitoring-check": monitoring("check"),
+    "autoscaling": autoscaling,
     "experiment": experiment,
 }
 ARGUMENTS = {

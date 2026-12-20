@@ -331,7 +331,7 @@ class SchemaTests(unittest.TestCase):
         target = self.root / "schemas"
         good = self.serve("configmap-v1", b'{"type": "object"}')
         with contextlib.redirect_stdout(io.StringIO()):
-            checks.install_schemas(target, self.root / "cache", core=[good], crds=())
+            checks.install_schemas(target, self.root / "cache", core=[good], crds=(), charts=())
         self.assertEqual(json.loads((target / "configmap-v1.json").read_text()), {"type": "object"})
         self.assertEqual(checks.schema_dir(target), target)
         bad = lab.Tool("schema-x", "v1", good.url, "0" * 64)
@@ -339,7 +339,9 @@ class SchemaTests(unittest.TestCase):
             self.assertRaisesRegex(lab.LabError, "checksum mismatch"),
             contextlib.redirect_stdout(io.StringIO()),
         ):
-            checks.install_schemas(target, self.root / "cache", core=[good, bad], crds=())
+            checks.install_schemas(
+                target, self.root / "cache", core=[good, bad], crds=(), charts=()
+            )
         self.assertEqual(sorted(p.name for p in target.iterdir()), ["PINS", "configmap-v1.json"])
 
     def test_the_monitoring_crds_are_read_from_the_chart(self):
@@ -548,6 +550,7 @@ class PrePushTests(CommitRepository):
             "pre-push.sh",
             "lab_checks.py",
             "lab.py",
+            "lab_autoscaling.py",
             "lab_manifests.py",
             "lab_monitoring.py",
             "lab_workloads.py",

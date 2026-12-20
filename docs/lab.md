@@ -94,7 +94,7 @@ again on the same content. It runs these checks and reports every failure:
 
 | Check | What fails it |
 |---|---|
-| render | `kustomize build` fails for an overlay in `deploy/k8s/overlays`, or for the `local` overlay with a component from `deploy/k8s/components` (such as the `loadtest` component, K-04) |
+| render | `kustomize build` fails for an overlay in `deploy/k8s/overlays`, for the `local` overlay with a component from `deploy/k8s/components` (such as the `loadtest` component, K-04), or for `deploy/k8s/monitoring` or `deploy/k8s/autoscaling` |
 | kubeconform | an object that does not match its schema; strict, so an unknown or misspelt field fails too. An object whose kind has no pinned schema fails as well |
 | kube-linter | a finding from the reviewed configuration `deploy/kube-linter.yaml`. The images are pinned by a digest first, as `make lab-apply` deploys them |
 | no Secret in the render | any `Secret` in a render: the lab's secrets are created in the cluster (K-12) |
@@ -104,6 +104,7 @@ again on the same content. It runs these checks and reports every failure:
 | lab targets | a target in `mk/lab.mk` outside the `lab` group of `make help`, for example in `ops` |
 | monitoring files generated | `deploy/k8s/monitoring/rules.yaml` or a dashboard differs from what `make lab-monitoring-generate` writes from `ops/monitoring` and `scripts/lab_monitoring.py` ([Monitoring](#monitoring)) |
 | monitoring chart images | an image of the monitoring chart, rendered offline with `stack-values.yaml`, without a digest |
+| KEDA chart images | an image of the KEDA chart, rendered offline with `deploy/k8s/autoscaling/keda-values.yaml`, without a digest ([Autoscaling](#autoscaling)) |
 
 The checks need no network. kubeconform reads only the schemas that `make lab-tools`
 installed:
@@ -111,7 +112,8 @@ installed:
 - the Kubernetes v1.37.4 schemas of the kinds in use, pinned by SHA-256;
 - the CloudNativePG and Traefik CRD schemas, generated from their verified manifests;
 - the ServiceMonitor, PodMonitor and PrometheusRule schemas, generated from the CRDs in
-  the verified kube-prometheus-stack chart.
+  the verified kube-prometheus-stack chart;
+- the ScaledObject schema, generated from the verified CRD manifest of KEDA's release.
 
 The tools run with an unreachable proxy, so an attempt to fetch anything fails instead
 of passing. Missing or outdated schemas fail the check with "run make lab-tools".
@@ -157,7 +159,7 @@ network. Measured times are recorded in the pull request that introduced the lab
 | `bss-migrate` (Job) | `alembic upgrade head` | runs once per install | none (it ends) |
 | `api` | `uvicorn app.main:app`, 2 processes per pod | 2 to 5, by its autoscaler | startup and readiness on `/healthz`, liveness on `/livez` |
 | `worker` | `python -m app.worker` | 2, one active | startup and liveness: `/tmp/worker-alive` newer than 3 minutes |
-| `billing-worker` | `python -m app.worker --role pool` | 1 (fixed until #784, at most 4) | startup and liveness: `/tmp/worker-alive` newer than 3 minutes |
+| `billing-worker` | `python -m app.worker --role pool` | 0 to 4, by KEDA on the accounts due ([Autoscaling](#autoscaling)) | startup and liveness: `/tmp/worker-alive` newer than 3 minutes |
 | `mcp` | `uvicorn bss_mcp.main:app` | 1, `Recreate` | startup, readiness and liveness on `/healthz` |
 | `web` | nginx serving the built UI (the `bss-web` image) | 2 | startup, readiness and liveness on `/` |
 
@@ -369,9 +371,9 @@ one while that one still holds its connections.
 |---|---|
 | api: (5 pods at the autoscaler's maximum + 1 during a rollout) x 2 processes x (a pool of 10 + the log-level poller) | 132 |
 | worker: (2 pods + 1 during a rollout) x (its connection + the poller) | 6 |
-| billing workers: (1 pod + 1 during a rollout) x (its connection + the poller) | 4 |
+| billing workers: (4 pods at KEDA's maximum + 1 during a rollout) x (its connection + the poller) | 10 |
 | the migration Job, 3 for tools (a restore, `psql`, reconciliation), 5 for the operator | 9 |
-| **Total**, of `max_connections` 160 less 3 reserved for the superuser | **151 of 157** |
+| **Total**, of `max_connections` 160 less 3 reserved for the superuser | **157 of 157** |
 
 The autoscaler's maximum is not chosen but derived: what is left after the worker and the
 others, in whole api pods, less the rollout's pod (`api_max_replicas` in
@@ -381,8 +383,9 @@ to `max_connections`, the processes or the pool sizes changes the maximum with i
 
 The billing workers come after the api at its maximum (#782): `pool_max_replicas` is what
 is left, (157 - 147) / 2 = 5 pods less the rollout's one at that count, so **4**. #782
-raised `max_connections` from 150 to 160 for it; at 150 nothing would be left. The test
-fails when the `billing-worker` replicas (from #784 its autoscaler's maximum) exceed it.
+raised `max_connections` from 150 to 160 for it; at 150 nothing would be left. KEDA's
+`maxReplicaCount` is this number (#784): the test fails when it differs, and the budget
+counts the pool at it.
 
 ### Security
 
@@ -606,20 +609,69 @@ date the same way (#783, [billing-worker.md](billing-worker.md#the-full-prepaid-
 The standby `worker` stays passive, so "N workers" is the coordinator plus N-1 billing
 workers.
 
-- **Replicas**: 1 in git, fixed until KEDA scales it on `bss_billing_accounts_due` (#784),
-  at most `pool_max_replicas` (4, [Connections](#connections)). For a measurement,
-  `kubectl -n bss scale deployment/billing-worker --replicas=<n>`; `make lab-apply` sets
-  it back to git's count, and the run finishes with 0 as well.
+- **Replicas**: none in git (K-14). KEDA scales the pool from 0 to `pool_max_replicas`
+  (4, [Connections](#connections)) on the accounts due ([Autoscaling](#autoscaling)).
+  Without KEDA the Deployment keeps the count it has: 1 when it is first created. A run
+  finishes with 0 billing workers as well, because the coordinator drains the queue
+  itself.
 - **Its pod**: its own ServiceAccount without a token, a NetworkPolicy that allows the
   database on 5432 and nothing else (no ingress), the worker's liveness probe (the file
   is touched every 2 s while idle and after every account), 60 s of grace (SIGTERM
-  finishes the account in hand), 100m and 192 MiB requested, 1 CPU and 512 MiB as limits,
+  finishes the account in hand; more than the slowest account measured plus
+  `lock_timeout`, [Autoscaling](#autoscaling)), 100m and 192 MiB requested, 1 CPU and 512 MiB as limits,
   no disruption budget (the coordinator finishes a run without it).
 - **Database settings**: `max_connections` 160, and server TCP keepalives (60 s idle, 10 s
   interval, 3 probes) so that the claim of a vanished client (a lost node) is released;
   the billing workers' own sessions end after 60 s idle in a transaction.
 - **`make lab-restore`** stops every workload with a database session by label (api, the
-  worker and the billing workers) before it replaces the database.
+  worker and the billing workers) before it replaces the database. It first pauses the
+  ScaledObject at 0 (KEDA's `autoscaling.keda.sh/paused-replicas` annotation), so KEDA
+  starts no billing worker during the restore, and gives the pool back to KEDA at the
+  end. Without KEDA it sets the pool's previous count back.
+
+### Autoscaling
+
+KEDA scales the `billing-worker` Deployment (K-15 in
+[decisions/platform.md](decisions/platform.md)). Install it after `make lab-monitoring`,
+whose Prometheus it reads:
+
+```sh
+make lab-autoscaling   # KEDA, then the ScaledObject of the billing workers
+kubectl --kubeconfig ~/.local/share/bss/lab/kubeconfig -n bss \
+  get scaledobject/billing-worker hpa/keda-hpa-billing-worker deployment/billing-worker
+```
+
+`make lab-autoscaling` installs KEDA 2.21.2 from the pinned chart (its version and SHA-256
+are in `scripts/lab_autoscaling.py`) with `deploy/k8s/autoscaling/keda-values.yaml` into
+the namespace `keda`, which enforces the `restricted` profile. Two pods run: the operator
+(the scaling loop and the triggers' queries) and the metrics API server, which serves the
+values to the HorizontalPodAutoscaler KEDA creates. Both images are pinned by digest. The
+operator watches only `bss`, and the admission webhooks are off (one pod less; the manifest
+tests check the one ScaledObject instead). Measured: about 40 MiB and 30 MiB of memory.
+Then it applies `deploy/k8s/autoscaling/scaledobject.yaml` and waits until KEDA serves
+the external metrics API and the ScaledObject is Ready. The ScaledObject is kept out of
+`deploy/k8s/base`, as the monitors are, so bss deploys on a cluster without KEDA.
+
+| Setting | Value | Why |
+|---|---|---|
+| Triggers | Prometheus: `max(bss_billing_accounts_due{job="bss-app"})` with a threshold of 1,000 accounts per billing worker, and `max(bss_review_accounts_due{job="bss-app"})` with 250 | the queues themselves, counted with the accounts in flight (#782, #783), read through the api's `/metrics`: no new path to the database. 1,000 accounts are about 20 s of one drainer's billing, 250 about 12 s of its review, so a 100k run and the 00:30 review both ask for the maximum |
+| Bounds | 0 to 4 | 0 when nothing is due; 4 is `pool_max_replicas` ([Connections](#connections)) |
+| Polling | every 15 s | a run's backlog is visible within a minute: the api caches the count 30 s and Prometheus scrapes every 30 s |
+| Cooldown | 300 s to 0; the HPA's scale-in stabilization 300 s | a run that pauses (a takeover, a retry) does not lose its pool |
+| Missing or stale metric | an error, never 0: `ignoreNullValues: "false"`, and each query returns nothing when its newest sample is older than 90 s (three missed scrapes) | Prometheus returns a sample up to 5 minutes old when no staleness marker was written (after a restart, for example) |
+| Fallback | after 3 failed polls, at least 2 billing workers, and never fewer than the pool already has (`currentReplicasIfHigher`) | a blind autoscaler should not take workers from a run in flight. KEDA applies a fallback only to a pool above 0 (an HPA at 0 replicas computes nothing): a pool at 0 stays at 0 and the coordinator drains alone, as under Docker Compose |
+| Grace period | 60 s | a stopped billing worker finishes the account in hand: at most a wait of `lock_timeout` (30 s) for the account's lock plus the slowest account measured (#784, [lab-experiments.md](lab-experiments.md)) |
+
+Scaling in is safe by construction: the count includes the accounts whose transactions
+are open, a billing worker told to stop (SIGTERM) finishes the account in hand, and a kill
+only rolls that account back into the queue. `make lab-restore`, `billing-scale` and
+`review-scale` hold the pool at a fixed count with the annotation
+`autoscaling.keda.sh/paused-replicas` and remove it afterwards. The billing pool
+dashboard shows the count KEDA sets beside the available billing workers and the
+accounts due.
+
+`make lab-experiment NAME=billing-autoscale` checks all of this on one daily run
+([Experiments](#experiments)).
 
 ### Experiments
 
@@ -635,6 +687,7 @@ make lab-experiment NAME=worker-coordinator-failover   # the same, with billing 
 make lab-experiment NAME=autoscale
 make lab-experiment NAME=billing-scale WORKERS="1 2 4"  # restores DUMP= itself, no load
 make lab-experiment NAME=review-scale WORKERS="1 2 4"   # the full prepaid review, the same way
+make lab-experiment NAME=billing-autoscale              # KEDA's scaling (restores DUMP= itself, no load)
 ```
 
 `scripts/lab_experiment.py` runs one experiment against the lab as installed and serving
@@ -724,7 +777,32 @@ statuses, the date's lifecycle attempts, zero-balance dates, events and messages
 `make reconcile` again. It passes when every count reconciled as the experiments do and
 has the first count's digest. The report is `loadtest/out/lab-review-scale-<time>/`.
 
-**Results** (#780 and #782, `seed100k` on the lab): [lab-experiments.md](lab-experiments.md).
+**billing-autoscale** (#784, `scripts/lab_billing_autoscale.py`) checks KEDA's scaling of
+the pool on one daily run, with no k6 load. It needs `make lab-autoscaling`. It restores
+`DUMP` (default `seed100k-lab-settled-20261219`) and waits for the worker's first wake-up,
+whose full prepaid review may scale the pool out and back. Then, in phases:
+
+| Phase | What happens | Passes when |
+|---|---|---|
+| normal operation | the pool watched for 2 minutes | no account due and 0 billing workers in every sample |
+| scale-out from 0 | the operator's catch-up of the first unbilled date | billing workers start and reach the maximum; the times are recorded |
+| the coordinator killed during scaling | when the first billing worker is Ready, the worker holding the billing lock is deleted with no grace period | it was killed while the pool was still scaling out, the standby holds the lock within one wake-up, and the run continues after the takeover (attempt + 1, completed) |
+| scale-in with claimed accounts | with 20 % of the run done, the ScaledObject's maximum is cut to 1, so the HPA terminates the other billing workers; their open transactions are sampled just before, and the maximum is set back from git afterwards | the terminated billing workers had open transactions, each logged the signal and then its share of the run (it finished its account and stopped), within its grace period |
+| the metric missing, then stale | Prometheus is stopped, the api's ServiceMonitor deleted and Prometheus started again: its last samples stay visible to a plain query until they are 5 minutes old (stale), then are gone (removed); the ServiceMonitor is applied again from git | the fallback became active and held at least 2 billing workers, the pool was never scaled in, a stale sample was seen and refused by the triggers' guard, the fallback followed within 60 s of the sample going stale (3 failed polls; right after the restart the last sample is still younger than 90 s, a valid value, so the fallback may end until then) and held through the stale and the removed metric |
+| recovery | the run's end, then the pool | the run completed, every account billed and none left in the queue, none billed twice, the pool back at 0 within the cooldown (plus the metric's 2 minutes of delay), and the grace period above the slowest account logged plus `lock_timeout` |
+| reconciliation | `make reconcile` before and after | what passed before passes after, and the digest of the date equals the single-process run's: the newest `billing-scale` 1-worker report of the date in `loadtest/out`, or `EXPECT=` |
+
+Every 5 s the harness records the Deployment's replicas and Ready pods, the ScaledObject's
+`Active` and `Fallback` conditions, the HPA's desired count and the queues on the
+database (`samples.jsonl`). It reads every billing worker's log every 5 s, and over and
+over while a terminated one stops (`kubectl logs -f` runs out of the nodes' inotify
+instances), and writes Prometheus's answers during the metric phase (`probes.json`). The
+report is
+`loadtest/out/lab-billing-autoscale-<time>/`: the phases, a timeline of the pool every
+30 s, and a link to the billing pool dashboard in Grafana over the run's window.
+Prometheus and the ServiceMonitor are put back even when the experiment fails.
+
+**Results** (#780, #782, #783 and #784, `seed100k` on the lab): [lab-experiments.md](lab-experiments.md).
 
 ### Look around
 
