@@ -178,6 +178,7 @@ KEPT_REPLAYS = frozenset(
         "tests/schema/test_migrations.py::test_0097_removes_the_built_in_self_care",
         "tests/schema/test_migrations.py::"
         "test_0105_takes_the_percentage_of_an_unattached_percentage_discount",
+        "tests/schema/test_migrations.py::test_0117_billing_run_queue",
         "tests/perf/test_worker_round_trips.py::"
         "test_an_older_schema_is_asked_again_and_a_later_migration_is_seen",
     }

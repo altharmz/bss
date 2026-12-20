@@ -145,7 +145,7 @@ network. Measured times are recorded in the pull request that introduced the lab
 
 - **`base/`** describes the system: the namespace `bss`, the ServiceAccounts and
   NetworkPolicies, the configuration, the database, the migration Job, the three
-  workloads, the admin UI and the ingress.
+  workloads with the worker's billing workers, the admin UI and the ingress.
 - **`overlays/local/`** is the lab. It may change only sizing, replicas, placement,
   storage and PostgreSQL parameters, and name the lab registry (K-04). Today it sets the
   registry for both images, the `local-path` storage class and a 20 GiB database volume.
@@ -157,6 +157,7 @@ network. Measured times are recorded in the pull request that introduced the lab
 | `bss-migrate` (Job) | `alembic upgrade head` | runs once per install | none (it ends) |
 | `api` | `uvicorn app.main:app`, 2 processes per pod | 2 to 5, by its autoscaler | startup and readiness on `/healthz`, liveness on `/livez` |
 | `worker` | `python -m app.worker` | 2, one active | startup and liveness: `/tmp/worker-alive` newer than 3 minutes |
+| `billing-worker` | `python -m app.worker --role pool` | 1 (fixed until #784, at most 4) | startup and liveness: `/tmp/worker-alive` newer than 3 minutes |
 | `mcp` | `uvicorn bss_mcp.main:app` | 1, `Recreate` | startup, readiness and liveness on `/healthz` |
 | `web` | nginx serving the built UI (the `bss-web` image) | 2 | startup, readiness and liveness on `/` |
 
@@ -170,6 +171,7 @@ workload needs (see [Security](#security)). The bss pods run as user 1000; `web`
 - **The worker.** Both replicas run. The advisory lock lets one of them own billing; the
   other backs off at every wake-up and takes over when the owner's connection is gone.
   On a stop it finishes the account in hand within a 60-second grace period.
+- **The billing workers** (#782). See [The billing-worker pool](#the-billing-worker-pool).
 - **The MCP connector.** It keeps its tokens and OAuth clients in SQLite on a
   `ReadWriteOnce` volume (`mcp-data`), so it runs one pod and replaces it with
   `Recreate`. It reaches the app through the `api` Service only.
@@ -192,7 +194,7 @@ On a running lab (`make lab-up`), from a clone:
 ```sh
 make lab-build     # build the bss and web images, push them to the lab registry
 make lab-secrets   # create the lab's Secrets in the cluster
-make lab-apply     # CloudNativePG, the database, the migration Job, api, worker, mcp, web
+make lab-apply     # CloudNativePG, the database, the migration Job, api, worker, billing-worker, mcp, web
 ```
 
 - **`make lab-build`** builds two images of this clone: the runtime image (the `runtime`
@@ -253,7 +255,7 @@ kubectl -n bss exec -i deploy/api -- python -m app.users create <name> --role ad
 
 | Secret | Keys | Used by |
 |---|---|---|
-| `bss-db-credentials` | `username` (`bss`), `password` | the database owner; `DATABASE_URL` of api, worker and the migration Job |
+| `bss-db-credentials` | `username` (`bss`), `password` | the database owner; `DATABASE_URL` of api, worker, billing-worker and the migration Job |
 | `bss-app-secrets` | `BSS_SERVICE_SECRET`, `BSS_SMOKE_SECRET`, `BSS_METRICS_TOKEN` | api; mcp (the service secret and the metrics token) |
 
 Each value is 43 random URL-safe characters (Python's `secrets.token_urlsafe(32)`). The
@@ -367,14 +369,20 @@ one while that one still holds its connections.
 |---|---|
 | api: (5 pods at the autoscaler's maximum + 1 during a rollout) x 2 processes x (a pool of 10 + the log-level poller) | 132 |
 | worker: (2 pods + 1 during a rollout) x (its connection + the poller) | 6 |
+| billing workers: (1 pod + 1 during a rollout) x (its connection + the poller) | 4 |
 | the migration Job, 3 for tools (a restore, `psql`, reconciliation), 5 for the operator | 9 |
-| **Total**, of `max_connections` 150 less 3 reserved for the superuser | **147 of 147** |
+| **Total**, of `max_connections` 160 less 3 reserved for the superuser | **151 of 157** |
 
 The autoscaler's maximum is not chosen but derived: what is left after the worker and the
 others, in whole api pods, less the rollout's pod (`api_max_replicas` in
 `scripts/lab_manifests.py`). The test fails when `maxReplicas` differs from it, so a change
 to `max_connections`, the processes or the pool sizes changes the maximum with it. With
 `max_connections` 100 it would be 2, the minimum, which is why #780 raised it to 150.
+
+The billing workers come after the api at its maximum (#782): `pool_max_replicas` is what
+is left, (157 - 147) / 2 = 5 pods less the rollout's one at that count, so **4**. #782
+raised `max_connections` from 150 to 160 for it; at 150 nothing would be left. The test
+fails when the `billing-worker` replicas (from #784 its autoscaler's maximum) exceed it.
 
 ### Security
 
@@ -385,7 +393,7 @@ It needs no policy engine or other controller: k3s enforces NetworkPolicies itse
 - **Pod Security Admission.** The namespace enforces the `restricted` profile. A pod that
   runs as root, keeps capabilities, allows privilege escalation or has no seccomp profile
   is rejected when it is created.
-- **ServiceAccounts.** `api`, `worker`, `mcp`, `web` and `bss-migrate` each run under
+- **ServiceAccounts.** `api`, `worker`, `billing-worker`, `mcp`, `web` and `bss-migrate` each run under
   their own ServiceAccount (`deploy/k8s/base/serviceaccounts.yaml`). No Role is bound to
   them, and neither the account nor the pod mounts a token
   (`automountServiceAccountToken: false` on both), because no bss process calls the
@@ -400,15 +408,15 @@ It needs no policy engine or other controller: k3s enforces NetworkPolicies itse
 |---|---|---|---|
 | the ingress controller (Traefik, `kube-system`) | `web`, `api`, `mcp` | 8080 | the routes of [Access](#access) |
 | `mcp` | `api` | 8080 | the connector calls the app |
-| `api`, `worker`, the migration Job | the database | 5432 | the only clients of PostgreSQL |
+| `api`, `worker`, `billing-worker`, the migration Job | the database | 5432 | the only clients of PostgreSQL |
 | the CloudNativePG operator (`cnpg-system`) | the database pods | 8000 | the operator reads each instance's status |
 | the database pods | each other | 5432, 8000 | replication, for the failover experiment's second instance |
 | the database pods | the Kubernetes API (private addresses only) | 443, 6443 | the instance manager watches its `Cluster` |
 | Prometheus (`monitoring`, #779) | `api`, `mcp`; the database pods | 8080; 9187 | metrics, ready before the monitoring stack exists |
 | every pod | cluster DNS (`kube-system`) | 53 | name lookups |
 
-Everything else is denied. That includes `web` or `mcp` to the database, `worker` or
-`web` to `api`, any other pod or namespace to the workloads, and every pod to the
+Everything else is denied. That includes `web` or `mcp` to the database, `worker`,
+`billing-worker` or `web` to `api`, any other pod or namespace to the workloads, and every pod to the
 internet. `kubectl port-forward` (used by `make lab-smoke`, the restore and the
 reconciliation) and `kubectl exec` enter the pod directly and need no rule.
 
@@ -427,7 +435,7 @@ make lab-netcheck
 This tries every path in the table above, and the denied ones, with a real connection.
 It runs on a lab installed with `make lab-apply` and takes about 30 seconds:
 
-- **From a running workload** (api, worker, mcp, web, the database), it runs
+- **From a running workload** (api, worker, billing-worker, mcp, web, the database), it runs
   `kubectl exec` in a Ready pod of that workload. The connection then has that pod's own
   address and labels. The probe is Python in the bss image, bash's `/dev/tcp` in the
   database image, and busybox `nc` in the web image.
@@ -453,7 +461,7 @@ Then it checks the pods. Every bss pod must run under its own ServiceAccount and
 no token; the database pods are listed as `exempt`. A privileged pod must be rejected by
 Pod Security Admission. That test is a server-side dry run, so it passes through
 admission without creating anything. The command prints both tables and exits non-zero
-on any failure. Measured on the lab (#778): all 47 checks passed in about 25 seconds.
+on any failure. Measured on the lab (#778): all 47 checks passed in about 25 seconds; with the billing workers (#782), 52 in 30 seconds.
 The table is in the pull request.
 
 ### Monitoring
@@ -512,7 +520,7 @@ The dashboards:
 |---|---|
 | bss | `ops/monitoring/grafana-dashboard.json`, the Compose dashboard, with the lab's data source |
 | bss lab: API | requests, 5xx ratio, latency and the in-flight bound per api pod; CPU; replicas |
-| bss lab: billing pool | the worker replicas, the lock holder's longest statement, the billing run, the queues |
+| bss lab: billing pool | the worker replicas, the lock holder's longest statement, the billing workers and `bss_billing_accounts_due` (#782), the billing run, the queues |
 | bss lab: ingestion lag | the age of the latest usage record, rows written, the usage-driven queues, the DEFAULT partition |
 | bss lab: memory per pod | working set per pod against its limit, per namespace, the monitoring stack against its budget; restarts and OOM kills |
 | bss lab: PostgreSQL | connections against `max_connections`, transactions, cache hits, size, lock waits, writes |
@@ -573,8 +581,9 @@ Measured on the lab (#779): every target up, the 16 bss alerts loaded, the stack
   container may ask for more than 2 CPUs or 3 GiB. The quota of the namespace is what it
   holds at its most: every Deployment at its maximum with a rollout's pod, two database
   instances (the failover experiment, K-06) and the operator's Job pod, the migration
-  Job and `make lab-netcheck`'s probe pods, about 19 pods, 5.8 CPUs and 10.3 GiB
-  requested and 23.7 CPUs and 17.6 GiB as limits. `scripts/test_lab_manifests.py` computes that from the rendered manifests
+  Job and `make lab-netcheck`'s probe pods, with the billing workers at their maximum (4
+  and a rollout's fifth), about 24 pods, 6.3 CPUs and 11.3 GiB requested and 28.7 CPUs
+  and 20.1 GiB as limits. `scripts/test_lab_manifests.py` computes that from the rendered manifests
   and fails when the quota is below it.
 
 To watch the autoscaler:
@@ -583,6 +592,32 @@ To watch the autoscaler:
 export KUBECONFIG=~/.local/share/bss/lab/kubeconfig
 kubectl -n bss get hpa api --watch
 ```
+
+### The billing-worker pool
+
+`deploy/k8s/base/billing-worker.yaml` (#782) runs billing workers of the pool,
+`python -m app.worker --role pool`, beside the two `worker` replicas. The worker holding
+the billing lock is the **coordinator**: it starts, takes over and closes the daily runs
+and drains each run's queue itself. The billing workers only claim and bill queued
+accounts of the running run, one transaction per account; a killed one rolls its account
+back into the queue ([billing-worker.md](billing-worker.md#the-billing-queue-and-the-pool)).
+The standby `worker` stays passive, so "N workers" is the coordinator plus N-1 billing
+workers.
+
+- **Replicas**: 1 in git, fixed until KEDA scales it on `bss_billing_accounts_due` (#784),
+  at most `pool_max_replicas` (4, [Connections](#connections)). For a measurement,
+  `kubectl -n bss scale deployment/billing-worker --replicas=<n>`; `make lab-apply` sets
+  it back to git's count, and the run finishes with 0 as well.
+- **Its pod**: its own ServiceAccount without a token, a NetworkPolicy that allows the
+  database on 5432 and nothing else (no ingress), the worker's liveness probe (the file
+  is touched every 2 s while idle and after every account), 60 s of grace (SIGTERM
+  finishes the account in hand), 100m and 192 MiB requested, 1 CPU and 512 MiB as limits,
+  no disruption budget (the coordinator finishes a run without it).
+- **Database settings**: `max_connections` 160, and server TCP keepalives (60 s idle, 10 s
+  interval, 3 probes) so that the claim of a vanished client (a lost node) is released;
+  the billing workers' own sessions end after 60 s idle in a transaction.
+- **`make lab-restore`** stops every workload with a database session by label (api, the
+  worker and the billing workers) before it replaces the database.
 
 ### Experiments
 
@@ -593,7 +628,10 @@ make lab-restore NAME=<settled dump>        # see "Restore a dataset"
 make lab-experiment NAME=worker-baseline    # the uninterrupted run, the reference
 make lab-restore NAME=<settled dump>        # the same starting point again
 make lab-experiment NAME=worker-failover    # compared with the latest worker-baseline
+make lab-restore NAME=<settled dump>
+make lab-experiment NAME=worker-coordinator-failover   # the same, with billing workers
 make lab-experiment NAME=autoscale
+make lab-experiment NAME=billing-scale WORKERS="1 2 4"  # restores DUMP= itself, no load
 ```
 
 `scripts/lab_experiment.py` runs one experiment against the lab as installed and serving
@@ -605,6 +643,7 @@ a restored dataset (`make lab-restore NAME=seed100k`). Each takes 20 to 75 minut
 | `drain` | `kubectl drain` of the agent with the most bss pods that holds neither the database nor mcp; only the `api`, `worker` and `web` pods are evicted, through their disruption budgets | zero failed requests | every evicted pod running on another node, the time recorded; the node is uncordoned afterwards |
 | `worker-baseline` | none: the operator's catch-up of the first unbilled date, run to its end | no account billed twice | the run completed |
 | `worker-failover` | the same catch-up; when 10 % of its accounts are done, the worker that holds the billing lock is deleted with no grace period | no account billed twice | another worker holds the lock within one wake-up (75 s), the run completes, and its digest equals the latest `worker-baseline` of the same date |
+| `worker-coordinator-failover` (#782) | `worker-failover` with at least one billing worker Ready: the coordinator (the lock holder) is killed while the pool bills | no account billed twice | as `worker-failover`, and the billing workers billed accounts while no coordinator held the lock |
 | `autoscale` | k6's stress scenario: 1x, 2x, 3x and 5x of the mix, 4 minutes each | none (a ceiling to find) | the api scaled out above 2 pods, never above 5, back at 2 afterwards, and the database's client connections never above the budget |
 
 **The phases.** Every failure experiment runs k6's `steady` mix (`loadtest/k6/main.js`,
@@ -655,7 +694,23 @@ they were built from, a hash of the rendered manifests, the dataset's latest bil
 the nodes and the placement of every pod (portability rule 6). The harness deletes any
 file that holds one of the run's secrets and fails.
 
-**Results** (#780, `seed100k` on the lab): [lab-experiments.md](lab-experiments.md).
+**billing-scale** (#782) is not a failure experiment: no k6, no phases. For each count in
+`WORKERS` (default `1 2 4`, each at most the coordinator plus `pool_max_replicas`) it
+restores `DUMP` (default `seed100k-lab-settled-20261219`), scales `billing-worker` to the
+count less one, waits for the worker's first wake-up, runs `make reconcile`, requests the
+operator's catch-up of the first unbilled date as a throwaway admin, times the run on the
+database's clock (`started_at` to `finished_at`) and runs `make reconcile` again with
+the first count's report as `EXPECT=`. It passes when every run completed, reconciled as
+the experiments do, and has the first count's digest. `billing-worker` goes back to
+git's count at the end. The report is `loadtest/out/lab-billing-scale-<time>/`, with a
+row per count: seconds, accounts per second and the speed-up against the first count.
+
+Measured (#782, `seed100k`, 5 November, no load): 1,750 s with the coordinator alone,
+990 s with one billing worker and 668 s with three (57, 101 and 150 accounts a second),
+every digest equal; `worker-coordinator-failover` passed, the billing worker billing 530
+accounts in the 13 s without a coordinator.
+
+**Results** (#780 and #782, `seed100k` on the lab): [lab-experiments.md](lab-experiments.md).
 
 ### Look around
 

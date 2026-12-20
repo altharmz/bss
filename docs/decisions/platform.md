@@ -356,6 +356,24 @@ running `python -m app.worker --role pool`. The full prepaid review uses per-acc
 claims from `review_queue`, not account ranges. `max_connections` becomes 160 for up to
 4 pool workers.
 
+**Implementation (#782): the billing run's pool.** As built, with the deviations from the
+design listed in [worker.md](worker.md#as-built-billing-782); the lab part is
+[lab.md](../lab.md#the-billing-worker-pool). These details were decided here:
+
+- **One Deployment, `billing-worker`, at 1 replica until #784.** Its pod is the worker's:
+  the same image, probes, init container, placement and 60 s of grace, a smaller memory
+  request (192 MiB, a pool process holds no queues), its own ServiceAccount and a
+  NetworkPolicy to the database alone. No disruption budget: the coordinator drains the
+  queue itself, so losing every billing worker slows a run and never stops it.
+- **The standby `worker` stays passive.** It does not drain: two roles in one process
+  would make the takeover path and the drain path one. "N workers" in the measurements
+  is the coordinator plus N-1 billing workers.
+- **`make lab-restore` stops the workloads by label**, so a new workload with database
+  sessions is stopped by adding its component to one list.
+- **`make lab-experiment NAME=billing-scale`** measures the run at each worker count from
+  a restore, with no load: the throughput and the digest comparison of the acceptance
+  criteria, reproducible.
+
 ## K-10: usage intake stays in the worker until measured
 
 **Context.** Usage records arrive through the network usage feed and are rated by the
@@ -552,6 +570,14 @@ for the pool is written beside `max_connections` (portability rule 5).
 the count includes the accounts in flight. `bss_review_accounts_due` is the second
 trigger, for the full prepaid review. The pool's maximum is derived as
 `pool_max_replicas` beside `api_max_replicas`.
+
+**Implementation (#782): the metric and the budget, before KEDA.** The api's
+`/metrics` exposes `bss_billing_accounts_due` (one count over `billing_run_queue` joined
+to the running runs), and `bss_worker_connected` counts the billing workers' sessions
+(`application_name` `bss-billing-worker`) beside the worker's. `pool_max_replicas`
+(`scripts/lab_manifests.py`) is the largest pool whose pods, with a rollout's extra one,
+fit in what is left after the api at its maximum: 4 with `max_connections` 160 (151 of
+157). The quota counts the pool at that maximum. #784 adds the ScaledObject.
 
 **Implementation (#780): the api's autoscaler and the budget it derives from.**
 `deploy/k8s/base/availability.yaml` ([lab.md](../lab.md#availability)). These details

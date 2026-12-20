@@ -230,8 +230,9 @@ DASHBOARDS = {
     "bss-billing.json": dashboard(
         "bss-lab-billing",
         "bss lab: billing pool",
-        "The worker Deployment: the lock holder, its longest statement, the billing run "
-        "and the queues it works.",
+        "The worker Deployment and its billing workers (#782): the lock holder, the longest "
+        "statement, the accounts of the running run still due, the billing run and the "
+        "queues it works.",
         [
             (
                 "Worker replicas",
@@ -243,6 +244,18 @@ DASHBOARDS = {
                     ),
                     (f'kube_deployment_spec_replicas{{{BSS},deployment="worker"}}', "desired"),
                     ("max(bss_worker_connected)", "holding the lock"),
+                ],
+            ),
+            (
+                "Billing workers and accounts due",
+                None,
+                [
+                    (
+                        "kube_deployment_status_replicas_available"
+                        f'{{{BSS},deployment="billing-worker"}}',
+                        "billing workers",
+                    ),
+                    ("max(bss_billing_accounts_due)", "accounts due"),
                 ],
             ),
             (
@@ -281,7 +294,7 @@ DASHBOARDS = {
                 [
                     (
                         f"sum by (pod) (rate(container_cpu_usage_seconds_total{{{BSS},"
-                        'container="worker"}[2m]))',
+                        'container=~"worker|billing-worker"}[2m]))',
                         "{{pod}}",
                     )
                 ],

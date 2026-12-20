@@ -44,9 +44,10 @@ from app import db
 from app.api.deps import get_clock
 from app.clock import Clock, SystemClock
 from app.config import settings
+from app.repository.billing import ACCOUNTS_DUE
 from app.status import freshness
 from app.worker.db import CONNECTION as WORKER_CONNECTION
-from app.worker.db import OWNERSHIP_KEY
+from app.worker.db import OWNERSHIP_KEY, POOL_APPLICATION
 
 log = logging.getLogger("app.metrics")
 
@@ -235,8 +236,9 @@ BILLING_STATUSES = ("ok", "running", "stale", "failed", "none")
 # The billing worker has no endpoint (#692): the scrape sees it in the database it shares.
 # Connected = some session of this database holds the ownership lock (a bigint advisory key
 # shows up as classid = high 32 bits, objid = low 32 bits, objsubid = 1; app/worker/db.py).
-# Stalled = the oldest statement still running on a worker connection (application_name),
-# measured on the database's own clock, 0 when the worker is idle.
+# Stalled = the oldest statement still running on a worker connection (application_name:
+# the coordinator's or a pool billing worker's, #782), measured on the database's own
+# clock, 0 when every worker is idle.
 WORKER_QUERY = """
 SELECT
   EXISTS (
@@ -246,12 +248,13 @@ SELECT
        AND database = (SELECT oid FROM pg_database WHERE datname = current_database())),
   (SELECT coalesce(max(extract(epoch FROM clock_timestamp() - query_start)), 0)::float
      FROM pg_stat_activity
-    WHERE datname = current_database() AND application_name = %(app)s AND state = 'active')
+    WHERE datname = current_database() AND application_name = ANY(%(apps)s)
+      AND state = 'active')
 """
 WORKER_PARAMS = {
     "high": OWNERSHIP_KEY >> 32,
     "low": OWNERSHIP_KEY & 0xFFFFFFFF,
-    "app": WORKER_CONNECTION["application_name"],
+    "apps": [WORKER_CONNECTION["application_name"], POOL_APPLICATION],
 }
 
 
@@ -317,6 +320,8 @@ class DbCollector(Collector):
             worker_connected, worker_statement = conn.execute(
                 WORKER_QUERY, WORKER_PARAMS
             ).fetchone()
+            # the running run's queue: unclaimed plus claimed but not committed (#782)
+            accounts_due = conn.execute(ACCOUNTS_DUE).fetchone()[0]
             conn.rollback()
 
         families = []
@@ -393,7 +398,13 @@ class DbCollector(Collector):
             "Age of the oldest statement running on a billing worker connection; 0 when idle.",
         )
         running.add_metric([], worker_statement)
-        families += [connected, running]
+        due = GaugeMetricFamily(
+            "bss_billing_accounts_due",
+            "Accounts of running billing runs not billed yet: queued, or claimed by a"
+            " drainer whose transaction is still open.",
+        )
+        due.add_metric([], accounts_due)
+        families += [connected, running, due]
         return families
 
 

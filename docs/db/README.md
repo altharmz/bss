@@ -2,7 +2,7 @@
 
 # Database reference
 
-PostgreSQL schema at Alembic head **0116**, read from `pg_catalog` of a throwaway database migrated to head (`tests/docs_collect.py`). Descriptions are the tables' and columns' `COMMENT`s (migration `alembic/versions/0005_schema_comments.py`). Migrations live in [`alembic/versions/`](../../alembic/versions/); the schema rules behind them are explained in [domain.md](../domain.md).
+PostgreSQL schema at Alembic head **0117**, read from `pg_catalog` of a throwaway database migrated to head (`tests/docs_collect.py`). Descriptions are the tables' and columns' `COMMENT`s (migration `alembic/versions/0005_schema_comments.py`). Migrations live in [`alembic/versions/`](../../alembic/versions/); the schema rules behind them are explained in [domain.md](../domain.md).
 
 | Table | Area | Description |
 |---|---|---|
@@ -85,6 +85,7 @@ PostgreSQL schema at Alembic head **0116**, read from `pg_catalog` of a throwawa
 | [`usage_charge`](usage_charge.md) | billing | The rating of one usage record of a pay-as-you-go line: the pass that rated it (a usage command), the usage price applied and the ABR that charged its line, kind and day. The primary key is what keeps a record from ever being charged twice. Without a price (the offering has none for the kind) or with a zero price there is no charge (abr_id null). |
 | [`usage_bar`](usage_bar.md) | billing | The barring (suspend) and lifting (restore) a pay-as-you-go line gets from its balance: at zero or below the line is barred on the network, above zero it is restored. One row per command, numbered per product; the latest row is the line's barring state. Sent by the billing worker through the network adapter; the id is the idempotency key. |
 | [`billing_run_account`](billing_run_account.md) | worker | The outcome of one billing account in one billing run (ours): ok, failed (with the error) or blocked (waiting for an earlier failed run of that account). |
+| [`billing_run_queue`](billing_run_queue.md) | worker | Accounts still to process in a running daily billing run (#782): start_run inserts them under the run's lock, a drainer deletes its row in the account's own transaction (the claim commits with the outcome or rolls back with it). Empty between runs, except the unprocessed accounts of a run that failed as a whole. |
 | [`worker_request`](worker_request.md) | worker | The admin UI's queue for the billing worker (ours): catch-up and retry requests. The API only inserts; the worker picks them up oldest first. |
 | [`idempotency_key`](idempotency_key.md) | worker | Stored success response of a request carrying an Idempotency-Key, per operator, method and route. |
 | [`account_review`](account_review.md) | worker | Prepaid accounts whose money or products changed since the worker last evaluated them (lifecycle, entitlement and notification passes). Written by triggers; the worker deletes the versions it evaluated. |
@@ -211,6 +212,7 @@ flowchart LR
   end
   subgraph area_worker["Billing worker (ours)"]
     billing_run_account[billing_run_account]
+    billing_run_queue[billing_run_queue]
     worker_request[worker_request]
     idempotency_key[idempotency_key]
     account_review[account_review]
@@ -290,6 +292,7 @@ flowchart LR
   billing_run_account -->|"billing_account_id"| billing_account
   billing_run_account -->|"run_id"| billing_run
   billing_run_account -->|"waits_for_run_id"| billing_run
+  billing_run_queue -->|"run_id"| billing_run
   bundle_renewal_quote -->|"command_id"| funding_command_hold
   cancel_product_order -->|"product_order_id"| product_order
   catalog_category -->|"catalog_id"| product_catalog
@@ -1711,6 +1714,11 @@ erDiagram
     timestamptz created_at
     timestamptz updated_at
   }
+  billing_run_queue {
+    uuid run_id PK,FK
+    uuid billing_account_id PK
+    timestamptz enqueued_at
+  }
   worker_request {
     uuid id PK
     timestamptz created_at
@@ -1755,6 +1763,7 @@ erDiagram
   billing_run |o--o{ billing_run_account : "waits_for_run_id"
   billing_run |o--o{ worker_request : "run_id"
   billing_run ||--o{ billing_run_account : "run_id"
+  billing_run ||--o{ billing_run_queue : "run_id"
 ```
 
 Tables from other areas are shown with their key only: [`billing_account`](billing_account.md), [`billing_run`](billing_run.md).
@@ -2205,4 +2214,4 @@ TMF-derived enums are verbatim from `spec/` (camelCase included) and locked by `
 | `trouble_ticket_status_type` | `acknowledged`, `rejected`, `pending`, `held`, `inProgress`, `cancelled`, `closed`, `resolved` | [`trouble_ticket.status`](trouble_ticket.md), [`trouble_ticket_status_change.status`](trouble_ticket_status_change.md) |
 | `worker_request_kind` | `catchUp`, `retry` | [`worker_request.kind`](worker_request.md) |
 
-Every table except `billing_run_account` has the audit columns `id` (uuid, `gen_random_uuid()`), `created_at` and `updated_at` (database `now()`; a `BEFORE UPDATE` trigger calling `set_updated_at()` maintains `updated_at`). The extension `btree_gist` backs the exclusion constraints.
+Every table except `billing_run_account` and `billing_run_queue` has the audit columns `id` (uuid, `gen_random_uuid()`), `created_at` and `updated_at` (database `now()`; a `BEFORE UPDATE` trigger calling `set_updated_at()` maintains `updated_at`). The extension `btree_gist` backs the exclusion constraints.

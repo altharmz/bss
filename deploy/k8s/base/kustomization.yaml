@@ -1,5 +1,5 @@
-# The bss system on Kubernetes (#775): one image in four roles - the migration Job, api,
-# worker and mcp - over PostgreSQL run by CloudNativePG, and the admin UI's web image
+# The bss system on Kubernetes (#775): one image in five roles - the migration Job, api,
+# worker, the billing workers of its pool (#782) and mcp - over PostgreSQL run by CloudNativePG, and the admin UI's web image
 # behind one ingress host (#776). Nothing here is specific to the
 # k3d lab (docs/decisions/platform.md, portability rule 3): the registry, storage classes
 # and sizes of an environment come from its overlay (overlays/local for the lab). Secrets
@@ -23,6 +23,7 @@ resources:
   - migrate.yaml
   - api.yaml
   - worker.yaml
+  - billing-worker.yaml
   - mcp.yaml
   - web.yaml
   - ingress.yaml

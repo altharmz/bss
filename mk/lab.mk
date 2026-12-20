@@ -76,5 +76,5 @@ lab-monitoring-check: ## [lab] On the lab: every Prometheus target up, the bss a
 # outside the cluster, three phases judged apart, make reconcile before and after, a report
 # in loadtest/out/lab-<name>-<time>/.
 
-lab-experiment: ## [lab] Run an experiment under k6 load on the lab, judged in phases with make reconcile before and after (NAME=pod-kill|drain|worker-baseline|worker-failover|autoscale [EXPECT=<reconcile report>] [PHASE_SECONDS=300]); report in loadtest/out/
-	@EXPECT="$(EXPECT)" PHASE_SECONDS="$(PHASE_SECONDS)" python3 -B -u "$(HARNESS_DIR)scripts/lab.py" experiment "$(NAME)"
+lab-experiment: ## [lab] Run an experiment under k6 load on the lab, judged in phases with make reconcile before and after (NAME=pod-kill|drain|worker-baseline|worker-failover|worker-coordinator-failover|autoscale [EXPECT=<reconcile report>] [PHASE_SECONDS=300]), or NAME=billing-scale [WORKERS="1 2 4"] [DUMP=<dump>]: one run per worker count from a restore, timed, digests compared; report in loadtest/out/
+	@EXPECT="$(EXPECT)" PHASE_SECONDS="$(PHASE_SECONDS)" WORKERS="$(WORKERS)" DUMP="$(DUMP)" python3 -B -u "$(HARNESS_DIR)scripts/lab.py" experiment "$(NAME)"

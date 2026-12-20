@@ -404,6 +404,37 @@ class RestoreTests(unittest.TestCase):
                     with self.subTest(name), self.assertRaises(lab.LabError):
                         workloads.dump_path(name)
 
+    def test_a_restore_stops_every_workload_with_a_database_session_first(self):
+        """api, the worker and the billing workers (#782), by label (a Deployment that is
+        not there yet is no error), before the database is touched."""
+        calls = []
+
+        def kubectl(*args, **_):
+            calls.append(args)
+            out = "bss-db-1" if "cluster" in args else ""
+            return SimpleNamespace(returncode=0, stdout=out, stderr="")
+
+        with tempfile.TemporaryDirectory() as directory:
+            dump = Path(directory) / "seed.dump"
+            dump.write_bytes(b"PGDMP")
+            with (
+                patch.object(workloads, "dump_path", return_value=dump),
+                patch.object(workloads, "require_cluster"),
+                patch.object(workloads, "built_images", return_value={}),
+                patch.object(workloads, "rendered", return_value=[]),
+                patch.object(workloads, "kubectl", side_effect=kubectl),
+                patch.object(workloads, "migrate"),
+                patch.object(workloads, "start_workloads"),
+            ):
+                self.assertEqual(workloads.cmd_restore("seed"), 0)
+        users = "app.kubernetes.io/component in (api,worker,billing-worker)"
+        self.assertEqual(
+            calls[0], ("-n", "bss", "scale", "deployment", "-l", users, "--replicas=0")
+        )
+        self.assertEqual(calls[1][:6], ("-n", "bss", "wait", "--for=delete", "pod", "-l"))
+        self.assertEqual(calls[1][6], users)
+        self.assertTrue(any("exec" in c for c in calls[2:]))  # the restore comes after
+
     def test_the_restore_runs_as_bss_without_owners_or_privileges(self):
         script = workloads.RESTORE_SCRIPT
         self.assertIn("createdb --owner=bss bss", script)

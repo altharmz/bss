@@ -219,7 +219,8 @@ on 2026-11-09:
   the worker's outcome write. A `start_run` counting at the same time either sees the
   delete committed or is followed by the decrement. This step was added in
   implementation, as the consequence of "stored counts equal the live recount".
-- **Outcome counts move with the outcome row.** `record_outcome` is one statement: the old
+- **Outcome counts move with the outcome row** (superseded by #782 while a run runs:
+  [the coordinator's recount](#as-built-billing-782)). `record_outcome` is one statement: the old
   status (if any), the upsert of the row, and one `UPDATE billing_run` that decrements the
   old status, increments the new one and sets `heartbeat_at`. The separate `touch_run`
   went into it, so there is still one `billing_run` write per account (tested by counting
@@ -433,7 +434,8 @@ usage stops being rated without a signal.
 
 ## Parallel billing run and prepaid review (design, 2026-12-20, #781)
 
-**Status: approved (2026-12-20, on #781).**
+**Status: approved (2026-12-20, on #781); the billing part built in #782
+([as built](#as-built-billing-782)).**
 Implementation: #782 (billing), #783 (prepaid review), #784 (KEDA). Platform decisions:
 K-09 and K-15 in [platform.md](platform.md). This design extends the parallel step that
 #283 approved and did not build (owner process, `BILLING_PROCESSES` children over a
@@ -774,3 +776,68 @@ drains alone.
 **#784** builds on these: the metric's in-flight count above, the ScaledObject's bounds
 against `pool_max_replicas`, scale-in during open transactions, and the fallback when
 the metric is missing.
+
+### As built (billing, #782)
+
+The billing part is built as designed: migration 0117 (`billing_run_queue`), the claim in
+`DateRun.process` (`app/worker/process.py`), the coordinator's `drain`, the pool in
+`app/worker/pool.py` (`python -m app.worker --role pool`), `bss_billing_accounts_due`, and
+the `billing-worker` Deployment ([lab.md](../lab.md#the-billing-worker-pool)). The
+operation is in [billing-worker.md](../billing-worker.md#the-billing-queue-and-the-pool).
+What differs from the design, and why:
+
+- **`fail_run` did not wait for the accounts in flight.** The design says `fail_run`
+  locks the run `FOR UPDATE` through `_end_run`; it did not. Its status `UPDATE` takes
+  `FOR NO KEY UPDATE`, which does not conflict with the drainers' `FOR KEY SHARE`, so a
+  run could have been failed under an account in flight, and its outcome written into a
+  run that was no longer running. `_end_run` now takes `SELECT ... FOR UPDATE` first, for
+  `finish_run` and `fail_run` alike (`test_fail_run_waits_for_the_account_in_flight...`).
+- **The recount runs throughout the coordinator's drain, not only while it waits.** With
+  no pool the coordinator never waits, so a recount only "while it waits" would leave the
+  counts and `heartbeat_at` at zero for the whole run. It recounts every 5 s, between its
+  own accounts as well. `_end_run` also recounts, so a run failed as a whole has exact
+  counts too.
+- **A retry never drops queued rows, and a takeover queues every member not ok.** The
+  design has a retry's reopen queue "only the accounts it retries". As built it adds them
+  to whatever is still queued: a run that failed because of accounts has nothing queued
+  (unchanged behaviour), and the unprocessed accounts of a run that failed as a whole are
+  processed with the retried ones instead of closing without an outcome. When a retry
+  finds the run running (its owner gone: `_redo` reaching a later date that is still
+  running), `start_run` takes it over and queues every member not ok, not only the
+  retried account; the old `DateRun(only=...)` would have closed it with the others
+  missing.
+- **A takeover processes the blocked and failed accounts again**, as `DateRun` did: their
+  outcome row is replaced and `attempts` counts it. An ok account is never processed
+  again (the process tests check `attempts` = 1 for every ok outcome).
+- **The pool reconnects on any error that left its connection broken**, not only on
+  `OperationalError`: the idle-in-transaction timeout arrives as
+  `IdleInTransactionSessionTimeout`, an `InternalError`. A whole-run failure is marked
+  only while the connection works. `mark_failed` counts a run that another drainer has
+  ended meanwhile as marked.
+- **The tax engine check**: the only tax adapter is the in-process stub
+  (`app/integrations/tax`, `BSS_TAX_ADAPTER=stub`, any other value fails startup), and
+  nothing else in `bill_account` leaves the database. No call path can wait the 60 s of
+  `idle_in_transaction_session_timeout`. A real tax engine must keep its client timeout
+  below it.
+- **The billing-worker kill test holds the account's row lock** instead of a test-only
+  pause after the claim, as `test_worker_signals.py` does: the billing worker waits
+  inside the account's transaction after its claim, and no test hook is added to the
+  worker.
+- **The process tests start from a run whose worker is gone.** One dataset is built with
+  the run of Dec 2 started (its accounts queued, one account deleted before any claim)
+  and cloned per case, so the digests of the cases compare the same ids. Every case
+  therefore begins with a takeover (attempt 2), and the coordinator failover ends at
+  attempt 3. The pool's accounts are counted from its log, so "1, 2 and 4 workers" is
+  shown to be parallel, not only equal.
+- **The statement shape** (`tests/perf/test_worker_run_cost.py`): a blocked account
+  costs 4 statements (was 2), a billed one 14 and 15 (was 12 and 13): exactly the claim
+  and the run's `FOR KEY SHARE`, and no `billing_run` write.
+- **Measured on the lab** ([lab-experiments.md](../lab-experiments.md#the-parallel-billing-run-782)):
+  the daily run of `seed100k` (100,000 accounts) took 1,750 s with the coordinator alone,
+  990 s with one billing worker and 668 s with three, with equal digests; killing the
+  coordinator at 10 % left the billing worker billing until the standby took over 13 s
+  later, and the run completed with the uninterrupted run's digest.
+- **Not changed, noted**: before a new scheduled date the coordinator retries the runs
+  that failed because of accounts (D-W17), also while a later run is unfinished, so two
+  daily runs can be running at once for the length of a retry, as before #782. The pool
+  drains the earliest running run first.

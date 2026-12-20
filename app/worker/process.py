@@ -22,9 +22,19 @@ otherwise it is failed with failure_kind 'accounts' and the worker moves on to l
 dates. A failed account is not billed for later dates (blocked) until a retry fixes it;
 then it is billed for its dates in order, each in its own run, reopening one run at a
 time (Q2), so it ends with exactly the rows a run without the failure would have written.
+
+The accounts of a run are claimed from its queue (billing_run_queue, filled by start_run;
+docs/decisions/worker.md "Parallel billing run and prepaid review", #782). The worker -
+the coordinator - always drains the queue itself, so alone (Compose) it bills the accounts
+in id order on one connection, as before. A pool of billing workers (app/worker/pool.py)
+may drain the same queue at the same time: each claim is a DELETE inside the account's own
+transaction, so a crash puts the account back and nobody bills it twice. The coordinator
+waits for the queue to empty (the pool's accounts in flight), recounting the run's stored
+counts every COUNTS_SECONDS, and closes the run.
 """
 
-from collections import deque
+import logging
+import time
 from collections.abc import Callable
 from datetime import date, datetime
 from uuid import UUID
@@ -40,6 +50,14 @@ from app.repository import billing, products
 from app.repository._sql import Row
 from app.worker.plan import retry_time
 from app.worker.runs import AlreadyCompleted, Started, start_run
+
+log = logging.getLogger("app.worker")
+
+# The coordinator's recount of a running run's stored counts and heartbeat (#782).
+COUNTS_SECONDS = 5.0
+# How long the coordinator waits between looks at a queue whose accounts are all claimed
+# by the pool (an account of a crashed billing worker comes back to the queue).
+IDLE_SECONDS = 1.0
 
 
 class HeldBack(Exception):
@@ -67,6 +85,14 @@ class RunAborted(Exception):
         self.run, self.cause, self.marked = run, cause, marked
 
 
+class RunEnded(Exception):
+    """The run stopped running under a drainer: another drainer failed it as a whole."""
+
+    def __init__(self, run: Row) -> None:
+        super().__init__(f"billing run {run['run_date']} is no longer running")
+        self.run = run
+
+
 class Stopped(Exception):
     """The worker was told to stop (SIGTERM) and stopped between two accounts: the
     account in hand was finished, the run is left running - not failed - for the next
@@ -88,10 +114,11 @@ Heartbeat = Callable[[], None]
 
 
 class DateRun:
-    """One billing run, processed one account per step(): the caller (a test, the SIGTERM
-    handling of slice d) may stop between accounts. `only` limits it to some accounts (a
-    retry); accounts already ok in this run are never processed again. `on_account` is
-    the heartbeat, called after each account."""
+    """A drainer of one billing run: each step() claims the next queued account of the
+    run (start_run queued them) and processes it in one transaction. The caller (a test,
+    the SIGTERM handling of slice d) may stop between accounts. `on_account` is the
+    heartbeat, called after each account. `ended`: the run was no longer running at the
+    last step (another drainer failed it as a whole)."""
 
     def __init__(
         self,
@@ -100,25 +127,39 @@ class DateRun:
         *,
         clock: Clock,
         tz: ZoneInfo,
-        only: list[UUID] | None = None,
         on_account: Heartbeat | None = None,
     ) -> None:
         self.conn, self.run, self.clock, self.tz = conn, run, clock, tz
         self.on_account = on_account
         self.run_date: date = run["run_date"]
-        done = billing.outcomes(conn, run["id"])
-        accounts = billing.run_members(conn, self.run_date, tz.key) if only is None else only
-        self.todo = deque(a for a in accounts if a not in done or done[a]["status"] != "ok")
-        # each account's unresolved earlier failure, read once for the run (#283)
-        self.blockers = billing.earliest_failures_before(conn, self.run_date)
-        # each offering's recurring prices, read once for the run (#305)
+        self.attempt: int = run["attempt"]
+        self.last: UUID | None = None  # the previous claim: the keyset of the next one
+        self.ended = False
+        self.processed = 0
+        self.longest = 0.0  # seconds, the slowest account (sizes the grace period, #784)
+        self._read_run_state()
+
+    def _read_run_state(self) -> None:
+        """What a drainer reads once per run and attempt: each account's unresolved
+        earlier failure (#283) and each offering's recurring prices (#305). Both hold for
+        the attempt: one run runs at a time, and a reopen (a retry, after an earlier date
+        changed) increments the attempt."""
+        self.blockers = billing.earliest_failures_before(self.conn, self.run_date)
         self.prices = RunPrices()
 
+    @property
+    def todo(self) -> list[UUID]:
+        """The run's queued accounts, in id order (claimed ones included until commit)."""
+        return billing.queued_accounts(self.conn, self.run["id"])
+
     def step(self) -> bool:
-        """Process the next account; False when there is none left."""
-        if not self.todo:
+        """Claim and process the next account; False when none is claimable (the queue is
+        empty, its rows are all claimed by open transactions, or the run ended)."""
+        started = time.monotonic()
+        if not self.process():
             return False
-        self.process(self.todo.popleft())
+        self.processed += 1
+        self.longest = max(self.longest, time.monotonic() - started)
         if self.on_account is not None:
             self.on_account()
         return True
@@ -127,45 +168,111 @@ class DateRun:
         while self.step():
             pass
 
-    def process(self, account_id: UUID) -> None:
+    def process(self) -> bool:
+        """One account in one transaction: the run's FOR KEY SHARE, the claim, the
+        account's lock and its outcome. False when nothing was claimed."""
+        conn, run_id = self.conn, self.run["id"]
+        with conn.transaction():
+            current = billing.guard_running(conn, run_id)
+            if current is None:
+                self.ended = True
+                return False
+            if current["attempt"] != self.attempt:  # reopened or taken over since
+                self.attempt = current["attempt"]
+                self._read_run_state()
+            account_id = billing.claim_queued(conn, run_id, self.last)
+            if account_id is None:
+                return False
+            self.last = account_id
+            self._account(account_id)
+        return True
+
+    def _account(self, account_id: UUID) -> None:
         conn, run_id, now = self.conn, self.run["id"], self.clock.now()
         blocker = self.blockers.get(account_id)
-        with conn.transaction():
-            # Deleted since the run listed its members (DELETE billingAccount, only one
-            # without history): nothing to bill or record, and close_run no longer counts
-            # it (the delete took it out of member_count). This is the lock bill_account
-            # would take (it gets the locked account), so a delete in flight finishes first.
-            account = billing.lock_account(conn, account_id)
-            if account is None:
-                return
-            if blocker is not None:
-                billing.record_outcome(
-                    conn, run_id, account_id, "blocked", now=now, waits_for=blocker["run_id"]
-                )
-            else:
-                try:
-                    bill_account(
-                        conn,
-                        account_id,
-                        self.run,
-                        tz=self.tz,
-                        account=account,
-                        prices=self.prices,
-                    )
-                except BillingError as error:
-                    billing.record_outcome(
-                        conn,
-                        run_id,
-                        account_id,
-                        "failed",
-                        now=now,
-                        error=f"{type(error).__name__}: {error}",
-                    )
-                else:
-                    billing.record_outcome(conn, run_id, account_id, "ok", now=now)
+        # Deleted since the run queued it (DELETE billingAccount, only one without
+        # history): nothing to bill or record, its queue row goes with the claim, and
+        # close_run no longer counts it (the delete took it out of member_count). This is
+        # the lock bill_account would take (it gets the locked account), so a delete in
+        # flight finishes first.
+        account = billing.lock_account(conn, account_id)
+        if account is None:
+            return
+        if blocker is not None:
+            billing.record_outcome(
+                conn, run_id, account_id, "blocked", now=now, waits_for=blocker["run_id"]
+            )
+            return
+        try:
+            bill_account(
+                conn,
+                account_id,
+                self.run,
+                tz=self.tz,
+                account=account,
+                prices=self.prices,
+            )
+        except BillingError as error:
+            billing.record_outcome(
+                conn,
+                run_id,
+                account_id,
+                "failed",
+                now=now,
+                error=f"{type(error).__name__}: {error}",
+            )
+        else:
+            billing.record_outcome(conn, run_id, account_id, "ok", now=now)
+
+    def report(self, who: str) -> None:
+        """The drainer's share of the run, for the log: its accounts and its slowest."""
+        if self.processed:
+            log.info(
+                "%s billed %d accounts of the run of %s (attempt %d), the slowest in %.3f s",
+                who,
+                self.processed,
+                self.run_date,
+                self.attempt,
+                self.longest,
+            )
 
     def close(self) -> Row:
         return close_run(self.conn, self.run, clock=self.clock, tz=self.tz)
+
+
+def drain(
+    date_run: DateRun,
+    *,
+    checkpoint: Checkpoint | None = None,
+    heartbeat: Heartbeat | None = None,
+    sleep: Callable[[float], None] = time.sleep,
+) -> Row:
+    """The coordinator's part of a started run: claim and process accounts until the
+    run's queue is empty, then close the run. While the pool holds the last accounts it
+    looks again every IDLE_SECONDS (a crashed billing worker's account comes back), and
+    every COUNTS_SECONDS it recounts the run's stored counts. A checkpoint that says stop
+    raises Stopped (the run stays running); a run failed by another drainer, RunEnded."""
+    conn, run = date_run.conn, date_run.run
+    counted = time.monotonic()
+    while True:
+        if date_run.step():
+            if checkpoint is not None and checkpoint():
+                raise Stopped(run)
+        elif date_run.ended:
+            raise RunEnded(run)
+        elif not billing.queue_left(conn, run["id"]):
+            break
+        else:
+            if heartbeat is not None:
+                heartbeat()
+            if checkpoint is not None and checkpoint():
+                raise Stopped(run)
+            sleep(IDLE_SECONDS)
+        if time.monotonic() - counted >= COUNTS_SECONDS:
+            billing.refresh_counts(conn, run["id"], now=date_run.clock.now())
+            counted = time.monotonic()
+    date_run.report("the coordinator")
+    return date_run.close()
 
 
 def close_run(conn: psycopg.Connection, run: Row, *, clock: Clock, tz: ZoneInfo) -> Row:
@@ -217,15 +324,14 @@ def bill_date(
     date_run = DateRun(conn, started.run, clock=clock, tz=tz, on_account=heartbeat)
     try:
         flip_statuses(conn, run_date, tz, now=clock.now())
-        while date_run.step():
-            if checkpoint is not None and checkpoint():
-                raise Stopped(started.run)
-        return date_run.close()
+        return drain(date_run, checkpoint=checkpoint, heartbeat=heartbeat)
     except Stopped:
         raise
+    except RunEnded as ended:  # a billing worker marked it failed ('run')
+        raise RunAborted(started.run, ended, True) from ended
     except Exception as error:
         raise RunAborted(
-            started.run, error, _mark_failed(conn, started.run, error, clock)
+            started.run, error, mark_failed(conn, started.run, error, clock)
         ) from error
 
 
@@ -253,8 +359,9 @@ def flip_statuses(
     return counts
 
 
-def _mark_failed(conn: psycopg.Connection, run: Row, error: Exception, clock: Clock) -> bool:
-    """Set the run failed as a whole; False if the connection cannot do it any more."""
+def mark_failed(conn: psycopg.Connection, run: Row, error: Exception, clock: Clock) -> bool:
+    """Set the run failed as a whole; False if the connection cannot do it any more. A
+    run another drainer ended meanwhile counts as marked: it is not running any more."""
     try:
         with conn.transaction():
             billing.fail_run(
@@ -266,6 +373,8 @@ def _mark_failed(conn: psycopg.Connection, run: Row, error: Exception, clock: Cl
             )
     except psycopg.Error:
         return False
+    except LookupError:
+        return True
     return True
 
 
@@ -280,12 +389,11 @@ def _redo(
 ) -> dict[UUID, str]:
     """Reopen the failed run of `run_date`, process `accounts` only, close it again; the
     accounts' outcomes."""
-    started = start_run(conn, run_date, now=clock.now(), trigger="retry", tz=tz.key)
+    started = start_run(conn, run_date, now=clock.now(), trigger="retry", tz=tz.key, only=accounts)
     if not isinstance(started, Started):
         raise LookupError(f"billing run {run_date} is not failed")
-    date_run = DateRun(conn, started.run, clock=clock, tz=tz, only=accounts, on_account=heartbeat)
-    date_run.run_all()
-    date_run.close()
+    date_run = DateRun(conn, started.run, clock=clock, tz=tz, on_account=heartbeat)
+    drain(date_run, heartbeat=heartbeat)
     done = billing.outcomes(conn, started.run["id"])
     return {a: done[a]["status"] for a in accounts}
 

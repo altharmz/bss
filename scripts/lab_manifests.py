@@ -8,7 +8,8 @@ scripts/test_lab_manifests.py, which checks every rule below on the rendered out
   portability rule 3).
 - `connection_budget`: the workloads can never open more connections than PostgreSQL's
   `max_connections` allows (portability rule 5), the api at its autoscaler's maximum,
-  which `api_max_replicas` derives from the same budget (#780).
+  which `api_max_replicas` derives from the same budget (#780), and the billing workers
+  at their count, which may not exceed `pool_max_replicas`, what is left (#782).
 - `network_allows`: whether the rendered NetworkPolicies allow a connection, evaluated
   as Kubernetes does (both ends must allow it; K-11, #778). make lab-netcheck tries the
   same paths on the cluster.
@@ -135,6 +136,7 @@ def overlay_violations(kustomization):
 MIGRATION = 1
 TOOLS = 3
 OPERATOR = 5
+PER_WORKER_POD = 2  # a worker or billing-worker pod: its connection and the log-level poller
 API_MIN_REPLICAS = 2  # the HPA's floor: one api pod lost never stops the API (#780)
 
 
@@ -177,17 +179,18 @@ def most(deployment, docs=None):
 class Budget:
     api: int  # (api maximum + surge) x processes x (pool + the log-level poller)
     worker: int  # (worker replicas + surge) x (its connection + its poller)
+    pool: int  # (billing-worker replicas + surge) x (its connection + its poller), #782
     other: int
     limit: int  # max_connections - superuser_reserved_connections
 
     @property
     def total(self):
-        return self.api + self.worker + self.other
+        return self.api + self.worker + self.pool + self.other
 
     def __str__(self):
         return (
-            f"api {self.api} + worker {self.worker} + migration, tools and operator "
-            f"{self.other} = {self.total} of {self.limit}"
+            f"api {self.api} + worker {self.worker} + billing workers {self.pool} + migration,"
+            f" tools and operator {self.other} = {self.total} of {self.limit}"
         )
 
 
@@ -204,10 +207,12 @@ def connection_budget(docs):
     parameters = find(docs, "Cluster", "bss-db")["spec"]["postgresql"]["parameters"]
     api = find(docs, "Deployment", "api")
     worker = find(docs, "Deployment", "worker")
+    pool = find(docs, "Deployment", "billing-worker")
     reserved = int(parameters.get("superuser_reserved_connections", 3))
     return Budget(
         api=(most(api, docs) + surge(api, docs)) * per_api_pod(docs),
-        worker=(most(worker, docs) + surge(worker, docs)) * 2,
+        worker=(most(worker, docs) + surge(worker, docs)) * PER_WORKER_POD,
+        pool=(most(pool, docs) + surge(pool, docs)) * PER_WORKER_POD,
         other=MIGRATION + TOOLS + OPERATOR,
         limit=int(parameters["max_connections"]) - reserved,
     )
@@ -215,11 +220,28 @@ def connection_budget(docs):
 
 def api_max_replicas(docs):
     """The api autoscaler's maximum that max_connections allows: what is left after the
-    worker and the other users, in whole api pods, less the rollout's extra pod."""
+    worker and the other users, in whole api pods, less the rollout's extra pod. The
+    billing workers come after the api (pool_max_replicas)."""
     budget = connection_budget(docs)
     api = find(docs, "Deployment", "api")
     room = budget.limit - budget.worker - budget.other
     return room // per_api_pod(docs) - surge(api, docs)
+
+
+def pool_max_replicas(docs):
+    """The most billing workers max_connections allows (#782): what is left after the api
+    at its maximum, the worker and the other users, in whole billing-worker pods, less the
+    rollout's extra pod (counted at that maximum). The billing-worker replicas, and from
+    #784 its autoscaler's maximum, may not exceed it."""
+    budget = connection_budget(docs)
+    room = budget.limit - budget.api - budget.worker - budget.other
+    pods = room // PER_WORKER_POD
+    return max((m for m in range(pods + 1) if m + pool_surge(m) <= pods), default=0)
+
+
+def pool_surge(replicas):
+    """The billing-worker rollout's extra pods at `replicas`: the default 25 %, rounded up."""
+    return -(-replicas * 25 // 100)
 
 
 # --- the namespace's quota (#780) ----------------------------------------------------
@@ -290,6 +312,9 @@ def quota_needed(docs):
     for doc in docs:
         if doc["kind"] == "Deployment":
             count = most(doc, docs) + surge(doc, docs)
+            if doc["metadata"]["name"] == "billing-worker":  # scaled up to its maximum (#782)
+                most_pool = pool_max_replicas(docs)
+                count = max(count, most_pool + pool_surge(most_pool))
             add(pod_resources(doc["spec"]["template"]["spec"]), count)
         elif doc["kind"] == "Job":
             add(pod_resources(doc["spec"]["template"]["spec"]), 1)

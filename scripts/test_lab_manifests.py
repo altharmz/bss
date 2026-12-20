@@ -58,8 +58,8 @@ class SecurityTests(Rendered):
         self.assertEqual(
             set(specs),
             {
-                *("Deployment/api", "Deployment/worker", "Deployment/mcp", "Deployment/web"),
-                "Job/bss-migrate",
+                *("Deployment/api", "Deployment/worker", "Deployment/billing-worker"),
+                *("Deployment/mcp", "Deployment/web", "Job/bss-migrate"),
             },
         )
         for name, spec in specs.items():
@@ -409,9 +409,32 @@ class ConnectionBudgetTests(Rendered):
     def test_the_budget_counts_every_process_pool_and_poller(self):
         budget = manifests.connection_budget(self.local)
         # (5 api pods at the autoscaler's maximum + 1 rollout pod) x 2 processes x (10 + 1),
-        # (2 workers + 1) x 2, migration 1 + tools 3 + operator 5
-        self.assertEqual((budget.api, budget.worker, budget.other), (132, 6, 9))
-        self.assertEqual(budget.limit, 147)
+        # (2 workers + 1) x 2, (1 billing worker + 1) x 2, migration 1 + tools 3 + operator 5
+        self.assertEqual((budget.api, budget.worker, budget.pool, budget.other), (132, 6, 4, 9))
+        self.assertEqual(budget.limit, 157)
+
+    def test_the_billing_workers_stay_within_their_derived_maximum(self):
+        """#782: what max_connections leaves after the api at its maximum: (157 - 147) / 2
+        pods, less the rollout's extra one, is 4; the pool's replicas stay within it."""
+        for docs in (self.base, self.local):
+            self.assertEqual(manifests.pool_max_replicas(docs), 4)
+            pool = self.deployment("billing-worker", docs)["spec"]["replicas"]
+            self.assertLessEqual(pool, manifests.pool_max_replicas(docs))
+        docs = copy.deepcopy(self.local)
+        self.deployment("billing-worker", docs)["spec"]["replicas"] = 4
+        budget = manifests.connection_budget(docs)
+        self.assertLessEqual(budget.total, budget.limit, str(budget))  # 4 and their surge fit
+        self.deployment("billing-worker", docs)["spec"]["replicas"] = 5
+        budget = manifests.connection_budget(docs)
+        self.assertGreater(budget.total, budget.limit, str(budget))
+
+    def test_the_derived_pool_maximum_follows_max_connections(self):
+        docs = copy.deepcopy(self.local)
+        parameters = manifests.find(docs, "Cluster", "bss-db")["spec"]["postgresql"]["parameters"]
+        parameters["max_connections"] = "150"  # #780's value: no room left for a pool
+        self.assertEqual(manifests.pool_max_replicas(docs), 0)
+        parameters["max_connections"] = "170"  # 10 more: 5 more pods, less their surge
+        self.assertEqual(manifests.pool_max_replicas(docs), 8)
 
     def test_too_many_replicas_break_the_budget(self):
         docs = copy.deepcopy(self.local)
@@ -629,7 +652,7 @@ class NetworkPolicyTests(Rendered):
                 )
                 self.assertEqual(allowed, path.allowed)
 
-    def test_only_api_worker_and_the_migration_job_reach_the_database(self):
+    def test_only_api_the_workers_and_the_migration_job_reach_the_database(self):
         database = netcheck.PEERS["db"].endpoint
         for name, _spec in manifests.pod_specs(self.local):
             kind, _, short = name.partition("/")
@@ -640,7 +663,8 @@ class NetworkPolicyTests(Rendered):
             with self.subTest(name):
                 self.assertEqual(
                     manifests.network_allows(self.local, source, database, 5432),
-                    labels["app.kubernetes.io/component"] in ("api", "worker", "migrate"),
+                    labels["app.kubernetes.io/component"]
+                    in ("api", "worker", "billing-worker", "migrate"),
                 )
 
     def test_without_the_policies_everything_is_open(self):

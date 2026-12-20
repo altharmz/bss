@@ -13,6 +13,7 @@ import unittest
 from datetime import date
 from pathlib import Path
 from types import SimpleNamespace
+from unittest import mock
 
 SCRIPTS = Path(__file__).resolve().parent
 sys.path.insert(0, str(SCRIPTS))
@@ -146,6 +147,34 @@ class ReconcileTests(unittest.TestCase):
 
     def test_no_report_after_fails(self):
         self.assertFalse(experiment.verdict(experiment.reconcile_criteria({}, None, False)))
+
+    def test_only_the_after_run_is_given_the_expected_digest(self):
+        """#782: the EXPECT= of make lab-experiment reaches make reconcile through the
+        environment and MAKEFLAGS; it read it for the run before the experiment too and
+        failed on the host path. The command line names it every time."""
+        calls = []
+
+        def run(args, env, **_):
+            calls.append((args, env))
+            return SimpleNamespace(stdout="", stderr="", returncode=0)
+
+        with tempfile.TemporaryDirectory() as directory:
+            out = Path(directory)
+            fake = SimpleNamespace(secrets=[], dir=out, event=lambda _: None)
+            with (
+                mock.patch.dict(experiment.os.environ, {"EXPECT": "/somewhere/r.json"}),
+                mock.patch.object(experiment, "OUT", out),
+                mock.patch.object(experiment.workloads, "cluster_secret", return_value="pw"),
+                mock.patch.object(experiment.workloads, "port_forward"),
+                mock.patch.object(experiment.subprocess, "run", side_effect=run),
+            ):
+                experiment.reconcile(fake, "before")
+                experiment.reconcile(fake, "after", "2026-11-05", out / "base.json")
+        (before, env_before), (after, env_after) = calls
+        self.assertNotIn("EXPECT", env_before)
+        self.assertNotIn("EXPECT", env_after)
+        self.assertEqual([a for a in before if a.startswith("EXPECT=")], ["EXPECT="])
+        self.assertIn(f"EXPECT={out / 'base.json'}", after)
 
 
 def pod(name, node, component, ip=None):
@@ -330,9 +359,43 @@ class K6CommandTests(unittest.TestCase):
         self.assertEqual(experiment.load_multiplier("drain"), 1)
         self.assertEqual(experiment.load_multiplier("worker-baseline"), 0.2)
         self.assertEqual(experiment.load_multiplier("worker-failover"), 0.2)
+        self.assertEqual(experiment.load_multiplier("worker-coordinator-failover"), 0.2)
         run = SimpleNamespace(k6="k", label="l", stamp="20261219T100000", admin="a",
                               prefix="p", mult=0.2)  # fmt: skip
         self.assertIn("MULT=0.2", experiment.k6_command(run, "grafana/k6@sha256:0", "steady"))
+
+    def test_the_coordinator_variant_kills_the_lock_holder_with_the_pool_running(self):
+        """#782: a failover (the lock holder killed, compared with the worker-baseline
+        digest) that needs the billing workers and counts their accounts in the gap."""
+        self.assertIn("worker-coordinator-failover", experiment.EXPERIMENTS)
+        self.assertEqual(experiment.FAILOVERS, ("worker-failover", "worker-coordinator-failover"))
+        self.assertEqual(experiment.WITH_POOL, "worker-coordinator-failover")
+        with mock.patch.object(experiment, "kube_json", return_value={"status": {}}):
+            self.assertEqual(experiment.pool_ready(), 0)
+        with mock.patch.object(
+            experiment, "kube_json", return_value={"status": {"readyReplicas": 3}}
+        ):
+            self.assertEqual(experiment.pool_ready(), 3)
+
+    def test_billing_scale_takes_worker_counts_within_the_pool_maximum(self):
+        """#782: the coordinator plus up to pool_max_replicas billing workers."""
+        self.assertEqual(experiment.scale_counts("1 2 4", 5), [1, 2, 4])
+        self.assertEqual(experiment.scale_counts(experiment.SCALE_WORKERS, 5), [1, 2, 4])
+        for bad in ("", "0 1", "1 6", "one", "2 x"):
+            with self.subTest(bad), self.assertRaisesRegex(experiment.lab.LabError, "WORKERS="):
+                experiment.scale_counts(bad, 5)
+        self.assertNotIn(experiment.SCALE, experiment.EXPERIMENTS)  # no load, no phases
+
+    def test_the_billing_scale_report_has_a_row_per_count(self):
+        row = {"workers": 2, "seconds": 900.0, "members": 100000, "per_second": 111.1,
+               "speedup": 1.9, "attempt": 1, "reconciled": True, "digest_equal": True}  # fmt: skip
+        report = {
+            "started": "2026-12-20T10:00:00Z", "pass": True, "summary": "ok", "dump": "d",
+            "day": "2026-11-05", "environment": {"revision": "abc"}, "runs": [row],
+        }  # fmt: skip
+        text = experiment.scale_markdown(report)
+        self.assertIn("| 2 | 1 | 900.0 | 100000 | 111.1 | 1.9 | 1 | pass | equal |", text)
+        self.assertIn("Verdict: **PASS**", text)
 
     def test_the_report_names_the_load(self):
         self.assertIn("steady 1x", experiment.load_description("drain", 1))

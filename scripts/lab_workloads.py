@@ -450,13 +450,19 @@ def cmd_dump(name):
     return 0
 
 
+# The Deployments whose pods hold database sessions, stopped for a restore (the billing
+# workers of #782 included); the migration Job is not running then.
+DATABASE_USERS = "app.kubernetes.io/component in (api,worker,billing-worker)"
+
+
 def cmd_restore(name):
     dump = dump_path(name)
     started = time.monotonic()
     require_cluster()
     docs = rendered(built_images())
     _, jobs, deployments = phases(docs)
-    kubectl("-n", NAMESPACE, "scale", "deployment/api", "deployment/worker", "--replicas=0")
+    # every workload with a database session: api, the worker and its billing workers
+    kubectl("-n", NAMESPACE, "scale", "deployment", "-l", DATABASE_USERS, "--replicas=0")
     kubectl(
         "-n",
         NAMESPACE,
@@ -464,7 +470,7 @@ def cmd_restore(name):
         "--for=delete",
         "pod",
         "-l",
-        "app.kubernetes.io/component in (api,worker)",
+        DATABASE_USERS,
         "--timeout=120s",
         check=False,
     )

@@ -386,7 +386,7 @@ def test_cloned_test_databases_are_at_the_current_head(db_conn):
         " t.schemaname, t.tablename)::regclass WHERE t.schemaname = 'public'"
         " AND NOT c.relispartition"
     ).fetchone()[0]
-    assert tables == 109  # 108 domain tables + alembic_version
+    assert tables == 110  # 109 domain tables + alembic_version
 
 
 @pytest.mark.migration_history
@@ -1422,3 +1422,39 @@ def test_0105_takes_the_percentage_of_an_unattached_percentage_discount(temp_db_
             " WHERE table_name = 'product_offering_price' AND column_name = 'alteration_percentage'"
         ).fetchone()
     assert columns == (0,)
+
+
+def test_0117_billing_run_queue(temp_db_url):
+    """#782: the queue of a running run - its primary key the only index, a foreign key to
+    the run but none to the account (a deleted account's row is dropped by the drainer),
+    autovacuum after 1 % of its rows; the downgrade drops it."""
+    cfg = Config("alembic.ini")
+    command.upgrade(cfg, "0117")
+    with psycopg.connect(temp_db_url) as conn:
+        run_id = conn.execute(
+            "INSERT INTO billing_run (run_date, status, started_at, trigger)"
+            " VALUES ('2026-12-01', 'running', now(), 'scheduled') RETURNING id"
+        ).fetchone()[0]
+        conn.execute(
+            "INSERT INTO billing_run_queue (run_id, billing_account_id)"
+            " VALUES (%s, gen_random_uuid())",  # no such account: no foreign key
+            (run_id,),
+        )
+        with pytest.raises(psycopg.errors.ForeignKeyViolation):
+            conn.execute(
+                "INSERT INTO billing_run_queue (run_id, billing_account_id)"
+                " VALUES (gen_random_uuid(), gen_random_uuid())"
+            )
+    with psycopg.connect(temp_db_url) as conn:
+        indexes = conn.execute(
+            "SELECT indexname FROM pg_indexes WHERE tablename = 'billing_run_queue'"
+        ).fetchall()
+        options = conn.execute(
+            "SELECT reloptions FROM pg_class WHERE relname = 'billing_run_queue'"
+        ).fetchone()[0]
+        assert indexes == [("billing_run_queue_pkey",)]
+        assert options == ["autovacuum_vacuum_scale_factor=0.01"]
+    command.downgrade(cfg, "0116")
+    with psycopg.connect(temp_db_url) as conn:
+        assert conn.execute("SELECT to_regclass('billing_run_queue')").fetchone() == (None,)
+    command.upgrade(cfg, "head")

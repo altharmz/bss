@@ -29,10 +29,11 @@ metadata:
   name: bss-quota
 spec:
   hard:
-    # needed at the most (#780): 19 pods, 5.8 CPUs and 10.3 GiB requested, 23.7 CPUs and
-    # 17.6 GiB of limits; the rest is headroom for a pod being replaced
+    # needed at the most (#780; the billing workers at their maximum, #782): 24 pods,
+    # 6.3 CPUs and 11.3 GiB requested, 28.7 CPUs and 20.1 GiB of limits; the rest is
+    # headroom for a pod being replaced
     pods: "30"
     requests.cpu: "7"
-    requests.memory: 12Gi
-    limits.cpu: "26"
-    limits.memory: 20Gi
+    requests.memory: 13Gi
+    limits.cpu: "31"
+    limits.memory: 22Gi

@@ -81,3 +81,35 @@ def test_the_failures_read_for_a_run_are_each_accounts_earliest(api, worker):
     assert set(failures) == {x}
     assert (failures[x]["run_id"], failures[x]["run_date"]) == (dec1["id"], DEC1)
     assert billing.earliest_failures_before(worker, DEC1) == {}
+
+
+RUN_GUARD = re.compile(r"FROM billing_run\s+WHERE kind = 'daily' AND id = .*FOR KEY SHARE", re.S)
+CLAIM = re.compile(r"DELETE FROM billing_run_queue")
+RUN_WRITE = re.compile(r"\bUPDATE billing_run\b(?!_)")
+
+
+def test_the_queue_adds_two_statements_per_account_and_no_run_write(api, worker, monkeypatch):
+    """#782: the claim and the run's FOR KEY SHARE taken first are the only statements a
+    drainer adds per account (bill_account's own guard was already there), and the
+    outcome no longer updates billing_run. Before the queue the same three accounts cost
+    2 (blocked), 12 and 13 statements (ok; the first reads the offering's prices)."""
+    s = scenario(api, worker, broken=True)
+    x = s["ids"]["x"]
+    api.clock.set(at(DEC4, 0, 30))
+    started = start_run(worker, DEC4, now=api.clock.now(), trigger="scheduled", tz=TZ.key)
+    date_run = DateRun(worker, started.run, clock=api.clock, tz=TZ)
+    per_account = {}
+    for _ in range(3):
+        with counting(monkeypatch) as seen:
+            assert date_run.step()
+        per_account[date_run.last] = seen
+    assert date_run.step() is False
+    date_run.close()
+
+    for seen in per_account.values():
+        assert sum(bool(CLAIM.search(q)) for q in seen) == 1
+        assert sum(bool(RUN_WRITE.search(q)) for q in seen) == 0
+    assert sum(bool(RUN_GUARD.search(q)) for q in per_account[x]) == 1  # blocked: no billing
+    totals = {account: len(seen) for account, seen in per_account.items()}
+    assert totals.pop(x) == 4
+    assert sorted(totals.values()) == [14, 15]

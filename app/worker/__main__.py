@@ -1,5 +1,10 @@
 """The billing worker process: `python -m app.worker` (a loop) or `--once` (one wake-up).
 
+`--role coordinator` (the default) is the worker described here; `--role pool` is a billing
+worker of the pool, which only drains the running run's queue (app/worker/pool.py, #782;
+with `--once` until nothing is claimable). Both share the start checks, the signals and
+the liveness file.
+
 Refuses to start (exit 2) when BILLING_RUN_AT is not strictly between 00:00 and 02:00
 (D-W13), or WORKER_FAKE_NOW or BSS_STUB_USAGE_RATE is set outside APP_ENV=test (Q14,
 #281). Exits 2 when its database schema is older than the code (read on every new
@@ -26,7 +31,7 @@ import psycopg
 from app import logsetup, schema_version
 from app.config import settings
 from app.integrations.network.usage_load import LoadRefused, check_allowed
-from app.worker import db
+from app.worker import db, pool
 from app.worker.loop import tick
 from app.worker.runtime import StartRefused, check_run_at, clock_from_environment
 
@@ -39,6 +44,12 @@ log = logging.getLogger("app.worker")
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m app.worker")
     parser.add_argument("--once", action="store_true", help="one wake-up, then exit")
+    parser.add_argument(
+        "--role",
+        choices=("coordinator", "pool"),
+        default="coordinator",
+        help="coordinator: the worker (default); pool: a billing worker that drains the run",
+    )
     args = parser.parse_args(argv)
     logsetup.configure("worker")
     try:
@@ -68,6 +79,12 @@ def main(argv: list[str] | None = None) -> int:
     failed = False
     # independent of the tick: a long billing run still sees a log level change (#274)
     poller = logsetup.start_db_poller(clock.now)
+    if args.role == "pool":
+        try:
+            return pool.run(clock=clock, tz=tz, stop=stop, liveness=liveness, once=args.once)
+        finally:
+            if poller is not None:
+                poller.stop()
     try:
         while True:
             logsetup.request_id.set(f"wake-{uuid.uuid4().hex[:8]}")  # one tick, one ID

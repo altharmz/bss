@@ -12,13 +12,17 @@ from fastapi.testclient import TestClient
 from app import metrics
 from app.config import settings
 from app.main import app
-from app.repository import network_commands, ports, usage_bars
+from app.repository import billing, network_commands, ports, usage_bars
 from app.repository import prepaid_commands as commands
 from app.worker import db as worker_db
+from app.worker.process import mark_failed
+from app.worker.runs import start_run
 from tests import factories
 from tests.builders.prepaid.prepaid_commands import enqueue
 from tests.builders.resources.number_persistence import number
 from tests.builders.worker import usage_feed
+from tests.builders.worker.worker_failures import accounts_with_products
+from tests.builders.worker.worker_process import DEC1, at
 
 TOKEN = "scrape-token-for-tests"
 AUTH = {"Authorization": f"Bearer {TOKEN}"}
@@ -41,6 +45,7 @@ FAMILIES = (
     "bss_prepaid_commands_awaiting_funds",
     "bss_worker_connected",
     "bss_worker_active_statement_seconds",
+    "bss_billing_accounts_due",
 )
 
 
@@ -338,6 +343,50 @@ def test_a_long_statement_on_a_worker_connection_shows_its_age(client, db_conn, 
     finally:
         worker.close()
         other.close()
+
+
+def test_accounts_due_counts_queued_and_claimed_accounts_until_commit(client, api, migrated_db_url):
+    """#782: bss_billing_accounts_due is the queue of the running run. A claimed account
+    still counts while its transaction is open (its delete is not committed), drops at
+    commit, and a run that failed as a whole counts 0."""
+    accounts_with_products(api)
+    assert sample(client.get("/metrics", headers=AUTH).text, "bss_billing_accounts_due") == 0
+    worker = worker_db.connect(migrated_db_url)
+    pool = worker_db.connect(migrated_db_url, application_name=worker_db.POOL_APPLICATION)
+    try:
+        api.clock.set(at(DEC1, 0, 30))
+        run = start_run(worker, DEC1, now=api.clock.now(), trigger="scheduled").run
+        assert sample(fresh(client), "bss_billing_accounts_due") == 3
+        with pool.transaction():
+            assert billing.guard_running(pool, run["id"]) is not None
+            claimed = billing.claim_queued(pool, run["id"], None)
+            assert sample(fresh(client), "bss_billing_accounts_due") == 3  # in flight
+            billing.record_outcome(pool, run["id"], claimed, "ok", now=api.clock.now())
+        assert sample(fresh(client), "bss_billing_accounts_due") == 2
+        assert mark_failed(worker, run, RuntimeError("test"), api.clock)
+        assert sample(fresh(client), "bss_billing_accounts_due") == 0  # queued, not running
+    finally:
+        worker.close()
+        pool.close()
+
+
+def test_a_long_statement_on_a_billing_worker_connection_counts_too(client, migrated_db_url):
+    """#782: bss_worker_active_statement_seconds also covers the pool's sessions."""
+    pool = worker_db.connect(migrated_db_url, application_name=worker_db.POOL_APPLICATION)
+    try:
+        assert sample(fresh(client), "bss_worker_active_statement_seconds") == 0
+        sleeping = sleep_in_background(pool, 3)
+        ages: list[float] = []
+        wait_for(
+            lambda: (
+                ages.append(sample(fresh(client), "bss_worker_active_statement_seconds"))
+                or ages[-1] >= 1
+            ),
+            "a second of the billing worker's sleep",
+        )
+        sleeping.join()
+    finally:
+        pool.close()
 
 
 def test_database_failure_gives_db_up_zero_and_no_other_database_series(client):
