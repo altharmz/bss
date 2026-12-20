@@ -180,6 +180,7 @@ KEPT_REPLAYS = frozenset(
         "test_0105_takes_the_percentage_of_an_unattached_percentage_discount",
         "tests/schema/test_migrations.py::test_0117_billing_run_queue",
         "tests/schema/test_migrations.py::test_0118_review_queue",
+        "tests/schema/test_migrations.py::test_0119_worker_memory",
         "tests/perf/test_worker_round_trips.py::"
         "test_an_older_schema_is_asked_again_and_a_later_migration_is_seen",
     }

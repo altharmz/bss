@@ -32,7 +32,7 @@ import psycopg
 from app import schema_version
 from app.clock import Clock
 from app.repository import billing, review_queue
-from app.worker import db
+from app.worker import db, memory
 from app.worker.lifecycle import PASS as LIFECYCLE
 from app.worker.prepaid import ENTITLEMENTS
 from app.worker.process import DateRun, Heartbeat, RunAborted, mark_failed
@@ -143,9 +143,11 @@ def run(
     liveness: Path,
     once: bool = False,
     connect: Callable[[], psycopg.Connection] | None = None,
+    trim: bool = False,
 ) -> int:
     """The pool worker's loop until `stop` (SIGTERM); with `once`, until nothing is
-    claimable. 2 when the database schema is older than the code, else 0."""
+    claimable. 2 when the database schema is older than the code, else 0. With `trim`, the
+    C heap is trimmed once a burst of work ends (#683, app/worker/memory.py)."""
     connect = connect or (
         lambda: db.connect(
             application_name=db.POOL_APPLICATION, idle_in_transaction=db.POOL_IDLE_IN_TRANSACTION
@@ -153,6 +155,7 @@ def run(
     )
     conn: psycopg.Connection | None = None
     pool: Pool | None = None
+    busy = False  # the previous step worked: trim when the burst ends
     try:
         while not stop.is_set():
             worked = False
@@ -178,6 +181,9 @@ def run(
                     conn = None
                 else:
                     log.exception("billing worker step failed")
+            if busy and not worked:
+                memory.trim(trim)
+            busy = worked
             if not worked and (once or stop.wait(IDLE_SECONDS)):
                 break
     finally:

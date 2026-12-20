@@ -251,3 +251,32 @@ throughput).
 
 Grafana's billing pool dashboard shows the pool's replicas, KEDA's desired count and both
 queues over the run.
+
+## Worker memory per pod (#683)
+
+### worker-memory
+
+`lab-worker-memory-20261221T001859` (`make lab-experiment NAME=worker-memory
+VARIANTS=default,trim`, `seed100k-lab-settled-20261219`, 3 billing workers held, 30 minutes
+of steady wake-ups, no load). RSS in MiB from each worker's own report, the series the
+memory dashboard draws per pod:
+
+| Variant | Pod | Review peak / end | Run peak / end | Steady peak / end |
+|---|---|---|---|---|
+| default (`WORKER_MALLOC_TRIM=false`) | coordinator (the lock holder) | 269.6 / 142.9 | 154.4 / 153.4 | 302.3 / 245.6 |
+| default | standby | 114.3 / 114.3 | 114.3 / 114.3 | 114.3 / 114.3 |
+| default | 3 billing workers | 114.1 to 114.5 | 116.0 to 116.1 | 116.0 to 116.1 |
+| trim (`WORKER_MALLOC_TRIM=true`) | coordinator (the lock holder) | 265.1 / 146.3 | 135.7 / 135.7 | 267.6 / 201.5 |
+| trim | standby | 112.7 / 112.7 | 112.7 / 112.7 | 112.7 / 112.7 |
+| trim | 3 billing workers | 114.2 / 112.8 to 112.9 | 115.0 to 115.4 | 114.2 to 114.4 |
+
+- **The billing workers stay at about 115 MiB** through the full review and the daily run
+  (they drain one account per transaction and hold nothing between them), with or without
+  the trim: their 512Mi limit has four times that.
+- **The coordinator is where the memory goes**: its steady wake-ups after the run (the
+  renewals, the lifecycle and the notifications of the restored dump's gap) peaked at
+  302 MiB without the trim and 268 MiB with it, and ended at 246 against 202 MiB. The
+  review took 253 s and 239 s, the run 713 s and 708 s: no cost.
+- The standby (no lock, no work) stays at its start-up size.
+- As the Compose soak found ([loadtest-results.md](loadtest-results.md#worker-memory-683)),
+  the trim is kept on, and the coordinator's peaks need more than production's 256m.

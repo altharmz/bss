@@ -126,6 +126,7 @@ SCALE_DUMP = "seed100k-lab-settled-20261219"  # docs/lab-experiments.md
 SCALE_RUN_TIMEOUT = 3 * 3600
 REVIEW_SCALE = "review-scale"  # not in EXPERIMENTS either (cmd_review_scale, #783)
 AUTOSCALE = "billing-autoscale"  # KEDA's scaling of the pool (lab_billing_autoscale.py, #784)
+WORKER_MEMORY = "worker-memory"  # memory per worker pod and allocator variant (#683)
 REVIEW_DIGEST = ROOT / "loadtest" / "review-digest.sql"
 REVIEW_PASSES = ("lifecycle", "entitlements")
 # The parts of the review digest the review decides. The messages of the date are reported,
@@ -1376,9 +1377,14 @@ def cmd_experiment(name):
         import lab_billing_autoscale  # noqa: PLC0415 - it imports this module
 
         return lab_billing_autoscale.cmd_billing_autoscale()
+    if name == WORKER_MEMORY:
+        import lab_worker_memory  # noqa: PLC0415 - it imports this module
+
+        return lab_worker_memory.cmd_worker_memory()
     if name not in EXPERIMENTS:
         raise lab.LabError(
-            f"NAME= one of {', '.join((*EXPERIMENTS, SCALE, REVIEW_SCALE, AUTOSCALE))}"
+            "NAME= one of"
+            f" {', '.join((*EXPERIMENTS, SCALE, REVIEW_SCALE, AUTOSCALE, WORKER_MEMORY))}"
         )
     workloads.require_cluster()
     phase_seconds = int(os.environ.get("PHASE_SECONDS") or PHASE_SECONDS)

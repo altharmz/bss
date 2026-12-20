@@ -412,6 +412,20 @@ cannot reach the database. Healthchecks are informational only: nothing restarts
 unhealthy container. Proven by `tests/worker/test_worker_heartbeat.py` (one heartbeat per
 account, no gap over the threshold, in all four paths; without the call all four fail).
 
+## Memory
+
+Every worker process (the coordinator, its standby, each billing worker) writes its
+resident set and its container's limit to `worker_memory` every `LOG_POLL_SECONDS` over the
+log level poller's connection; the app's `/metrics` exports the live ones as
+`bss_worker_memory_rss_bytes` and `bss_worker_memory_limit_bytes`, and
+`BssWorkerMemoryHigh` fires at 80 % of the limit (#683, `ops/monitoring/README.md`). After
+each wake-up, and when a billing worker's burst of work ends, the worker trims the C heap
+(`malloc_trim(0)`; `WORKER_MALLOC_TRIM=false` turns it off). Measured: the memory levels
+off at about 245 MiB RSS with the feed at the peak, peaks near 290 MiB in long wake-ups
+([loadtest-results.md](loadtest-results.md#worker-memory-683)), so production needs
+`WORKER_MEM=512m`. Proven by `tests/worker/test_worker_memory.py` and
+`tests/ops/test_metrics.py`.
+
 ## Stopping
 
 - **SIGTERM / SIGINT** (what `docker compose stop`/`up` send): the worker finishes the

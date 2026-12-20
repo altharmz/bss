@@ -17,6 +17,7 @@ review (#404) on 24 November.
 | `billing-night` | pass | the daily run of 100,000 accounts in 22.4 min with 20 % of the mix; API p99 under 110 ms during it |
 | midnight retry (#340, 19 November) | pass | the retry of unfunded renewals in 72 s instead of 81 min; the midnight wake-up as a whole is still 26 to 30 min (the daily full review) |
 | midnight full review (#404, 24 November) | pass | the first wake-up of a business date in 6.7 to 8.7 min instead of 26 to 29; 1.50M statements down to 0.20M; the same outcome |
+| worker memory (#683, 20 December) | levels off | the worker alone for 9 h with the feed at the peak, four allocator variants side by side: RSS flat at 241 to 252 MiB after the first hour in every variant, peaks 276 to 288 MiB; `malloc_trim(0)` after each wake-up kept it flattest (0.4 MiB an hour over the last 3 h, against 3.6 without) at no cost to the wake-ups; production's 256m is too small |
 | `prod-shaped` | fails, as expected | at today's production limits the app serves about 16 requests/s of the 47 offered and is killed for memory after 103 s |
 | `prod-shaped` with the request bound (#341, 20 November) | thresholds fail; the app stays up | refuses the excess with 503 at once: memory flat at 228 MiB of 384, about 26 requests/s answered, read p95 499 ms; without the bound the same dump OOM-kills it after 85 s |
 
@@ -301,7 +302,8 @@ for the three hours; the run is flagged on two other checks.**
   only growing site was the notification stub, which keeps what it sent: about 2 MiB an
   hour. So this looks like allocator fragmentation from the per-wake-up churn, not a
   leak; it is not proven, and at this rate the limit is 30 hours away. Followed up in
-  #340 (the detectors' work per wake-up).
+  #340 (the detectors' work per wake-up) and #683: the worker alone levels off
+  ([worker memory](#worker-memory-683)).
 - **Flag: k6 dropped 6 of 474,951 arrivals** (no free virtual user at that instant), so
   its `dropped_iterations` threshold failed and k6 exited 99. The longest requests of
   the run took 5 to 6 s; p99 stayed under 150 ms. What stalled the system for those
@@ -482,6 +484,64 @@ Phases are seconds / statements. The scripts and JSON results are in
   issue's) and `process_commands` within its 60 s budget. The usage feed now runs 4.4 to
   5.5 minutes into the first wake-up of a date instead of about 11.
 
+### worker memory (#683)
+
+`worker-soak-20261220T141635` (`make loadtest-worker-soak NAME=seed100k-lab-settled-20261219
+HOURS=9`): the worker alone, four processes side by side on the same CPUs (the load-test
+cpuset, 4 logical CPUs, with `lt-db`), each on its own restore of the dump and with the
+stub feed at the soak's rate (70 records/s, the peak hour, for the whole 9 hours), its
+container limited to 1 GiB. RSS is each worker's own report (`worker_memory`, #683), every
+84 s on average.
+
+| Hour | default | arena2 | trim | arena2-trim |
+|---|---|---|---|---|
+| 0 | 210.8 | 213.6 | 207.9 | 196.5 |
+| 1 | 246.6 | 248.6 | 246.3 | 242.0 |
+| 2 | 246.0 | 250.6 | 245.1 | 243.4 |
+| 3 | 244.0 | 250.2 | 244.3 | 241.4 |
+| 4 | 243.6 | 247.0 | 244.3 | 240.2 |
+| 5 | 243.2 | 248.1 | 243.1 | 241.0 |
+| 6 | 244.5 | 247.5 | 242.6 | 240.3 |
+| 7 | 250.9 | 255.7 | 244.9 | 243.2 |
+| 8 | 251.9 | 252.7 | 243.5 | 241.0 |
+
+(MiB, the mean of each hour's samples.) `default` is glibc as built, `arena2`
+`MALLOC_ARENA_MAX=2`, `trim` `malloc_trim(0)` after each wake-up (`WORKER_MALLOC_TRIM`),
+`arena2-trim` both.
+
+| Variant | Peak RSS MiB | Last RSS MiB | MiB/h, last 3 h | Container MiB, first / last hour | Steady wake-ups | Median s | p95 s |
+|---|---|---|---|---|---|---|---|
+| default | 276.1 | 249.4 | 3.6 | 243 / 260 | 118 | 193.1 | 298.1 |
+| arena2 | 285.0 | 252.6 | 2.2 | 217 / 232 | 118 | 190.5 | 283.5 |
+| trim | 288.0 | 242.8 | 0.4 | 214 / 222 | 118 | 190.8 | 289.3 |
+| arena2-trim | 282.4 | 254.5 | 0.2 | 199 / 219 | 118 | 190.8 | 298.4 |
+
+- **The worker's memory levels off.** Every variant rose during the first hour (the
+  catch-up wake-up, 516 to 542 s: the restored dump's review and renewals) and then stayed
+  within a few MiB for eight hours. November's 26 MiB an hour did not come back; the
+  soak then ran the API mix as well, and the worker has changed since (#340, #404, #782,
+  #783). No allocation tracing was needed (the issue's step 3).
+- **`trim` is the flattest at no cost.** Without it RSS crept up 7 to 8 MiB in the last two
+  hours (`default`, `arena2`; `default` also had the first wake-up of the new business
+  date at 00:08, its full review); with it, 0.4 MiB an hour. The container's memory
+  (`docker stats`, which also counts the page cache) told the same: `default` 243 to
+  260 MiB, `trim` 214 to 222. The steady wake-ups took the same time (median 190.8 s
+  against 193.1 s), the trim itself runs after the wake-up. `MALLOC_ARENA_MAX=2` adds
+  nothing to it: the worker has two threads (the wake-up and the log poller).
+- **The steady wake-ups were long**: 190 s on the median, back to back, each reviewing
+  3,500 to 3,600 accounts marked by the feed's usage, with four workers and their
+  databases on 4 CPUs. Their peaks (276 to 288 MiB RSS) are above production's 256m.
+- **On the lab** (`make lab-experiment NAME=worker-memory`, per pod,
+  [lab-experiments.md](lab-experiments.md#worker-memory-per-pod-683)): the billing
+  workers stay at about 115 MiB through the review and the run with or without the trim;
+  the coordinator's steady wake-ups peaked at 302 MiB without it and 268 MiB with it, and
+  ended at 246 against 202 MiB, with the same review and run times.
+- Chosen: `WORKER_MALLOC_TRIM` on by default (docs/decisions/worker.md "Worker memory"),
+  and a larger limit ([production sizing](#production-sizing-recommendation)).
+- The container memory was sampled beside the harness this time (its own `docker stats`
+  read named containers by the wrong key and recorded none; fixed in the script after
+  the run).
+
 ### prod-shaped
 
 `prod-shaped-20261114T054630`: the 1x mix at today's production limits: app 0.5 CPU / 384m / 1
@@ -648,9 +708,12 @@ gives, not as a guarantee.
   - postgres: 3 GB with `shared_buffers=1GB` and `max_connections=80`. Keep
     `shared_buffers` at a third of the container's memory or less; 2GB of 3 GB was
     killed. At 1x it uses 0.5 to 0.6 CPU on average with peaks up to 2.8.
-  - worker: 1 CPU, 512 MB (0.1 CPU on average at 1x; the daily run of 100k accounts
-    takes 22 min). Its memory reached 198 MiB after three hours and was still growing
-    26 MiB an hour (the soak's flag), so watch it, and give it a restart policy.
+  - worker: 1 CPU, `WORKER_MEM` 512m (0.1 CPU on average at 1x; the daily run of 100k
+    accounts takes 22 min). Its memory levels off (#683): 241 to 252 MiB RSS for eight
+    hours of the feed at the peak, peaks of 276 to 288 MiB in the long wake-ups
+    ([worker memory](#worker-memory-683)). Today's `mem_limit: 256m` is below those
+    peaks: raise it to 512m, which leaves `BssWorkerMemoryHigh` (80 %, 410 MiB) for a
+    real change. The human changes the VPS.
   - mcp: 0.5 CPU, 256 MB (2 calls/s uses 0.01 CPU).
 - That leaves a factor of two over the peak before any target is missed, and the daily
   run uses a quarter of its 90-minute window.

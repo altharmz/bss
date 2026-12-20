@@ -9,7 +9,7 @@ no registry exports.
 | File | What |
 |---|---|
 | `prometheus-scrape.example.yml` | two jobs, `bss-app` and `bss-mcp`, 60 s interval, bearer token from a file |
-| `alerts.yml` | Prometheus rule file: app down, database down, 5xx rate, slow requests, stale billing run, worker down or stalled, stuck or failed queues, MCP errors, missing scrape telemetry |
+| `alerts.yml` | Prometheus rule file: app down, database down, 5xx rate, slow requests, stale billing run, worker down, stalled or near its memory limit, stuck or failed queues, MCP errors, missing scrape telemetry |
 | `grafana-cloud-rules.yaml` | the live Grafana Cloud rules: the same set with Grafana's no-data and error handling; `make grafana-rules-check` / `grafana-rules-apply` |
 | `grafana-dashboard.json` | importable dashboard; the data source is an import input |
 
@@ -55,6 +55,15 @@ The worker has no endpoint. The app's scrape reads its database session instead:
 after 10 minutes at 0), and `bss_worker_active_statement_seconds` is the age of the oldest
 statement running on a `bss-worker` connection, 0 when idle (`BssWorkerStalled` above 30
 minutes for 5 minutes). Both are cached 30 s with the other database series.
+
+Each worker process writes its own memory reading to the database every `LOG_POLL_SECONDS`
+(15 s) over its log level poller's connection (#683): `bss_worker_memory_rss_bytes` is its
+resident set and `bss_worker_memory_limit_bytes` its container's memory limit (cgroup
+`memory.max`; no series without a limit), labelled `role` (`coordinator`: the worker and its
+standby; `pool`: a billing worker) and `host` (the container ID under Compose, the pod
+name on Kubernetes). Only readings of sessions that still exist and are under 5 minutes old
+are exported. `BssWorkerMemoryHigh` (warning) fires when a worker has used over 80 % of its
+limit for 5 minutes: at production's `mem_limit: 256m` that is 205 MiB, ahead of the kill.
 
 The queue series also cover `usage_bar` (barring at zero balance and its lifting: pending,
 and refused bars that are still the line's state on a line that has not ended) and

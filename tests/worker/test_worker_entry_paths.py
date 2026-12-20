@@ -39,7 +39,7 @@ def process(monkeypatch, tmp_path):
         worker_main, "clock_from_environment", lambda: SimpleNamespace(now=lambda: None)
     )
     monkeypatch.setattr(worker_main.logsetup, "configure", lambda name: None)
-    monkeypatch.setattr(worker_main.logsetup, "start_db_poller", lambda now: None)
+    monkeypatch.setattr(worker_main.logsetup, "start_db_poller", lambda now, report=None: None)
     monkeypatch.setattr(worker_main, "WAKE_SECONDS", 0)
     monkeypatch.setenv(worker_main.LIVENESS, str(tmp_path / "alive"))
     yield SimpleNamespace(connected=connected, liveness=tmp_path / "alive")

@@ -258,6 +258,17 @@ WORKER_PARAMS = {
     "apps": [WORKER_CONNECTION["application_name"], POOL_APPLICATION],
 }
 
+# Each worker process's memory (#683): the reading its log level poller writes to
+# worker_memory (app/worker/memory.py), only while the session that wrote it is alive and
+# for at most 5 minutes after it was written (a poller that stopped writing).
+WORKER_MEMORY = """
+SELECT m.role, m.host, m.rss_bytes, m.limit_bytes
+  FROM worker_memory m
+  JOIN pg_stat_activity a ON a.pid = m.backend_pid AND a.datname = current_database()
+ WHERE m.reported_at > now() - interval '5 minutes'
+ ORDER BY m.role, m.host, m.reported_at DESC
+"""
+
 
 class DbCollector(Collector):
     """Database-backed series, read at scrape time. One read-only transaction with a 2 s
@@ -325,6 +336,7 @@ class DbCollector(Collector):
             accounts_due = conn.execute(ACCOUNTS_DUE).fetchone()[0]
             # the full prepaid review's queue, counted the same way (#783)
             review_due = conn.execute(REVIEW_ACCOUNTS_DUE).fetchone()[0]
+            worker_memory = conn.execute(WORKER_MEMORY).fetchall()
             conn.rollback()
 
         families = []
@@ -414,6 +426,27 @@ class DbCollector(Collector):
         )
         review.add_metric([], review_due)
         families += [connected, running, due, review]
+
+        rss = GaugeMetricFamily(
+            "bss_worker_memory_rss_bytes",
+            "Resident set of each live worker process (role coordinator or pool; host:"
+            " its host name), as it last reported it.",
+            labels=["role", "host"],
+        )
+        limit = GaugeMetricFamily(
+            "bss_worker_memory_limit_bytes",
+            "Memory limit of each live worker process's container; no series without a limit.",
+            labels=["role", "host"],
+        )
+        seen: set[tuple[str, str]] = set()
+        for role, host, rss_bytes, limit_bytes in worker_memory:
+            if (role, host) in seen:  # two sessions of one host: the latest reading
+                continue
+            seen.add((role, host))
+            rss.add_metric([role, host], rss_bytes)
+            if limit_bytes is not None:
+                limit.add_metric([role, host], limit_bytes)
+        families += [rss, limit]
         return families
 
 

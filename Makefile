@@ -258,7 +258,7 @@ DAYS ?= 90
 USAGE_DAYS ?= 30
 SEED_ARGS ?=
 LT_DATA := $(or $(XDG_DATA_HOME),$(HOME)/.local/share)/bss/loadtest
-.PHONY: loadtest reconcile loadtest-round-trips loadtest-up loadtest-down loadtest-ps loadtest-logs loadtest-migrate loadtest-reset loadtest-secret loadtest-seed loadtest-dump loadtest-restore loadtest-pg-stats-reset loadtest-pg-stats loadtest-billing-run loadtest-growth
+.PHONY: loadtest loadtest-worker-soak reconcile loadtest-round-trips loadtest-up loadtest-down loadtest-ps loadtest-logs loadtest-migrate loadtest-reset loadtest-secret loadtest-seed loadtest-dump loadtest-restore loadtest-pg-stats-reset loadtest-pg-stats loadtest-billing-run loadtest-growth
 
 .PHONY: loadtest-plan-sweep
 loadtest-plan-sweep: ## [loadtest] Collect full-suite SQL and EXPLAIN on seed100k (PHASE=all|collect|measure [SWEEP=plan-sweep-<stamp>]); restore seed100k first
@@ -353,6 +353,17 @@ loadtest-billing-run: ## [loadtest] Measure the daily billing run of DATE on the
 	@mkdir -p loadtest/out
 	$(LT) up -d --wait lt-db lt-app
 	python3 -B loadtest/billing_run.py --date $(DATE) --cpus $(or $(CPUS),1)
+
+loadtest-worker-soak: ## [loadtest] Soak the worker alone for HOURS (default 8), one per allocator variant side by side, each on its own restore of ~/.local/share/bss/loadtest/<NAME>.dump (NAME= [VARIANTS=default,arena2,trim,arena2-trim] [REPORT=<earlier run dir>]); report in loadtest/out/
+	@mkdir -p loadtest/out
+ifneq ($(REPORT),)
+	python3 -B loadtest/worker_soak.py --report $(REPORT)
+else
+	@test -s "$(LT_DATA)/$(NAME).dump" || { echo "loadtest-worker-soak: no $(LT_DATA)/$(NAME).dump" >&2; exit 2; }
+	$(LT) build lt-app
+	$(LT) up -d --wait lt-db
+	python3 -B loadtest/worker_soak.py --dump "$(LT_DATA)/$(NAME).dump" --hours $(or $(HOURS),8) $(if $(VARIANTS),--variants $(VARIANTS))
+endif
 
 # The URL is handed over in the environment, never on a command line make prints
 unexport RECONCILE_URL

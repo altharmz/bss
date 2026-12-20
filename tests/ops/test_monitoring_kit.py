@@ -145,3 +145,21 @@ def test_a_stalled_usage_feed_alerts_in_both_files_while_products_are_active():
         ' (sum(bss_products{status="active"}) > bool 0)'
     )
     assert (rule["threshold"], rule["for"], rule["severity"]) == ({"gt": 10800}, "5m", "warning")
+
+
+def test_worker_memory_alerts_in_both_files_at_80_percent_of_the_limit():
+    """Issue #683: the worker is killed at its container's limit (256m in production) with no
+    signal before; the rule fires per worker process at 80 % of that limit."""
+    prometheus = {
+        r["alert"]: r
+        for r in yaml.safe_load((KIT / "alerts.yml").read_text())["groups"][0]["rules"]
+    }
+    high = prometheus["BssWorkerMemoryHigh"]
+    assert high["expr"] == "bss_worker_memory_rss_bytes / bss_worker_memory_limit_bytes > 0.8"
+    assert (high["for"], high["labels"]["severity"]) == ("5m", "warning")
+    assert "{{ $labels.host }}" in high["annotations"]["summary"]
+    rule = {r["title"]: r for r in grafana_rules()}["BssWorkerMemoryHigh"]
+    assert rule["expr"] == "bss_worker_memory_rss_bytes / bss_worker_memory_limit_bytes"
+    assert (rule["threshold"], rule["for"], rule["severity"]) == ({"gt": 0.8}, "5m", "warning")
+    dashboard = (KIT / "grafana-dashboard.json").read_text()
+    assert '"expr": "bss_worker_memory_rss_bytes"' in dashboard
