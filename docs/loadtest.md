@@ -67,6 +67,31 @@ the run.
 
 The results are in [billing-worker.md](billing-worker.md#capacity).
 
+## Worker memory soak
+
+`make loadtest-worker-soak NAME=<dump> HOURS=8 [VARIANTS=default,arena2,trim,arena2-trim]`
+(#683, `loadtest/worker_soak.py`, run on the host) soaks the worker alone, one process per
+allocator variant at the same time, so every variant shares the same disturbances:
+
+1. It stops `lt-app`, `lt-worker` and `lt-mcp` and restores the dump into one database per
+   variant in `lt-db` (`soak_<variant>`), migrated and analysed. Not `CREATE DATABASE ...
+   TEMPLATE`: copying the 100k database in one statement stalled `lt-db` past its 3 s
+   healthcheck, and a backend crashed with it each time (20 December).
+2. It starts one `lt-worker` container per variant (`compose run`: the image, limits and
+   cpuset of `lt-worker`) with the stub feed at the soak's rate (23 records/s pinned to the
+   peak hour, 70 a second) and the variant's environment: `default` (glibc as built),
+   `arena2` (`MALLOC_ARENA_MAX=2`), `trim` (`WORKER_MALLOC_TRIM=true`: `malloc_trim(0)`
+   after each wake-up) and `arena2-trim`.
+3. Every 30 s it records each worker's resident set from its own report (`worker_memory`)
+   and its container's memory (`docker stats`) to `samples.jsonl`.
+4. After HOURS it saves each worker's log, removes the containers and the databases and
+   writes `report.md` and `report.json` in `loadtest/out/worker-soak-<time>/`: RSS per hour,
+   the slope over the last 3 hours, the peak, and the steady wake-ups' median and p95
+   (the catch-up wake-ups, a billing run or a full review, apart). `REPORT=<dir>` rebuilds
+   the report from the saved files.
+
+The results are in [loadtest-results.md](loadtest-results.md#worker-memory-683).
+
 ## Round trips
 
 `make loadtest-round-trips DATE=<run date> [ACCOUNTS=2000] [RECORDS=5000] [LEDGER=500]`

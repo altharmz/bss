@@ -944,10 +944,12 @@ signal before. Nothing exported the worker's memory: it has no endpoint (#692), 
   next report of any worker) and nothing needs a lease; a reading older than 5 minutes (a
   poller that stopped) is not exported either. With `LOG_POLL_SECONDS=0` the poller and
   so the report are off.
-- **Series**: `bss_worker_memory_rss_bytes{role,instance}` and
-  `bss_worker_memory_limit_bytes{role,instance}` (no limit, no series), `role` coordinator
-  or pool, `instance` the host name (the container ID under Compose, the pod name on
-  Kubernetes). Every api pod exports the same rows, so lab dashboards take `max`.
+- **Series**: `bss_worker_memory_rss_bytes{role,host}` and
+  `bss_worker_memory_limit_bytes{role,host}` (no limit, no series), `role` coordinator or
+  pool, `host` the host name (the container ID under Compose, the pod name on Kubernetes).
+  Not `instance` or `pod`: the scrape sets those to the api's target, and Prometheus renames
+  a clashing exported label to `exported_instance`. Every api pod exports the same rows, so
+  lab dashboards take `max`.
 - **`BssWorkerMemoryHigh`** (warning, both rule files): RSS over 80 % of the limit for
   5 minutes, per worker process: 205 MiB at production's 256m. A warning and not critical:
   it gives time to act (a restart, a larger limit), and the kill itself restarts the worker
@@ -955,5 +957,19 @@ signal before. Nothing exported the worker's memory: it has no endpoint (#692), 
 - **`WORKER_MALLOC_TRIM`** (`settings.worker_malloc_trim`): glibc's `malloc_trim(0)` after
   each wake-up of the coordinator and once at the end of each burst of a billing worker's
   work (the first idle look after steps that worked), never between idle looks. ctypes on
-  the C library; a libc without `malloc_trim` (musl) skips it. Its default is the soak's
-  decision, below.
+  the C library; a libc without `malloc_trim` (musl) skips it. On by default:
+- **The soak's decision** (`make loadtest-worker-soak`, 20 December, 9 h, the worker alone
+  with the feed at the peak, four variants side by side on clones of one dump;
+  [loadtest-results.md](../loadtest-results.md#worker-memory-683)): the memory levels off
+  in every variant, 241 to 252 MiB RSS from the second hour to the ninth, so November's
+  growth was not a leak and needs no allocation tracing. `malloc_trim(0)` after each
+  wake-up kept it flattest (0.4 MiB an hour over the last 3 hours, 3.6 without; the
+  container 222 MiB at the end against 260) with the same wake-up times (median 190.8 s
+  against 193.1 s), so `WORKER_MALLOC_TRIM` defaults to true, in the code rather than the
+  image or entrypoint: one place for Compose, the lab and tests, and `false` turns it
+  off. `MALLOC_ARENA_MAX=2` was rejected: no gain over the trim alone, the worker has only
+  two threads.
+- **The limit, not the allocator, is the risk**: the long wake-ups peak at 276 to 288 MiB
+  RSS, above production's `mem_limit: 256m`; the recommendation is `WORKER_MEM=512m`
+  ([production sizing](../loadtest-results.md#production-sizing-recommendation)), the
+  human's change on the VPS.

@@ -417,7 +417,7 @@ def test_a_long_statement_on_a_billing_worker_connection_counts_too(client, migr
 
 
 def test_worker_memory_is_each_live_worker_sessions_latest_reading(client, migrated_db_url):
-    """#683: a worker's reading shows per role and instance while its session lives; no
+    """#683: a worker's reading shows per role and host while its session lives; no
     limit series without a limit; a reading older than 5 minutes or of an ended session is
     not exported."""
     coordinator = worker_db.connect(migrated_db_url)
@@ -431,15 +431,18 @@ def test_worker_memory_is_each_live_worker_sessions_latest_reading(client, migra
         )
         text = fresh(client)
         assert sample(
-            text, "bss_worker_memory_rss_bytes", role="coordinator", instance="worker-0"
+            text, "bss_worker_memory_rss_bytes", role="coordinator", host="worker-0"
         ) == float(150 << 20)
         assert sample(
-            text, "bss_worker_memory_limit_bytes", role="coordinator", instance="worker-0"
+            text, "bss_worker_memory_limit_bytes", role="coordinator", host="worker-0"
         ) == float(256 << 20)
         assert sample(
-            text, "bss_worker_memory_rss_bytes", role="pool", instance="billing-worker-a"
+            text, "bss_worker_memory_rss_bytes", role="pool", host="billing-worker-a"
         ) == float(90 << 20)
         assert sample(text, "bss_worker_memory_limit_bytes", role="pool") is None
+        # not `instance` or `pod`: the scrape's own target labels would rename them
+        worker_lines = [line for line in text.splitlines() if line.startswith("bss_worker_mem")]
+        assert worker_lines and not [line for line in worker_lines if "instance=" in line]
         coordinator.execute(
             "UPDATE worker_memory SET reported_at = now() - interval '6 minutes'"
             " WHERE backend_pid = pg_backend_pid()"

@@ -87,8 +87,8 @@ class Settings(BaseSettings):
     )
     # The worker gives the C heap's free pages back to the kernel (glibc malloc_trim(0))
     # after each wake-up and each drained burst of a billing worker (#683,
-    # docs/decisions/worker.md "Worker memory").
-    worker_malloc_trim: bool = False
+    # docs/decisions/worker.md "Worker memory"): on, the soak's choice; false turns it off.
+    worker_malloc_trim: bool = True
     # Number Transfer PIN validity in days (docs/decisions/numbers.md); optional.
     number_transfer_pin_days: int = Field(
         default=7,

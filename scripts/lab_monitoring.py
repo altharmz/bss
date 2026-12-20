@@ -388,17 +388,17 @@ DASHBOARDS = {
             ),
             (
                 # the worker's own reading through the api's scrape (#683): every api pod
-                # exports the same rows, so max, never sum; instance is the worker's pod
+                # exports the same rows, so max, never sum; host is the worker's pod
                 "Worker resident set (its own report) and limit",
                 "bytes",
                 [
                     (
-                        "max by (role, instance) (bss_worker_memory_rss_bytes)",
-                        "{{role}} {{instance}}",
+                        "max by (role, host) (bss_worker_memory_rss_bytes)",
+                        "{{role}} {{host}}",
                     ),
                     (
-                        "max by (role, instance) (bss_worker_memory_limit_bytes)",
-                        "limit {{role}} {{instance}}",
+                        "max by (role, host) (bss_worker_memory_limit_bytes)",
+                        "limit {{role}} {{host}}",
                     ),
                 ],
             ),

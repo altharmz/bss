@@ -95,7 +95,7 @@ groups:
         for: 5m
         labels: {severity: warning}
         annotations:
-          summary: "The {{ $labels.role }} worker {{ $labels.instance }} has used over 80% of its memory limit for 5 minutes."
+          summary: "The {{ $labels.role }} worker {{ $labels.host }} has used over 80% of its memory limit for 5 minutes."
 
       - alert: BssOverloadRejections
         expr: sum(increase(bss_http_rejected_overload_total[10m])) > 0

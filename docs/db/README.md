@@ -1765,7 +1765,7 @@ erDiagram
   worker_memory {
     integer backend_pid PK
     text role
-    text instance
+    text host
     bigint rss_bytes
     bigint limit_bytes
     timestamptz reported_at

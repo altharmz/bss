@@ -107,8 +107,8 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "max by (role, instance) (bss_worker_memory_rss_bytes)",
-          "legendFormat": "{{role}} {{instance}}"
+          "expr": "max by (role, host) (bss_worker_memory_rss_bytes)",
+          "legendFormat": "{{role}} {{host}}"
         },
         {
           "refId": "B",
@@ -116,8 +116,8 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "max by (role, instance) (bss_worker_memory_limit_bytes)",
-          "legendFormat": "limit {{role}} {{instance}}"
+          "expr": "max by (role, host) (bss_worker_memory_limit_bytes)",
+          "legendFormat": "limit {{role}} {{host}}"
         }
       ]
     },

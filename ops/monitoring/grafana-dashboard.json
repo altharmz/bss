@@ -616,7 +616,7 @@
             "uid": "${DS_PROMETHEUS}"
           },
           "expr": "bss_worker_memory_rss_bytes",
-          "legendFormat": "{{role}} {{instance}}"
+          "legendFormat": "{{role}} {{host}}"
         },
         {
           "refId": "B",
@@ -625,7 +625,7 @@
             "uid": "${DS_PROMETHEUS}"
           },
           "expr": "bss_worker_memory_limit_bytes",
-          "legendFormat": "limit {{role}} {{instance}}"
+          "legendFormat": "limit {{role}} {{host}}"
         }
       ]
     }

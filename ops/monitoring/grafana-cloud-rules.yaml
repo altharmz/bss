@@ -146,7 +146,7 @@ rules:
     for: 5m
     no_data: KeepLast
     severity: warning
-    summary: "The {{ $labels.role }} worker {{ $labels.instance }} has used over 80% of its memory limit for 5 minutes."
+    summary: "The {{ $labels.role }} worker {{ $labels.host }} has used over 80% of its memory limit for 5 minutes."
 
   # new on the stack (#694): the two 503s the app counts apart from BssHigh5xxRate's rate.
   # The overload counter has no labels and exists at 0 from start, so it needs no anchor.

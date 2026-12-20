@@ -1517,7 +1517,7 @@ def test_0119_worker_memory(temp_db_url):
     cfg = Config("alembic.ini")
     command.upgrade(cfg, "0119")
     insert = (
-        "INSERT INTO worker_memory (backend_pid, role, instance, rss_bytes, limit_bytes)"
+        "INSERT INTO worker_memory (backend_pid, role, host, rss_bytes, limit_bytes)"
         " VALUES (%s, %s, 'host', %s, %s)"
     )
     with psycopg.connect(temp_db_url) as conn:

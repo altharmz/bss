@@ -54,7 +54,7 @@ def test_an_unknown_role_is_refused():
 def rows(url: str) -> list[tuple]:
     with psycopg.connect(url) as conn:
         return conn.execute(
-            "SELECT backend_pid, role, instance, rss_bytes, limit_bytes FROM worker_memory"
+            "SELECT backend_pid, role, host, rss_bytes, limit_bytes FROM worker_memory"
             " ORDER BY backend_pid"
         ).fetchall()
 
@@ -68,7 +68,7 @@ def test_each_session_upserts_its_row_and_drops_ended_sessions_rows(migrated_db_
         pid = conn.info.backend_pid
         # a worker that ended (or a session of another database with this pid)
         conn.execute(
-            "INSERT INTO worker_memory (backend_pid, role, instance, rss_bytes)"
+            "INSERT INTO worker_memory (backend_pid, role, host, rss_bytes)"
             " VALUES (%s, 'pool', 'gone', 1)",
             (pid + 100000,),
         )
@@ -116,6 +116,16 @@ def test_the_poller_reports_after_reading_the_level(migrated_db_url):
         assert len(seen) == 2 and seen[0] is seen[1] is source.conn
     finally:
         source.close()
+
+
+def test_the_worker_trims_unless_turned_off(monkeypatch):
+    """The soak's choice (#683): the heap trim is on unless WORKER_MALLOC_TRIM=false."""
+    from app.config import Settings
+
+    monkeypatch.delenv("WORKER_MALLOC_TRIM", raising=False)
+    assert Settings().worker_malloc_trim is True
+    monkeypatch.setenv("WORKER_MALLOC_TRIM", "false")
+    assert Settings().worker_malloc_trim is False
 
 
 def test_trim_runs_only_when_enabled():

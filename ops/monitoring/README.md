@@ -60,7 +60,7 @@ Each worker process writes its own memory reading to the database every `LOG_POL
 (15 s) over its log level poller's connection (#683): `bss_worker_memory_rss_bytes` is its
 resident set and `bss_worker_memory_limit_bytes` its container's memory limit (cgroup
 `memory.max`; no series without a limit), labelled `role` (`coordinator`: the worker and its
-standby; `pool`: a billing worker) and `instance` (the container ID under Compose, the pod
+standby; `pool`: a billing worker) and `host` (the container ID under Compose, the pod
 name on Kubernetes). Only readings of sessions that still exist and are under 5 minutes old
 are exported. `BssWorkerMemoryHigh` (warning) fires when a worker has used over 80 % of its
 limit for 5 minutes: at production's `mem_limit: 256m` that is 205 MiB, ahead of the kill.

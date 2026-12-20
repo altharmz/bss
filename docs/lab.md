@@ -688,6 +688,7 @@ make lab-experiment NAME=autoscale
 make lab-experiment NAME=billing-scale WORKERS="1 2 4"  # restores DUMP= itself, no load
 make lab-experiment NAME=review-scale WORKERS="1 2 4"   # the full prepaid review, the same way
 make lab-experiment NAME=billing-autoscale              # KEDA's scaling (restores DUMP= itself, no load)
+make lab-experiment NAME=worker-memory VARIANTS=default,trim  # memory per worker pod (restores DUMP= itself)
 ```
 
 `scripts/lab_experiment.py` runs one experiment against the lab as installed and serving
@@ -802,7 +803,23 @@ report is
 30 s, and a link to the billing pool dashboard in Grafana over the run's window.
 Prometheus and the ServiceMonitor are put back even when the experiment fails.
 
-**Results** (#780, #782, #783 and #784, `seed100k` on the lab): [lab-experiments.md](lab-experiments.md).
+**worker-memory** (#683, `scripts/lab_worker_memory.py`) reads every worker pod's memory
+through a day's work, one allocator variant after the other (`VARIANTS`, default
+`default,trim`; the variants of `make loadtest-worker-soak`), with no k6 load. Per variant
+it sets the variant's environment on the `worker` and `billing-worker` Deployments
+(`kubectl set env`), restores `DUMP` (every pod starts again, so memory starts from zero),
+holds the pool at `POOL` billing workers (default 3, KEDA paused there) and then: the
+worker's first wake-up (the full prepaid review, drained with the pool), the operator's
+catch-up of the first unbilled date (the daily run, drained with the pool) and
+`STEADY_SECONDS` (default 1800) of ordinary wake-ups. Every 15 s it reads each worker
+process's own report (`worker_memory`: what `/metrics` exports as
+`bss_worker_memory_rss_bytes` and the memory dashboard draws per pod). Afterwards the
+variables are removed again (the Deployments as in git) and the pool goes back to KEDA.
+The report, `loadtest/out/lab-worker-memory-<time>/`, gives per variant and pod the peak
+and the last RSS of each phase and the limit, the review's and the run's duration, and a
+link to the memory dashboard over the variant's window. Two variants take about two hours.
+
+**Results** (#780, #782, #783, #784 and #683, `seed100k` on the lab): [lab-experiments.md](lab-experiments.md).
 
 ### Look around
 

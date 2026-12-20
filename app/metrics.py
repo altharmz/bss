@@ -262,11 +262,11 @@ WORKER_PARAMS = {
 # worker_memory (app/worker/memory.py), only while the session that wrote it is alive and
 # for at most 5 minutes after it was written (a poller that stopped writing).
 WORKER_MEMORY = """
-SELECT m.role, m.instance, m.rss_bytes, m.limit_bytes
+SELECT m.role, m.host, m.rss_bytes, m.limit_bytes
   FROM worker_memory m
   JOIN pg_stat_activity a ON a.pid = m.backend_pid AND a.datname = current_database()
  WHERE m.reported_at > now() - interval '5 minutes'
- ORDER BY m.role, m.instance, m.reported_at DESC
+ ORDER BY m.role, m.host, m.reported_at DESC
 """
 
 
@@ -429,23 +429,23 @@ class DbCollector(Collector):
 
         rss = GaugeMetricFamily(
             "bss_worker_memory_rss_bytes",
-            "Resident set of each live worker process (role coordinator or pool; instance:"
+            "Resident set of each live worker process (role coordinator or pool; host:"
             " its host name), as it last reported it.",
-            labels=["role", "instance"],
+            labels=["role", "host"],
         )
         limit = GaugeMetricFamily(
             "bss_worker_memory_limit_bytes",
             "Memory limit of each live worker process's container; no series without a limit.",
-            labels=["role", "instance"],
+            labels=["role", "host"],
         )
         seen: set[tuple[str, str]] = set()
-        for role, instance, rss_bytes, limit_bytes in worker_memory:
-            if (role, instance) in seen:  # two sessions of one host: the latest reading
+        for role, host, rss_bytes, limit_bytes in worker_memory:
+            if (role, host) in seen:  # two sessions of one host: the latest reading
                 continue
-            seen.add((role, instance))
-            rss.add_metric([role, instance], rss_bytes)
+            seen.add((role, host))
+            rss.add_metric([role, host], rss_bytes)
             if limit_bytes is not None:
-                limit.add_metric([role, instance], limit_bytes)
+                limit.add_metric([role, host], limit_bytes)
         families += [rss, limit]
         return families
 

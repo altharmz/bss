@@ -157,7 +157,7 @@ def test_worker_memory_alerts_in_both_files_at_80_percent_of_the_limit():
     high = prometheus["BssWorkerMemoryHigh"]
     assert high["expr"] == "bss_worker_memory_rss_bytes / bss_worker_memory_limit_bytes > 0.8"
     assert (high["for"], high["labels"]["severity"]) == ("5m", "warning")
-    assert "{{ $labels.instance }}" in high["annotations"]["summary"]
+    assert "{{ $labels.host }}" in high["annotations"]["summary"]
     rule = {r["title"]: r for r in grafana_rules()}["BssWorkerMemoryHigh"]
     assert rule["expr"] == "bss_worker_memory_rss_bytes / bss_worker_memory_limit_bytes"
     assert (rule["threshold"], rule["for"], rule["severity"]) == ({"gt": 0.8}, "5m", "warning")

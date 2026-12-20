@@ -29,7 +29,7 @@ def upgrade() -> None:
         CREATE TABLE worker_memory (
             backend_pid integer PRIMARY KEY,
             role text NOT NULL CHECK (role IN ('coordinator', 'pool')),
-            instance text NOT NULL,
+            host text NOT NULL,
             rss_bytes bigint NOT NULL CHECK (rss_bytes >= 0),
             limit_bytes bigint CHECK (limit_bytes > 0),
             reported_at timestamptz NOT NULL DEFAULT now()
@@ -40,7 +40,7 @@ def upgrade() -> None:
             'pg_backend_pid() of the connection that writes the row: the scrape exports the row only while that session exists in pg_stat_activity.';
         COMMENT ON COLUMN worker_memory.role IS
             'coordinator (python -m app.worker, the lock holder or its standby) or pool (--role pool, a billing worker).';
-        COMMENT ON COLUMN worker_memory.instance IS
+        COMMENT ON COLUMN worker_memory.host IS
             'The host name of the process: the container ID under Compose, the pod name on Kubernetes.';
         COMMENT ON COLUMN worker_memory.rss_bytes IS
             'Resident set of the worker process (/proc/self/statm, resident pages times the page size).';

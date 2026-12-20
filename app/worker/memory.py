@@ -41,10 +41,10 @@ WITH gone AS (
    WHERE NOT EXISTS (
      SELECT FROM pg_stat_activity a
       WHERE a.pid = w.backend_pid AND a.datname = current_database()))
-INSERT INTO worker_memory AS m (backend_pid, role, instance, rss_bytes, limit_bytes)
-VALUES (pg_backend_pid(), %(role)s, %(instance)s, %(rss)s, %(limit)s)
+INSERT INTO worker_memory AS m (backend_pid, role, host, rss_bytes, limit_bytes)
+VALUES (pg_backend_pid(), %(role)s, %(host)s, %(rss)s, %(limit)s)
 ON CONFLICT (backend_pid) DO UPDATE
-   SET role = excluded.role, instance = excluded.instance, rss_bytes = excluded.rss_bytes,
+   SET role = excluded.role, host = excluded.host, rss_bytes = excluded.rss_bytes,
        limit_bytes = excluded.limit_bytes, reported_at = now()
 """
 
@@ -74,14 +74,14 @@ class Reporter:
     def __init__(
         self,
         role: str,
-        instance: str | None = None,
+        host: str | None = None,
         rss: Callable[[], int] = rss_bytes,
         limit: Callable[[], int | None] = limit_bytes,
     ) -> None:
         if role not in ROLES:
             raise ValueError(f"unknown worker role {role!r}")
         self.role = role
-        self.instance = instance or socket.gethostname()
+        self.host = host or socket.gethostname()
         self.rss = rss
         self.limit = limit
         self.failing = False
@@ -94,7 +94,7 @@ class Reporter:
                 REPORT,
                 {
                     "role": self.role,
-                    "instance": self.instance,
+                    "host": self.host,
                     "rss": self.rss(),
                     "limit": self.limit(),
                 },

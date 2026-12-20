@@ -12,7 +12,7 @@ The latest memory reading of each worker process (#683), written by the process 
 |---|---|---|---|---|
 | `backend_pid` | `integer` | no |  | pg_backend_pid() of the connection that writes the row: the scrape exports the row only while that session exists in pg_stat_activity. |
 | `role` | `text` | no |  | coordinator (python -m app.worker, the lock holder or its standby) or pool (--role pool, a billing worker). |
-| `instance` | `text` | no |  | The host name of the process: the container ID under Compose, the pod name on Kubernetes. |
+| `host` | `text` | no |  | The host name of the process: the container ID under Compose, the pod name on Kubernetes. |
 | `rss_bytes` | `bigint` | no |  | Resident set of the worker process (/proc/self/statm, resident pages times the page size). |
 | `limit_bytes` | `bigint` | yes |  | The container's memory limit (cgroup memory.max); NULL when the process has none. |
 | `reported_at` | `timestamp with time zone` | no | `now()` | When the reading was written; the scrape ignores a reading older than 5 minutes. |
