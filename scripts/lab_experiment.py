@@ -17,7 +17,13 @@
 - billing-scale: no load and no phases (#782): for each count in WORKERS (default
   "1 2 4"), a restore of DUMP, the coordinator plus count - 1 billing workers, the
   operator's catch-up of the first unbilled date timed, and make reconcile, whose digest
-  must equal the first count's: the throughput at 1, 2 and 4 workers.
+  must equal the first count's: the throughput at 1, 2 and 4 workers;
+- review-scale: no load and no phases (#783): for each count in WORKERS, a restore of
+  DUMP with the worker held at 0, count - 1 billing workers Ready, then the worker: its
+  first wake-up is the full prepaid review of the date, whose lifecycle and entitlement
+  passes the pool helps with. The passes' times from the wake-up's log line, the accounts
+  each drainer reviewed, the review digest (loadtest/review-digest.sql), which must equal
+  the first count's, and make reconcile before and after.
 
 Each failure experiment runs k6's steady mix throughout (outside the cluster, K-16), at 1x
 (the peak) or, for the billing experiments, at BILLING_MULT (#281's billing night), and is
@@ -116,6 +122,19 @@ SCALE = "billing-scale"  # not in EXPERIMENTS: no load, no phases (cmd_billing_s
 SCALE_WORKERS = "1 2 4"
 SCALE_DUMP = "seed100k-lab-settled-20261219"  # docs/lab-experiments.md
 SCALE_RUN_TIMEOUT = 3 * 3600
+REVIEW_SCALE = "review-scale"  # not in EXPERIMENTS either (cmd_review_scale, #783)
+REVIEW_DIGEST = ROOT / "loadtest" / "review-digest.sql"
+REVIEW_PASSES = ("lifecycle", "entitlements")
+# The parts of the review digest the review decides. The messages of the date are reported,
+# not compared: the wake-up's later prepaid-command step stops after its 60 s budget
+# (COMMAND_BUDGET, #340), so how many renewals it tries, and the messages they cause,
+# depend on the wall clock (measured on 20 December: 964, 1,479 and 1,225 messages with
+# every other part equal).
+REVIEW_OUTCOME = ("products", "attempts", "zero", "events")
+WAKE_UP = re.compile(r"wake-up: Tick\(backed_off=False.*durations=(\{[^}]*\})")
+REVIEWED = re.compile(
+    r"(this billing worker|the coordinator) reviewed (\d+) accounts of the (\w+) pass"
+)
 
 
 # --- the k6 results ---------------------------------------------------------------------
@@ -834,7 +853,8 @@ def worker_settled():
     holder = holder_pod(lock_address(), pods())
     if holder is None:
         return False
-    return settled(kubectl("-n", NAMESPACE, "logs", holder, "-c", "worker").stdout)
+    # check=False: a pod just started or going away answers no logs yet, which is "not yet"
+    return settled(kubectl("-n", NAMESPACE, "logs", holder, "-c", "worker", check=False).stdout)
 
 
 def billing_experiment(run, kill, with_pool=False):
@@ -1180,11 +1200,169 @@ def cmd_billing_scale():
     return 0 if report["pass"] else 1
 
 
+def wake_up_durations(log):
+    """The step durations of the first whole wake-up in a worker's log (#704), or None."""
+    for line in log.splitlines():
+        found = WAKE_UP.search(line)
+        if found:
+            return {
+                name: float(seconds)
+                for name, seconds in re.findall(r"'(\w+)': ([0-9.]+)", found.group(1))
+            }
+    return None
+
+
+def reviewed_counts(log):
+    """The accounts per pass each drainer logged in `log`: {(who, pass): accounts}."""
+    counts = {}
+    for who, n, name in REVIEWED.findall(log):
+        key = ("pool" if who == "this billing worker" else "coordinator", name)
+        counts[key] = counts.get(key, 0) + int(n)
+    return counts
+
+
+def review_digest(day):
+    """The review digest of the business date `day` (loadtest/review-digest.sql)."""
+    sql = REVIEW_DIGEST.read_text().replace(":'day'", f"'{day}'").replace(":'tz'", f"'{TZ}'")
+    return {name: [int(count), md5] for name, count, md5 in psql(sql)}
+
+
+def component_logs(component):
+    """The logs of every pod of a component, joined."""
+    return "\n".join(
+        kubectl("-n", NAMESPACE, "logs", p["name"], "--all-containers", check=False).stdout
+        for p in pods()
+        if p["component"] == component
+    )
+
+
+def review_markdown(report):
+    lines = [
+        f"# lab review-scale ({report['started']})",
+        "",
+        f"Verdict: **{'PASS' if report['pass'] else 'FAIL'}**. {report['summary']}",
+        "",
+        f"Dump `{report['dump']}`, business date {report.get('day')}, revision"
+        f" {report['environment'].get('revision')}.",
+        "",
+        "| Workers | Billing workers | Lifecycle (s) | Entitlements (s) | Review (s) | Speed-up"
+        " | Accounts (coordinator / pool) | Wake-up (s) | Messages | Reconcile | Digest |",
+        "|---|---|---|---|---|---|---|---|---|---|---|",
+    ]
+    for row in report["runs"]:
+        accounts = " ".join(
+            f"{name} {row['accounts'][name]['coordinator']} / {row['accounts'][name]['pool']}"
+            for name in REVIEW_PASSES
+        )
+        lines.append(
+            f"| {row['workers']} | {row['workers'] - 1} | {row['lifecycle']} |"
+            f" {row['entitlements']} | {row['review']} | {row['speedup']} | {accounts} |"
+            f" {row['wake_up']} | {row.get('messages')} |"
+            f" {'pass' if row['reconciled'] else 'FAIL'} |"
+            f" {'equal' if row['digest_equal'] else 'DIFFERENT'} |"
+        )
+    return "\n".join(lines) + "\n"
+
+
+def cmd_review_scale():
+    """review-scale (#783): the full prepaid review of the same restored dataset at each
+    worker count; the passes' times, and the digest equal to the first count's."""
+    workloads.require_cluster()
+    docs = workloads.rendered({})
+    counts = scale_counts(
+        os.environ.get("WORKERS") or SCALE_WORKERS, manifests.pool_max_replicas(docs) + 1
+    )
+    dump = os.environ.get("DUMP") or SCALE_DUMP
+    workloads.dump_path(dump)  # refused before anything changes when it is not there
+    run = Run(REVIEW_SCALE)
+    report = {"experiment": REVIEW_SCALE, "started": iso(time.time()), "dump": dump, "runs": []}
+    report["environment"] = environment(run, docs)
+    worker_replicas = manifests.find(docs, "Deployment", "worker")["spec"]["replicas"]
+    first_digest = None
+    try:
+        for count in counts:
+            run.event(f"{count} workers: restoring {dump}, the worker held at 0")
+            workloads.cmd_restore(dump, held=("worker",))
+            scale_pool(count - 1)
+            before = reconcile(run, f"workers-{count}-before")
+            run.event(f"{count} workers: {count - 1} billing workers Ready; starting the worker")
+            kubectl("-n", NAMESPACE, "scale", "deployment/worker", f"--replicas={worker_replicas}")
+            wait_for(worker_settled, SETTLE_TIMEOUT, "the worker's first wake-up", every=15)
+            holder = holder_pod(lock_address(), pods())
+            durations = wake_up_durations(
+                kubectl("-n", NAMESPACE, "logs", holder, "-c", "worker").stdout
+            )
+            if durations is None:
+                raise lab.LabError(f"no wake-up line with durations in {holder}'s log")
+            (swept,) = psql("SELECT swept_on FROM account_review_sweep")[0]
+            report["day"] = run.day = swept
+            digest = review_digest(swept)
+            logs = component_logs("worker") + "\n" + component_logs("billing-worker")
+            (run.dir / f"worker-logs-{count}.txt").write_text(logs)
+            shares = reviewed_counts(logs)
+            seconds = round(sum(durations.get(name, 0.0) for name in REVIEW_PASSES), 1)
+            run.event(
+                f"{count} workers: lifecycle {durations.get('lifecycle')} s, entitlements"
+                f" {durations.get('entitlements')} s, wake-up {sum(durations.values()):.0f} s"
+            )
+            after = reconcile(run, f"workers-{count}")
+            criteria = reconcile_criteria(before, after, False)
+            if first_digest is None:
+                first_digest = digest
+            first = report["runs"][0]["review"] if report["runs"] else seconds
+            report["runs"].append(
+                {
+                    "workers": count,
+                    "lifecycle": durations.get("lifecycle"),
+                    "entitlements": durations.get("entitlements"),
+                    "review": seconds,
+                    "speedup": round(first / seconds, 2) if seconds else None,
+                    "wake_up": round(sum(durations.values()), 1),
+                    "durations": durations,
+                    "accounts": {
+                        name: {
+                            "coordinator": shares.get(("coordinator", name), 0),
+                            "pool": shares.get(("pool", name), 0),
+                        }
+                        for name in REVIEW_PASSES
+                    },
+                    "digest": digest,
+                    "reconciled": all(criteria.values()),
+                    "digest_equal": all(
+                        digest.get(part) == first_digest.get(part) for part in REVIEW_OUTCOME
+                    ),
+                    "messages": digest.get("messages", [None])[0],
+                }
+            )
+    finally:
+        run.clean_up()
+        kubectl("-n", NAMESPACE, "scale", "deployment/worker", f"--replicas={worker_replicas}")
+        scale_pool(manifests.find(docs, "Deployment", "billing-worker")["spec"]["replicas"])
+    report["ended"] = iso(time.time())
+    report["events"] = run.events
+    report["pass"] = all(r["reconciled"] and r["digest_equal"] for r in report["runs"])
+    report["summary"] = (
+        "every review reconciled, with the first review's digest."
+        if report["pass"]
+        else "a review did not reconcile or match the first review's digest."
+    )
+    (run.dir / "report.json").write_text(json.dumps(report, indent=1, default=str))
+    (run.dir / "report.md").write_text(review_markdown(report))
+    secrets_found = leaked(run.dir, run.secrets)
+    if secrets_found:
+        raise lab.LabError(f"a secret was in {secrets_found}; those files were deleted")
+    print(review_markdown(report))
+    print(f"lab-experiment: report {run.dir / 'report.md'}")
+    return 0 if report["pass"] else 1
+
+
 def cmd_experiment(name):
     if name == SCALE:
         return cmd_billing_scale()
+    if name == REVIEW_SCALE:
+        return cmd_review_scale()
     if name not in EXPERIMENTS:
-        raise lab.LabError(f"NAME= one of {', '.join((*EXPERIMENTS, SCALE))}")
+        raise lab.LabError(f"NAME= one of {', '.join((*EXPERIMENTS, SCALE, REVIEW_SCALE))}")
     workloads.require_cluster()
     phase_seconds = int(os.environ.get("PHASE_SECONDS") or PHASE_SECONDS)
     expect = os.environ.get("EXPECT") or None

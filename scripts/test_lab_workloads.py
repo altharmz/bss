@@ -435,6 +435,39 @@ class RestoreTests(unittest.TestCase):
         self.assertEqual(calls[1][6], users)
         self.assertTrue(any("exec" in c for c in calls[2:]))  # the restore comes after
 
+    def test_a_restore_can_hold_a_deployment_at_zero(self):
+        """#783: review-scale restores with the worker held, so its first wake-up comes
+        after the billing workers are Ready; the others start as rendered."""
+        started = []
+        docs = [
+            {"kind": "Deployment", "metadata": {"name": "worker"}, "spec": {"replicas": 2}},
+            {"kind": "Deployment", "metadata": {"name": "api"}, "spec": {"replicas": 2}},
+        ]
+        with tempfile.TemporaryDirectory() as directory:
+            dump = Path(directory) / "seed.dump"
+            dump.write_bytes(b"PGDMP")
+            with (
+                patch.object(workloads, "dump_path", return_value=dump),
+                patch.object(workloads, "require_cluster"),
+                patch.object(workloads, "built_images", return_value={}),
+                patch.object(workloads, "rendered", return_value=docs),
+                patch.object(
+                    workloads,
+                    "kubectl",
+                    return_value=SimpleNamespace(returncode=0, stdout="bss-db-1", stderr=""),
+                ),
+                patch.object(workloads, "migrate"),
+                patch.object(
+                    workloads, "start_workloads", side_effect=lambda d, _: started.extend(d)
+                ),
+            ):
+                self.assertEqual(workloads.cmd_restore("seed", held=("worker",)), 0)
+        self.assertEqual(
+            {d["metadata"]["name"]: d["spec"]["replicas"] for d in started},
+            {"worker": 0, "api": 2},
+        )
+        self.assertEqual(docs[0]["spec"]["replicas"], 2)  # the rendered one is unchanged
+
     def test_the_restore_runs_as_bss_without_owners_or_privileges(self):
         script = workloads.RESTORE_SCRIPT
         self.assertIn("createdb --owner=bss bss", script)

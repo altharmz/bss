@@ -389,6 +389,7 @@ AREAS = {
         "idempotency_key",
         "account_review",
         "account_review_sweep",
+        "review_queue",
     ),
     "events": ("event_subscription", "event", "event_delivery"),
     "notifications": ("notification_message", "notification_consent"),
@@ -923,7 +924,8 @@ def render_db_index(tables: dict[str, dict], enums: list[dict], head: str) -> st
             f"| `{enum['name']}` | {values} | {', '.join(users.get(enum['name'], [])) or '-'} |"
         )
     lines.append(
-        "\nEvery table except `billing_run_account` and `billing_run_queue` has the audit"
+        "\nEvery table except `billing_run_account`, `billing_run_queue` and `review_queue` has"
+        " the audit"
         " columns `id` (uuid, `gen_random_uuid()`), `created_at` and `updated_at`"
         " (database `now()`; a `BEFORE UPDATE` trigger calling `set_updated_at()` maintains"
         " `updated_at`)."

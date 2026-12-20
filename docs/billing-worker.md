@@ -177,6 +177,43 @@ workers, a billing worker killed inside an account, the coordinator killed mid-r
 SIGTERM) and `tests/perf/test_worker_run_cost.py` (two statements more per account, no
 `billing_run` write).
 
+## The full prepaid review in the pool
+
+Since #783 the full prepaid review (the first wake-up of a business date, #292/#404) is
+drained the same way. Its two per-account passes under the account lock, **lifecycle**
+and **entitlements**, find their accounts in a few set-based statements as before; the
+coordinator then puts them in `review_queue` (one row per pass and account, a
+`generation` per enqueue) and drains the queue itself (`app/worker/review.py`). Every
+drainer runs, in one transaction per account: the claim (`DELETE ... FOR UPDATE SKIP
+LOCKED RETURNING`, keyset after its previous claim), the account's lock, the pass's
+per-account code, commit. A drainer reads the pass's settings once per generation.
+
+- **Order of the wake-up is unchanged**: the coordinator waits until a pass's queue is
+  empty (looking again every second while billing workers hold the last accounts), so
+  lifecycle is complete before the prepaid commands and entitlements before dunning.
+- **Billing workers** claim review accounts only when no billing account is claimable,
+  lifecycle before entitlements. An error in a review account (on a working connection)
+  rolls it back into the queue and is logged; the billing worker looks again after 2 s.
+  The coordinator meets the same account and fails its wake-up, as before #783.
+- **A tick that evaluates only the marked accounts** keeps the in-process loop.
+- **Stop and crash**: a killed drainer's account rolls back into the queue. A SIGTERM'd
+  coordinator stops between accounts and records no sweep, so the next wake-up reviews
+  again; the rows left are evaluated by whoever claims them, which changes nothing a
+  second evaluation would not (lifecycle attempts are one per product, action and date;
+  a status already changed emits nothing).
+- **Logs**: each drainer logs "reviewed N accounts of the <pass> pass (generation G), the
+  slowest in S s".
+- **Metric**: `bss_review_accounts_due`, the queue's rows, a claimed account counted until
+  its transaction commits ([operations.md](operations.md)).
+- **Compose is unchanged**: the coordinator drains alone, in id order, on one connection.
+
+Proven by `tests/worker/test_review_queue.py` (claims, skip, wraparound, a terminated or
+idle-in-transaction drainer's account back in the queue, the coordinator waiting for the
+pool's account, a stopped pass, a deleted account, billing before review, a marked-only
+tick in process, a stopped full review recording no sweep) and
+`tests/worker/test_review_pool.py` (real processes: the review digest equal with 1, 2 and
+4 workers, the coordinator and then a billing worker killed inside an account).
+
 ## Failure kinds and backoff
 
 | Kind | Cause | Effect |

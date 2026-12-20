@@ -520,7 +520,7 @@ The dashboards:
 |---|---|
 | bss | `ops/monitoring/grafana-dashboard.json`, the Compose dashboard, with the lab's data source |
 | bss lab: API | requests, 5xx ratio, latency and the in-flight bound per api pod; CPU; replicas |
-| bss lab: billing pool | the worker replicas, the lock holder's longest statement, the billing workers and `bss_billing_accounts_due` (#782), the billing run, the queues |
+| bss lab: billing pool | the worker replicas, the lock holder's longest statement, the billing workers, `bss_billing_accounts_due` (#782) and `bss_review_accounts_due` (#783), the billing run, the queues |
 | bss lab: ingestion lag | the age of the latest usage record, rows written, the usage-driven queues, the DEFAULT partition |
 | bss lab: memory per pod | working set per pod against its limit, per namespace, the monitoring stack against its budget; restarts and OOM kills |
 | bss lab: PostgreSQL | connections against `max_connections`, transactions, cache hits, size, lock waits, writes |
@@ -601,6 +601,8 @@ the billing lock is the **coordinator**: it starts, takes over and closes the da
 and drains each run's queue itself. The billing workers only claim and bill queued
 accounts of the running run, one transaction per account; a killed one rolls its account
 back into the queue ([billing-worker.md](billing-worker.md#the-billing-queue-and-the-pool)).
+When no billing account is claimable they help with the full prepaid review of a business
+date the same way (#783, [billing-worker.md](billing-worker.md#the-full-prepaid-review-in-the-pool)).
 The standby `worker` stays passive, so "N workers" is the coordinator plus N-1 billing
 workers.
 
@@ -632,6 +634,7 @@ make lab-restore NAME=<settled dump>
 make lab-experiment NAME=worker-coordinator-failover   # the same, with billing workers
 make lab-experiment NAME=autoscale
 make lab-experiment NAME=billing-scale WORKERS="1 2 4"  # restores DUMP= itself, no load
+make lab-experiment NAME=review-scale WORKERS="1 2 4"   # the full prepaid review, the same way
 ```
 
 `scripts/lab_experiment.py` runs one experiment against the lab as installed and serving
@@ -709,6 +712,17 @@ Measured (#782, `seed100k`, 5 November, no load): 1,750 s with the coordinator a
 990 s with one billing worker and 668 s with three (57, 101 and 150 accounts a second),
 every digest equal; `worker-coordinator-failover` passed, the billing worker billing 530
 accounts in the 13 s without a coordinator.
+
+**review-scale** (#783) measures the full prepaid review the same way. For each count it
+restores `DUMP` with the `worker` Deployment held at 0 replicas, scales `billing-worker`
+to the count less one and waits for it, runs `make reconcile`, then starts the worker. The
+worker's first wake-up is the full review of the date (the dump's sweep is older), and the
+billing workers help with its lifecycle and entitlement passes. The harness reads the
+passes' seconds from the wake-up's log line (`durations`), the accounts each drainer
+reviewed from the logs, the review digest (`loadtest/review-digest.sql`: prepaid product
+statuses, the date's lifecycle attempts, zero-balance dates, events and messages) and runs
+`make reconcile` again. It passes when every count reconciled as the experiments do and
+has the first count's digest. The report is `loadtest/out/lab-review-scale-<time>/`.
 
 **Results** (#780 and #782, `seed100k` on the lab): [lab-experiments.md](lab-experiments.md).
 

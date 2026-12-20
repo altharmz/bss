@@ -2,7 +2,7 @@
 
 # Database reference
 
-PostgreSQL schema at Alembic head **0117**, read from `pg_catalog` of a throwaway database migrated to head (`tests/docs_collect.py`). Descriptions are the tables' and columns' `COMMENT`s (migration `alembic/versions/0005_schema_comments.py`). Migrations live in [`alembic/versions/`](../../alembic/versions/); the schema rules behind them are explained in [domain.md](../domain.md).
+PostgreSQL schema at Alembic head **0118**, read from `pg_catalog` of a throwaway database migrated to head (`tests/docs_collect.py`). Descriptions are the tables' and columns' `COMMENT`s (migration `alembic/versions/0005_schema_comments.py`). Migrations live in [`alembic/versions/`](../../alembic/versions/); the schema rules behind them are explained in [domain.md](../domain.md).
 
 | Table | Area | Description |
 |---|---|---|
@@ -90,6 +90,7 @@ PostgreSQL schema at Alembic head **0117**, read from `pg_catalog` of a throwawa
 | [`idempotency_key`](idempotency_key.md) | worker | Stored success response of a request carrying an Idempotency-Key, per operator, method and route. |
 | [`account_review`](account_review.md) | worker | Prepaid accounts whose money or products changed since the worker last evaluated them (lifecycle, entitlement and notification passes). Written by triggers; the worker deletes the versions it evaluated. |
 | [`account_review_sweep`](account_review_sweep.md) | worker | The last full sweep of the per-account passes (one row): a later business date or other settings start a new one. |
+| [`review_queue`](review_queue.md) | worker | Prepaid accounts the full review of a business date must still evaluate, per pass (#783): the coordinator inserts the accounts a pass's finding query found, a drainer deletes its row in the account's own transaction (the claim commits with the pass's effects or rolls back with them). Empty between full reviews, except the accounts of a review that was stopped. |
 | [`event_subscription`](event_subscription.md) | events | TMF hub subscriptions of every API; deleted ones are kept (deleted_at) for their deliveries. |
 | [`event`](event.md) | events | TMF events some hub wanted, as sent; stored in the transaction of the change. |
 | [`event_delivery`](event_delivery.md) | events | One event to one subscription: pending until the worker delivers it or gives up. |
@@ -217,6 +218,7 @@ flowchart LR
     idempotency_key[idempotency_key]
     account_review[account_review]
     account_review_sweep[account_review_sweep]
+    review_queue[review_queue]
   end
   subgraph area_events["Event notifications (TMF hubs)"]
     event_subscription[event_subscription]
@@ -1753,6 +1755,11 @@ erDiagram
     date swept_on
     text settings
   }
+  review_queue {
+    review_pass pass PK
+    uuid billing_account_id PK
+    bigint generation
+  }
   billing_account {
     uuid id PK
   }
@@ -2211,7 +2218,8 @@ TMF-derived enums are verbatim from `spec/` (camelCase included) and locked by `
 | `product_status_type` | `created`, `pendingActive`, `cancelled`, `active`, `pendingTerminate`, `terminated`, `suspended`, `aborted` | [`inventory_product.status`](inventory_product.md), [`product.status`](product.md), [`product_order_item.product_status`](product_order_item.md), [`product_status_change.status`](product_status_change.md) |
 | `recurring_charge_period_type` | `monthly` | - |
 | `resource_administrative_state_type` | `locked`, `unlocked`, `shuttingDown` | [`subscriber_number.administrative_state`](subscriber_number.md) |
+| `review_pass` | `lifecycle`, `entitlements` | [`review_queue.pass`](review_queue.md) |
 | `trouble_ticket_status_type` | `acknowledged`, `rejected`, `pending`, `held`, `inProgress`, `cancelled`, `closed`, `resolved` | [`trouble_ticket.status`](trouble_ticket.md), [`trouble_ticket_status_change.status`](trouble_ticket_status_change.md) |
 | `worker_request_kind` | `catchUp`, `retry` | [`worker_request.kind`](worker_request.md) |
 
-Every table except `billing_run_account` and `billing_run_queue` has the audit columns `id` (uuid, `gen_random_uuid()`), `created_at` and `updated_at` (database `now()`; a `BEFORE UPDATE` trigger calling `set_updated_at()` maintains `updated_at`). The extension `btree_gist` backs the exclusion constraints.
+Every table except `billing_run_account`, `billing_run_queue` and `review_queue` has the audit columns `id` (uuid, `gen_random_uuid()`), `created_at` and `updated_at` (database `now()`; a `BEFORE UPDATE` trigger calling `set_updated_at()` maintains `updated_at`). The extension `btree_gist` backs the exclusion constraints.

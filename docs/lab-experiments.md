@@ -168,3 +168,37 @@ inner `make reconcile` through the environment and `MAKEFLAGS`, so the reconcili
 before the experiment read it too and failed on the host path (two aborted attempts,
 stopped before their catch-up). The harness now names `EXPECT=` on the inner command
 line every time (`test_only_the_after_run_is_given_the_expected_digest`).
+
+## The parallel full prepaid review (#783)
+
+Run on 20 December 2026 with the manifests and image of #783 (the bss image
+`sha256:ba7c0cdc68de`, built from `368ce594` with the #783 changes uncommitted; the lab as
+above). Copies of the reports are in
+`~/projects/bss-agents/worker1/state/issue783-experiments/` on the workstation.
+
+### review-scale
+
+`lab-review-scale-20261220T073657` (`make lab-experiment NAME=review-scale`): for each
+worker count, a restore of `seed100k-lab-settled-20261219` with the worker held at 0,
+count - 1 billing workers Ready, then the worker, whose first wake-up is the full review of
+20 December (the dump's sweep is older), with no k6 load. The times are the wake-up's own
+step durations.
+
+| Workers | Billing workers | Lifecycle | Entitlements | Lifecycle accounts (coordinator / billing workers) | Speed-up | Wake-up | Reconcile | Digest |
+|---|---|---|---|---|---|---|---|---|
+| 1 (the coordinator alone, as under Compose) | 0 | 113.3 s | 1.0 s | 2,284 / 0 | 1.00 | 229 s | pass | the reference |
+| 2 | 1 | 77.5 s | 1.1 s | 1,266 / 1,018 | 1.46 | 193 s | pass | equal |
+| 4 | 3 | 58.2 s | 1.1 s | 571 / 1,713 | 1.93 | 183 s | pass | equal |
+
+The lifecycle pass found 2,284 of the ~70,000 prepaid accounts (2,610 lifecycle attempts,
+mostly deactivations); the entitlement pass found none on that date. The review digest
+(`loadtest/review-digest.sql`) is equal at every count: 80,365 prepaid products, 2,610
+attempts, 69,882 zero-balance dates, no hub events. The date's messages are reported,
+not compared (1,498, 1,463 and 1,197): they come from the wake-up's later prepaid-command
+step, whose 60 s budget (#340) cuts the renewals it tries by the wall clock; every one of
+the three runs spent its budget (65-66 s). `make reconcile` before and after each review
+finds only `line_tax` (526, #797), unchanged. A first run an hour earlier
+(`lab-review-scale-20261220T065426`) gave 136.3 s, 75.4 s and 54.3 s for the lifecycle
+pass with the same products, attempts and zero-balance dates; its verdict was FAIL
+because it still compared the messages, which led to the rule above. One run per count on
+the laptop of the billing measurement, so the speed-up flattens for the same reason.

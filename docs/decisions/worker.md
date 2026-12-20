@@ -435,7 +435,8 @@ usage stops being rated without a signal.
 ## Parallel billing run and prepaid review (design, 2026-12-20, #781)
 
 **Status: approved (2026-12-20, on #781); the billing part built in #782
-([as built](#as-built-billing-782)).**
+([as built](#as-built-billing-782)), the prepaid review in #783
+([as built](#as-built-prepaid-review-783)).**
 Implementation: #782 (billing), #783 (prepaid review), #784 (KEDA). Platform decisions:
 K-09 and K-15 in [platform.md](platform.md). This design extends the parallel step that
 #283 approved and did not build (owner process, `BILLING_PROCESSES` children over a
@@ -841,3 +842,56 @@ What differs from the design, and why:
   that failed because of accounts (D-W17), also while a later run is unfinished, so two
   daily runs can be running at once for the length of a retry, as before #782. The pool
   drains the earliest running run first.
+
+### As built (prepaid review, #783)
+
+The review part is built as designed: migration 0118 (`review_pass`, `review_generation`,
+`review_queue`), the drainer and the coordinator's `full_pass` in `app/worker/review.py`,
+the per-account steps `lifecycle.review_account` and `prepaid.entitlement_account`, the
+billing workers claiming review accounts once no billing account is claimable
+(`app/worker/pool.py`), and `bss_review_accounts_due`. The operation is in
+[billing-worker.md](../billing-worker.md#the-full-prepaid-review-in-the-pool). What
+differs from the design, or was left open by it, and why:
+
+- **Every full pass goes through the queue, not only the tick's.** `process_lifecycle`
+  and `observe_entitlements` with `accounts=None` (the full sweep, and the tests and
+  direct calls that ask for a full pass) enqueue and drain; with a list of accounts (a
+  marked-only tick) they keep the in-process loop. One path for "full" means the whole
+  prepaid suite, which takes every transition through full reviews, runs the queued path
+  on one connection, where it must give today's results.
+- **An account deleted after it was found has nothing to review.** The claim drops its
+  row and the pass does nothing; before, the in-process loop's `load_account_row` raised
+  `LookupError` and failed the wake-up. A queue row without an account must not keep a
+  drainer failing on it.
+- **A stopped review's rows take the next enqueue's generation.** The enqueue is an
+  upsert: a row still queued gets the new generation, and a row claimed by an open
+  transaction is waited for and queued again. The next full review's finding query
+  decides what it needs; a second evaluation of an account changes nothing.
+- **An error in a review account in a billing worker** (a bug, a lock past
+  `lock_timeout`) rolls the account back into the queue, is logged, and the billing worker
+  looks again after its idle 2 s. There is no run to fail: the coordinator claims the same
+  account while it waits for the queue and fails its wake-up with the error, as the
+  in-process pass did, and the next wake-up reviews again (no sweep was recorded).
+- **The products acted on** (`process_lifecycle`'s result) are the ones this process
+  acted on: all of them without a pool, as before.
+- **The billing worker's idle look** is now `run_with_queue` and one existence read per
+  review pass (at most three index reads every 2 s), not two.
+- **The review digest** (`loadtest/review-digest.sql`) is #404's comparison set without
+  what is new in every run: an event keeps the resource id only for a product, and a
+  message keeps its account, product, event, channel and the kind of its dedupe key (the
+  rest of the key can be the id of a lifecycle attempt or a command made in the run).
+- **The kill test holds the account's row lock**, as #782's does: the coordinator waits
+  inside the held account's transaction after its claim and is SIGKILLed; the billing
+  worker then claims the account, waits on the same lock and is SIGKILLed; the next
+  coordinator reviews it once. No test hook is added to the worker.
+- **The lab measurement** (`make lab-experiment NAME=review-scale`) restores the dump with
+  the worker held at 0 replicas and starts it once the billing workers are Ready, so the
+  first wake-up's full review is measured with the pool in place from its start.
+- **Measured on the lab** ([lab-experiments.md](../lab-experiments.md#the-parallel-full-prepaid-review-783)):
+  the full review of `seed100k` on 20 December, whose lifecycle pass found 2,284 accounts,
+  took 113 s for the lifecycle pass with the coordinator alone, 78 s with one billing
+  worker and 58 s with three (the entitlement pass found none, about 1 s), with equal
+  review digests and `make reconcile` unchanged. The messages of the date are not part of
+  the lab comparison: the later prepaid-command step's 60 s budget (#340) makes them
+  depend on the wall clock. The process tests compare them, on a dataset the budget does
+  not cut.

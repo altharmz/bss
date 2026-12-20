@@ -26,7 +26,7 @@ from app.repository import balance_actions, billing, funding
 from app.repository import prepaid_commands as commands
 from app.repository._sql import Row, fetch_all, fetch_one
 from app.repository.prepaid_commands import renewal_id
-from app.worker import network, payments, rating, usage
+from app.worker import network, payments, rating, review, usage
 from app.worker import ports as port_numbers
 from app.worker.process import Checkpoint, Heartbeat
 from app.worker.runs import ensure_ownership
@@ -477,27 +477,61 @@ def _entitlement_accounts(conn, accounts, today) -> list[Row]:
 
 def observe_entitlements(conn, *, clock, tz, checkpoint=None, heartbeat=None, accounts=None):
     """Persist observed entitlement transitions once, under account/product locks.
-    `accounts` limits the pass to those accounts (app/repository/account_review.py)."""
+    `accounts` limits the pass to those accounts (app/repository/account_review.py),
+    evaluated here one by one; None: a full pass, whose found accounts go through
+    review_queue so the billing workers of the pool help (app/worker/review.py, #783)."""
     ensure_ownership(conn)
-    for account in _entitlement_accounts(conn, accounts, clock.now().astimezone(tz).date()):
+    found = _entitlement_accounts(conn, accounts, clock.now().astimezone(tz).date())
+    if accounts is None:
+        review.full_pass(
+            conn,
+            ENTITLEMENTS,
+            [row["id"] for row in found],
+            settings=None,
+            clock=clock,
+            tz=tz,
+            checkpoint=checkpoint,
+            heartbeat=heartbeat,
+        )
+        return
+    for account in found:
         if checkpoint is not None and checkpoint():
             break
         with conn.transaction():
-            account = billing.load_account_row(conn, account["id"])
-            rows = fetch_all(
-                conn,
-                "SELECT * FROM product WHERE billing_account_id = %s"
-                " AND status NOT IN ('terminated', 'cancelled', 'aborted') ORDER BY id FOR UPDATE",
-                (account["id"],),
-            )
-            now = clock.now()
-            today = now.astimezone(tz).date()
-            for product in rows:
-                state = entitlement.status(conn, product, account, today)
-                if state != product["status"]:
-                    conn.execute(
-                        "UPDATE product SET status = %s WHERE id = %s", (state, product["id"])
-                    )
-                    emit.product(conn, product["id"], "StateChange", at=now, today=today)
+            entitlement_account(conn, account["id"], None, clock, tz)
         if heartbeat is not None:
             heartbeat()
+
+
+def entitlement_account(conn, account_id, _settings, clock, tz) -> list[UUID]:
+    """One account of an entitlement pass in the caller's transaction, under the account's
+    and its products' locks: the products whose stored status changed. An account deleted
+    since it was found has none."""
+    try:
+        account = billing.load_account_row(conn, account_id)
+    except LookupError:
+        return []
+    rows = fetch_all(
+        conn,
+        "SELECT * FROM product WHERE billing_account_id = %s"
+        " AND status NOT IN ('terminated', 'cancelled', 'aborted') ORDER BY id FOR UPDATE",
+        (account["id"],),
+    )
+    now = clock.now()
+    today = now.astimezone(tz).date()
+    changed = []
+    for product in rows:
+        state = entitlement.status(conn, product, account, today)
+        if state != product["status"]:
+            conn.execute("UPDATE product SET status = %s WHERE id = %s", (state, product["id"]))
+            emit.product(conn, product["id"], "StateChange", at=now, today=today)
+            changed.append(product["id"])
+    return changed
+
+
+def _no_settings(_conn) -> None:
+    """The entitlement pass decides with no settings of its own."""
+
+
+# the entitlement pass of the full review's queue (app/worker/review.py, #783)
+ENTITLEMENTS = review.Pass("entitlements", entitlement_account, _no_settings)

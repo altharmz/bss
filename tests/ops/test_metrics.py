@@ -1,6 +1,7 @@
 """GET /metrics: token access, HTTP series, database series (issue #240)."""
 
 import threading
+import uuid
 from datetime import date, timedelta
 from decimal import Decimal as D
 from unittest.mock import patch
@@ -12,7 +13,7 @@ from fastapi.testclient import TestClient
 from app import metrics
 from app.config import settings
 from app.main import app
-from app.repository import billing, network_commands, ports, usage_bars
+from app.repository import billing, network_commands, ports, review_queue, usage_bars
 from app.repository import prepaid_commands as commands
 from app.worker import db as worker_db
 from app.worker.process import mark_failed
@@ -46,6 +47,7 @@ FAMILIES = (
     "bss_worker_connected",
     "bss_worker_active_statement_seconds",
     "bss_billing_accounts_due",
+    "bss_review_accounts_due",
 )
 
 
@@ -365,6 +367,28 @@ def test_accounts_due_counts_queued_and_claimed_accounts_until_commit(client, ap
         assert sample(fresh(client), "bss_billing_accounts_due") == 2
         assert mark_failed(worker, run, RuntimeError("test"), api.clock)
         assert sample(fresh(client), "bss_billing_accounts_due") == 0  # queued, not running
+    finally:
+        worker.close()
+        pool.close()
+
+
+def test_review_accounts_due_counts_queued_and_claimed_accounts_until_commit(
+    client, migrated_db_url
+):
+    """#783: bss_review_accounts_due is the full review's queue, every pass. A claimed
+    account still counts while its transaction is open, and drops at commit."""
+    assert sample(client.get("/metrics", headers=AUTH).text, "bss_review_accounts_due") == 0
+    worker = worker_db.connect(migrated_db_url)
+    pool = worker_db.connect(migrated_db_url, application_name=worker_db.POOL_APPLICATION)
+    try:
+        accounts = [uuid.uuid4() for _ in range(3)]
+        review_queue.enqueue(worker, "lifecycle", accounts[:2])
+        review_queue.enqueue(worker, "entitlements", accounts[2:])
+        assert sample(fresh(client), "bss_review_accounts_due") == 3
+        with pool.transaction():
+            assert review_queue.claim(pool, "lifecycle", None) is not None
+            assert sample(fresh(client), "bss_review_accounts_due") == 3  # in flight
+        assert sample(fresh(client), "bss_review_accounts_due") == 2
     finally:
         worker.close()
         pool.close()

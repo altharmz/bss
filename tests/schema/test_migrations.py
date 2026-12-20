@@ -386,7 +386,7 @@ def test_cloned_test_databases_are_at_the_current_head(db_conn):
         " t.schemaname, t.tablename)::regclass WHERE t.schemaname = 'public'"
         " AND NOT c.relispartition"
     ).fetchone()[0]
-    assert tables == 110  # 109 domain tables + alembic_version
+    assert tables == 111  # 110 domain tables + alembic_version
 
 
 @pytest.mark.migration_history
@@ -1457,4 +1457,54 @@ def test_0117_billing_run_queue(temp_db_url):
     command.downgrade(cfg, "0116")
     with psycopg.connect(temp_db_url) as conn:
         assert conn.execute("SELECT to_regclass('billing_run_queue')").fetchone() == (None,)
+    command.upgrade(cfg, "head")
+
+
+def test_0118_review_queue(temp_db_url):
+    """#783: the full review's queue - one row per pass and account (the enum review_pass),
+    its primary key the only index, no foreign key to the account, a generation from its
+    sequence, autovacuum after 1 % of its rows; the downgrade drops the table, the
+    sequence and the enum."""
+    cfg = Config("alembic.ini")
+    command.upgrade(cfg, "0118")
+    with psycopg.connect(temp_db_url) as conn:
+        account = conn.execute("SELECT gen_random_uuid()").fetchone()[0]  # no such account
+        for pass_ in ("lifecycle", "entitlements"):
+            conn.execute(
+                "INSERT INTO review_queue (pass, billing_account_id, generation)"
+                " VALUES (%s, %s, nextval('review_generation'))",
+                (pass_, account),
+            )
+    with psycopg.connect(temp_db_url) as conn:
+        with pytest.raises(psycopg.errors.UniqueViolation):
+            conn.execute(
+                "INSERT INTO review_queue (pass, billing_account_id, generation)"
+                " VALUES ('lifecycle', %s, 1)",
+                (account,),
+            )
+    with psycopg.connect(temp_db_url) as conn:
+        with pytest.raises(psycopg.errors.InvalidTextRepresentation):
+            conn.execute(
+                "INSERT INTO review_queue (pass, billing_account_id, generation)"
+                " VALUES ('notifications', gen_random_uuid(), 1)"
+            )
+    with psycopg.connect(temp_db_url) as conn:
+        generations = conn.execute(
+            "SELECT generation FROM review_queue ORDER BY generation"
+        ).fetchall()
+        indexes = conn.execute(
+            "SELECT indexname FROM pg_indexes WHERE tablename = 'review_queue'"
+        ).fetchall()
+        options = conn.execute(
+            "SELECT reloptions FROM pg_class WHERE relname = 'review_queue'"
+        ).fetchone()[0]
+        assert generations == [(1,), (2,)]
+        assert indexes == [("review_queue_pkey",)]
+        assert options == ["autovacuum_vacuum_scale_factor=0.01"]
+    command.downgrade(cfg, "0117")
+    with psycopg.connect(temp_db_url) as conn:
+        assert conn.execute(
+            "SELECT to_regclass('review_queue'), to_regclass('review_generation'),"
+            " to_regtype('review_pass')"
+        ).fetchone() == (None, None, None)
     command.upgrade(cfg, "head")

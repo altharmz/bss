@@ -24,6 +24,7 @@ from app.ordering.process import ItemRequest, OrderRequest, place_order
 from app.repository import billing, funding, orders, products
 from app.repository import lifecycle as repo
 from app.repository._sql import Row, fetch_all
+from app.worker import review
 from app.worker.process import Checkpoint, Heartbeat
 from app.worker.runs import ensure_ownership
 
@@ -88,26 +89,52 @@ def process_lifecycle(
     heartbeat: Heartbeat | None = None,
     accounts: list[UUID] | None = None,
 ) -> list[UUID]:
-    """Take every due lifecycle transition once; returns the products acted on. `accounts`
-    limits the pass to those accounts (app/repository/account_review.py); None: all."""
+    """Take every due lifecycle transition once; returns the products this process acted
+    on. `accounts` limits the pass to those accounts (app/repository/account_review.py),
+    evaluated here one by one; None: a full pass, whose found accounts go through
+    review_queue so the billing workers of the pool help (app/worker/review.py, #783)."""
     ensure_ownership(conn)
-    acted: list[UUID] = []
     # once per pass (#305): a change of the settings applies from the next pass
     settings = repo.settings(conn)
     if accounts is None:
-        rows = _due_accounts(conn, settings, clock.now().astimezone(tz).date())
-    else:
-        rows = fetch_all(conn, ACCOUNTS + " AND a.id = ANY(%s) ORDER BY a.id", (accounts,))
+        found = _due_accounts(conn, settings, clock.now().astimezone(tz).date())
+        return review.full_pass(
+            conn,
+            PASS,
+            [row["id"] for row in found],
+            settings=settings,
+            clock=clock,
+            tz=tz,
+            checkpoint=checkpoint,
+            heartbeat=heartbeat,
+        )
+    acted: list[UUID] = []
+    rows = fetch_all(conn, ACCOUNTS + " AND a.id = ANY(%s) ORDER BY a.id", (accounts,))
     for row in rows:
         if checkpoint is not None and checkpoint():
             break
         with conn.transaction():
-            account = billing.load_account_row(conn, row["id"])
-            now = clock.now()
-            acted += _account(conn, account, settings, now, now.astimezone(tz).date())
+            acted += review_account(conn, row["id"], settings, clock, tz)
         if heartbeat is not None:
             heartbeat()
     return acted
+
+
+def review_account(
+    conn: psycopg.Connection, account_id: UUID, settings: Settings, clock: Clock, tz: ZoneInfo
+) -> list[UUID]:
+    """One account of a lifecycle pass in the caller's transaction, under the account's
+    lock: the products acted on. An account deleted since it was found has nothing due."""
+    try:
+        account = billing.load_account_row(conn, account_id)
+    except LookupError:
+        return []
+    now = clock.now()
+    return _account(conn, account, settings, now, now.astimezone(tz).date())
+
+
+# the lifecycle pass of the full review's queue (app/worker/review.py, #783)
+PASS = review.Pass("lifecycle", review_account, repo.settings)
 
 
 def _due_accounts(conn: psycopg.Connection, settings: Settings, today: date) -> list[Row]:

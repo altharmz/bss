@@ -233,7 +233,7 @@ one.
 ## Work queues of the parallel worker (design, 2026-12-20, #781)
 
 **Status: approved (2026-12-20, on #781); `billing_run_queue` built in #782 (migration
-0117), `review_queue` comes with #783.** The design and its reasons
+0117), `review_queue` in #783 (migration 0118).** The design and its reasons
 are in [worker.md](worker.md#parallel-billing-run-and-prepaid-review-design-2026-12-20-781).
 Two tables are added. No existing table changes.
 
