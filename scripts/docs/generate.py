@@ -384,6 +384,7 @@ AREAS = {
     ),
     "worker": (
         "billing_run_account",
+        "billing_run_queue",
         "worker_request",
         "idempotency_key",
         "account_review",
@@ -922,9 +923,10 @@ def render_db_index(tables: dict[str, dict], enums: list[dict], head: str) -> st
             f"| `{enum['name']}` | {values} | {', '.join(users.get(enum['name'], [])) or '-'} |"
         )
     lines.append(
-        "\nEvery table except `billing_run_account` has the audit columns `id` (uuid,"
-        " `gen_random_uuid()`), `created_at` and `updated_at` (database `now()`; a"
-        " `BEFORE UPDATE` trigger calling `set_updated_at()` maintains `updated_at`)."
+        "\nEvery table except `billing_run_account` and `billing_run_queue` has the audit"
+        " columns `id` (uuid, `gen_random_uuid()`), `created_at` and `updated_at`"
+        " (database `now()`; a `BEFORE UPDATE` trigger calling `set_updated_at()` maintains"
+        " `updated_at`)."
         " The extension `btree_gist` backs the exclusion constraints.\n"
     )
     return "\n".join(lines).rstrip() + "\n"

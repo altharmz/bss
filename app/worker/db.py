@@ -29,16 +29,37 @@ CONNECTION = {
 }
 LOCK_TIMEOUT = "30s"
 
+# A billing worker of the pool (python -m app.worker --role pool, #782): its own name, and
+# a session the server ends when it stays idle inside an account's transaction for a
+# minute - a vanished client (a lost node) then releases its claim, which rolls back into
+# the queue. Nothing in an account's transaction waits that long on anything but the
+# database (docs/decisions/worker.md "Parallel billing run and prepaid review").
+POOL_APPLICATION = "bss-billing-worker"
+POOL_IDLE_IN_TRANSACTION = "60s"
 
-def connect(url: str | None = None, *, lock_timeout: str = LOCK_TIMEOUT) -> psycopg.Connection:
+
+def connect(
+    url: str | None = None,
+    *,
+    lock_timeout: str = LOCK_TIMEOUT,
+    application_name: str | None = None,
+    idle_in_transaction: str | None = None,
+) -> psycopg.Connection:
     """The worker's connection: autocommit, so nothing stays idle in a transaction. A row
     lock held longer than `lock_timeout` raises LockNotAvailable - a whole-run failure
-    (app/worker/process.py); tests pass a short one to reach it quickly."""
+    (app/worker/process.py); tests pass a short one to reach it quickly. The pool's
+    connection passes its `application_name` and `idle_in_transaction` timeout."""
+    options = f"-c lock_timeout={lock_timeout}"
+    if idle_in_transaction is not None:
+        options += f" -c idle_in_transaction_session_timeout={idle_in_transaction}"
+    parameters = dict(CONNECTION)
+    if application_name is not None:
+        parameters["application_name"] = application_name
     conn = psycopg.connect(
         url or settings.database_url,
         autocommit=True,
-        options=f"-c lock_timeout={lock_timeout}",
-        **CONNECTION,
+        options=options,
+        **parameters,
     )
     configure_json_loader(conn)
     return conn

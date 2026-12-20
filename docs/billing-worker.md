@@ -11,7 +11,8 @@ D-W*). Every capability below is a `worker.*` item of
 
 In production it is the `worker` service of `compose.prod.yaml` (same image as the app,
 `python -m app.worker`). Locally there is no long-running worker: `make worker-once` runs
-one wake-up.
+one wake-up. On Kubernetes a pool of billing workers can drain a run beside it
+([below](#the-billing-queue-and-the-pool)).
 
 ## The wake-up
 
@@ -115,6 +116,66 @@ dates go ahead** for the other accounts (`::test_completed_when_every_member_is_
 `::test_not_completed_while_a_member_is_not_ok`,
 `::test_a_run_with_a_failed_or_blocked_account_closes_failed`,
 `::test_a_failed_account_blocks_only_itself_and_catches_up_in_order`).
+
+## The billing queue and the pool
+
+Since #782 a run's accounts go through a queue, `billing_run_queue`
+([decisions/worker.md](decisions/worker.md#parallel-billing-run-and-prepaid-review-design-2026-12-20-781)).
+`start_run` fills it under the run's `FOR UPDATE` lock: the members without an `ok`
+outcome for a new run, a takeover or the reopen of a run that failed as a whole, and only
+the retried accounts for a retry's reopen. Every **drainer** then runs the same step, in
+one transaction per account:
+
+1. the run `FOR KEY SHARE` while it is `running` (no row: the run ended, stop);
+2. the **claim**: `DELETE ... FOR UPDATE SKIP LOCKED RETURNING` of the next queued
+   account after the drainer's previous claim, else the first;
+3. the account's lock, the blocked check, `bill_account` and the outcome, as above;
+4. commit: the queue row, the charges and the outcome become visible together.
+
+The claim is the transaction, so there is no lease. A drainer that dies rolls back: its
+account is back in the queue, unbilled, and another drainer bills it.
+
+| Role | Command | What it does |
+|---|---|---|
+| coordinator | `python -m app.worker` (the default `--role coordinator`) | the worker of this page: plans, starts, takes over and closes runs, and **always drains the queue itself** |
+| billing worker | `python -m app.worker --role pool` | no ownership lock; claims and processes queued accounts of the earliest running run, looks again every 2 s when nothing is claimable; `--once`: until nothing is claimable |
+
+- **Compose is unchanged**: one worker, the coordinator, drains alone and bills the
+  accounts in id order on one connection, as before. The compose files run no pool.
+- **Kubernetes**: the `billing-worker` Deployment runs the pool beside the two `worker`
+  replicas ([lab.md](lab.md#the-billing-worker-pool)). "N workers" means the coordinator
+  plus N-1 billing workers.
+- **The coordinator's wait**: when its claim finds nothing while accounts are still in
+  flight in the pool, it looks again every second (a crashed billing worker's account
+  comes back), honours SIGTERM and touches the liveness file. It closes the run when the
+  queue is empty.
+- **Stored counts**: an outcome no longer updates `billing_run`. The coordinator
+  recounts `ok_count`, `failed_count`, `blocked_count` and `heartbeat_at` from the
+  outcome rows every 5 s while a run runs, and exactly when it closes. The runs view can
+  be up to 5 s behind a running run (a deviation from #284 recorded in
+  [decisions/worker.md](decisions/worker.md)).
+- **Whole-run failure in a billing worker**: any error but `BillingError` on a working
+  connection marks the run failed (`run`), as in the coordinator; every drainer stops
+  claiming from it and the unprocessed accounts wait in the queue for the retry. A lost
+  connection marks nothing: the account goes back to the queue and the run goes on.
+- **Its connection**: `application_name` `bss-billing-worker`, `lock_timeout` 30 s and
+  `idle_in_transaction_session_timeout` 60 s, so a vanished billing worker's claim comes
+  back within a minute. Nothing in an account's transaction waits on anything but the
+  database: the only tax engine is the in-process stub (`BSS_TAX_ADAPTER=stub`), and the
+  account path makes no network call.
+- **Logs**: each drainer logs its share of a run, "billed N accounts of the run of D
+  (attempt A), the slowest in S s"; #784 sizes the grace period from the slowest.
+- **Metric**: `bss_billing_accounts_due`, the queued accounts of running runs, counting a
+  claimed account until its transaction commits ([operations.md](operations.md)).
+
+Proven by `tests/worker/test_billing_queue.py` (claims, the lease expiry by a terminated
+session and by the idle-in-transaction timeout, the enqueue at a takeover and a retry,
+closing waits for the accounts in flight, no deadlock between drainers and the
+`FOR SHARE` deadlock as the negative proof, a deleted account),
+`tests/worker/test_billing_pool.py` (real processes: the digest equal with 1, 2 and 4
+workers, a billing worker killed inside an account, the coordinator killed mid-run,
+SIGTERM) and `tests/perf/test_worker_run_cost.py` (two statements more per account, no
+`billing_run` write).
 
 ## Failure kinds and backoff
 
@@ -299,8 +360,9 @@ whole database. Over fewer accounts the per-account number is higher (66.8 at 50
 
 The liveness file (`WORKER_LIVENESS_FILE`, default `/tmp/worker-alive`) is touched on
 every wake-up and **after every account of every path** - scheduled, catch-up and the
-retries - through the heartbeat (`DateRun(on_account=...)`), and the run's
-`heartbeat_at` is updated after every account. The production healthcheck
+retries - through the heartbeat (`DateRun(on_account=...)`), and while the coordinator
+waits for the pool's last accounts. The run's `heartbeat_at` is the coordinator's
+recount, every 5 s while the run runs (#782; it was every account before). The production healthcheck
 (`compose.prod.yaml`) is `find /tmp/worker-alive -mmin -3` in bash (no interpreter start):
 older than 180 s or missing -> `unhealthy` after 3 probes, which includes a worker that
 cannot reach the database. Healthchecks are informational only: nothing restarts an
@@ -319,6 +381,11 @@ account, no gap over the threshold, in all four paths; without the call all four
   This test found a real bug: the first planner never resumed a run left `running`.
 - `--once`: one wake-up, then exit; exit 1 if that wake-up failed
   (`::test_once_bills_the_due_date_and_exits`).
+- **A billing worker** (`--role pool`) on SIGTERM finishes the account in hand, stops
+  claiming, closes its connection and exits 0; the run stays `running` for the
+  coordinator to close (`tests/worker/test_billing_pool.py::test_sigterm_lets_a_billing_worker_finish_the_account_in_hand`).
+  A kill only rolls back the account in hand, so correctness never depends on the grace
+  period.
 
 ## Operator view
 

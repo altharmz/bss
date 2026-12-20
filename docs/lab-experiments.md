@@ -1,4 +1,4 @@
-# Lab experiments (#780)
+# Lab experiments (#780, #782)
 
 How the experiments are run and judged: [lab.md](lab.md#experiments). Each run's full
 report is `loadtest/out/lab-<name>-<time>/` (`report.md`, `report.json`, k6's CSV and log,
@@ -118,3 +118,53 @@ Short trial runs (`PHASE_SECONDS=30` and `60`) before the measured ones:
   the lab, and a catch-up waits behind it. The worker experiments therefore start from a
   settled dump of the day (`make lab-dump`) and wait for the worker's first whole
   wake-up.
+
+## The parallel billing run (#782)
+
+Run on 20 December 2026 with the manifests and image of #782 (the bss image
+`sha256:f5eb53fe7704`, built from `f0d222ae` with the #782 changes uncommitted; the lab
+as above, `max_connections` 160). Copies of the reports are in
+`~/projects/bss-agents/worker1/state/issue782-experiments/` on the workstation.
+
+### billing-scale
+
+`lab-billing-scale-20261220T021247` (`make lab-experiment NAME=billing-scale`): for each
+worker count, a restore of `seed100k-lab-settled-20261219`, the coordinator plus count - 1
+billing workers, the worker's first wake-up, then the operator's catch-up of 5 November
+with no k6 load, timed on the database's clock from the run's start to its close.
+
+| Workers | Billing workers | Run | Accounts a second | Speed-up | Attempt | Reconcile | Digest |
+|---|---|---|---|---|---|---|---|
+| 1 (the coordinator alone, as under Compose) | 0 | 1,750 s (29.2 min) | 57.1 | 1.00 | 1 | pass | the reference |
+| 2 | 1 | 990 s (16.5 min) | 101.0 | 1.77 | 1 | pass | equal |
+| 4 | 3 | 668 s (11.1 min) | 149.7 | 2.62 | 1 | pass | equal |
+
+Every run billed 100,000 accounts, all ok, attempt 1. `make reconcile` before and after
+each run gave what it gives on `seed100k`: every check passes but `line_tax` (526
+violations, #797, the same before and after), and the digest of 5 November at 2 and 4
+workers equals the 1-worker run's. The 1-worker run is faster than #780's
+`worker-baseline` (48.5 min) because no k6 load ran beside it. Preliminary: one run per
+count on a laptop where the database, the workers and the cluster share 6 cores, so
+the speed-up flattens as the database and the drainers compete for them; where the
+ceiling is on real nodes is for the review at 100k (#793).
+
+### worker-coordinator-failover
+
+`lab-worker-coordinator-failover-20261220T041703`, from a restore of the settled dump,
+with one billing worker and k6's steady mix at 0.2x, the digest compared with the
+1-worker run of `billing-scale` (`EXPECT=`). The coordinator `worker-7dc456d874-zf8wl`
+(the lock holder) was deleted with no grace period when 10,331 of 100,000 accounts were
+done. Until `worker-7dc456d874-dh82s`, the standby, held the billing lock 13.1 s later,
+the billing worker went on draining the queue: 530 accounts billed with no coordinator.
+The standby took the run over (attempt 2) and completed it 1,316 s after its start:
+100,000 ok, 0 failed, no account with two outcomes or two bills of one period. Every
+phase passed: no failed request in the 5 minutes before (3,362 requests), the failure
+window (11,566 requests in 17 min) or the 5 minutes after (3,322); `make reconcile`
+after it finds only `line_tax` (526, as before), and the digest of 5 November equals
+the uninterrupted run's.
+
+**Found on the way.** `make lab-experiment ... EXPECT=<report>` handed `EXPECT` to the
+inner `make reconcile` through the environment and `MAKEFLAGS`, so the reconciliation
+before the experiment read it too and failed on the host path (two aborted attempts,
+stopped before their catch-up). The harness now names `EXPECT=` on the inner command
+line every time (`test_only_the_after_run_is_given_the_expected_digest`).

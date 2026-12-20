@@ -11,7 +11,13 @@ the run's row decides:
                 take it over, attempt + 1, trigger kept,
                 started_at = now (the attempt's start)
 
-Every start counts the run's members into member_count in the same transaction (#284).
+Every start counts the run's members into member_count in the same transaction (#284),
+and puts the accounts to process into billing_run_queue (#782): the members without an ok
+outcome, or for a retry's reopen the accounts it retries (`only`) besides any still
+queued. A takeover always queues every member not ok, even for a retry (#782). The run's FOR
+UPDATE lock means no account transaction is in flight while the queue is filled, so an
+account just committed ok is never queued again. Every drainer (the coordinator itself,
+and the pool's billing workers) then claims from the queue (app/worker/process.py).
 
 A takeover is safe because bill_account is idempotent and writes one account per
 transaction; the per-account outcome rows (slice b2) keep ok accounts untouched.
@@ -20,6 +26,7 @@ transaction; the per-account outcome rows (slice b2) keep ok accounts untouched.
 from dataclasses import dataclass
 from datetime import date, datetime
 from typing import Literal
+from uuid import UUID
 
 import psycopg
 
@@ -55,18 +62,25 @@ def start_run(
     now: datetime,
     trigger: str,
     tz: str | None = None,
+    only: list[UUID] | None = None,
 ) -> Started | AlreadyCompleted:
     ensure_ownership(conn)  # before anything is read
     with conn.transaction():
         run = billing.lock_run(conn, run_date)
         if run is None:
-            new = billing.insert_run(conn, run_date, now=now, trigger=trigger)
-            return Started(billing.count_members(conn, new["id"], tz), "new")
-        if run["status"] == "completed":
+            run = billing.insert_run(conn, run_date, now=now, trigger=trigger)
+            how = "new"
+        elif run["status"] == "completed":
             return AlreadyCompleted(run)
-        if run["status"] == "failed":
+        elif run["status"] == "failed":
             billing.reopen_run(conn, run["id"], now=now, trigger=trigger)
-            return Started(billing.count_members(conn, run["id"], tz), "reopened")
-        # running, and we hold the lock: whoever started it is gone
-        billing.take_over_run(conn, run["id"], now=now)
-        return Started(billing.count_members(conn, run["id"], tz), "takenOver")
+            how = "reopened"
+        else:
+            # running, and we hold the lock: whoever started it is gone
+            billing.take_over_run(conn, run["id"], now=now)
+            how = "takenOver"
+        if only is not None and how == "reopened":
+            billing.enqueue_accounts(conn, run["id"], only)
+        else:  # a takeover processes every account not ok, whatever the caller retries
+            billing.enqueue_members(conn, run["id"], run_date, tz)
+        return Started(billing.count_members(conn, run["id"], tz), how)

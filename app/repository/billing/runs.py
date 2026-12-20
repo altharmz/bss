@@ -108,17 +108,50 @@ def _end_run(
     error: str | None,
     failure_kind: str | None,
 ) -> Row:
+    """Close a running run. The run is locked FOR UPDATE first: the status UPDATE alone
+    takes FOR NO KEY UPDATE, which does not wait for the drainers' FOR KEY SHARE, so it
+    would close the run under an account in flight. Once the lock is held no account
+    transaction is open, and the stored counts are recounted from the outcome rows: exact
+    once the run is closed (#782; while it runs they are the coordinator's recount)."""
+    fetch_one(conn, "SELECT id FROM billing_run WHERE id = %s FOR UPDATE", (run_id,))
     run = fetch_one(
         conn,
         """
-        UPDATE billing_run SET status = %s, finished_at = %s, error = %s, failure_kind = %s
-        WHERE kind = 'daily' AND id = %s AND status = 'running' RETURNING *
+        UPDATE billing_run r SET status = %(status)s, finished_at = %(now)s, error = %(error)s,
+               failure_kind = %(kind)s, heartbeat_at = %(now)s,
+               ok_count = c.ok, failed_count = c.failed, blocked_count = c.blocked
+          FROM (SELECT count(*) FILTER (WHERE status = 'ok') AS ok,
+                       count(*) FILTER (WHERE status = 'failed') AS failed,
+                       count(*) FILTER (WHERE status = 'blocked') AS blocked
+                  FROM billing_run_account WHERE run_id = %(id)s) c
+         WHERE r.kind = 'daily' AND r.id = %(id)s AND r.status = 'running' RETURNING r.*
         """,
-        (status, now, error, failure_kind, run_id),
+        {"status": status, "now": now, "error": error, "kind": failure_kind, "id": run_id},
     )
     if run is None:
         raise LookupError(f"no running billing run {run_id}")
     return run
+
+
+def refresh_counts(conn: psycopg.Connection, run_id: UUID, *, now: datetime) -> Row | None:
+    """The coordinator's recount of a running run (every 5 s while it runs, #782): the
+    stored ok, failed and blocked counts from the outcome rows, and the heartbeat. The
+    outcome writes no longer touch billing_run (they would all queue on its one row), so
+    while a run runs its counts may be up to a recount behind. FOR NO KEY UPDATE on the
+    run: never waits for the drainers' FOR KEY SHARE. None when the run is not running."""
+    return fetch_one(
+        conn,
+        """
+        UPDATE billing_run r SET heartbeat_at = %(now)s,
+               ok_count = c.ok, failed_count = c.failed, blocked_count = c.blocked
+          FROM (SELECT count(*) FILTER (WHERE status = 'ok') AS ok,
+                       count(*) FILTER (WHERE status = 'failed') AS failed,
+                       count(*) FILTER (WHERE status = 'blocked') AS blocked
+                  FROM billing_run_account WHERE run_id = %(id)s) c
+         WHERE r.kind = 'daily' AND r.id = %(id)s AND r.status = 'running' RETURNING r.*
+        """,
+        {"now": now, "id": run_id},
+    )
 
 
 def finish_run(
@@ -379,37 +412,21 @@ def record_outcome(
     waits_for: UUID | None = None,
 ) -> Row:
     """The account's outcome in this run; a second outcome replaces the first and counts an
-    attempt. One statement also moves the run's stored counts (the old status down, the
-    new one up) and its heartbeat: one billing_run write per account (#284). The caller
-    holds the account's lock, so the old status cannot change underneath."""
+    attempt. It does not write billing_run: with several drainers every account would
+    queue on the run's one row, so the stored counts and the heartbeat are the
+    coordinator's recount (refresh_counts, and exactly when the run closes; #782)."""
     return returning(
         conn,
         """
-        WITH old AS (
-            SELECT status FROM billing_run_account
-             WHERE run_id = %(run)s AND billing_account_id = %(account)s
-        ), outcome AS (
-            INSERT INTO billing_run_account
-                (run_id, billing_account_id, status, error, waits_for_run_id, finished_at)
-            VALUES (%(run)s, %(account)s, %(status)s, %(error)s, %(waits)s, %(now)s)
-            ON CONFLICT (run_id, billing_account_id) DO UPDATE
-                SET status = EXCLUDED.status, error = EXCLUDED.error,
-                    waits_for_run_id = EXCLUDED.waits_for_run_id,
-                    attempts = billing_run_account.attempts + 1,
-                    finished_at = EXCLUDED.finished_at, updated_at = now()
-            RETURNING *
-        ), run AS (
-            UPDATE billing_run SET
-                   heartbeat_at = %(now)s,
-                   ok_count = ok_count + (%(status)s = 'ok')::int
-                       - coalesce((SELECT status = 'ok' FROM old), false)::int,
-                   failed_count = failed_count + (%(status)s = 'failed')::int
-                       - coalesce((SELECT status = 'failed' FROM old), false)::int,
-                   blocked_count = blocked_count + (%(status)s = 'blocked')::int
-                       - coalesce((SELECT status = 'blocked' FROM old), false)::int
-             WHERE id = %(run)s
-        )
-        SELECT * FROM outcome
+        INSERT INTO billing_run_account
+            (run_id, billing_account_id, status, error, waits_for_run_id, finished_at)
+        VALUES (%(run)s, %(account)s, %(status)s, %(error)s, %(waits)s, %(now)s)
+        ON CONFLICT (run_id, billing_account_id) DO UPDATE
+            SET status = EXCLUDED.status, error = EXCLUDED.error,
+                waits_for_run_id = EXCLUDED.waits_for_run_id,
+                attempts = billing_run_account.attempts + 1,
+                finished_at = EXCLUDED.finished_at, updated_at = now()
+        RETURNING *
         """,
         {
             "run": run_id,
@@ -483,13 +500,136 @@ def retarget_blocked(
 
 def running_run(conn: psycopg.Connection, run_id: UUID) -> Row:
     """A run that is still `running` (run date, the attempt's start), locked against a
-    concurrent finish."""
+    concurrent finish, failure, reopen or takeover (all FOR UPDATE). FOR KEY SHARE, not
+    FOR SHARE: several drainers hold it at once, and FOR SHARE also conflicts with the
+    FOR NO KEY UPDATE of any write to the run's row (the coordinator's recount), which
+    deadlocked two drainers when the outcome write still updated the run (#782)."""
     row = fetch_one(
         conn,
         "SELECT run_date, started_at, status FROM billing_run WHERE kind = 'daily'"
-        " AND id = %s FOR SHARE",
+        " AND id = %s FOR KEY SHARE",
         (run_id,),
     )
     if row is None or row["status"] != "running":
         raise LookupError(f"billing run {run_id} is not running")
     return row
+
+
+# --- the queue of a running run (billing_run_queue, #782) ---
+
+
+def guard_running(conn: psycopg.Connection, run_id: UUID) -> Row | None:
+    """Step 1 of an account: the run, if it is still running, held FOR KEY SHARE until the
+    account's transaction ends, so the run's lock always comes before the account's.
+    None: it is no longer running; claim nothing more from it."""
+    return fetch_one(
+        conn,
+        "SELECT id, run_date, attempt, started_at FROM billing_run"
+        " WHERE kind = 'daily' AND id = %s AND status = 'running' FOR KEY SHARE",
+        (run_id,),
+    )
+
+
+def enqueue_members(
+    conn: psycopg.Connection, run_id: UUID, run_date: date, tz: str | None = None
+) -> int:
+    """Queue the run's members without an ok outcome (a new run, a takeover, the reopen of
+    a run that failed as a whole); rows still queued stay. The caller holds the run FOR
+    UPDATE, so no account transaction is in flight and an account committed ok is never
+    queued again. How many rows were added."""
+    return conn.execute(
+        """
+        INSERT INTO billing_run_queue (run_id, billing_account_id)
+        SELECT %(run)s, a.id FROM billing_account a
+         WHERE a.opened_at < (%(day)s::date::timestamp AT TIME ZONE %(tz)s)
+           AND NOT EXISTS (SELECT 1 FROM billing_run_account o
+                            WHERE o.run_id = %(run)s AND o.billing_account_id = a.id
+                              AND o.status = 'ok')
+        ON CONFLICT DO NOTHING
+        """,
+        {"run": run_id, "day": run_date, "tz": tz or settings.billing_tz},
+    ).rowcount
+
+
+def enqueue_accounts(conn: psycopg.Connection, run_id: UUID, accounts: list[UUID]) -> int:
+    """Queue `accounts` (a retry's reopen) less those already ok in the run. Rows still
+    queued stay: a run that failed because of accounts has none, and the unprocessed
+    accounts of a run that failed as a whole are processed with the retried ones rather
+    than left without an outcome. Under the run's lock."""
+    return conn.execute(
+        """
+        INSERT INTO billing_run_queue (run_id, billing_account_id)
+        SELECT %(run)s, a FROM unnest(%(accounts)s::uuid[]) a
+         WHERE NOT EXISTS (SELECT 1 FROM billing_run_account o
+                            WHERE o.run_id = %(run)s AND o.billing_account_id = a
+                              AND o.status = 'ok')
+        ON CONFLICT DO NOTHING
+        """,
+        {"run": run_id, "accounts": accounts},
+    ).rowcount
+
+
+_CLAIM = """
+    DELETE FROM billing_run_queue q
+     WHERE q.run_id = %(run)s AND q.billing_account_id = (
+           SELECT billing_account_id FROM billing_run_queue
+            WHERE run_id = %(run)s{after}
+            ORDER BY billing_account_id LIMIT 1 FOR UPDATE SKIP LOCKED)
+    RETURNING q.billing_account_id
+"""
+_CLAIM_FIRST = _CLAIM.format(after="")
+_CLAIM_AFTER = _CLAIM.format(after=" AND billing_account_id > %(after)s")
+
+
+def claim_queued(conn: psycopg.Connection, run_id: UUID, after: UUID | None) -> UUID | None:
+    """Claim the next queued account of the run after `after` (the drainer's previous
+    claim), else the first one: its row is deleted in the caller's transaction and stays
+    locked until it ends, so other drainers skip it and a rollback puts it back. The
+    keyset keeps a claim from walking the index entries of rows already gone, and one
+    drainer alone claims in id order. None: nothing claimable now (a claimed row whose
+    transaction is open is skipped, not waited for)."""
+    if after is not None:
+        row = fetch_one(conn, _CLAIM_AFTER, {"run": run_id, "after": after})
+        if row is not None:
+            return row["billing_account_id"]
+    row = fetch_one(conn, _CLAIM_FIRST, {"run": run_id})
+    return row["billing_account_id"] if row else None
+
+
+def queued_accounts(conn: psycopg.Connection, run_id: UUID) -> list[UUID]:
+    """The run's queued accounts in id order, claimed ones included until they commit."""
+    rows = fetch_all(
+        conn,
+        "SELECT billing_account_id FROM billing_run_queue WHERE run_id = %s"
+        " ORDER BY billing_account_id",
+        (run_id,),
+    )
+    return [row["billing_account_id"] for row in rows]
+
+
+def queue_left(conn: psycopg.Connection, run_id: UUID) -> bool:
+    """Whether the run still has queued accounts, those claimed by an open transaction
+    included (their delete is not committed yet)."""
+    row = fetch_one(
+        conn, "SELECT EXISTS (SELECT 1 FROM billing_run_queue WHERE run_id = %s) AS left", (run_id,)
+    )
+    return bool(row and row["left"])
+
+
+def run_with_queue(conn: psycopg.Connection) -> Row | None:
+    """The running daily run that has queued accounts, earliest first: what a pool worker
+    drains. Two index reads, nothing locked."""
+    return fetch_one(
+        conn,
+        "SELECT * FROM billing_run r WHERE r.kind = 'daily' AND r.status = 'running'"
+        " AND EXISTS (SELECT 1 FROM billing_run_queue q WHERE q.run_id = r.id)"
+        " ORDER BY r.run_date LIMIT 1",
+    )
+
+
+# bss_billing_accounts_due (app/metrics.py): the queued accounts of running runs,
+# unclaimed plus claimed but not committed (a claim's delete counts only at commit).
+ACCOUNTS_DUE = (
+    "SELECT count(*) FROM billing_run_queue q JOIN billing_run r ON r.id = q.run_id"
+    " WHERE r.status = 'running'"
+)

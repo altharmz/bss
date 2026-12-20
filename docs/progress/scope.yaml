@@ -364,6 +364,7 @@ items:
   - {id: db.billing_run, area: db, stage: 1, table: billing_run, title: "Daily billing runs and retained prepaid command run identities"}
   - {id: db.payment, area: db, stage: 1, table: payment, title: "Payments (TMF676)"}
   - {id: db.billing_run_account, area: db, stage: 4, table: billing_run_account, title: "Per-(run, account) outcomes: ok / failed / blocked"}
+  - {id: db.billing_run_queue, area: db, stage: 5, table: billing_run_queue, title: "The accounts still to process in a running daily run, claimed inside each account's transaction (#782)"}
   - {id: db.worker_request, area: db, stage: 4, table: worker_request, title: "UI request queue for the worker (catch-up, retry)"}
   - {id: db.bill_allocation, area: db, stage: 5, table: bill_allocation, title: "What paid a bill: payments and credit notes (TMF678 appliedPayment)"}
   - {id: db.customer_bill_state_change, area: db, stage: 5, table: customer_bill_state_change, title: "Bill state history"}
@@ -888,7 +889,8 @@ items:
   - {id: worker.failureIsolation, area: worker, stage: 4, title: "A failed account blocks only itself; after a fix it catches up its dates in order"}
   - {id: worker.wholeRunFailure, area: worker, stage: 4, title: "A whole-run failure does not advance past its date; retried with backoff"}
   - {id: worker.completedAllOk, area: worker, stage: 4, title: "A run is completed only when every member account is ok"}
-  - {id: worker.storedRunCounts, area: worker, stage: 5, title: "Run member and outcome counts are stored, kept in the outcome's transaction and equal the live recount"}
+  - {id: worker.storedRunCounts, area: worker, stage: 5, title: "Run member and outcome counts are stored, recounted by the coordinator while a run runs and equal to the live recount once it is closed"}
+  - {id: worker.parallelBilling, area: worker, stage: 5, title: "A billing worker pool drains the run's queue beside the coordinator: the digest is equal with 1, 2 and 4 workers, a killed billing worker or coordinator bills nobody twice (#782)"}
   - {id: worker.requestQueue, area: worker, stage: 4, title: "Catch-up and retry requests from the UI queue are processed"}
   - {id: worker.statusFlips, area: worker, stage: 4, title: "Status flips (created -> active, pendingTerminate -> terminated) by run date"}
   - {id: worker.scheduler, area: worker, stage: 4, title: "Scheduler and --once: dates due at BILLING_RUN_AT, automatic catch-up of today and yesterday"}

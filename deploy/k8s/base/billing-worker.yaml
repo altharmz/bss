@@ -1,0 +1,147 @@
+# The billing workers of the pool (#782): `python -m app.worker --role pool`, the same image
+# as the worker. They take no ownership lock and only drain the running billing run's
+# queue (billing_run_queue) beside the coordinator - the `worker` Deployment, which plans,
+# starts and closes the runs and always drains the queue itself, so a run finishes with
+# this Deployment at 0. "N workers" in the measurements is the coordinator plus N-1 of
+# these (docs/billing-worker.md, "The billing queue and the pool"). Fixed replicas until
+# KEDA scales it on bss_billing_accounts_due (#784); at most `pool_max_replicas`
+# (scripts/lab_manifests.py), what max_connections leaves after the api at its maximum.
+# A kill only rolls back the account in hand, so the grace period spares repeated work and
+# never decides correctness. No Service: it serves no HTTP.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: billing-worker
+  labels:
+    app.kubernetes.io/name: bss
+    app.kubernetes.io/component: billing-worker
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: bss
+      app.kubernetes.io/component: billing-worker
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: bss
+        app.kubernetes.io/component: billing-worker
+    spec:
+      # its own ServiceAccount, no token (K-11, serviceaccounts.yaml)
+      serviceAccountName: billing-worker
+      automountServiceAccountToken: false
+      # On the agents, never a control-plane node (K-04 placement; #780), spread over them
+      # one by one as the worker is. No PodDisruptionBudget: the coordinator finishes a run
+      # with no billing worker at all.
+      affinity:
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+              - matchExpressions:
+                  - key: node-role.kubernetes.io/control-plane
+                    operator: DoesNotExist
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: DoNotSchedule
+          nodeTaintsPolicy: Honor
+          # a rollout's new ReplicaSet is spread on its own
+          matchLabelKeys: [pod-template-hash]
+          labelSelector:
+            matchLabels:
+              app.kubernetes.io/name: bss
+              app.kubernetes.io/component: billing-worker
+      # SIGTERM finishes the account in hand, stops claiming and exits 0. 60 s, the worker's,
+      # until #784 sets it from the slowest account measured plus lock_timeout (each
+      # billing worker logs its slowest account per run).
+      terminationGracePeriodSeconds: 60
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      # A new pod's NetworkPolicy rules reach every node a few seconds after it starts, so
+      # it first waits for the database port, as the worker and the migration Job do.
+      initContainers:
+        - name: wait-for-database
+          image: bss
+          command:
+            - python
+            - -c
+            - |
+              import socket, time
+              deadline = time.monotonic() + 120
+              while True:
+                  try:
+                      socket.create_connection(("bss-db-rw", 5432), timeout=2).close()
+                      break
+                  except OSError as error:
+                      if time.monotonic() > deadline:
+                          raise SystemExit(f"bss-db-rw:5432 not reachable: {error}")
+                      time.sleep(1)
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              cpu: 100m
+              memory: 64Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+      containers:
+        - name: billing-worker
+          image: bss
+          command: ["python", "-m", "app.worker", "--role", "pool"]
+          envFrom:
+            - configMapRef:
+                name: bss-config
+          env:
+            - name: DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: bss-db-credentials
+                  key: password
+            - name: DATABASE_URL
+              value: postgresql://bss:$(DB_PASSWORD)@bss-db-rw:5432/bss
+          # The worker's probe: a billing worker touches /tmp/worker-alive at every look for
+          # work (2 s when idle) and after every account; older than 3 minutes (or missing)
+          # means stuck. GNU find's -mmin -3 is an exact "< 180 s".
+          startupProbe:
+            exec:
+              command: ["bash", "-c", "[[ -n $(find /tmp/worker-alive -mmin -3 2>/dev/null) ]]"]
+            periodSeconds: 2
+            timeoutSeconds: 3
+            failureThreshold: 30
+          livenessProbe:
+            exec:
+              command: ["bash", "-c", "[[ -n $(find /tmp/worker-alive -mmin -3 2>/dev/null) ]]"]
+            periodSeconds: 60
+            timeoutSeconds: 3
+            failureThreshold: 3
+          # Accounts only: no review, no notifications, no housekeeping. Its per-run state is
+          # the blockers and the prices, small at 100k; the run is bound by round trips, so a
+          # small request and up to one CPU.
+          resources:
+            requests:
+              cpu: 100m
+              memory: 192Mi
+            limits:
+              cpu: "1"
+              memory: 512Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: 64Mi

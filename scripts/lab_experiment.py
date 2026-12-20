@@ -10,7 +10,14 @@
   reference digest for worker-failover;
 - worker-failover: the same catch-up with the worker that holds the billing lock killed
   in the middle of the run, so the standby takes it over;
-- autoscale: k6's stress scenario (1x, 2x, 3x, 5x), with the api's autoscaler watched.
+- worker-coordinator-failover: worker-failover with the billing workers of the pool
+  running (#782): the coordinator is killed, the pool keeps billing while no coordinator
+  holds the lock, the standby takes the run over and closes it with the same digest;
+- autoscale: k6's stress scenario (1x, 2x, 3x, 5x), with the api's autoscaler watched;
+- billing-scale: no load and no phases (#782): for each count in WORKERS (default
+  "1 2 4"), a restore of DUMP, the coordinator plus count - 1 billing workers, the
+  operator's catch-up of the first unbilled date timed, and make reconcile, whose digest
+  must equal the first count's: the throughput at 1, 2 and 4 workers.
 
 Each failure experiment runs k6's steady mix throughout (outside the cluster, K-16), at 1x
 (the peak) or, for the billing experiments, at BILLING_MULT (#281's billing night), and is
@@ -20,7 +27,7 @@ judged in three phases, each with its own criteria:
    endpoint group (p95 below 1 s, p99 below 1.5 s, errors below 0.1 %);
 2. the failure window, from the disruption to its recovery (at least FAILURE_FLOOR): the
    experiment's own limit (pod-kill errors below 0.1 %, drain no failed request,
-   worker-failover no account billed twice);
+   worker-failover and worker-coordinator-failover no account billed twice);
 3. recovery: the experiment's times and outcomes (a replacement Ready within 60 s, the
    pods running elsewhere, the standby holding the lock within one wake-up, the run
    completed with the uninterrupted run's digest).
@@ -72,7 +79,7 @@ FAILURE_FLOOR = 60  # a failure window is never judged on fewer seconds
 REPLACEMENT_LIMIT = 60  # pod-kill: the replacement Ready within this
 WAKE_SECONDS = 60  # the worker's wake-up (app/worker/__main__.py)
 LOCK_LIMIT = WAKE_SECONDS + 15  # one wake-up, and the time to take the lock in it
-KILL_AT = 0.10  # worker-failover: the share of the run done when the lock holder dies
+KILL_AT = 0.10  # the failovers: the share of the run done when the lock holder dies
 OWNERSHIP = (1651733249, 1)  # pg_locks objid, objsubid of app/worker/db.py's key
 SAMPLE_SECONDS = 15
 # The load during the billing experiments: #281's billing-night share of the mix. The
@@ -94,7 +101,21 @@ SELECT (SELECT count(*) FROM (SELECT billing_account_id FROM billing_run_account
        (SELECT count(*) FROM (SELECT billing_account_id, bill_period FROM customer_bill
           WHERE billing_run_id = '{run}' GROUP BY 1, 2 HAVING count(*) > 1) b)
 """
-EXPERIMENTS = ("pod-kill", "drain", "worker-baseline", "worker-failover", "autoscale")
+EXPERIMENTS = (
+    "pod-kill",
+    "drain",
+    "worker-baseline",
+    "worker-failover",
+    "worker-coordinator-failover",
+    "autoscale",
+)
+# the billing experiments that kill the lock holder, and the one with the pool (#782)
+FAILOVERS = ("worker-failover", "worker-coordinator-failover")
+WITH_POOL = "worker-coordinator-failover"
+SCALE = "billing-scale"  # not in EXPERIMENTS: no load, no phases (cmd_billing_scale)
+SCALE_WORKERS = "1 2 4"
+SCALE_DUMP = "seed100k-lab-settled-20261219"  # docs/lab-experiments.md
+SCALE_RUN_TIMEOUT = 3 * 3600
 
 
 # --- the k6 results ---------------------------------------------------------------------
@@ -410,6 +431,12 @@ def deployments_ready(names=("api", "worker", "web")):
     return True
 
 
+def pool_ready():
+    """The billing workers of the pool that are Ready (#782)."""
+    status = kube_json("get", "deployment", "billing-worker").get("status", {})
+    return int(status.get("readyReplicas", 0))
+
+
 def wait_for(condition, timeout, what, every=1.0):
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
@@ -454,12 +481,12 @@ class Run:
 
     # --- operators and tokens ---
 
-    def create_operators(self):
+    def create_operators(self, operators=OPERATORS):
         """The admin and k6's operators, throwaway: created with the users CLI in an api pod,
         their first password changed through the UI's endpoints (a new user must), paced
-        under the sign-in throttle."""
+        under the sign-in throttle. billing-scale needs the admin alone (`operators` 0)."""
         names = [(self.admin, "admin")] + [
-            (f"{self.prefix}op-{i:02d}", "user") for i in range(1, OPERATORS + 1)
+            (f"{self.prefix}op-{i:02d}", "user") for i in range(1, operators + 1)
         ]
         for name, role in names:
             workloads.in_pod(
@@ -654,10 +681,15 @@ def reconcile(run, label, day=None, expect=None):
     args = ["make", "--no-print-directory", "reconcile", "STACK=dev"]
     if day:
         args.append(f"DATE={day}")
+    # always on the command line: make lab-experiment's own EXPECT= reaches this make through
+    # MAKEFLAGS and the environment, and must not apply to the run before the experiment
     if expect:
         args.append(f"EXPECT={expect.relative_to(ROOT) if expect.is_relative_to(ROOT) else expect}")
+    else:
+        args.append("EXPECT=")
     with workloads.port_forward("bss-db-rw", port, target=5432, address=host):
-        env = {**os.environ, "RECONCILE_URL": f"postgresql://bss:{password}@{host}:{port}/bss"}
+        env = {k: v for k, v in os.environ.items() if k != "EXPECT"}
+        env["RECONCILE_URL"] = f"postgresql://bss:{password}@{host}:{port}/bss"
         result = subprocess.run(  # noqa: S603 - make with fixed arguments
             args, cwd=ROOT, env=env, capture_output=True, text=True, check=False
         )
@@ -805,9 +837,11 @@ def worker_settled():
     return settled(kubectl("-n", NAMESPACE, "logs", holder, "-c", "worker").stdout)
 
 
-def billing_experiment(run, kill):
-    """worker-baseline and worker-failover: the operator's catch-up of the first unbilled
-    date; with `kill`, the lock holder is killed when KILL_AT of the run is done."""
+def billing_experiment(run, kill, with_pool=False):
+    """worker-baseline and the failovers: the operator's catch-up of the first unbilled
+    date; with `kill`, the lock holder is killed when KILL_AT of the run is done; with
+    `with_pool`, the accounts the billing workers bill while no coordinator holds the lock
+    are counted (#782)."""
     latest = psql("SELECT max(run_date) FROM billing_run WHERE kind = 'daily'")[0][0]
     today = datetime.now(ZoneInfo(TZ)).date()
     day = run_date_to_bill(date.fromisoformat(latest) if latest else None, today)
@@ -840,6 +874,14 @@ def billing_experiment(run, kill):
             600, "the standby to take the lock", every=1,
         )  # fmt: skip
         t_lock = run.event(f"worker-failover: {holder} holds the billing lock")
+        if with_pool:
+            gap = billing_run(day)["done"] - done
+            run.event(f"worker-failover: {gap} accounts billed by the pool without a coordinator")
+            facts["accounts billed while no coordinator held the lock"] = gap
+            facts["billing workers"] = pool_ready()
+            criteria["the billing workers kept billing while no coordinator held the lock"] = (
+                gap > 0
+            )
         facts.update(
             {
                 "killed": victim,
@@ -914,7 +956,9 @@ def failure_experiment(run, phase_seconds):
         t0, t1, facts, criteria = drain_node(run)
         window = {}
     else:
-        t0, t1, facts, criteria, window = billing_experiment(run, run.name == "worker-failover")
+        t0, t1, facts, criteria, window = billing_experiment(
+            run, run.name in FAILOVERS, with_pool=run.name == WITH_POOL
+        )
     failure_end = max(t1, t0 + FAILURE_FLOOR)
     time.sleep(max(0.0, failure_end - time.time()))
     after_start = time.time()
@@ -999,9 +1043,148 @@ def strip_setup_data(path):
         path.write_text(json.dumps(summary, indent=1))
 
 
+def scale_counts(text, most):
+    """The worker counts of billing-scale: "1 2 4" -> [1, 2, 4], each from 1 to `most` (the
+    coordinator plus pool_max_replicas billing workers)."""
+    try:
+        counts = [int(part) for part in text.split()]
+    except ValueError:
+        counts = []
+    if not counts or any(n < 1 or n > most for n in counts):
+        raise lab.LabError(f"WORKERS= counts from 1 to {most}, such as {SCALE_WORKERS!r}")
+    return counts
+
+
+def scale_pool(count):
+    """The billing-worker Deployment at `count` replicas, all Ready."""
+    kubectl("-n", NAMESPACE, "scale", "deployment/billing-worker", f"--replicas={count}")
+    wait_for(
+        lambda: deployments_ready(("billing-worker",)) and pool_ready() == count,
+        600, f"{count} billing workers Ready", every=2,
+    )  # fmt: skip
+
+
+def run_times(day):
+    """The run's start, end (database clock) and outcomes: (seconds, members, ok)."""
+    (row,) = psql(
+        "SELECT extract(epoch FROM finished_at - started_at), member_count, ok_count, attempt"
+        f" FROM billing_run WHERE kind = 'daily' AND run_date = '{day}'"
+    )
+    return float(row[0]), int(row[1]), int(row[2]), int(row[3])
+
+
+def scale_markdown(report):
+    lines = [
+        f"# lab billing-scale ({report['started']})",
+        "",
+        f"Verdict: **{'PASS' if report['pass'] else 'FAIL'}**. {report['summary']}",
+        "",
+        f"Dump `{report['dump']}`, run date {report['day']}, revision"
+        f" {report['environment'].get('revision')}.",
+        "",
+        "| Workers | Billing workers | Run (s) | Accounts | Accounts/s | Speed-up | Attempt"
+        " | Reconcile | Digest |",
+        "|---|---|---|---|---|---|---|---|---|",
+    ]
+    for row in report["runs"]:
+        lines.append(
+            f"| {row['workers']} | {row['workers'] - 1} | {row['seconds']} | {row['members']} |"
+            f" {row['per_second']} | {row['speedup']} | {row['attempt']} |"
+            f" {'pass' if row['reconciled'] else 'FAIL'} |"
+            f" {'equal' if row['digest_equal'] else 'DIFFERENT'} |"
+        )
+    return "\n".join(lines) + "\n"
+
+
+def cmd_billing_scale():
+    """billing-scale (#782): the same run of the same restored dataset at each worker
+    count; the throughput, and the digest equal to the first count's."""
+    workloads.require_cluster()
+    docs = workloads.rendered({})
+    counts = scale_counts(
+        os.environ.get("WORKERS") or SCALE_WORKERS, manifests.pool_max_replicas(docs) + 1
+    )
+    dump = os.environ.get("DUMP") or SCALE_DUMP
+    workloads.dump_path(dump)  # refused before anything changes when it is not there
+    run = Run(SCALE)
+    report = {"experiment": SCALE, "started": iso(time.time()), "dump": dump, "runs": []}
+    report["environment"] = environment(run, docs)
+    expect = None
+    try:
+        for count in counts:
+            run.event(f"{count} workers: restoring {dump}")
+            workloads.cmd_restore(dump)
+            scale_pool(count - 1)
+            run.event(f"{count} workers: the coordinator and {count - 1} billing workers Ready")
+            wait_for(worker_settled, SETTLE_TIMEOUT, "the worker's first wake-up", every=15)
+            before = reconcile(run, f"workers-{count}-before")
+            run.users, run.token_ids = [], []
+            run.create_operators(0)
+            latest = psql("SELECT max(run_date) FROM billing_run WHERE kind = 'daily'")[0][0]
+            today = datetime.now(ZoneInfo(TZ)).date()
+            day = run_date_to_bill(date.fromisoformat(latest) if latest else None, today)
+            report["day"] = run.day = str(day)
+            status, _ = catch_up(run.admin_session(), day)
+            if status != 202:
+                raise lab.LabError(f"the catch-up of {day} answered {status}")
+            run.event(f"{count} workers: catch-up of {day} requested")
+            final = wait_for(
+                lambda day=day: (st := billing_run(day)) and st["status"] != "running" and st,
+                SCALE_RUN_TIMEOUT, f"the run of {day} to end", every=5,
+            )  # fmt: skip
+            seconds, members, ok, attempt = run_times(day)
+            run.event(f"{count} workers: run of {day} {final['status']} in {seconds:.0f} s")
+            run.clean_up()
+            after = reconcile(run, f"workers-{count}", day, expect)
+            criteria = reconcile_criteria(before, after, expect is not None)
+            digest = criteria.pop("digest equals the uninterrupted run's", expect is None)
+            if expect is None:
+                expect = run.dir / f"reconcile-workers-{count}.json"
+            first = report["runs"][0]["seconds"] if report["runs"] else seconds
+            report["runs"].append(
+                {
+                    "workers": count,
+                    "status": final["status"],
+                    "attempt": attempt,
+                    "seconds": round(seconds, 1),
+                    "members": members,
+                    "ok": ok,
+                    "per_second": round(members / seconds, 1) if seconds else None,
+                    "speedup": round(first / seconds, 2) if seconds else None,
+                    # as the experiments judge it: what passed before passes, a known
+                    # finding (#797) grows no more
+                    "reconciled": all(criteria.values()),
+                    "digest_equal": digest is True,
+                }
+            )
+    finally:
+        run.clean_up()
+        scale_pool(manifests.find(docs, "Deployment", "billing-worker")["spec"]["replicas"])
+    report["ended"] = iso(time.time())
+    report["events"] = run.events
+    report["pass"] = all(
+        r["status"] == "completed" and r["reconciled"] and r["digest_equal"] for r in report["runs"]
+    )
+    report["summary"] = (
+        "every run completed, reconciled, with the first run's digest."
+        if report["pass"]
+        else "a run did not complete, reconcile or match the first run's digest."
+    )
+    (run.dir / "report.json").write_text(json.dumps(report, indent=1, default=str))
+    (run.dir / "report.md").write_text(scale_markdown(report))
+    secrets_found = leaked(run.dir, run.secrets)
+    if secrets_found:
+        raise lab.LabError(f"a secret was in {secrets_found}; those files were deleted")
+    print(scale_markdown(report))
+    print(f"lab-experiment: report {run.dir / 'report.md'}")
+    return 0 if report["pass"] else 1
+
+
 def cmd_experiment(name):
+    if name == SCALE:
+        return cmd_billing_scale()
     if name not in EXPERIMENTS:
-        raise lab.LabError(f"NAME= one of {', '.join(EXPERIMENTS)}")
+        raise lab.LabError(f"NAME= one of {', '.join((*EXPERIMENTS, SCALE))}")
     workloads.require_cluster()
     phase_seconds = int(os.environ.get("PHASE_SECONDS") or PHASE_SECONDS)
     expect = os.environ.get("EXPECT") or None
@@ -1009,6 +1192,10 @@ def cmd_experiment(name):
     budget = manifests.connection_budget(docs)
     if not deployments_ready(("api", "worker", "web", "mcp")):
         raise lab.LabError("the workloads are not all available: make lab-apply")
+    if name == WITH_POOL and (not deployments_ready(("billing-worker",)) or pool_ready() < 1):
+        raise lab.LabError(
+            "no billing worker is Ready: kubectl scale deployment/billing-worker --replicas=1"
+        )
     run = Run(name)
     report = {"experiment": name, "started": iso(time.time())}
     report["environment"] = environment(run, docs)
@@ -1039,7 +1226,7 @@ def cmd_experiment(name):
     (run.dir / "samples.jsonl").write_text("".join(json.dumps(s) + "\n" for s in run.samples))
     strip_setup_data(run.dir / "k6-summary.json")
     expect_path = None
-    if name == "worker-failover":
+    if name in FAILOVERS:
         expect_path = Path(expect) if expect else latest_baseline(run.day)
         if expect_path is None:
             run.event(f"no worker-baseline of {run.day} to compare with: EXPECT=")

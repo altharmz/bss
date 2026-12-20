@@ -240,6 +240,7 @@ class PodTests(unittest.TestCase):
         pods = [
             running("worker-old", "worker", deleting=True),
             running("worker-new", "worker"),
+            running("billing-worker-1", "billing-worker"),
             running("api-1", "api", is_ready=False),
             running("api-2", "api"),
             running("mcp-1", "mcp"),
@@ -251,6 +252,7 @@ class PodTests(unittest.TestCase):
             {
                 "db-pod": "bss-db-1",
                 "worker": "worker-new",
+                "billing-worker": "billing-worker-1",
                 "api": "api-2",
                 "mcp": "mcp-1",
                 "web": "web-1",

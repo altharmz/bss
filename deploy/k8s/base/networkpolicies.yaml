@@ -6,7 +6,8 @@
 #
 #   ingress controller (Traefik)   -> web, api, mcp            8080
 #   mcp                            -> api                      8080
-#   api, worker, migration Job     -> database                 5432
+#   api, worker, billing-worker,   -> database                 5432
+#     migration Job
 #   CloudNativePG operator         -> database instances       8000 (instance status)
 #   database instances             -> each other               5432, 8000 (replication)
 #   database instances             -> the Kubernetes API       443, 6443
@@ -101,6 +102,28 @@ spec:
       app.kubernetes.io/name: bss
       app.kubernetes.io/component: worker
   # nothing connects to the worker; it reaches the database only
+  policyTypes: [Ingress, Egress]
+  egress:
+    - to:
+        - podSelector:
+            matchLabels:
+              cnpg.io/cluster: bss-db
+      ports:
+        - {protocol: TCP, port: 5432}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: billing-worker
+  annotations:
+    ignore-check.kube-linter.io/dangling-networkpolicypeer-podselector: >-
+      the database peer is the CloudNativePG instance pods, which the operator creates
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: bss
+      app.kubernetes.io/component: billing-worker
+  # nothing connects to a billing worker; it reaches the database only (#782)
   policyTypes: [Ingress, Egress]
   egress:
     - to:
@@ -215,6 +238,10 @@ spec:
             matchLabels:
               app.kubernetes.io/name: bss
               app.kubernetes.io/component: worker
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: bss
+              app.kubernetes.io/component: billing-worker
         - podSelector:
             matchLabels:
               app.kubernetes.io/name: bss

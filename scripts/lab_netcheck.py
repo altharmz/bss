@@ -4,8 +4,8 @@ Every network path in PATHS is tried with a real connection from the pod that wo
 it, and the result is compared with what the NetworkPolicies (deploy/k8s/base/
 networkpolicies.yaml) allow:
 
-- from a running workload (api, worker, mcp, web, the database): `kubectl exec` into one of
-  its pods, so the connection has that pod's own address and labels;
+- from a running workload (api, worker, billing-worker, mcp, web, the database):
+  `kubectl exec` into one of its pods, so the connection has that pod's own address and labels;
 - from an identity with no running pod (the migration Job, another pod in bss, another
   namespace, Prometheus before #779): a short-lived probe pod with those labels and the
   bss image, deleted afterwards (also by its own deadline);
@@ -112,6 +112,11 @@ PEERS = {
         manifests.Endpoint(NAMESPACE, bss("worker")),
         run=("exec", "worker", "python"),
     ),
+    "billing-worker": Peer(
+        "billing worker (#782)",
+        manifests.Endpoint(NAMESPACE, bss("billing-worker")),
+        run=("exec", "billing-worker", "python"),
+    ),
     "migrate": Peer(
         "migration Job",
         manifests.Endpoint(NAMESPACE, bss("migrate")),
@@ -181,13 +186,17 @@ PATHS = (
     Path("mcp", "api", 8080, True),
     Path("api", "db", 5432, True),
     Path("worker", "db", 5432, True),
+    Path("billing-worker", "db", 5432, True),
     Path("migrate", "db", 5432, True),
     Path("operator", "db-pod", 8000, True),
     Path("db", "kube-api", 443, True),
     Path("prometheus", "api", 8080, True),
     Path("prometheus", "mcp", 8080, True),
     Path("prometheus", "db-pod", 9187, True),
-    *(Path(s, "dns", 53, True, "UDP") for s in ("api", "worker", "mcp", "web", "migrate")),
+    *(
+        Path(s, "dns", 53, True, "UDP")
+        for s in ("api", "worker", "billing-worker", "mcp", "web", "migrate")
+    ),
     # denied
     Path("web", "db", 5432, False),
     Path("mcp", "db", 5432, False),
@@ -195,6 +204,7 @@ PATHS = (
     Path("outside", "db", 5432, False),
     Path("web", "api", 8080, False),
     Path("worker", "api", 8080, False),
+    Path("billing-worker", "api", 8080, False),
     Path("other", "api", 8080, False),
     Path("outside", "api", 8080, False),
     Path("outside", "web", 8080, False),
@@ -203,7 +213,7 @@ PATHS = (
     Path("prometheus", "web", 8080, False),
     *(
         Path(s, "internet", 443, False)
-        for s in ("api", "worker", "mcp", "web", "migrate", "db", "other")
+        for s in ("api", "worker", "billing-worker", "mcp", "web", "migrate", "db", "other")
     ),
     # the control: without policies the internet answers, so the denials above are real
     Path("outside", "internet", 443, True, control=True),
@@ -337,7 +347,14 @@ def paths_table(rows):
 # --- the pods ----------------------------------------------------------------------------
 
 
-ACCOUNTS = {"api": "api", "worker": "worker", "mcp": "mcp", "web": "web", "migrate": "bss-migrate"}
+ACCOUNTS = {
+    "api": "api",
+    "worker": "worker",
+    "billing-worker": "billing-worker",
+    "mcp": "mcp",
+    "web": "web",
+    "migrate": "bss-migrate",
+}
 
 
 def is_probe(pod):
