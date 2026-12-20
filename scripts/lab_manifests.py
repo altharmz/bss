@@ -9,7 +9,9 @@ scripts/test_lab_manifests.py, which checks every rule below on the rendered out
 - `connection_budget`: the workloads can never open more connections than PostgreSQL's
   `max_connections` allows (portability rule 5), the api at its autoscaler's maximum,
   which `api_max_replicas` derives from the same budget (#780), and the billing workers
-  at their count, which may not exceed `pool_max_replicas`, what is left (#782).
+  at their count, which may not exceed `pool_max_replicas`, what is left (#782); from
+  #784 at their ScaledObject's maximum (deploy/k8s/autoscaling, rendered beside the
+  overlay).
 - `network_allows`: whether the rendered NetworkPolicies allow a connection, evaluated
   as Kubernetes does (both ends must allow it; K-11, #778). make lab-netcheck tries the
   same paths on the cluster.
@@ -29,6 +31,7 @@ ROOT = Path(__file__).resolve().parent.parent
 K8S = ROOT / "deploy" / "k8s"
 BASE = K8S / "base"
 LOCAL = K8S / "overlays" / "local"
+AUTOSCALING = K8S / "autoscaling"  # KEDA's ScaledObject for the billing workers (#784)
 IMAGE = "bss"  # the image name in the base; an overlay names its registry
 WEB_IMAGE = "bss-web"  # the admin UI's image (docker/web, #776)
 IMAGES = (IMAGE, WEB_IMAGE)
@@ -138,6 +141,10 @@ TOOLS = 3
 OPERATOR = 5
 PER_WORKER_POD = 2  # a worker or billing-worker pod: its connection and the log-level poller
 API_MIN_REPLICAS = 2  # the HPA's floor: one api pod lost never stops the API (#780)
+# The slowest account a drainer logged in make lab-experiment NAME=billing-autoscale (#784),
+# in seconds (1.551 s in the slowest of three runs, docs/lab-experiments.md): the billing
+# worker's grace period must exceed it plus lock_timeout (K-15).
+POOL_SLOWEST_ACCOUNT = 1.6
 
 
 def surge(deployment, docs=None):
@@ -167,11 +174,29 @@ def autoscaler(docs, name):
     return None
 
 
+def scaled_object(docs, name):
+    """The KEDA ScaledObject that scales the Deployment `name`, or None (#784)."""
+    for doc in docs:
+        target = doc.get("spec", {}).get("scaleTargetRef", {})
+        if (
+            doc["kind"] == "ScaledObject"
+            and target.get("name") == name
+            and target.get("kind", "Deployment") == "Deployment"
+        ):
+            return doc
+    return None
+
+
 def most(deployment, docs=None):
-    """The most replicas a Deployment runs: its autoscaler's maximum, else its count."""
-    hpa = autoscaler(docs or [], deployment["metadata"]["name"])
+    """The most replicas a Deployment runs: its autoscaler's maximum (an HPA's, or a KEDA
+    ScaledObject's), else its count (1 when git gives none, as Kubernetes creates it)."""
+    name = deployment["metadata"]["name"]
+    hpa = autoscaler(docs or [], name)
     if hpa is not None:
         return hpa["spec"]["maxReplicas"]
+    keda = scaled_object(docs or [], name)
+    if keda is not None:
+        return keda["spec"].get("maxReplicaCount", 100)  # KEDA's default maximum
     return deployment["spec"].get("replicas", 1)
 
 
@@ -231,8 +256,8 @@ def api_max_replicas(docs):
 def pool_max_replicas(docs):
     """The most billing workers max_connections allows (#782): what is left after the api
     at its maximum, the worker and the other users, in whole billing-worker pods, less the
-    rollout's extra pod (counted at that maximum). The billing-worker replicas, and from
-    #784 its autoscaler's maximum, may not exceed it."""
+    rollout's extra pod (counted at that maximum). The ScaledObject's maximum (#784) is
+    this number, and a test fails when it differs."""
     budget = connection_budget(docs)
     room = budget.limit - budget.api - budget.worker - budget.other
     pods = room // PER_WORKER_POD

@@ -230,9 +230,9 @@ DASHBOARDS = {
     "bss-billing.json": dashboard(
         "bss-lab-billing",
         "bss lab: billing pool",
-        "The worker Deployment and its billing workers (#782): the lock holder, the longest "
-        "statement, the accounts of the running run still due, the billing run and the "
-        "queues it works.",
+        "The worker Deployment and its billing workers (#782), scaled by KEDA on the accounts "
+        "due (#784): the lock holder, the longest statement, the accounts of the running run "
+        "still due, the billing run and the queues it works.",
         [
             (
                 "Worker replicas",
@@ -254,6 +254,11 @@ DASHBOARDS = {
                         "kube_deployment_status_replicas_available"
                         f'{{{BSS},deployment="billing-worker"}}',
                         "billing workers",
+                    ),
+                    # the count KEDA sets (#784): ahead of the available ones while pods start
+                    (
+                        f'kube_deployment_spec_replicas{{{BSS},deployment="billing-worker"}}',
+                        "desired (KEDA)",
                     ),
                     ("max(bss_billing_accounts_due)", "accounts due"),
                     ("max(bss_review_accounts_due)", "review accounts due"),

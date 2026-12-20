@@ -386,6 +386,32 @@ class K6CommandTests(unittest.TestCase):
                 experiment.scale_counts(bad, 5)
         self.assertNotIn(experiment.SCALE, experiment.EXPERIMENTS)  # no load, no phases
 
+    def test_a_measured_pool_is_held_by_keda_when_keda_scales_it(self):
+        """#784: billing-scale and review-scale hold the pool at their count with KEDA's
+        paused-replicas, and give it back afterwards; without KEDA they scale it."""
+        for keda in (True, False):
+            with (
+                self.subTest(keda=keda),
+                mock.patch.object(experiment.lab_autoscaling, "pause", return_value=keda) as pause,
+                mock.patch.object(experiment.lab_autoscaling, "resume", return_value=keda),
+                mock.patch.object(experiment, "kubectl") as kubectl,
+                mock.patch.object(experiment, "wait_for"),
+            ):
+                experiment.scale_pool(3)
+                experiment.release_pool(1)
+            pause.assert_called_once_with(3)
+            scaled = [c.args for c in kubectl.call_args_list]
+            if keda:
+                self.assertEqual(scaled, [])
+            else:
+                self.assertEqual(
+                    scaled,
+                    [
+                        ("-n", "bss", "scale", "deployment/billing-worker", "--replicas=3"),
+                        ("-n", "bss", "scale", "deployment/billing-worker", "--replicas=1"),
+                    ],
+                )
+
     def test_the_billing_scale_report_has_a_row_per_count(self):
         row = {"workers": 2, "seconds": 900.0, "members": 100000, "per_second": 111.1,
                "speedup": 1.9, "attempt": 1, "reconciled": True, "digest_equal": True}  # fmt: skip

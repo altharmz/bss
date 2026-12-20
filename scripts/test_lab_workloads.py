@@ -20,6 +20,7 @@ SCRIPTS = Path(__file__).resolve().parent
 sys.path.insert(0, str(SCRIPTS))
 
 import lab  # noqa: E402
+import lab_autoscaling  # noqa: E402
 import lab_workloads as workloads  # noqa: E402
 
 ROOT = SCRIPTS.parent
@@ -428,12 +429,69 @@ class RestoreTests(unittest.TestCase):
             ):
                 self.assertEqual(workloads.cmd_restore("seed"), 0)
         users = "app.kubernetes.io/component in (api,worker,billing-worker)"
-        self.assertEqual(
-            calls[0], ("-n", "bss", "scale", "deployment", "-l", users, "--replicas=0")
-        )
-        self.assertEqual(calls[1][:6], ("-n", "bss", "wait", "--for=delete", "pod", "-l"))
-        self.assertEqual(calls[1][6], users)
-        self.assertTrue(any("exec" in c for c in calls[2:]))  # the restore comes after
+        # before it only reads: the pool's count and whether KEDA scales it (#784)
+        first = calls.index(("-n", "bss", "scale", "deployment", "-l", users, "--replicas=0"))
+        self.assertFalse(any("exec" in c or "scale" in c for c in calls[:first]))
+        self.assertEqual(calls[first + 1][:6], ("-n", "bss", "wait", "--for=delete", "pod", "-l"))
+        self.assertEqual(calls[first + 1][6], users)
+        self.assertTrue(any("exec" in c for c in calls[first + 2 :]))  # the restore comes after
+
+    def restore_calls(self, scaled_object, replicas="1", held=()):
+        """The kubectl calls of a restore, with or without the pool's ScaledObject."""
+        calls = []
+
+        def kubectl(*args, **_):
+            calls.append(args)
+            out = ""
+            if "cluster" in args:
+                out = "bss-db-1"
+            elif "scaledobjects.keda.sh" in args and scaled_object:
+                out = json.dumps({"metadata": {"name": "billing-worker"}})
+            elif "jsonpath={.spec.replicas}" in args:
+                out = replicas
+            return SimpleNamespace(returncode=0, stdout=out, stderr="")
+
+        with tempfile.TemporaryDirectory() as directory:
+            dump = Path(directory) / "seed.dump"
+            dump.write_bytes(b"PGDMP")
+            with (
+                patch.object(workloads, "dump_path", return_value=dump),
+                patch.object(workloads, "require_cluster"),
+                patch.object(workloads, "built_images", return_value={}),
+                patch.object(workloads, "rendered", return_value=[]),
+                patch.object(workloads, "kubectl", side_effect=kubectl),
+                patch.object(workloads, "migrate"),
+                patch.object(
+                    workloads, "start_workloads", side_effect=lambda *_: calls.append("start")
+                ),
+            ):
+                self.assertEqual(workloads.cmd_restore("seed", held=held), 0)
+        return calls
+
+    def test_keda_holds_the_pool_at_zero_for_the_restore_and_gets_it_back(self):
+        """#784: paused at 0 before the workloads are stopped, so KEDA starts no billing
+        worker while the database is replaced; resumed once the workloads are started."""
+        pause = ("-n", "bss", "annotate", "--overwrite", "scaledobject/billing-worker",
+                 "autoscaling.keda.sh/paused-replicas=0")  # fmt: skip
+        resume = ("-n", "bss", "annotate", "scaledobject/billing-worker",
+                  "autoscaling.keda.sh/paused-replicas-")  # fmt: skip
+        calls = self.restore_calls(scaled_object=True)
+        stop = next(i for i, c in enumerate(calls) if "-l" in c and "scale" in c)
+        self.assertLess(calls.index(pause), stop)
+        self.assertGreater(calls.index(resume), calls.index("start"))
+        held = self.restore_calls(scaled_object=True, held=("billing-worker",))
+        self.assertIn(pause, held)
+        self.assertNotIn(resume, held)  # a held pool stays at 0 for the experiment
+
+    def test_without_keda_the_pool_gets_its_count_back(self):
+        """git gives billing-worker no replicas (#784): without KEDA a restore sets the
+        count it had back, not the 1 a first apply creates."""
+        calls = self.restore_calls(scaled_object=False, replicas="3")
+        self.assertFalse(any("annotate" in c for c in calls if c != "start"))
+        back = ("-n", "bss", "scale", "deployment/billing-worker", "--replicas=3")
+        self.assertGreater(calls.index(back), calls.index("start"))
+        calls = self.restore_calls(scaled_object=False, replicas="0")
+        self.assertFalse(any("deployment/billing-worker" in c for c in calls if c != "start"))
 
     def test_a_restore_can_hold_a_deployment_at_zero(self):
         """#783: review-scale restores with the worker held, so its first wake-up comes
@@ -460,6 +518,7 @@ class RestoreTests(unittest.TestCase):
                 patch.object(
                     workloads, "start_workloads", side_effect=lambda d, _: started.extend(d)
                 ),
+                patch.object(lab_autoscaling, "scaled_object", return_value=None),
             ):
                 self.assertEqual(workloads.cmd_restore("seed", held=("worker",)), 0)
         self.assertEqual(

@@ -3,9 +3,11 @@
 # queue (billing_run_queue) beside the coordinator - the `worker` Deployment, which plans,
 # starts and closes the runs and always drains the queue itself, so a run finishes with
 # this Deployment at 0. "N workers" in the measurements is the coordinator plus N-1 of
-# these (docs/billing-worker.md, "The billing queue and the pool"). Fixed replicas until
-# KEDA scales it on bss_billing_accounts_due (#784); at most `pool_max_replicas`
-# (scripts/lab_manifests.py), what max_connections leaves after the api at its maximum.
+# these (docs/billing-worker.md, "The billing queue and the pool"). KEDA scales it from 0
+# to `pool_max_replicas` (scripts/lab_manifests.py), what max_connections leaves after the
+# api at its maximum, on the accounts due (../autoscaling/scaledobject.yaml, #784), so git
+# gives it no `replicas` (K-14): a first apply creates 1, and after that the count is
+# KEDA's (or, without KEDA, whatever it was set to).
 # A kill only rolls back the account in hand, so the grace period spares repeated work and
 # never decides correctness. No Service: it serves no HTTP.
 apiVersion: apps/v1
@@ -16,7 +18,6 @@ metadata:
     app.kubernetes.io/name: bss
     app.kubernetes.io/component: billing-worker
 spec:
-  replicas: 1
   selector:
     matchLabels:
       app.kubernetes.io/name: bss
@@ -51,9 +52,9 @@ spec:
             matchLabels:
               app.kubernetes.io/name: bss
               app.kubernetes.io/component: billing-worker
-      # SIGTERM finishes the account in hand, stops claiming and exits 0. 60 s, the worker's,
-      # until #784 sets it from the slowest account measured plus lock_timeout (each
-      # billing worker logs its slowest account per run).
+      # SIGTERM finishes the account in hand, stops claiming and exits 0. 60 s exceeds the
+      # slowest account measured (1.6 s, #784) plus lock_timeout (30 s); KEDA's scale-in
+      # stopped billing workers in about 7 s (docs/lab-experiments.md).
       terminationGracePeriodSeconds: 60
       securityContext:
         runAsNonRoot: true

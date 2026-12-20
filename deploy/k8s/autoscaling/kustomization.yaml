@@ -1,0 +1,14 @@
+# Autoscaling of the billing-worker pool with KEDA (K-15, #784), beside the KEDA chart that
+# make lab-autoscaling installs with keda-values.yaml: the ScaledObject that scales the
+# `billing-worker` Deployment of ../base on the accounts due. Kept apart from ../base, as
+# ../monitoring is, so bss deploys on a cluster without KEDA's CRDs; without it the pool
+# keeps the count it has (1 when it is first created) and the coordinator drains alone
+# when that count is 0. KEDA itself runs in the namespace `keda` (namespace.yaml).
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+labels:
+  - pairs:
+      app.kubernetes.io/part-of: bss
+resources:
+  - namespace.yaml
+  - scaledobject.yaml

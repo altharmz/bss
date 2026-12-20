@@ -467,11 +467,20 @@ def cmd_restore(name, held=()):
     """Restore the dump `name` and start the workloads again; the Deployments named in
     `held` stay at 0 replicas (lab-experiment's review-scale starts the worker itself,
     #783)."""
+    import lab_autoscaling  # noqa: PLC0415 - it imports this module
+
     dump = dump_path(name)
     started = time.monotonic()
     require_cluster()
     docs = rendered(built_images())
     _, jobs, deployments = phases(docs)
+    # KEDA would start billing workers again while the database is replaced: it holds the
+    # pool at 0 until the restore is done (#784). Without KEDA the pool gets its count back.
+    pool = lab_autoscaling.POOL
+    previous = kubectl(
+        "-n", NAMESPACE, "get", "deployment", pool, "-o", "jsonpath={.spec.replicas}", check=False
+    ).stdout.strip()
+    keda = lab_autoscaling.pause(0)
     # every workload with a database session: api, the worker and its billing workers
     kubectl("-n", NAMESPACE, "scale", "deployment", "-l", DATABASE_USERS, "--replicas=0")
     kubectl(
@@ -510,6 +519,12 @@ def cmd_restore(name, held=()):
     migrate(jobs)
     deployments = [hold(d) if d["metadata"]["name"] in held else d for d in deployments]
     start_workloads(deployments, docs)
+    if pool not in held:
+        if keda:
+            lab_autoscaling.resume()
+            print(f"lab-restore: {pool} given back to KEDA")
+        elif previous and previous != "0":
+            kubectl("-n", NAMESPACE, "scale", f"deployment/{pool}", f"--replicas={previous}")
     print(f"lab-restore: {name} restored and served after {time.monotonic() - started:.0f} s")
     return 0
 

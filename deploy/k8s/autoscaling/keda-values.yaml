@@ -1,0 +1,46 @@
+# KEDA for the lab (K-15, #784): the values `make lab-autoscaling` installs the pinned chart
+# with (scripts/lab_autoscaling.py: the version, its SHA-256 and the release), into the
+# namespace `keda`. Two pods: the operator, which runs the scaling loop and the triggers'
+# queries, and the metrics API server, which serves those values to the HorizontalPodAutoscaler
+# KEDA creates for each ScaledObject. Every image is pinned by digest (public-repository
+# rules); make lab-check renders the chart offline and finds none without one.
+#
+# What KEDA scales is in this directory's kustomization (scaledobject.yaml), not here.
+
+image:
+  keda:
+    tag: "2.21.2@sha256:23a924c8e5af169e337d6dd2615428b568e7512aeafb09cf292805ddd623a9f0"
+  metricsApiServer:
+    tag: "2.21.2@sha256:312450410c89ef0e0aa0d3f93457f6ffa474d34931da2050d45e4ff63fe7c3ca"
+  webhooks:
+    tag: "2.21.2@sha256:6cdf87de6a64d0822bc575d6a630d77256ebc5ec64a8e4de3b3d021192ab8804"
+  # a digest never changes, so the nodes pull it once
+  pullPolicy: IfNotPresent
+
+crds:
+  install: true
+
+# Only bss is scaled: the operator watches ScaledObjects in that namespace alone.
+watchNamespace: bss
+
+# No admission webhooks: one pod less (the lab's memory is the constraint, as it is for
+# the monitoring stack's webhook), and its checks (one scaler per workload, the
+# resources a CPU or memory trigger needs) are made offline by the manifest tests on the
+# one ScaledObject the lab has.
+webhooks:
+  enabled: false
+
+operator:
+  replicaCount: 1
+metricsServer:
+  replicaCount: 1
+
+# Measured on the lab (#784): about 40 MiB for the operator and 30 MiB for the metrics
+# server with one ScaledObject; the limits leave room for a restart's cache sync.
+resources:
+  operator:
+    requests: {cpu: 20m, memory: 64Mi}
+    limits: {memory: 256Mi}
+  metricServer:
+    requests: {cpu: 20m, memory: 64Mi}
+    limits: {memory: 256Mi}

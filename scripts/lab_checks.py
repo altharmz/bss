@@ -10,8 +10,8 @@ or a lab script changes) runs, in order, and reports every failure:
   component, K-04);
 - kubeconform: every rendered object against its schema, strict (no unknown field), from
   the schemas `make lab-tools` installs: Kubernetes v1.37.4 (the lab's k3s) and the CRDs
-  in use (CloudNativePG, Traefik), generated from their pinned, SHA-256-verified
-  manifests. An object without a pinned schema fails;
+  in use (CloudNativePG, Traefik, the monitoring stack's, KEDA's), generated from their
+  pinned, SHA-256-verified manifests. An object without a pinned schema fails;
 - kube-linter: the rendered objects, their images pinned by a digest as `make lab-apply`
   deploys them, with the reviewed config deploy/kube-linter.yaml;
 - secrets: no file under deploy/ holds a Secret with data, a sealed secret or a private
@@ -47,6 +47,7 @@ import time
 from pathlib import Path
 
 import lab
+import lab_autoscaling
 import lab_manifests as manifests
 import lab_monitoring
 import lab_workloads
@@ -95,7 +96,8 @@ CORE_SCHEMAS = {
 # The CRDs in use: CloudNativePG's from the release manifest lab-apply installs, Traefik's
 # Middleware from the chart k3s v1.37.4 bundles (traefik-crd 42.4.1), and the monitoring
 # ones (ServiceMonitor, PodMonitor, PrometheusRule) from the kube-prometheus-stack chart
-# make lab-monitoring installs (#779).
+# make lab-monitoring installs (#779), and KEDA's ScaledObject from the release manifest of
+# the chart make lab-autoscaling installs (#784).
 TRAEFIK_CRDS = lab.Tool(
     "traefik-middleware-crd",
     "42.4.1",
@@ -103,7 +105,10 @@ TRAEFIK_CRDS = lab.Tool(
     "traefik.io_middlewares.yaml",
     "74e5a59b03ab51915e22f7c7476e08612e0b58400193704cc9d0baa3c5fa286e",
 )
-CRD_SOURCES = (lab_workloads.CNPG, TRAEFIK_CRDS, lab_monitoring.CHART)
+CRD_SOURCES = (lab_workloads.CNPG, TRAEFIK_CRDS, lab_monitoring.CHART, lab_autoscaling.CRDS)
+# The charts make lab-check renders offline (their images pinned by digest): fetched and
+# verified by make lab-tools with the schemas. The monitoring chart is a CRD source too.
+CHARTS = (lab_monitoring.CHART, lab_autoscaling.CHART)
 CONVERTER = 1  # the version of crd_schemas: a change installs the schemas again
 
 
@@ -122,7 +127,7 @@ def core_tools():
 
 def pins():
     """Names every pinned input of the installed schemas: a change means install again."""
-    sources = [(t.url, t.sha256) for t in [*core_tools(), *CRD_SOURCES]]
+    sources = [(t.url, t.sha256) for t in [*core_tools(), *CRD_SOURCES, *CHARTS]]
     return hashlib.sha256(json.dumps([CONVERTER, sources]).encode()).hexdigest()
 
 
@@ -199,16 +204,21 @@ def crd_texts(source, data):
         ]
 
 
-def install_schemas(target=SCHEMAS, downloads=lab.DOWNLOADS, core=None, crds=CRD_SOURCES):
+def install_schemas(
+    target=SCHEMAS, downloads=lab.DOWNLOADS, core=None, crds=CRD_SOURCES, charts=CHARTS
+):
     """Verify every pinned source (`core`: the Kubernetes schema downloads, `crds`: the
-    manifests with CRDs), then replace `target` with the schemas: a bad checksum installs
-    none and leaves the installed ones as they were."""
+    manifests with CRDs, `charts`: the charts make lab-check renders, only cached), then
+    replace `target` with the schemas: a bad checksum installs none and leaves the
+    installed ones as they were."""
     core = core_tools() if core is None else core
     files = {f"{t.name.removeprefix('schema-')}.json": lab.fetch(t, downloads) for t in core}
     for source in crds:
         for text in crd_texts(source, lab.fetch(source, downloads)):
             for name, schema in crd_schemas(text):
                 files[name] = json.dumps(schema, indent=1).encode()
+    for chart in charts:
+        lab.fetch(chart, downloads)  # cached for make lab-check's offline helm template
     target.parent.mkdir(parents=True, exist_ok=True)
     staging = Path(tempfile.mkdtemp(dir=target.parent, prefix=".schemas."))
     for name, content in files.items():
@@ -251,13 +261,15 @@ def tool_run(args, stdin=None):
 
 def targets(k8s=K8S):
     """(name, directory to build, component or None): every overlay, the `local` overlay
-    with each component, and the monitoring kustomization (#779)."""
+    with each component, the monitoring kustomization (#779) and the autoscaling one
+    (#784)."""
     overlays = sorted(
         p for p in (k8s / "overlays").glob("*") if (p / "kustomization.yaml").is_file()
     )
     found = [(f"overlays/{p.name}", p, None) for p in overlays]
-    if (k8s / "monitoring" / "kustomization.yaml").is_file():
-        found.append(("monitoring", k8s / "monitoring", None))
+    for name in ("monitoring", "autoscaling"):
+        if (k8s / name / "kustomization.yaml").is_file():
+            found.append((name, k8s / name, None))
     for component in sorted((k8s / "components").glob("*")):
         if (component / "kustomization.yaml").is_file():
             found.append(
@@ -381,21 +393,15 @@ def cached(tool, downloads=lab.DOWNLOADS):
     return path
 
 
-def chart_images(values, helm, downloads=lab.DOWNLOADS):
-    """`helm template` of the pinned monitoring chart with `values`, offline: every image
-    it runs must be pinned by digest (public-repository rules). The image count."""
-    chart = cached(lab_monitoring.CHART, downloads)
+def chart_images(values, helm, downloads=lab.DOWNLOADS, chart=None, release=None):
+    """`helm template` of a pinned chart (the monitoring chart unless `chart`, a lab.Tool,
+    and `release`, (name, namespace), say otherwise) with `values`, offline: every image it
+    runs must be pinned by digest (public-repository rules). The image count."""
+    chart = chart or lab_monitoring.CHART
+    name, namespace = release or (lab_monitoring.RELEASE, lab_monitoring.NAMESPACE)
+    path = cached(chart, downloads)
     result = tool_run(
-        [
-            helm,
-            "template",
-            lab_monitoring.RELEASE,
-            str(chart),
-            "--namespace",
-            lab_monitoring.NAMESPACE,
-            "--values",
-            str(values),
-        ]
+        [helm, "template", name, str(path), "--namespace", namespace, "--values", str(values)]
     )
     if result.returncode:
         raise Failed(result.stderr.strip() or f"helm exited {result.returncode}")
@@ -565,6 +571,18 @@ def run_checks(
         step(
             "monitoring chart images by digest",
             lambda: chart_images(monitoring / "stack-values.yaml", lab.tool("helm")),
+            show=True,
+        )
+    autoscaling = k8s / "autoscaling"
+    if (autoscaling / "keda-values.yaml").is_file():
+        step(
+            "KEDA chart images by digest",
+            lambda: chart_images(
+                autoscaling / "keda-values.yaml",
+                lab.tool("helm"),
+                chart=lab_autoscaling.CHART,
+                release=(lab_autoscaling.RELEASE, lab_autoscaling.NAMESPACE),
+            ),
             show=True,
         )
     return failures

@@ -1,4 +1,4 @@
-# Lab experiments (#780, #782)
+# Lab experiments (#780, #782, #783, #784)
 
 How the experiments are run and judged: [lab.md](lab.md#experiments). Each run's full
 report is `loadtest/out/lab-<name>-<time>/` (`report.md`, `report.json`, k6's CSV and log,
@@ -202,3 +202,52 @@ finds only `line_tax` (526, #797), unchanged. A first run an hour earlier
 pass with the same products, attempts and zero-balance dates; its verdict was FAIL
 because it still compared the messages, which led to the rule above. One run per count on
 the laptop of the billing measurement, so the speed-up flattens for the same reason.
+
+## KEDA autoscaling of the billing-worker pool (#784)
+
+Run on 20 December 2026 with the manifests of #784 and the image of #783 (the bss image
+`sha256:ba7c0cdc68de`; nothing under `app/` changed in #784), KEDA 2.21.2 installed by
+`make lab-autoscaling`, the ScaledObject of `deploy/k8s/autoscaling/` (0 to 4 billing
+workers, 1,000 billing or 250 review accounts per worker, fallback 2 after 3 failed polls,
+cooldown 300 s). Copies of the reports are in
+`~/projects/bss-agents/worker1/state/issue784-experiments/` on the workstation.
+
+### billing-autoscale
+
+`lab-billing-autoscale-20261220T112926` (`make lab-experiment NAME=billing-autoscale`):
+a restore of `seed100k-lab-settled-20261219`, then the phases of
+[lab.md](lab.md#experiments) on the catch-up of 5 November (100,000 accounts), no k6
+load. Verdict: **pass**, every criterion of every phase.
+
+| Phase | Measured |
+|---|---|
+| the worker's first wake-up | its full prepaid review queued 2,282 lifecycle accounts: KEDA scaled the pool from 0 to 4 on `bss_review_accounts_due` and back to 0 5 min 25 s after the queue emptied (cooldown and stabilization, 300 s each) |
+| normal operation | 0 billing workers and no account due in every sample of 2 minutes |
+| scale-out from 0 | the first billing worker Ready 35.5 s after the catch-up's request, 4 after 65.1 s (the metric's 30 s scrape and cache, KEDA's 15 s poll, the pod's start) |
+| the coordinator killed | killed with 1 of 4 billing workers Ready and 1,409 accounts done; the standby held the billing lock 24.0 s later and took the run over (attempt 2) while the pool kept billing |
+| scale-in with claimed accounts | the maximum cut to 1 at 20,584 accounts: each of the 4 billing workers had an open transaction; the 3 terminated logged the signal, finished the account in hand, logged their share and were gone 6.8 s later (grace 60 s) |
+| the metric missing, then stale | Prometheus stopped with 4 billing workers: the fallback active after 55.7 s; Prometheus restarted without the api's target: its last sample stayed visible to a plain query for 295.6 s (36 probes older than 90 s, every one refused by the triggers' guard), the fallback active again 21.8 s after the sample turned stale and through the 12 probes with no sample; 4 billing workers in every sample of the phase; the fallback ended 29.2 s after the ServiceMonitor came back |
+| recovery | the run completed in 976 s (attempt 2, 100,000 ok, 0 failed), no account with two outcomes or two bills of one period, the queue empty; the pool back at 0 347 s after the run's end; the slowest account logged 1.001 s |
+| reconciliation | `make reconcile` before and after: only `line_tax` (526, #797), unchanged; the date's digest equals the single-process run of #782 (`lab-billing-scale-20261220T021247`, 1 worker) |
+
+The billing workers' logged shares (4,233, 4,545 and 4,014 for the terminated ones,
+17,085, 15,226 and 19,965 for the others, 18,364 for the coordinator that took over) do not
+add up to 100,000: the killed coordinator logs nothing, and the last billing worker's
+final line went with its pod when the pool went to 0. The run's outcomes are the count.
+
+Two earlier runs the same morning found harness faults, not scaling faults; both billed
+every account once and had the uninterrupted digest. `lab-billing-autoscale-20261220T095225`
+lost one terminated billing worker's last log lines (it was deleted between two reads;
+the harness now reads each pod's log over and over while it stops), and
+`lab-billing-autoscale-20261220T103804` judged the stale-metric window from Prometheus's
+restart, when the restarted Prometheus still answers with a sample younger than 90 s, a
+valid value, so the fallback rightly ended for a while; the criterion now starts when the
+sample turns stale and allows the 3 failed polls (60 s). Their slowest accounts were
+0.685 s and 1.551 s; the grace period (60 s) is set against the slowest of the three
+(`POOL_SLOWEST_ACCOUNT` 1.6 s, plus `lock_timeout` 30 s). The run time (976 s here, 779 s
+and 880 s before) is not a throughput figure: the coordinator kill, the scale-in to 1 and
+the metric loss each take billing workers away for a while (`billing-scale` measures
+throughput).
+
+Grafana's billing pool dashboard shows the pool's replicas, KEDA's desired count and both
+queues over the run.

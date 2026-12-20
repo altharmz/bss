@@ -164,7 +164,13 @@ account is back in the queue, unbilled, and another drainer bills it.
   database: the only tax engine is the in-process stub (`BSS_TAX_ADAPTER=stub`), and the
   account path makes no network call.
 - **Logs**: each drainer logs its share of a run, "billed N accounts of the run of D
-  (attempt A), the slowest in S s"; #784 sizes the grace period from the slowest.
+  (attempt A), the slowest in S s"; the billing worker's grace period (60 s) stays above
+  the slowest measured plus `lock_timeout` (#784).
+- **Scaling (#784)**: on Kubernetes KEDA runs 0 to 4 billing workers on the accounts due
+  and the review accounts due, keeps at least 2 (never fewer than it has) when the metric
+  is missing or stale, and goes back to 0 five minutes after the queues empty
+  ([lab.md](lab.md#autoscaling)). Scaling in is safe: a stopped billing worker finishes
+  the account in hand, a killed one rolls it back into the queue.
 - **Metric**: `bss_billing_accounts_due`, the queued accounts of running runs, counting a
   claimed account until its transaction commits ([operations.md](operations.md)).
 

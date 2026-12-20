@@ -436,7 +436,8 @@ usage stops being rated without a signal.
 
 **Status: approved (2026-12-20, on #781); the billing part built in #782
 ([as built](#as-built-billing-782)), the prepaid review in #783
-([as built](#as-built-prepaid-review-783)).**
+([as built](#as-built-prepaid-review-783)), KEDA's scaling in #784
+([as built](#as-built-keda-784)).**
 Implementation: #782 (billing), #783 (prepaid review), #784 (KEDA). Platform decisions:
 K-09 and K-15 in [platform.md](platform.md). This design extends the parallel step that
 #283 approved and did not build (owner process, `BILLING_PROCESSES` children over a
@@ -895,3 +896,25 @@ differs from the design, or was left open by it, and why:
   the lab comparison: the later prepaid-command step's 60 s budget (#340) makes them
   depend on the wall clock. The process tests compare them, on a dataset the budget does
   not cut.
+
+### As built (KEDA, #784)
+
+KEDA scales the `billing-worker` Deployment from 0 to `pool_max_replicas` (4) on both
+metrics, as designed; the platform details are under K-15 in
+[platform.md](platform.md#k-15-keda-scales-the-billing-worker-pool), the operation in
+[lab.md](../lab.md#autoscaling). Nothing in `app/` changed: the metric's in-flight count
+(#782's `test_accounts_due_counts_queued_and_claimed_accounts_until_commit`) is what makes
+scale-in safe. What differs from the design, or was left open by it, and why:
+
+- **The grace period stays 60 s.** The design asked for at least the longest account
+  measured plus 30 s; the slowest account any drainer logged in
+  `make lab-experiment NAME=billing-autoscale` (three runs) was 1.551 s, so 60 s
+  exceeds it plus `lock_timeout` (30 s); terminated billing workers stopped in about 7 s. `POOL_SLOWEST_ACCOUNT` in `scripts/lab_manifests.py`
+  records it, and a test keeps the grace above it plus `lock_timeout`.
+- **The fallback does not apply to a pool at 0** (a KEDA limit: an HPA at 0 replicas
+  computes no metric). With the metric lost while the pool is at 0, the pool stays at 0
+  and the coordinator drains a run alone, the case the design already requires to work.
+- **The metric's loss in the experiment is made with Prometheus**, not the app: the api
+  never exports a stale value (`DbCollector` drops the database series on an error), so
+  a stale sample can only come from Prometheus itself, after a restart without the
+  target.

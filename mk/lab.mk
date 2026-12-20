@@ -2,7 +2,7 @@
 ## scripts/lab.py. Every target here is in the `lab` group, none in `ops`
 ## (scripts/test_make_help.py). Guide: docs/lab.md; decisions: docs/decisions/platform.md.
 
-.PHONY: lab-tools lab-up lab-stop lab-start lab-down lab-status lab-build lab-secrets lab-apply lab-restore lab-dump lab-smoke lab-e2e lab-check lab-netcheck lab-monitoring lab-monitoring-generate lab-monitoring-check lab-experiment
+.PHONY: lab-tools lab-up lab-stop lab-start lab-down lab-status lab-build lab-secrets lab-apply lab-restore lab-dump lab-smoke lab-e2e lab-check lab-netcheck lab-monitoring lab-monitoring-generate lab-monitoring-check lab-autoscaling lab-experiment
 
 lab-tools: ## [lab] Install the pinned, SHA-256-verified lab tools into ~/.local/bin (kubectl, k3d, kustomize, helm, kubeconform, kube-linter); no sudo
 	@python3 -B -u "$(HARNESS_DIR)scripts/lab.py" tools
@@ -72,9 +72,15 @@ lab-monitoring-generate: ## [lab] Write deploy/k8s/monitoring's PrometheusRule f
 lab-monitoring-check: ## [lab] On the lab: every Prometheus target up, the bss alert rules loaded, the firing alerts listed, the stack's memory within 1.25 GB (kubectl top)
 	@python3 -B -u "$(HARNESS_DIR)scripts/lab.py" monitoring-check
 
+# Autoscaling (#784), run by scripts/lab_autoscaling.py: KEDA from the pinned chart and the
+# ScaledObject of the billing-worker pool (deploy/k8s/autoscaling).
+
+lab-autoscaling: ## [lab] Install KEDA from the pinned chart and the ScaledObject that scales billing-worker from 0 to its maximum on the accounts due (bss_billing_accounts_due, bss_review_accounts_due via Prometheus); after make lab-monitoring
+	@python3 -B -u "$(HARNESS_DIR)scripts/lab.py" autoscaling
+
 # Failure experiments and the autoscaling run (#780), run by scripts/lab_experiment.py: k6
 # outside the cluster, three phases judged apart, make reconcile before and after, a report
 # in loadtest/out/lab-<name>-<time>/.
 
-lab-experiment: ## [lab] Run an experiment under k6 load on the lab, judged in phases with make reconcile before and after (NAME=pod-kill|drain|worker-baseline|worker-failover|worker-coordinator-failover|autoscale [EXPECT=<reconcile report>] [PHASE_SECONDS=300]), or NAME=billing-scale|review-scale [WORKERS="1 2 4"] [DUMP=<dump>]: one daily run (billing-scale) or full prepaid review (review-scale, #783) per worker count from a restore, timed, digests compared; report in loadtest/out/
+lab-experiment: ## [lab] Run an experiment under k6 load on the lab, judged in phases with make reconcile before and after (NAME=pod-kill|drain|worker-baseline|worker-failover|worker-coordinator-failover|autoscale [EXPECT=<reconcile report>] [PHASE_SECONDS=300]), or NAME=billing-scale|review-scale [WORKERS="1 2 4"] [DUMP=<dump>]: one daily run (billing-scale) or full prepaid review (review-scale, #783) per worker count from a restore, timed, digests compared; or NAME=billing-autoscale [DUMP=<dump>] [EXPECT=<reconcile report>] (#784): KEDA's scale-out, scale-in, metric loss and a coordinator kill in one run from a restore; report in loadtest/out/
 	@EXPECT="$(EXPECT)" PHASE_SECONDS="$(PHASE_SECONDS)" WORKERS="$(WORKERS)" DUMP="$(DUMP)" python3 -B -u "$(HARNESS_DIR)scripts/lab.py" experiment "$(NAME)"

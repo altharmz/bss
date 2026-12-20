@@ -587,6 +587,53 @@ fit in what is left after the api at its maximum: 4 with `max_connections` 160 (
 157). The quota counts the pool at that maximum. #784 adds the ScaledObject. Since #783
 `/metrics` also exposes `bss_review_accounts_due` (the rows of `review_queue`).
 
+**Implementation (#784): KEDA and the ScaledObject.** `make lab-autoscaling` installs KEDA
+2.21.2 (pinned chart, images by digest, the namespace `keda` at `restricted`) and
+`deploy/k8s/autoscaling/scaledobject.yaml` ([lab.md](../lab.md#autoscaling)). These
+details were decided here:
+
+- **The ScaledObject is kept out of `base`**, as the monitors are (K-13): bss deploys on a
+  cluster without KEDA's CRDs, and without KEDA the pool keeps its count while the
+  coordinator drains alone. `billing-worker` has no `replicas` in git (K-14), and the
+  connection budget and the quota count it at the ScaledObject's maximum, which a test
+  holds equal to `pool_max_replicas` (4).
+- **Two Prometheus triggers, one per queue**: `bss_billing_accounts_due` at 1,000 accounts
+  per billing worker and `bss_review_accounts_due` at 250 (about 20 s and 12 s of one
+  drainer's work, from the #782 and #783 measurements), `max()` over the api pods,
+  `activationThreshold` 0 (any queued account is a real run or review; the coordinator
+  drains a short one before a pod starts, and the cooldown only holds an idle pod).
+  Polling every 15 s.
+- **Missing and stale are errors.** `ignoreNullValues: "false"` makes an empty answer fail
+  the scaler instead of reading as 0, and each query is guarded by `time() -
+  max(timestamp(...)) < 90`: Prometheus returns a sample up to 5 minutes old when no
+  staleness marker was written (after its own restart, for one), and a stale count could
+  scale a running pool to nothing. Three missed 30 s scrapes are the limit.
+- **The fallback: 2, `currentReplicasIfHigher`, after 3 failed polls.** A blind
+  autoscaler should not take workers from a run in flight, so a larger pool is kept;
+  a smaller one is raised to 2. Rejected: `static` (it would scale a 4-worker run in to 2
+  on a metric outage), the maximum (it holds every pool connection for any outage).
+  **A KEDA limit, recorded:** KEDA applies a fallback only to a pool above 0, because an
+  HPA at 0 replicas computes nothing (KEDA 2.21's scale executor only logs in that case).
+  A pool at 0 with the metric lost stays at 0, and a run started then is drained by the
+  coordinator alone, as under Compose: slower, never wrong.
+- **Cooldown 300 s and the HPA's scale-in stabilization 300 s**, written out.
+- **The grace period stays 60 s.** The slowest account any drainer logged in three
+  experiment runs (1.551 s) plus `lock_timeout` (30 s) is well below it, and the scale-in
+  stopped billing workers in about 7 s; a test holds the grace above
+  `POOL_SLOWEST_ACCOUNT` (`scripts/lab_manifests.py`) plus `lock_timeout`.
+- **No admission webhooks** (one pod less; their checks of one ScaledObject per workload
+  are made by the manifest tests), and the operator watches only `bss`.
+- **Pausing, not scaling, by hand.** `make lab-restore` and the `billing-scale` and
+  `review-scale` measurements hold the pool with KEDA's
+  `autoscaling.keda.sh/paused-replicas` annotation and remove it afterwards, so nothing
+  fights KEDA over the count.
+- **`make lab-experiment NAME=billing-autoscale`** proves the acceptance criteria on one
+  daily run ([lab-experiments.md](../lab-experiments.md#keda-autoscaling-of-the-billing-worker-pool-784)).
+  The forced scale-in cuts the ScaledObject's maximum to 1, a scale-in by the HPA KEDA
+  drives with the same SIGTERM as any other. The stale case stops Prometheus, removes
+  the api's ServiceMonitor and starts Prometheus again, the one way a real Prometheus
+  serves a sample with no newer one and no staleness marker.
+
 **Implementation (#780): the api's autoscaler and the budget it derives from.**
 `deploy/k8s/base/availability.yaml` ([lab.md](../lab.md#availability)). These details
 were decided here:

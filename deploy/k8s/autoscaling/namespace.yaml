@@ -1,0 +1,11 @@
+# KEDA's namespace (K-15, #784). Its two pods run as non-root on a read-only root
+# filesystem with no capabilities and the RuntimeDefault seccomp profile (the chart's
+# defaults), so the namespace enforces `restricted`, as bss does (K-11).
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: keda
+  labels:
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/audit: restricted
+    pod-security.kubernetes.io/warn: restricted
