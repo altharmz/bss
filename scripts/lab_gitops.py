@@ -267,9 +267,18 @@ def settled(apps):
         return False
     for name in {ROOT_APP, *children}:
         sync, health, phase, _ = state(apps[name])
-        if sync != "Synced" or health != "Healthy" or phase == "Running":
+        if sync != "Synced" or health != "Healthy" or phase == "Running" or stale(apps[name]):
             return False
     return True
+
+
+def stale(app):
+    """Whether an Application's status was compared with an earlier spec than its own (a
+    new revision or new digests that Argo CD has not looked at yet)."""
+    compared = app.get("status", {}).get("sync", {}).get("comparedTo", {})
+    spec = app.get("spec", {})
+    key = "sources" if spec.get("sources") else "source"  # Argo CD fills in both
+    return compared.get(key) != spec.get(key)
 
 
 def table(apps):
@@ -415,10 +424,11 @@ def verify_charts(fetch=fetch_index):
 def imperative_installs():
     """What make lab-apply, lab-monitoring or lab-autoscaling installed outside Argo CD."""
     found = []
+    imperative = {(p.release, p.namespace) for p in PLATFORM if p.app != "cloudnative-pg"}
     listed = helm("list", "--all-namespaces", "--output", "json", capture=True).stdout
-    for release in json.loads(listed or "[]"):
-        if release.get("name") != RELEASE:
-            found.append(f"the Helm release {release['name']} in {release.get('namespace')}")
+    for release in json.loads(listed or "[]"):  # k3s's own releases (Traefik) are not ours
+        if (release.get("name"), release.get("namespace")) in imperative:
+            found.append(f"the Helm release {release['name']} in {release['namespace']}")
     operator = kubectl(
         "-n", "cnpg-system", "get", "deployment", "cnpg-controller-manager", "-o", "json",
         check=False,

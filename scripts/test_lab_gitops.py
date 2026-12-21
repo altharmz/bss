@@ -285,6 +285,11 @@ class ArgoCdValuesTests(unittest.TestCase):
             names[("Deployment", "argocd-applicationset-controller")]["spec"]["replicas"], 0
         )
 
+    def test_nothing_that_writes_to_git_runs(self):
+        self.assertFalse(self.values["commitServer"]["enabled"])
+        names = [d["metadata"]["name"] for d in self.docs]
+        self.assertFalse([n for n in names if "commit-server" in n or "image-updater" in n])
+
     def test_no_repository_credential_or_secret_data(self):
         for key in ("repositories", "credentialTemplates", "clusterCredentials"):
             self.assertEqual(self.values["configs"][key], {}, key)
@@ -341,11 +346,15 @@ class RootApplicationTests(unittest.TestCase):
                 gitops.revision({"REVISION": bad})
 
     def test_settled_needs_every_rendered_application_synced_and_healthy(self):
-        def app(name, sync="Synced", health="Healthy", phase="Succeeded", resources=()):
+        def app(
+            name, sync="Synced", health="Healthy", phase="Succeeded", resources=(), compared=None
+        ):
+            source = {"repoURL": gitops.REPOSITORY, "targetRevision": "abc"}
             return {
                 "metadata": {"name": name},
+                "spec": {"source": source},
                 "status": {
-                    "sync": {"status": sync},
+                    "sync": {"status": sync, "comparedTo": {"source": compared or source}},
                     "health": {"status": health},
                     "operationState": {"phase": phase},
                     "resources": [{"kind": "Application", "name": r} for r in resources],
@@ -364,6 +373,16 @@ class RootApplicationTests(unittest.TestCase):
             gitops.settled({"lab": root, "bss": app("bss", phase="Running"), "keda": app("keda")})
         )
         self.assertFalse(gitops.settled({"lab": app("lab"), "bss": app("bss")}))
+        # new digests or a new revision that Argo CD has not compared yet
+        earlier = {"repoURL": gitops.REPOSITORY, "targetRevision": "older"}
+        self.assertFalse(
+            gitops.settled({"lab": root, "bss": app("bss", compared=earlier), "keda": app("keda")})
+        )
+        # a multi-source Application: Argo CD records an empty `source` beside its sources
+        chart = app("keda")
+        chart["spec"] = {"sources": [earlier]}
+        chart["status"]["sync"]["comparedTo"] = {"source": {"repoURL": ""}, "sources": [earlier]}
+        self.assertTrue(gitops.settled({"lab": root, "bss": app("bss"), "keda": chart}))
         self.assertFalse(gitops.settled({}))
 
 

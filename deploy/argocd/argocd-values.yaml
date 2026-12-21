@@ -65,6 +65,9 @@ notifications:
   enabled: false
 applicationSet:
   replicas: 0
+# The commit server writes hydrated manifests back to git: off (no write-back, K-14).
+commitServer:
+  enabled: false
 
 controller:
   replicas: 1
@@ -92,6 +95,9 @@ server:
 redis:
   enabled: true
   image:
+    # The same image (the same digest) from Docker Hub, where the lab's other public images
+    # come from: the chart's default mirror timed out from the nodes.
+    repository: docker.io/library/redis
     tag: "8.6.4-alpine@sha256:2cc044fc5a07c9b701f8f1255a309ae9ad7856e694ac03513bf3648c01e40763"
   resources:
     requests: {cpu: 10m, memory: 32Mi}
