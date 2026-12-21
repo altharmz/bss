@@ -571,8 +571,14 @@ argo-cd 10.20.12, SHA-256-verified, images by digest, the namespace `argocd` at
   public Helm repositories with the values files the imperative targets use. The
   monitors and the ScaledObject come last: the ScaledObject is not Ready until the
   Deployment it scales exists, and a wave waits for health: Argo CD gets a health check
-  for Applications (it has had none by default since 1.8) and one for the CloudNativePG
-  Cluster (Ready), so the migration starts only once the database accepts connections.
+  for Applications (it has had none by default since 1.8). The wait is not exact: an
+  Application that has just synced can report Healthy for a moment before the health of
+  what it created is known, so the migration may start before the database is Ready
+  (measured: about 70 s before). The migration's own wait for the database (K-08's init
+  container, 2 minutes) and the sync retries cover it; no ordering relies on the wave
+  alone. Rejected: a health check of our own for the Cluster (Argo CD's built-in one
+  already reports it Progressing until it is Ready; the race is in the Application's
+  health, not the Cluster's).
 - **The migration is the PreSync hook of `bss`, and the database is in `bss-database`
   (K-08).** A PreSync hook runs before anything of its Application is applied, so a
   migration in the same Application as the database would wait forever on a fresh

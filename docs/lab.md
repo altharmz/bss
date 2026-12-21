@@ -730,11 +730,15 @@ How it is put together:
   of `bss`. A failed migration fails the sync of `bss` before any Deployment changes; Argo
   CD retries the sync up to 5 times, then it stays failed until a new revision or a
   `make lab-gitops`.
-- **The waves wait for health.** Argo CD has no health check for Applications or for a
-  CloudNativePG Cluster by default; the values add both, so the root starts a wave only
-  when the one before is Healthy, and `bss-database` is Healthy only once the database is
-  Ready (without the second check the migration started about a minute before the
-  database accepted connections, saved only by its init container's 2-minute wait). Nothing in `bss-database` needs a running workload to be Healthy (a
+- **The waves wait for health.** Argo CD has no health check for Applications by
+  default; the values add one, so the root starts a wave once the Applications of the
+  wave before report Healthy (Argo CD's own check for a CloudNativePG Cluster keeps
+  `bss-database` Progressing until the database is Ready). An Application that has just
+  synced can still report Healthy for a moment, before the health of what it created is
+  known: on the fresh cluster `bss` started 5 s after the sync of `bss-database` and
+  about 70 s before the database was Ready. The migration covers that itself: its init
+  container waits up to 2 minutes for the database, and a failed sync is retried.
+  Nothing in `bss-database` needs a running workload to be Healthy (a
   HorizontalPodAutoscaler, a disruption budget or an unclaimed volume would), so the
   database wave cannot wait for the wave after it.
 - **Autoscalers and Argo CD do not fight.** `api` (its HorizontalPodAutoscaler) and
@@ -781,6 +785,16 @@ kubectl --kubeconfig ~/.local/share/bss/lab/kubeconfig -n argocd \
   get secret argocd-initial-admin-secret -o jsonpath='{.data.password}' | base64 -d; echo
 kubectl --kubeconfig ~/.local/share/bss/lab/kubeconfig -n argocd get applications
 ```
+
+Measured on a fresh cluster (#785, revision `81d5120`): `make lab-up lab-secrets lab-build
+lab-gitops` took 433 s, of which `make lab-gitops` took 324 s until every Application was
+Synced and Healthy (the image builds came from Docker's cache; every image was pulled into
+the new nodes). The platform wave took about 90 s, `bss-database` 5 s, `bss` 87 s (the
+migration, then the rollouts) and the last wave 2 s. Re-running `make lab-gitops` on a
+settled lab takes about 30 s. A `make lab-restore` of the 100k dataset under Argo CD took
+482 s, paused and resumed as described above.
+
+![The Argo CD applications view after make lab-gitops on a fresh cluster: eight Applications, all Healthy and Synced](images/lab-argocd-applications.png)
 
 `make lab-gitops` refuses a lab that the imperative targets installed (a Helm release of
 `make lab-monitoring` or `lab-autoscaling`, or the CloudNativePG operator of
