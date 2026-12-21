@@ -14,3 +14,7 @@ images:
 # loadtest) to the Application bss. Set by make lab-bench-prepare, cleared by
 # make lab-bench-release.
 loadtest: false
+# The optional logs profile (K-13, #788): true adds the Application logs (Loki and Alloy in
+# the namespace logs) and Grafana's Loki data source. Set by make lab-logs-on (or
+# make lab-gitops / lab-up with LOGS=1), cleared by make lab-logs-off.
+logs: false

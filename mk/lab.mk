@@ -2,13 +2,13 @@
 ## scripts/lab.py. Every target here is in the `lab` group, none in `ops`
 ## (scripts/test_make_help.py). Guide: docs/lab.md; decisions: docs/decisions/platform.md.
 
-.PHONY: lab-tools lab-up lab-stop lab-start lab-down lab-status lab-build lab-secrets lab-apply lab-restore lab-dump lab-smoke lab-e2e lab-check lab-netcheck lab-monitoring lab-monitoring-generate lab-monitoring-check lab-autoscaling lab-tls lab-ca lab-gitops lab-experiment lab-bench-prepare lab-bench-release
+.PHONY: lab-tools lab-up lab-stop lab-start lab-down lab-status lab-build lab-secrets lab-apply lab-restore lab-dump lab-smoke lab-e2e lab-check lab-netcheck lab-monitoring lab-monitoring-generate lab-monitoring-check lab-autoscaling lab-tls lab-ca lab-gitops lab-experiment lab-bench-prepare lab-bench-release lab-logs-on lab-logs-off lab-logs-check
 
 lab-tools: ## [lab] Install the pinned, SHA-256-verified lab tools into ~/.local/bin (kubectl, k3d, kustomize, helm, kubeconform, kube-linter); no sudo
 	@python3 -B -u "$(HARNESS_DIR)scripts/lab.py" tools
 
-lab-up: ## [lab] Create (or start) the k3d lab: 1 server, 3 agents, a local registry; waits for 4 Ready nodes; warns below 20 GB of Docker memory
-	@python3 -B -u "$(HARNESS_DIR)scripts/lab.py" up
+lab-up: ## [lab] Create (or start) the k3d lab: 1 server, 3 agents, a local registry; waits for 4 Ready nodes; warns below 20 GB of Docker memory; LOGS=1 turns the logs profile on (on a GitOps lab; else make lab-gitops LOGS=1 does)
+	@LOGS="$(LOGS)" python3 -B -u "$(HARNESS_DIR)scripts/lab.py" up
 
 lab-stop: ## [lab] Stop the lab's nodes and registry, freeing CPU and memory (kept for lab-start)
 	@python3 -B -u "$(HARNESS_DIR)scripts/lab.py" stop
@@ -90,8 +90,8 @@ lab-ca: ## [lab] Export the in-cluster CA's certificate (never its key) to ~/.lo
 # GitOps (#785), run by scripts/lab_gitops.py: Argo CD from the pinned chart and the root
 # Application of the app-of-apps deploy/argocd, read anonymously from the public repository.
 
-lab-gitops: ## [lab] Install Argo CD (no Dex, no notifications, no repository credential) and the root Application reading deploy/argocd anonymously from github.com/altharmz/bss at REVISION (default master), with the lab-build digests as its image override (not in git); waits until every Application is Synced and Healthy (REVISION=<commit or branch>)
-	@REVISION="$(REVISION)" python3 -B -u "$(HARNESS_DIR)scripts/lab.py" gitops
+lab-gitops: ## [lab] Install Argo CD (no Dex, no notifications, no repository credential) and the root Application reading deploy/argocd anonymously from github.com/altharmz/bss at REVISION (default master), with the lab-build digests as its image override (not in git); waits until every Application is Synced and Healthy (REVISION=<commit or branch>) (LOGS=1|0: the logs profile on or off; unset keeps it)
+	@REVISION="$(REVISION)" LOGS="$(LOGS)" python3 -B -u "$(HARNESS_DIR)scripts/lab.py" gitops
 
 # Failure experiments and the autoscaling run (#780), run by scripts/lab_experiment.py: k6
 # outside the cluster, three phases judged apart, make reconcile before and after, a report
@@ -109,3 +109,15 @@ lab-bench-prepare: ## [lab] Start a controlled run (K-17): Argo CD pinned to a c
 
 lab-bench-release: ## [lab] End measurement mode: Argo CD back at the revision it followed (master by default), the loadtest component off, automated sync on; the templates stay ([DROP_TEMPLATES=1] drops them)
 	@DROP_TEMPLATES="$(DROP_TEMPLATES)" python3 -B -u "$(HARNESS_DIR)scripts/lab.py" bench-release
+
+# The optional logs profile (#788), run by scripts/lab_logs.py: Loki and Alloy as the Argo CD
+# Application logs, with Grafana's Loki data source, only while it is on.
+
+lab-logs-on: ## [lab] Turn the optional logs profile on (GitOps lab): Loki (3 days) and Alloy collecting every pod's logs, bss's JSON lines parsed (request id as structured metadata), and Grafana's Loki data source; waits until every Application is Synced and Healthy
+	@python3 -B -u "$(HARNESS_DIR)scripts/lab.py" logs-on
+
+lab-logs-off: ## [lab] Turn the logs profile off: Argo CD deletes Loki, Alloy and Loki's volume, then the namespace logs goes; checks that nothing of it is left
+	@python3 -B -u "$(HARNESS_DIR)scripts/lab.py" logs-off
+
+lab-logs-check: ## [lab] With the logs profile on: a request through the ingress, its X-Request-Id found in Loki through Grafana's data source, the lines printed; the profile's memory within 700 MB (kubectl top)
+	@python3 -B -u "$(HARNESS_DIR)scripts/lab.py" logs-check

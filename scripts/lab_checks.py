@@ -51,6 +51,7 @@ from pathlib import Path
 import lab
 import lab_autoscaling
 import lab_gitops
+import lab_logs
 import lab_manifests as manifests
 import lab_monitoring
 import lab_tls
@@ -121,14 +122,16 @@ CRD_SOURCES = (
 )
 # The charts make lab-check renders offline (their images pinned by digest): fetched and
 # verified by make lab-tools with the schemas. The monitoring chart is a CRD source too.
-# Argo CD's chart and the CloudNativePG chart its Application installs (#785), and
-# cert-manager's (#787).
+# Argo CD's chart and the CloudNativePG chart its Application installs (#785),
+# cert-manager's (#787), and Loki's and Alloy's of the logs profile (#788).
 CHARTS = (
     lab_monitoring.CHART,
     lab_autoscaling.CHART,
     lab_gitops.CHART,
     lab_gitops.CNPG_CHART,
     lab_tls.CHART,
+    lab_logs.LOKI_CHART,
+    lab_logs.ALLOY_CHART,
 )
 CONVERTER = 1  # the version of crd_schemas: a change installs the schemas again
 
@@ -641,6 +644,19 @@ def run_checks(
             ),
             show=True,
         )
+    logs = k8s / "logs"
+    for name, chart, values, release in (
+        ("Loki", lab_logs.LOKI_CHART, logs / "loki-values.yaml", lab_logs.LOKI_RELEASE),
+        ("Alloy", lab_logs.ALLOY_CHART, logs / "alloy-values.yaml", lab_logs.ALLOY_RELEASE),
+    ):
+        if values.is_file():
+            step(
+                f"{name} chart images by digest",
+                lambda c=chart, v=values, r=release: chart_images(
+                    v, lab.tool("helm"), chart=c, release=(r, lab_logs.NAMESPACE)
+                ),
+                show=True,
+            )
     argocd = deploy / "argocd"
     if (argocd / "apps" / "Chart.yaml").is_file():
         gitops_checks(
@@ -650,18 +666,25 @@ def run_checks(
 
 
 def gitops_checks(step, listed, argocd, renders, failures, schemas, kustomize, kubeconform_bin):
-    """deploy/argocd (#785): the app-of-apps and Argo CD's namespace against their schemas,
-    no Secret, the bss Applications an exact split of the renders above, and the two charts
-    by digest. The split is checked only when its sources passed: a broken base fails once,
-    by name, above."""
+    """deploy/argocd (#785): the app-of-apps (with the logs profile off and on, #788) and
+    Argo CD's namespace against their schemas, no Secret, the bss Applications an exact split
+    of the renders above, and the two charts by digest. The split is checked only when its
+    sources passed: a broken base fails once, by name, above."""
     helm = lab.tool("helm")
 
-    def apps():
-        result = tool_run(lab_gitops.apps_template(helm, argocd / "apps"))
+    def apps(logs=False):
+        result = tool_run(lab_gitops.apps_template(helm, argocd / "apps", logs=logs))
         if result.returncode:
             raise Failed(result.stderr.strip() or f"helm exited {result.returncode}")
         return result.stdout + "---\n" + (argocd / "namespace.yaml").read_text()
 
+    logs = step("render the Argo CD app-of-apps with the logs profile", lambda: apps(True))
+    if logs is not None:
+        step(
+            "kubeconform the Argo CD app-of-apps with the logs profile",
+            lambda: kubeconform(logs, schemas, kubeconform_bin),
+            show=True,
+        )
     text = step("render the Argo CD app-of-apps", apps)
     if text is not None:
         step(

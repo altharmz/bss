@@ -1,6 +1,6 @@
 """lab_gitops.py: the lab from git alone, through Argo CD (K-14, #785).
 
-Usage: lab_gitops.py install   (make lab-gitops [REVISION=<commit or branch>])
+Usage: lab_gitops.py install   (make lab-gitops [REVISION=<commit or branch>] [LOGS=1|0])
 
 - install: Argo CD from the pinned chart (verified by its SHA-256) with
   deploy/argocd/argocd-values.yaml into the namespace `argocd` (no Dex, no notifications,
@@ -10,7 +10,9 @@ Usage: lab_gitops.py install   (make lab-gitops [REVISION=<commit or branch>])
   only things not in git (K-05). Argo CD then installs, in sync waves, the platform
   (CloudNativePG, kube-prometheus-stack, KEDA, cert-manager), bss-database, bss (the
   migration Job as its PreSync hook) and bss-tls, and bss-monitoring and bss-autoscaling.
-  It waits until every Application is Synced and Healthy and prints the time.
+  It waits until every Application is Synced and Healthy and prints the time. LOGS=1
+  adds the optional logs profile (Loki and Alloy, scripts/lab_logs.py, #788), LOGS=0
+  leaves it out; unset, a re-run keeps what the root Application has.
 
   Before that it checks that each platform chart's repository index gives the pinned
   version the SHA-256 pinned in scripts/lab_*.py (Argo CD fetches the charts itself), and
@@ -38,6 +40,7 @@ from pathlib import Path
 
 import lab
 import lab_autoscaling
+import lab_logs
 import lab_manifests as manifests
 import lab_monitoring
 import lab_tls
@@ -159,6 +162,29 @@ PLATFORM = (
     ),
 )
 
+# The logs profile's charts (#788): one Application, logs, with both; checked against their
+# repositories' indexes only when the profile is turned on.
+LOGS_PLATFORM = (
+    Platform(
+        lab_logs.APP,
+        lab_logs.LOKI_REPOSITORY,
+        "loki",
+        lab_logs.LOKI_CHART,
+        lab_logs.LOKI_VALUES,
+        lab_logs.LOKI_RELEASE,
+        lab_logs.NAMESPACE,
+    ),
+    Platform(
+        lab_logs.APP,
+        lab_logs.ALLOY_REPOSITORY,
+        "alloy",
+        lab_logs.ALLOY_CHART,
+        lab_logs.ALLOY_VALUES,
+        lab_logs.ALLOY_RELEASE,
+        lab_logs.NAMESPACE,
+    ),
+)
+
 
 def kubectl(*args, check=True, text_input=None):
     return workloads.kubectl(*args, check=check, text_input=text_input)
@@ -188,9 +214,9 @@ def app_images(images):
     return {"bss": images[workloads.LOCAL_IMAGE], "web": images[workloads.LOCAL_WEB_IMAGE]}
 
 
-def root_application(rev, images):
-    """The root Application: deploy/argocd/apps at `rev`, its Helm values the revision and
-    the images by digest - the only state that is not in git."""
+def root_application(rev, images, logs=False):
+    """The root Application: deploy/argocd/apps at `rev`, its Helm values the revision, the
+    images by digest and whether the logs profile is on - the only state not in git."""
     return {
         "apiVersion": "argoproj.io/v1alpha1",
         "kind": "Application",
@@ -207,7 +233,11 @@ def root_application(rev, images):
                 "path": APPS_PATH,
                 "helm": {
                     "releaseName": ROOT_APP,
-                    "valuesObject": {"revision": rev, "images": app_images(images)},
+                    "valuesObject": {
+                        "revision": rev,
+                        "images": app_images(images),
+                        "logs": bool(logs),
+                    },
                 },
             },
             "destination": {"server": CLUSTER, "namespace": NAMESPACE},
@@ -414,19 +444,22 @@ def fetch_index(repository):
     return yaml.load(text, Loader=loader)  # noqa: S506 - a SafeLoader
 
 
-def verify_charts(fetch=fetch_index):
+def verify_charts(platforms=PLATFORM, fetch=fetch_index, who="lab-gitops"):
     """Every platform chart Argo CD will fetch is the pinned archive (by its index)."""
     found = []
-    for platform in PLATFORM:
+    indexes = {}
+    for platform in platforms:
         try:
-            found += index_findings(fetch(platform.repository), platform)
+            if platform.repository not in indexes:
+                indexes[platform.repository] = fetch(platform.repository)
+            found += index_findings(indexes[platform.repository], platform)
         except OSError as error:
             found.append(f"{platform.repository}: index not readable: {error}")
     if found:
         raise lab.LabError("platform charts not as pinned:\n  " + "\n  ".join(found))
-    for platform in PLATFORM:
+    for platform in platforms:
         print(
-            f"lab-gitops: {platform.chart} {platform.tool.version} from {platform.repository}"
+            f"{who}: {platform.chart} {platform.tool.version} from {platform.repository}"
             f" (index digest = pinned SHA-256)"
         )
 
@@ -483,6 +516,7 @@ def grafana_secret():
 def cmd_install():
     started = time.monotonic()
     rev = revision()
+    logs = lab_logs.wanted()
     workloads.require_cluster()
     images = workloads.built_images()
     workloads.require_secrets()
@@ -492,7 +526,9 @@ def cmd_install():
             f"{', '.join(found)}: installed outside Argo CD; GitOps starts from a fresh"
             " cluster (make lab-down lab-up lab-secrets lab-build lab-gitops)"
         )
-    verify_charts()
+    if logs is None:  # a re-run keeps the profile as the root Application has it
+        logs = lab_logs.enabled(application(ROOT_APP))
+    verify_charts(PLATFORM + LOGS_PLATFORM if logs else PLATFORM)
     kubectl("apply", "-f", str(NAMESPACE_FILE))
     print(f"lab-gitops: Argo CD chart {CHART.version} (Argo CD {APP_VERSION})")
     with tempfile.TemporaryDirectory(prefix="bss-lab-argocd-") as directory:
@@ -502,8 +538,9 @@ def cmd_install():
             "--wait", "--timeout", "10m", "--hide-notes",
         )  # fmt: skip
     grafana_secret()
-    workloads.apply([root_application(rev, images)], attempts=12)
+    workloads.apply([root_application(rev, images, logs)], attempts=12)
     print(f"lab-gitops: Application {ROOT_APP} reads {APPS_PATH} at {rev} from {REPOSITORY}")
+    print(f"lab-gitops: the logs profile is {'on' if logs else 'off'} (make lab-logs-on|off)")
     wait_settled()
     secrets = repository_secrets()
     if secrets:
@@ -574,9 +611,9 @@ def split_findings(parts, wholes):
     return found
 
 
-def apps_template(helm_binary, apps=APPS, images=None):
+def apps_template(helm_binary, apps=APPS, images=None, logs=False):
     """The `helm template` command of the app-of-apps with placeholder digests (or
-    `images`), which needs no cluster and no network."""
+    `images`), and the logs profile on when `logs`, which needs no cluster and no network."""
     zero = "sha256:" + "0" * 64
     images = images or {
         "bss": f"{workloads.LOCAL_IMAGE}@{zero}",
@@ -585,4 +622,5 @@ def apps_template(helm_binary, apps=APPS, images=None):
     return [
         helm_binary, "template", ROOT_APP, str(apps), "--namespace", NAMESPACE,
         "--set", f"images.bss={images['bss']}", "--set", f"images.web={images['web']}",
+        "--set", f"logs={'true' if logs else 'false'}",
     ]  # fmt: skip

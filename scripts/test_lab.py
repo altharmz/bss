@@ -273,6 +273,7 @@ class MakefileTests(unittest.TestCase):
                 "lab-gitops",
                 "lab-experiment",
                 *("lab-bench-prepare", "lab-bench-release"),
+                *("lab-logs-on", "lab-logs-off", "lab-logs-check"),
             ],
         )
         for target, recipe in recipes:

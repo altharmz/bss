@@ -1,0 +1,60 @@
+# The optional logs profile (K-13, #788), rendered only while the root Application's `logs`
+# value is true (make lab-logs-on, or make lab-gitops / lab-up with LOGS=1; make
+# lab-logs-off clears it): Loki and Alloy from their pinned charts (the versions and
+# SHA-256s are scripts/lab_logs.py's; make lab-gitops and lab-logs-on check each
+# repository's index), with the values of deploy/k8s/logs, into the namespace logs. One
+# Application for both, so the namespace has one owner. Its finalizer makes Argo CD
+# delete everything it created when the root prunes it, Loki's volume with its
+# StatefulSet; make lab-logs-off then removes the namespace. (The condition sits in
+# comments, so the file stays YAML for the checks that read it unrendered.)
+# {{- if .Values.logs }}
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: logs
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "0"
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: bss-lab
+  sources:
+    - repoURL: https://grafana-community.github.io/helm-charts
+      chart: loki
+      targetRevision: 22.6.0
+      helm:
+        releaseName: loki
+        valueFiles:
+          - $values/deploy/k8s/logs/loki-values.yaml
+    - repoURL: https://grafana.github.io/helm-charts
+      chart: alloy
+      targetRevision: 1.17.0
+      helm:
+        releaseName: alloy
+        valueFiles:
+          - $values/deploy/k8s/logs/alloy-values.yaml
+    - repoURL: "{{ .Values.repoURL }}"
+      targetRevision: "{{ .Values.revision }}"
+      ref: values
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: logs
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    # Nothing here needs more than the restricted profile: Alloy reads the logs through
+    # the Kubernetes API, not from the nodes.
+    managedNamespaceMetadata:
+      labels:
+        pod-security.kubernetes.io/enforce: restricted
+        pod-security.kubernetes.io/audit: restricted
+        pod-security.kubernetes.io/warn: restricted
+    syncOptions:
+      - CreateNamespace=true
+      - ServerSideApply=true
+    retry:
+      limit: 5
+      backoff: {duration: 15s, factor: 2, maxDuration: 3m}
+# {{- end }}

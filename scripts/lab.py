@@ -3,7 +3,7 @@
 Usage: lab.py tools | up | stop | start | down | status | build | secrets | apply
               | restore NAME | dump NAME | smoke | e2e | check | netcheck | monitoring
               | monitoring-generate | monitoring-check | autoscaling | tls | ca
-              | experiment NAME
+              | experiment NAME | logs-on | logs-off | logs-check
 
 `tools` installs kubectl, k3d, kustomize, helm, kubeconform and kube-linter into
 ~/.local/bin (LAB_BIN overrides), each pinned to one version and verified by SHA-256
@@ -22,7 +22,9 @@ pod security proven on the cluster, in scripts/lab_netcheck.py; `monitoring`,
 `monitoring-generate` and `monitoring-check` (#779), Prometheus and Grafana, in
 scripts/lab_monitoring.py; `autoscaling` (#784), KEDA and the billing workers'
 ScaledObject, in scripts/lab_autoscaling.py; `tls` and `ca` (#787), cert-manager, the
-in-cluster CA and its exported certificate, in scripts/lab_tls.py.
+in-cluster CA and its exported certificate, in scripts/lab_tls.py; `logs-on`, `logs-off`
+and `logs-check` (#788), the optional logs profile (Loki and Alloy), in scripts/lab_logs.py,
+which `up` also turns on with LOGS=1 on a lab Argo CD manages.
 Decisions: docs/decisions/platform.md (K-03). Guide: docs/lab.md.
 """
 
@@ -419,6 +421,10 @@ def cmd_up():
     write_kubeconfig()
     wait_ready(started)
     print(f"lab-up: export KUBECONFIG={KUBECONFIG}")
+    if (os.environ.get("LOGS") or "").strip():
+        import lab_logs  # noqa: PLC0415 - it imports this module
+
+        lab_logs.after_up()
     return 0
 
 
@@ -530,6 +536,18 @@ def tls(name):
     return command
 
 
+def logs(name):
+    """make lab-logs-on, lab-logs-off and lab-logs-check: scripts/lab_logs.py, imported only
+    when it runs (#788)."""
+
+    def command():
+        import lab_logs  # noqa: PLC0415 - it imports this module
+
+        return getattr(lab_logs, f"cmd_{name}")()
+
+    return command
+
+
 def experiment(name):
     """make lab-experiment: scripts/lab_experiment.py, imported only when it runs (#780)."""
     import lab_experiment  # noqa: PLC0415 - it imports this module
@@ -602,6 +620,9 @@ COMMANDS = {
     "gitops": gitops,
     "bench-prepare": bench("prepare"),
     "bench-release": bench("release"),
+    "logs-on": logs("on"),
+    "logs-off": logs("off"),
+    "logs-check": logs("check"),
 }
 ARGUMENTS = {
     "restore": "NAME",

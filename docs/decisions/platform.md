@@ -577,6 +577,52 @@ installed by its own make target when needed.
 - **Grafana password.** Generated into the Secret `grafana-admin` in the cluster, kept
   on reinstall, never written to git or the disk (K-12).
 
+**Implementation (#788): the logs profile.** `make lab-logs-on` (or `LOGS=1` on `make
+lab-gitops` and `make lab-up`) sets the root Application's `logs` value; the app-of-apps
+then renders the Application `logs` (Loki 3.7.11 from the community chart 22.6.0, Alloy
+v1.23.0 from chart 1.17.0, both SHA-256-verified against their indexes, images by digest,
+values in `deploy/k8s/logs`) and adds Grafana's Loki data source
+([lab.md](../lab.md#logs-optional)). These details were decided here:
+
+- **Argo CD only.** The issue asks for an optional Argo CD application, and the lab is
+  GitOps-managed; an imperative install as well would be a second path to keep equal.
+  `make lab-up LOGS=1` turns the profile on when it starts a GitOps lab; on a fresh
+  cluster it says that `make lab-gitops LOGS=1` does it, which the same variable on one
+  `make` line gives. `make lab-gitops` keeps the root's value unless `LOGS` is given.
+- **One Application with both charts** (two Helm sources and the values reference), so
+  the namespace `logs` and its Pod Security labels have one owner. Rejected: two
+  Applications, which would both manage the namespace's metadata.
+- **Off means nothing runs and nothing is kept.** The Application carries Argo CD's
+  resources finalizer, so pruning it deletes everything it created; Loki's StatefulSet
+  deletes its volume claim with it (`persistentVolumeClaimRetentionPolicy`), and `make
+  lab-logs-off` deletes the namespace and checks that nothing is left. Rejected: a
+  replica count of 0 (the objects, the volume and Grafana's data source would stay).
+- **Grafana's data source comes with the profile**, as a second values file of
+  `kube-prometheus-stack` added only while it is on. Helm replaces lists, so the file
+  repeats the Prometheus entry, and a test holds it equal to `stack-values.yaml`'s.
+  Rejected: Grafana's data-source sidecar (about 77 MiB, turned off in #779), and a Loki
+  data source that is always there and fails while the profile is off.
+- **Alloy as one Deployment reading through the Kubernetes API** (`loki.source.kubernetes`),
+  not a DaemonSet reading `/var/log/pods`. It needs no host path, so the namespace stays
+  `restricted` (K-11), and one pod costs less than four. Its ClusterRole allows only
+  listing pods and reading their logs. The cost is API-server traffic, one log stream per
+  container; with about 60 containers Alloy's client-side rate limit delays the first
+  streams by seconds, which does not matter for an investigation.
+- **The request id is structured metadata, not a label.** A label per request would make
+  a stream per request; `level` and `process` (a handful of values) are labels. A query
+  is `{namespace="bss"} | request_id="<id>"`.
+- **Loki monolithic on the filesystem**, one replica, 3 days of retention as Prometheus,
+  `auth_enabled: false` (one tenant), no gateway, caches, canary, rules sidecar or usage
+  report. Rejected: object storage (MinIO), which the lab's size does not need. The
+  community chart (`grafana-community`) is pinned, because the `loki` chart in Grafana's
+  own repository has become Grafana Enterprise Logs'.
+- **A NetworkPolicy in `logs`** denies ingress by default and lets only Alloy and Grafana
+  reach Loki's port 3100. It ships in Loki's values (`extraObjects`), so the profile has
+  no third source.
+- **The proof is `make lab-logs-check`**: a request through the ingress, its
+  `X-Request-Id`, and the lines found through Grafana's data source (the path a person
+  takes in Explore), with the profile's memory against the 700 MB budget.
+
 ## K-14: GitOps with anonymous, read-only Argo CD
 
 **Context.** The lab should be rebuilt from git alone, and autoscaled workloads must not be

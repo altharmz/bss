@@ -1,0 +1,28 @@
+# Grafana's data sources while the logs profile is on (K-13, #788): a second values file of
+# the Argo CD Application kube-prometheus-stack, added after stack-values.yaml only when the
+# root Application's `logs` value is true (deploy/argocd/apps/templates/platform.yaml).
+# Helm replaces a list instead of merging it, so the Prometheus entry is stack-values.yaml's,
+# repeated (a test holds the two equal), and Loki is added. With the profile off Grafana
+# has no Loki data source, so nothing points at a Loki that does not run.
+grafana:
+  datasources:
+    datasources.yaml:
+      apiVersion: 1
+      datasources:
+        - name: Prometheus
+          type: prometheus
+          uid: prometheus
+          url: http://kps-prometheus.monitoring:9090/
+          access: proxy
+          isDefault: true
+          jsonData:
+            httpMethod: POST
+            timeInterval: 30s
+        # Loki in `logs` (loki-values.yaml), which admits Grafana by its NetworkPolicy.
+        - name: Loki
+          type: loki
+          uid: loki
+          url: http://loki.logs:3100/
+          access: proxy
+          jsonData:
+            maxLines: 1000
