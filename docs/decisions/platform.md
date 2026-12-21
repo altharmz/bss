@@ -862,14 +862,15 @@ loadtest-bench-prepare` and `loadtest-bench-compare` (`loadtest/bench.py`,
   workloads' configuration is the one of a normal install. A template is reused only when
   its comment names the same dump and SHA-256. Rejected: a run database under a new name
   per run (a configuration change per run, outside git); restoring the dump per run
-  (K-17's rejection, about ten times slower at 100k).
+  (K-17's rejection: at 100k the restore took 539 s, a copy 29 to 32 s).
 - **`STRATEGY FILE_COPY`.** PostgreSQL 15 and later copy a template by writing every page
   to the WAL (`WAL_LOG`); for a database of gigabytes `FILE_COPY` (a checkpoint, then a
   file copy) is faster and leaves the WAL alone. One copy per prepare, never many at once
   (#404).
 - **The start state is measured before anything runs on it**: the exact rows of every
   table (planner estimates would come from the template's copied statistics), `make
-  reconcile`'s checks with their violations, and its billing digest, hashed together. Two
+  reconcile`'s checks with their violations, and its billing digest of the latest daily
+  run that billed an account (an empty run would digest nothing), hashed together. Two
   prepares from one template give one hash; the workers start afterwards, on the date.
 - **The manifests' hash is rendered from the pinned commit**, through `git archive`, as
   the Applications render it (the `local` overlay with the component, the monitoring and
@@ -880,5 +881,8 @@ loadtest-bench-prepare` and `loadtest-bench-compare` (`loadtest/bench.py`,
 - **A comparison names its one variable.** `make loadtest-bench-compare` refuses two
   manifests that differ in any field but `VARY=` and what it implies (a revision brings
   its images and manifests, a platform its configuration, a dataset its start state), and
-  across platforms compares the images by the bss image's id. Rejected: a warning that
+  across platforms compares the images by the bss image's content, a SHA-256 of its
+  layers and configuration: with Docker's containerd image store the lab's pushed image
+  and the stack's never share an id (each build's index digest covers its attestations),
+  though one build's layers are the same. Rejected: a warning that
   still exits 0 (a script comparing results would not notice).

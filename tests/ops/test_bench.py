@@ -44,7 +44,8 @@ def run_manifest(**changes):
             "bss": {
                 "reference": "r/bss@sha256:" + "1" * 64,
                 "digest": "sha256:" + "1" * 64,
-                "id": "sha256:" + "9" * 64,
+                "id": "sha256:" + "1" * 64,
+                "content": "9" * 64,
             },
             "web": {
                 "reference": "r/web@sha256:" + "2" * 64,
@@ -145,6 +146,13 @@ def test_equal_states_have_one_hash_whatever_the_reconciliation_took():
     assert first["digest"]["parts"]["abrs"]["md5"] == "aa"
 
 
+def test_the_digest_is_of_the_latest_daily_run_that_billed_an_account():
+    assert "EXISTS (SELECT FROM billing_run_account" in bench.DIGEST_DAY_SQL
+    assert bench.digest_day([["2026-12-16"]]) == date(2026, 12, 16)
+    assert bench.digest_day([[""]]) is None
+    assert bench.digest_day([]) is None
+
+
 def test_a_row_a_finding_or_a_digest_changes_the_state():
     base = bench.start_state(STATE_TABLES, reconcile_report())["sha256"]
     more = {**STATE_TABLES, "usage_record": 680001}
@@ -195,6 +203,27 @@ def test_the_configuration_keeps_no_secret_and_leaves_the_date_to_the_business_d
     assert bench.canonical_sha256(
         bench.container_configuration(other_date)
     ) == bench.canonical_sha256(found)
+
+
+def test_one_build_has_one_content_whatever_compose_labels_it():
+    inspect = {
+        "Id": "sha256:" + "1" * 64,
+        "RootFS": {"Layers": ["sha256:" + "a" * 64, "sha256:" + "b" * 64]},
+        "Config": {"Env": ["PATH=/opt/venv/bin"], "User": "appuser", "Labels": None},
+    }
+    labelled = copy.deepcopy(inspect)
+    labelled["Id"] = "sha256:" + "2" * 64
+    labelled["Config"]["Labels"] = {
+        "com.docker.compose.project": "bss-issue-786",
+        "com.docker.compose.service": "lt-app",
+    }
+    assert bench.content_of(labelled) == bench.content_of(inspect)
+    other = copy.deepcopy(inspect)
+    other["RootFS"]["Layers"][1] = "sha256:" + "c" * 64
+    assert bench.content_of(other) != bench.content_of(inspect)
+    other = copy.deepcopy(inspect)
+    other["Config"]["Labels"] = {"org.opencontainers.image.revision": "abc"}
+    assert bench.content_of(other) != bench.content_of(inspect)
 
 
 def test_the_host_facts_parse_cpuinfo_and_meminfo():
@@ -292,7 +321,13 @@ def test_compose_against_the_lab_compares_the_image_id_and_lets_the_configuratio
     lab = run_manifest()
     compose = run_manifest(
         platform="compose",
-        images={"bss": {"reference": "bss-issue-786:loadtest", "id": "sha256:" + "9" * 64}},
+        images={
+            "bss": {
+                "reference": "bss-issue-786:loadtest",
+                "id": "sha256:" + "7" * 64,
+                "content": "9" * 64,
+            }
+        },
         configuration={"sha256": "e" * 64},
     )
     rows = bench.compare(lab, compose)
@@ -301,14 +336,14 @@ def test_compose_against_the_lab_compares_the_image_id_and_lets_the_configuratio
     assert verdicts(rows) == {
         "platform": "under test",
         "revision": "equal",
-        "images": "equal",  # the same build: the same image id on both platforms
+        "images": "equal",  # the same build: the same content, whatever the ids
         "configuration": "implied by platform",
         "dataset": "equal",
         "business_date": "equal",
         "start": "equal",
     }
     other_build = copy.deepcopy(compose)
-    other_build["images"]["bss"]["id"] = "sha256:" + "8" * 64
+    other_build["images"]["bss"]["content"] = "8" * 64
     assert bench.refused(bench.compare(lab, other_build, vary="platform")) == ["images"]
 
 
@@ -324,6 +359,12 @@ def test_another_start_state_is_refused_unless_the_dataset_is_under_test():
         "template": "bench_100k",
     }
     assert bench.refused(bench.compare(run_manifest(), other, vary="dataset")) == []
+
+
+def test_the_parts_of_a_start_state_that_differ_are_named():
+    other = run_manifest(start=bench.start_state(STATE_TABLES, reconcile_report(digest_md5="ab")))
+    assert bench.start_differences(run_manifest(), other) == ["digest"]
+    assert bench.start_differences(run_manifest(), run_manifest()) == []
 
 
 def test_only_run_manifests_of_this_schema_are_compared():
@@ -348,4 +389,5 @@ def test_the_command_exits_non_zero_and_names_what_differs(tmp_path, capsys):
     captured = capsys.readouterr()
     assert "REFUSED - start differ" in captured.err
     assert "usage_record: 680000, 1" in captured.out
+    assert "parts that differ: tables" in captured.out
     assert bench.main(["compare", str(a), str(c), "--vary", "nonsense"]) == 2

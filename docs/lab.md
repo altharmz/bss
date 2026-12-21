@@ -860,6 +860,22 @@ Notes:
 - A pod of the component started without the ConfigMap fails (`CreateContainerConfigError`):
   the clock is never the system's by accident.
 
+Measured on 21 December 2026 (#786, revision `00c359d`, DATE=2026-12-20, the 100k
+dataset `seed100k-lab-settled-20261219`):
+
+| Step | Time |
+|---|---|
+| The first prepare (the pin, the restore of the dump into the template, the copy, the start state) | 780 s |
+| The template: restore, migration and freeze | 539 s |
+| The copy of the 4.1 GB template (`FILE_COPY`), three prepares | 31.6 s, 29.5 s, 28.9 s (with the drop: 32.1, 30.7, 29.9 s) |
+| A later prepare (the template kept) | 159 s and 211 s |
+
+The two later prepares started from one state: 11,590,974 rows in 114 tables, the same
+billing digest (the daily run of 4 November: 2,407 lines, 1,067 bills, 100,000 outcomes)
+and the same reconciliation (every check passes but `line_tax`, the 526 legacy refund
+lines of #797), start state `ed73e5f5`, and `make loadtest-bench-compare` found them
+identical in every field. A copy is about 18 times faster than the restore it replaces.
+
 ### Experiments
 
 ```sh

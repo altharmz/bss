@@ -85,7 +85,7 @@ make loadtest-bench-compare A=<manifest> B=<manifest> [VARY=platform]
 
 | Dataset | Dump (`~/.local/share/bss/loadtest/`) | What it is |
 |---|---|---|
-| `10k` | `seed10k-20261221.dump` | `make loadtest-seed N=10000 DAYS=35 USAGE_DAYS=7` (the 100k shape), last billed 20 December |
+| `10k` | `seed10k-20261221.dump` | `make loadtest-seed N=10000 DAYS=35 USAGE_DAYS=7 PROCESSES=4`, stopped after day 31 as the 100k dataset was (`SEED_ARGS="--stop-after N"` on the rerun): 31 simulated days, 16 November to 16 December, the last three with usage |
 | `100k` | `seed100k-lab-settled-20261219.dump` | the 100k dataset settled on the lab on 19 December ([lab-experiments.md](lab-experiments.md)) |
 
 `DUMP=<name>` uses another dump for the dataset. **`make loadtest-bench-prepare`**
@@ -100,7 +100,8 @@ make loadtest-bench-compare A=<manifest> B=<manifest> [VARY=platform]
    (`CREATE DATABASE ... TEMPLATE bench_<dataset> STRATEGY FILE_COPY`, timed), then runs
    the migrations (none, unless the checkout is newer than the template);
 4. measures the **start state** before anything runs on it: the exact rows of every table
-   (`loadtest/bench-state.sql`) and `make reconcile`'s checks and billing digest, hashed
+   (`loadtest/bench-state.sql`) and `make reconcile`'s checks and billing digest (of the
+   latest daily run that billed an account), hashed
    together;
 5. starts `lt-app`, `lt-worker` and `lt-mcp` with the worker's clock on the business date
    (`LOADTEST_WORKER_FAKE_NOW`: DATE at 00:31 in the billing time zone, as
@@ -113,7 +114,7 @@ The **run manifest** records:
 | Field | What |
 |---|---|
 | `revision` | the commit of the checkout (`-dirty` with uncommitted changes); on the lab, the commit Argo CD is pinned to |
-| `images` | the bss image's reference and id (its configuration digest); on the lab also the web image and both registry digests, and the commit they were built from |
+| `images` | the bss image's reference, id and content (a SHA-256 of its layers and configuration); on the lab also the web image, both registry digests and the commit they were built from |
 | `configuration` | a SHA-256 of what configures the run: on Compose each service's command, environment (secret values replaced by whether they are set, the business date left out), cpuset and limits, from `docker inspect`; on the lab the rendered manifests of the pinned commit |
 | `dataset` | the dataset, its dump and the dump's SHA-256, the template and when it was frozen |
 | `business_date` | the date and the worker's pinned clock |
@@ -129,7 +130,7 @@ implies, so a difference between their results has one cause:
 |---|---|
 | none | nothing: two runs of one setup |
 | `revision` | `images`, `configuration` (a commit brings its own) |
-| `platform` | `configuration` (Compose and the lab are configured differently); the images are then compared by the bss image's id, which one build has on both |
+| `platform` | `configuration` (Compose and the lab are configured differently); the images are then compared by the bss image's content: with Docker's containerd image store every build gets its own id (the digest of its index and attestations), but one build's layers and configuration are the same in the lab registry and on the stack |
 | `dataset` | `start` |
 | `configuration`, `images`, `business_date`, `start` | nothing else |
 
@@ -140,6 +141,11 @@ Notes:
 - The business date is set on the containers `make loadtest-bench-prepare` starts. A later
   `make loadtest-up` recreates them on the system clock; prepare again instead.
 - The copy needs the dataset's size twice on the disk: the template and the copy.
+- The 10k dump also holds an empty daily run of 21 December: the stack's worker ran it on
+  the empty database when `make loadtest-up` started it before the seed, and a billing run
+  cannot be deleted (`billing_run_identity_retained`). It bills nobody; the start state's
+  digest is of the latest run that billed an account (16 December), and a business date
+  after 21 December (`DATE=2026-12-22`) keeps every run in the past.
 - `CREATE DATABASE ... TEMPLATE` of the 100k database is used once per prepare, not many
   times over (#404: many copies at once crashed `lt-db`), and with `FILE_COPY`, which
   copies the files after a checkpoint instead of writing every page to the WAL.

@@ -292,11 +292,15 @@ class Recorder:
         return time.time()
 
 
+def pushed_reference(reference):
+    """The image as make lab-build pushed it from the workstation (localhost:5050/...)."""
+    return reference.replace(workloads.LOCAL_IMAGE.rsplit("/", 1)[0], workloads.PUSH_REGISTRY, 1)
+
+
 def image_id(reference):
-    """The local image id (configuration digest) of a pushed reference, or None."""
-    pushed = reference.replace(workloads.LOCAL_IMAGE.rsplit("/", 1)[0], workloads.PUSH_REGISTRY, 1)
+    """The local image id of a pushed reference, or None."""
     found = subprocess.run(  # noqa: S603 - docker with fixed arguments
-        ["docker", "image", "inspect", "--format", "{{.Id}}", pushed],  # noqa: S607
+        ["docker", "image", "inspect", "--format", "{{.Id}}", pushed_reference(reference)],  # noqa: S607
         capture_output=True, text=True, check=False,
     )  # fmt: skip
     return found.stdout.strip() or None
@@ -315,6 +319,7 @@ def images_record(images):
             "reference": reference,
             "digest": reference.rsplit("@", 1)[-1],
             "id": image_id(reference),
+            "content": bench.image_content(pushed_reference(reference)),
         }
         if built.get("images", {}).get(local) == reference:
             record[name]["built_from"] = built.get("revision", "") + (
@@ -468,7 +473,8 @@ def cmd_prepare():
     tables = bench.table_rows(psql(pod, bench.STATE_SQL.read_text(), database=DATABASE))
     import lab_experiment  # noqa: PLC0415 - heavy, and only for its reconciliation
 
-    reconcile = lab_experiment.reconcile(Recorder(directory), "start")
+    day_of_digest = bench.digest_day(psql(pod, bench.DIGEST_DAY_SQL, database=DATABASE))
+    reconcile = lab_experiment.reconcile(Recorder(directory), "start", day_of_digest)
     if reconcile is None:
         raise lab.LabError(f"make reconcile wrote no report (see {directory})")
     start = bench.start_state(tables, reconcile)

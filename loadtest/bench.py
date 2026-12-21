@@ -47,7 +47,8 @@ DUMPS = DATA_HOME / "bss" / "loadtest"  # make loadtest-dump's and lab-dump's di
 SCHEMA = 1  # the run manifest's format
 # The datasets and the dump each is restored from (DUMP= overrides). The 100k one is the
 # settled lab dump of 19 December (docs/lab-experiments.md); the 10k one was seeded with
-# the 100k shape (make loadtest-seed N=10000 DAYS=35 USAGE_DAYS=7) for #786.
+# the 100k shape for #786 (make loadtest-seed N=10000 DAYS=35 USAGE_DAYS=7, stopped after
+# day 31 as the 100k one was; last daily run 16 December).
 DATASETS = {
     "10k": "seed10k-20261221",
     "100k": "seed100k-lab-settled-20261219",
@@ -192,6 +193,21 @@ def canonical_sha256(value):
     ).hexdigest()
 
 
+# The daily run whose billing digest the start state records: the latest one that billed
+# any account. An empty run (a worker that ran on the empty database before a seed, as in
+# the 10k dump) would give a digest of nothing.
+DIGEST_DAY_SQL = (
+    "SELECT coalesce(max(r.run_date)::text, '') FROM billing_run r WHERE r.kind = 'daily'"
+    " AND EXISTS (SELECT FROM billing_run_account a WHERE a.run_id = r.id);"
+)
+
+
+def digest_day(rows):
+    """DIGEST_DAY_SQL's answer as a date, or None (no daily run billed anything)."""
+    text = rows[0][0] if rows and rows[0] else ""
+    return date.fromisoformat(text) if text else None
+
+
 def table_rows(rows):
     """bench-state.sql's lines as {table: rows}."""
     return {name: int(count) for name, count in rows}
@@ -243,6 +259,33 @@ def container_configuration(inspect):
         "read_only": host.get("ReadonlyRootfs", False),
         "tmpfs": sorted((host.get("Tmpfs") or {}).keys()),
     }
+
+
+# --- the image --------------------------------------------------------------------------------
+
+
+def content_of(inspect):
+    """One image's content from its `docker image inspect`: a SHA-256 of its layers and its
+    configuration, the labels Compose adds left out. With Docker's containerd image store an
+    image's id is the digest of its index, which every build changes (its attestations), so
+    the lab's pushed image and the load-test stack's never share an id; one build's layers
+    and configuration are the same wherever it runs."""
+    config = dict(inspect.get("Config") or {})
+    labels = {
+        k: v
+        for k, v in (config.get("Labels") or {}).items()
+        if not k.startswith("com.docker.compose.")
+    }
+    config["Labels"] = labels or None
+    return canonical_sha256({"layers": inspect.get("RootFS", {}).get("Layers"), "config": config})
+
+
+def image_content(reference):
+    """content_of the local image `reference`, or None when Docker does not have it."""
+    found = run(["docker", "image", "inspect", reference], check=False)
+    if found.returncode or not found.stdout.strip():
+        return None
+    return content_of(json.loads(found.stdout)[0])
 
 
 # --- the host -----------------------------------------------------------------------------
@@ -325,12 +368,12 @@ def business(day):
 
 def compared(doc, field, across):
     """The value of `field` a comparison looks at. Across platforms the images are compared
-    by the bss image's id (its configuration digest, the same for one build wherever it
-    runs), within one platform by every reference and digest recorded."""
+    by the bss image's content (content_of: the same for one build wherever it runs),
+    within one platform by every reference, digest and id recorded."""
     if field == "images":
         images = doc.get("images", {})
         if across:
-            return (images.get("bss") or {}).get("id")
+            return (images.get("bss") or {}).get("content")
         return dict(sorted(images.items()))
     if field == "configuration":
         return (doc.get("configuration") or {}).get("sha256")
@@ -396,6 +439,13 @@ def table_differences(a, b):
     }
 
 
+def start_differences(a, b):
+    """The parts of two start states that differ: the tables' rows, the reconciliation's
+    checks, the billing digest."""
+    left, right = a.get("start") or {}, b.get("start") or {}
+    return [part for part in ("tables", "checks", "digest") if left.get(part) != right.get(part)]
+
+
 def cmd_compare(args):
     a, b = (json.loads(Path(p).read_text()) for p in (args.a, args.b))
     try:
@@ -405,6 +455,9 @@ def cmd_compare(args):
         return 2
     print(compare_report(rows, "A", "B"))
     print(f"A: {args.a}\nB: {args.b}")
+    parts = start_differences(a, b)
+    if parts:
+        print(f"start state, parts that differ: {', '.join(parts)}")
     tables = table_differences(a, b)
     if tables:
         print("start state, tables that differ (A, B):")
@@ -463,12 +516,13 @@ def make(*args, env=None):
         raise RuntimeError(f"make {args[0]} failed (exit {result.returncode})")
 
 
-def compose_reconcile(directory):
-    """make reconcile on lt-db; the report, also copied to `directory`."""
+def compose_reconcile(directory, day):
+    """make reconcile on lt-db, its digest of the daily run of `day`; the report, also
+    copied to `directory`."""
     known = set(OUT.glob("reconcile-*.json"))
     env = {k: v for k, v in os.environ.items() if k not in ("EXPECT", "DATE", "STACK")}
     subprocess.run(
-        ["make", "--no-print-directory", "reconcile", "EXPECT=", "DATE=", "STACK="],
+        ["make", "--no-print-directory", "reconcile", "EXPECT=", f"DATE={day or ''}", "STACK="],
         cwd=ROOT, env=env, check=False,
     )  # fmt: skip
     new = sorted(set(OUT.glob("reconcile-*.json")) - known)
@@ -563,7 +617,7 @@ def cmd_prepare(args):
     )
     make("loadtest-migrate")
     tables = table_rows(lt_psql(STATE_SQL.read_text()))
-    reconcile = compose_reconcile(directory)
+    reconcile = compose_reconcile(directory, digest_day(lt_psql(DIGEST_DAY_SQL)))
     start = start_state(tables, reconcile)
     env = {**os.environ, "LOADTEST_WORKER_FAKE_NOW": clock[CLOCK]}
     subprocess.run([*LT, "up", "-d", "--wait", *APPS], cwd=ROOT, env=env, check=True)
@@ -578,7 +632,11 @@ def cmd_prepare(args):
         platform="compose",
         revision=revision + ("-dirty" if dirty else ""),
         images={
-            "bss": {"reference": found["lt-app"]["Config"]["Image"], "id": found["lt-app"]["Image"]}
+            "bss": {
+                "reference": found["lt-app"]["Config"]["Image"],
+                "id": found["lt-app"]["Image"],
+                "content": image_content(found["lt-app"]["Image"]),
+            }
         },
         configuration={"sha256": canonical_sha256(configuration), "services": configuration},
         dataset={
