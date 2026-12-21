@@ -15,6 +15,7 @@ import pytest
 from app import logsetup
 from app.worker import __main__ as worker_main
 from app.worker import memory, pool
+from tests.builders.worker.sessions import wait_until_gone
 
 PAGE = os.sysconf("SC_PAGE_SIZE")
 
@@ -79,6 +80,7 @@ def test_each_session_upserts_its_row_and_drops_ended_sessions_rows(migrated_db_
         with psycopg.connect(migrated_db_url, autocommit=True) as other:
             memory.Reporter("pool", "billing-worker-a", rss=lambda: 7, limit=lambda: None)(other)
             other_pid = other.info.backend_pid
+        wait_until_gone(migrated_db_url, other_pid)  # its backend lingers a moment (#814)
         reporter(conn)  # the billing worker's session ended: its row goes
         assert rows(migrated_db_url) == [(pid, "coordinator", "worker-0", 130, 256 << 20)]
         assert other_pid != pid

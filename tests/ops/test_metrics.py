@@ -23,6 +23,7 @@ from tests import factories
 from tests.builders.prepaid.prepaid_commands import enqueue
 from tests.builders.resources.number_persistence import number
 from tests.builders.worker import usage_feed
+from tests.builders.worker.sessions import wait_until_gone
 from tests.builders.worker.worker_failures import accounts_with_products
 from tests.builders.worker.worker_process import DEC1, at
 
@@ -447,7 +448,9 @@ def test_worker_memory_is_each_live_worker_sessions_latest_reading(client, migra
             "UPDATE worker_memory SET reported_at = now() - interval '6 minutes'"
             " WHERE backend_pid = pg_backend_pid()"
         )
+        billing_worker_pid = billing_worker.info.backend_pid
         billing_worker.close()
+        wait_until_gone(migrated_db_url, billing_worker_pid)  # its backend lingers (#814)
         text = fresh(client)
         assert sample(text, "bss_worker_memory_rss_bytes", role="coordinator") is None
         assert sample(text, "bss_worker_memory_rss_bytes", role="pool") is None
