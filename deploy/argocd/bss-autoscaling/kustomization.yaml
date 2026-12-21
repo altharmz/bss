@@ -1,0 +1,16 @@
+# The Application bss-autoscaling (wave 3, K-14, #785): deploy/k8s/autoscaling - the
+# ScaledObject of the billing-worker pool - without its namespace, which the Application
+# keda creates with the same labels.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../../k8s/autoscaling
+patches:
+  - target:
+      kind: ^Namespace$
+    patch: |-
+      $patch: delete
+      apiVersion: v1
+      kind: Namespace
+      metadata:
+        name: any

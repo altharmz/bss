@@ -1,0 +1,16 @@
+# The CloudNativePG operator under Argo CD (K-06, K-14, #785): the values of the Application
+# `cloudnative-pg` (apps/templates/platform.yaml), the upstream chart 0.30.0, which installs
+# operator 1.31.0 as `make lab-apply`'s release manifest does, with the same names
+# (deploy/k8s/base/networkpolicies.yaml selects its pods in cnpg-system). The image is
+# pinned by the digest scripts/lab_workloads.py pins (public-repository rules); a test
+# holds the two equal, and make lab-check renders the chart offline and finds no image
+# without a digest.
+fullnameOverride: cnpg-controller-manager
+
+image:
+  tag: "1.31.0@sha256:6ed63fb1eabc68487e1abdc5ca70973ccb8caced885f887a8953f0260ca9293e"
+  # a digest never changes, so the nodes pull it once
+  pullPolicy: IfNotPresent
+
+crds:
+  create: true

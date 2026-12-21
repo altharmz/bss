@@ -1,0 +1,22 @@
+# The lab's project: Argo CD may read only the public repository and the three chart
+# repositories of the platform Applications, anonymously, and deploys only to this cluster.
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: bss-lab
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  description: The bss Kubernetes lab, read-only from the public repository (K-14)
+  sourceRepos:
+    - "{{ .Values.repoURL }}"
+    - https://cloudnative-pg.github.io/charts
+    - https://prometheus-community.github.io/helm-charts
+    - https://kedacore.github.io/charts
+  destinations:
+    - server: https://kubernetes.default.svc
+      namespace: "*"
+  clusterResourceWhitelist:
+    - group: "*"
+      kind: "*"

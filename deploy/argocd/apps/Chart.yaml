@@ -1,0 +1,9 @@
+# The lab's app-of-apps (K-14, #785): a Helm chart of Argo CD Applications, rendered by
+# Argo CD from the root Application `lab` that `make lab-gitops` creates. Helm only
+# carries the two values that are not in git: the revision every Application reads, and
+# the bss image digests of `make lab-build` (K-05).
+apiVersion: v2
+name: bss-lab-apps
+description: The Argo CD Applications of the bss Kubernetes lab, in sync waves
+type: application
+version: 0.1.0

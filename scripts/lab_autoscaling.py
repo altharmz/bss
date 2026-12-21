@@ -133,6 +133,7 @@ def external_metrics_available():
 def cmd_install():
     started = time.monotonic()
     workloads.require_cluster()
+    workloads.refuse_when_managed("make lab-autoscaling")
     if not workloads.exists("deployment", POOL):
         raise lab.LabError("bss is not installed: run make lab-secrets and make lab-apply")
     namespace, kind, name = PROMETHEUS

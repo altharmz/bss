@@ -1,0 +1,12 @@
+# Set by `make lab-gitops` on the root Application `lab`, never written here.
+
+# The public repository, read anonymously over HTTPS.
+repoURL: https://github.com/altharmz/bss
+# The commit or branch every Application reads (make lab-gitops REVISION=).
+revision: master
+# The images `make lab-build` pushed, by digest (K-05): required, so a missing digest
+# fails the render instead of deploying a tag. For example
+# k3d-bss-lab-registry:5000/bss@sha256:<64 hex digits>.
+images:
+  bss: ""
+  web: ""

@@ -1,0 +1,34 @@
+# The Application bss-database (wave 1, K-14, #785): the `local` overlay without the
+# migration Job and the workloads - the namespace and what the migration needs before it
+# runs: ServiceAccounts, NetworkPolicies, ConfigMaps, the namespace's limits and quota, and
+# the database. ../bss renders the rest; scripts/test_lab_gitops.py holds the two to an
+# exact split of the overlay, so a new kind must be placed in one of them.
+#
+# The migration cannot be a PreSync hook of an Application that also creates the database
+# (K-08): PreSync runs before anything of its Application is applied, so on a fresh
+# cluster it would wait for a database that never comes.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../../k8s/overlays/local
+patches:
+  # bss/kustomization.yaml's kinds
+  - target:
+      kind: ^(Job|Deployment|Service|Ingress|Middleware|PersistentVolumeClaim|HorizontalPodAutoscaler|PodDisruptionBudget)$
+    patch: |-
+      $patch: delete
+      apiVersion: v1
+      kind: Any
+      metadata:
+        name: any
+  # The data outlives the Application: Argo CD never prunes or deletes the namespace (and
+  # with it make lab-secrets' Secrets) or the database.
+  - target:
+      kind: ^(Namespace|Cluster)$
+    patch: |-
+      apiVersion: v1
+      kind: Any
+      metadata:
+        name: any
+        annotations:
+          argocd.argoproj.io/sync-options: Prune=false,Delete=false

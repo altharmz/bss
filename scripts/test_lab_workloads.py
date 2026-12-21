@@ -507,7 +507,7 @@ class RestoreTests(unittest.TestCase):
             with (
                 patch.object(workloads, "dump_path", return_value=dump),
                 patch.object(workloads, "require_cluster"),
-                patch.object(workloads, "built_images", return_value={}),
+                patch.object(workloads, "deployed_images", return_value={}),
                 patch.object(workloads, "rendered", return_value=docs),
                 patch.object(
                     workloads,

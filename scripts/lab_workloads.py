@@ -353,9 +353,24 @@ def start_workloads(deployments, docs):
         )
 
 
+def refuse_when_managed(target):
+    import lab_gitops  # noqa: PLC0415 - it imports this module
+
+    lab_gitops.refuse_when_managed(target)
+
+
+def deployed_images():
+    """The images by digest running on the lab: the root Application's on a lab Argo CD
+    manages (#785), else make lab-build's."""
+    import lab_gitops  # noqa: PLC0415 - it imports this module
+
+    return lab_gitops.deployed_images() or built_images()
+
+
 def cmd_apply():
     started = time.monotonic()
     require_cluster()
+    refuse_when_managed("make lab-apply")
     images = built_images()
     install_operator()
     docs = rendered(images)
@@ -472,7 +487,7 @@ def cmd_restore(name, held=()):
     dump = dump_path(name)
     started = time.monotonic()
     require_cluster()
-    docs = rendered(built_images())
+    docs = rendered(deployed_images())
     _, jobs, deployments = phases(docs)
     # KEDA would start billing workers again while the database is replaced: it holds the
     # pool at 0 until the restore is done (#784). Without KEDA the pool gets its count back.

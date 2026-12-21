@@ -473,6 +473,26 @@ def experiment(name):
     return lab_experiment.cmd_experiment(name)
 
 
+def gitops():
+    """make lab-gitops: scripts/lab_gitops.py, imported only when it runs (#785)."""
+    import lab_gitops  # noqa: PLC0415 - it imports this module
+
+    return lab_gitops.cmd_install()
+
+
+def gitops_paused(name, command):
+    """`command` with Argo CD's automated sync paused while it runs, on a lab Argo CD
+    manages (#785): make lab-restore and lab-experiment change what git describes."""
+
+    def run(*args):
+        import lab_gitops  # noqa: PLC0415 - it imports this module
+
+        with lab_gitops.paused(f"lab-{name}"):
+            return command(*args)
+
+    return run
+
+
 def netcheck():
     """make lab-netcheck: scripts/lab_netcheck.py, imported only when it runs (#778)."""
     import lab_netcheck  # noqa: PLC0415 - it imports this module
@@ -490,7 +510,7 @@ COMMANDS = {
     "build": workloads("build"),
     "secrets": workloads("secrets"),
     "apply": workloads("apply"),
-    "restore": workloads("restore"),
+    "restore": gitops_paused("restore", workloads("restore")),
     "dump": workloads("dump"),
     "smoke": workloads("smoke"),
     "e2e": workloads("e2e"),
@@ -500,7 +520,8 @@ COMMANDS = {
     "monitoring-generate": monitoring("generate"),
     "monitoring-check": monitoring("check"),
     "autoscaling": autoscaling,
-    "experiment": experiment,
+    "experiment": gitops_paused("experiment", experiment),
+    "gitops": gitops,
 }
 ARGUMENTS = {
     "restore": "NAME",

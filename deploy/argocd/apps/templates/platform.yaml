@@ -1,0 +1,120 @@
+# Wave 0, the platform: the operators and stacks bss runs on, each a pinned chart from its
+# public Helm repository with its values from this repository (the same values files and
+# versions `make lab-apply`, `lab-monitoring` and `lab-autoscaling` use; a test holds the
+# versions equal to scripts/lab_*.py, and make lab-gitops checks that each repository's
+# index gives the chart the SHA-256 pinned there). Server-side apply: the charts' CRDs are
+# too large for a client-side apply's annotation.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: cloudnative-pg
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "0"
+spec:
+  project: bss-lab
+  sources:
+    - repoURL: https://cloudnative-pg.github.io/charts
+      chart: cloudnative-pg
+      targetRevision: 0.30.0
+      helm:
+        releaseName: cnpg
+        valueFiles:
+          - $values/deploy/argocd/cloudnative-pg-values.yaml
+    - repoURL: "{{ .Values.repoURL }}"
+      targetRevision: "{{ .Values.revision }}"
+      ref: values
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: cnpg-system
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+      - ServerSideApply=true
+    retry:
+      limit: 5
+      backoff: {duration: 15s, factor: 2, maxDuration: 3m}
+---
+# Prometheus and Grafana (K-13). Grafana's admin password is the Secret grafana-admin,
+# generated in the cluster by make lab-gitops (K-12); Argo CD manages no Secret.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: kube-prometheus-stack
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "0"
+spec:
+  project: bss-lab
+  sources:
+    - repoURL: https://prometheus-community.github.io/helm-charts
+      chart: kube-prometheus-stack
+      targetRevision: 96.8.2
+      helm:
+        releaseName: kps
+        valueFiles:
+          - $values/deploy/k8s/monitoring/stack-values.yaml
+    - repoURL: "{{ .Values.repoURL }}"
+      targetRevision: "{{ .Values.revision }}"
+      ref: values
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: monitoring
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    # deploy/k8s/monitoring/namespace.yaml's labels (a test holds them equal)
+    managedNamespaceMetadata:
+      labels:
+        pod-security.kubernetes.io/enforce: privileged
+    syncOptions:
+      - CreateNamespace=true
+      - ServerSideApply=true
+    retry:
+      limit: 5
+      backoff: {duration: 15s, factor: 2, maxDuration: 3m}
+---
+# KEDA (K-15); the ScaledObject it serves is bss-autoscaling's, after bss.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: keda
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "0"
+spec:
+  project: bss-lab
+  sources:
+    - repoURL: https://kedacore.github.io/charts
+      chart: keda
+      targetRevision: 2.21.2
+      helm:
+        releaseName: keda
+        valueFiles:
+          - $values/deploy/k8s/autoscaling/keda-values.yaml
+    - repoURL: "{{ .Values.repoURL }}"
+      targetRevision: "{{ .Values.revision }}"
+      ref: values
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: keda
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    # deploy/k8s/autoscaling/namespace.yaml's labels (a test holds them equal)
+    managedNamespaceMetadata:
+      labels:
+        pod-security.kubernetes.io/enforce: restricted
+        pod-security.kubernetes.io/audit: restricted
+        pod-security.kubernetes.io/warn: restricted
+    syncOptions:
+      - CreateNamespace=true
+      - ServerSideApply=true
+    retry:
+      limit: 5
+      backoff: {duration: 15s, factor: 2, maxDuration: 3m}

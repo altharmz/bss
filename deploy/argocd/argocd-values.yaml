@@ -1,0 +1,103 @@
+# Argo CD for the lab (K-14, #785): the values `make lab-gitops` installs the pinned chart
+# with (scripts/lab_gitops.py: the version, its SHA-256 and the release `argocd`), into the
+# namespace `argocd` (namespace.yaml). Argo CD reads https://github.com/altharmz/bss and
+# three public Helm repositories anonymously: no repository, credential template or
+# write-back is configured here or anywhere else, and Argo CD Image Updater is not
+# installed. Every image is pinned by digest (public-repository rules); make lab-check
+# renders the chart offline and finds none without one.
+#
+# What Argo CD deploys is the app-of-apps in apps/ (the Applications and their sync waves).
+
+global:
+  domain: argocd.lab.localhost
+  image:
+    tag: "v3.6.6@sha256:f9e5538c04b2939ba54b4b880af4eeefd5cd8a87b4c64c8eb7bafb2e7fa057dc"
+    # a digest never changes, so the nodes pull it once
+    imagePullPolicy: IfNotPresent
+  # The chart's NetworkPolicies, and no other ingress to the namespace: the UI is reached
+  # through Traefik, the repository server and Redis only from Argo CD's own components.
+  networkPolicy:
+    create: true
+    defaultDenyIngress: true
+
+crds:
+  install: true
+  keep: false
+
+configs:
+  cm:
+    # The local admin, whose password Argo CD generates at its first start into the
+    # Secret argocd-initial-admin-secret (never in git, K-12); no SSO.
+    admin.enabled: true
+    exec.enabled: false
+    statusbadge.enabled: false
+    # An Application's health is its own status.health, so the app-of-apps waits for each
+    # sync wave's Applications to be Healthy before the next wave starts (Argo CD has no
+    # health check for Applications by default since 1.8).
+    resource.customizations.health.argoproj.io_Application: |
+      hs = {}
+      hs.status = "Progressing"
+      hs.message = ""
+      if obj.status ~= nil and obj.status.health ~= nil then
+        hs.status = obj.status.health.status
+        if obj.status.health.message ~= nil then
+          hs.message = obj.status.health.message
+        end
+      end
+      return hs
+  params:
+    # Plain HTTP behind Traefik until the lab has TLS (#787).
+    server.insecure: true
+  # No repository, credential template or cluster credential: the public repository and
+  # the Helm repositories are read anonymously, and the only cluster is the one Argo CD
+  # runs in.
+  repositories: {}
+  credentialTemplates: {}
+  clusterCredentials: {}
+  secret:
+    createSecret: true
+
+# No Dex (no SSO), no notifications (the lab notifies no one), no ApplicationSets (the
+# app-of-apps is a Helm chart of Applications): their controllers would only take memory.
+dex:
+  enabled: false
+notifications:
+  enabled: false
+applicationSet:
+  replicas: 0
+
+controller:
+  replicas: 1
+  resources:
+    requests: {cpu: 100m, memory: 256Mi}
+    limits: {memory: 1Gi}
+
+repoServer:
+  replicas: 1
+  # rendering the monitoring chart is the largest job
+  resources:
+    requests: {cpu: 50m, memory: 128Mi}
+    limits: {memory: 1Gi}
+
+server:
+  replicas: 1
+  resources:
+    requests: {cpu: 20m, memory: 64Mi}
+    limits: {memory: 256Mi}
+  ingress:
+    enabled: true
+    ingressClassName: traefik
+    hostname: argocd.lab.localhost
+
+redis:
+  enabled: true
+  image:
+    tag: "8.6.4-alpine@sha256:2cc044fc5a07c9b701f8f1255a309ae9ad7856e694ac03513bf3648c01e40763"
+  resources:
+    requests: {cpu: 10m, memory: 32Mi}
+    limits: {memory: 128Mi}
+
+redisSecretInit:
+  resources:
+    requests: {cpu: 10m, memory: 32Mi}
+    limits: {memory: 128Mi}

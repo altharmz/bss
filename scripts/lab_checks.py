@@ -48,6 +48,7 @@ from pathlib import Path
 
 import lab
 import lab_autoscaling
+import lab_gitops
 import lab_manifests as manifests
 import lab_monitoring
 import lab_workloads
@@ -96,8 +97,9 @@ CORE_SCHEMAS = {
 # The CRDs in use: CloudNativePG's from the release manifest lab-apply installs, Traefik's
 # Middleware from the chart k3s v1.37.4 bundles (traefik-crd 42.4.1), and the monitoring
 # ones (ServiceMonitor, PodMonitor, PrometheusRule) from the kube-prometheus-stack chart
-# make lab-monitoring installs (#779), and KEDA's ScaledObject from the release manifest of
-# the chart make lab-autoscaling installs (#784).
+# make lab-monitoring installs (#779), KEDA's ScaledObject from the release manifest of
+# the chart make lab-autoscaling installs (#784), and Argo CD's Application and AppProject
+# from the release of the chart make lab-gitops installs (#785).
 TRAEFIK_CRDS = lab.Tool(
     "traefik-middleware-crd",
     "42.4.1",
@@ -105,10 +107,17 @@ TRAEFIK_CRDS = lab.Tool(
     "traefik.io_middlewares.yaml",
     "74e5a59b03ab51915e22f7c7476e08612e0b58400193704cc9d0baa3c5fa286e",
 )
-CRD_SOURCES = (lab_workloads.CNPG, TRAEFIK_CRDS, lab_monitoring.CHART, lab_autoscaling.CRDS)
+CRD_SOURCES = (
+    lab_workloads.CNPG,
+    TRAEFIK_CRDS,
+    lab_monitoring.CHART,
+    lab_autoscaling.CRDS,
+    *lab_gitops.CRDS,
+)
 # The charts make lab-check renders offline (their images pinned by digest): fetched and
 # verified by make lab-tools with the schemas. The monitoring chart is a CRD source too.
-CHARTS = (lab_monitoring.CHART, lab_autoscaling.CHART)
+# Argo CD's chart and the CloudNativePG chart its Application installs (#785).
+CHARTS = (lab_monitoring.CHART, lab_autoscaling.CHART, lab_gitops.CHART, lab_gitops.CNPG_CHART)
 CONVERTER = 1  # the version of crd_schemas: a change installs the schemas again
 
 
@@ -393,12 +402,33 @@ def cached(tool, downloads=lab.DOWNLOADS):
     return path
 
 
+# chart_images' results by (chart, release, values text): a chart renders in seconds, and
+# the fixtures of the tests check the same values many times.
+_CHART_RESULTS = {}
+
+
 def chart_images(values, helm, downloads=lab.DOWNLOADS, chart=None, release=None):
     """`helm template` of a pinned chart (the monitoring chart unless `chart`, a lab.Tool,
     and `release`, (name, namespace), say otherwise) with `values`, offline: every image it
     runs must be pinned by digest (public-repository rules). The image count."""
     chart = chart or lab_monitoring.CHART
     name, namespace = release or (lab_monitoring.RELEASE, lab_monitoring.NAMESPACE)
+    key = (chart.sha256, str(downloads), name, namespace, Path(values).read_text())
+    if key not in _CHART_RESULTS:
+        try:
+            _CHART_RESULTS[key] = (
+                True,
+                _chart_images(values, helm, downloads, chart, name, namespace),
+            )
+        except Failed as error:
+            _CHART_RESULTS[key] = (False, str(error))
+    passed, result = _CHART_RESULTS[key]
+    if not passed:
+        raise Failed(result)
+    return result
+
+
+def _chart_images(values, helm, downloads, chart, name, namespace):
     path = cached(chart, downloads)
     result = tool_run(
         [helm, "template", name, str(path), "--namespace", namespace, "--values", str(values)]
@@ -585,7 +615,64 @@ def run_checks(
             ),
             show=True,
         )
+    argocd = deploy / "argocd"
+    if (argocd / "apps" / "Chart.yaml").is_file():
+        gitops_checks(
+            step, listed, argocd, renders, failures, schema_path, kustomize, kubeconform_bin
+        )
     return failures
+
+
+def gitops_checks(step, listed, argocd, renders, failures, schemas, kustomize, kubeconform_bin):
+    """deploy/argocd (#785): the app-of-apps and Argo CD's namespace against their schemas,
+    no Secret, the bss Applications an exact split of the renders above, and the two charts
+    by digest. The split is checked only when its sources passed: a broken base fails once,
+    by name, above."""
+    helm = lab.tool("helm")
+
+    def apps():
+        result = tool_run(lab_gitops.apps_template(helm, argocd / "apps"))
+        if result.returncode:
+            raise Failed(result.stderr.strip() or f"helm exited {result.returncode}")
+        return result.stdout + "---\n" + (argocd / "namespace.yaml").read_text()
+
+    text = step("render the Argo CD app-of-apps", apps)
+    if text is not None:
+        step(
+            "kubeconform the Argo CD app-of-apps",
+            lambda: kubeconform(text, schemas, kubeconform_bin),
+            show=True,
+        )
+        docs = [d for d in yaml.safe_load_all(text) if d]
+        step("no Secret in the Argo CD app-of-apps", lambda: listed(rendered_secrets(docs)))
+    sources = set(lab_gitops.SPLIT.values())
+    failed = {name for name, _ in failures}
+    if sources <= set(renders) and not any(
+        name.endswith(f" {s}") for s in sources for name in failed
+    ):
+
+        def split():
+            parts = {
+                name: [d for d in yaml.safe_load_all(build(argocd / name, None, kustomize)) if d]
+                for name in lab_gitops.SPLIT
+            }
+            wholes = {s: [d for d in yaml.safe_load_all(renders[s]) if d] for s in sources}
+            listed(lab_gitops.split_findings(parts, wholes))
+            return ", ".join(f"{name} {len(docs)}" for name, docs in parts.items())
+
+        step("Argo CD Applications split the manifests", split, show=True)
+    for name, chart, values, release in (
+        ("Argo CD", lab_gitops.CHART, argocd / "argocd-values.yaml", lab_gitops.RELEASE),
+        ("CloudNativePG", lab_gitops.CNPG_CHART, argocd / "cloudnative-pg-values.yaml", "cnpg"),
+    ):
+        namespace = lab_gitops.NAMESPACE if chart is lab_gitops.CHART else "cnpg-system"
+        step(
+            f"{name} chart images by digest",
+            lambda c=chart, v=values, r=release, n=namespace: chart_images(
+                v, helm, chart=c, release=(r, n)
+            ),
+            show=True,
+        )
 
 
 def cmd_check():

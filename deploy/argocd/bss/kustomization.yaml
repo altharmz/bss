@@ -1,0 +1,21 @@
+# The Application bss (wave 2, K-14, #785): the `local` overlay's migration Job, a PreSync
+# hook (deploy/k8s/base/migrate.yaml, K-08), then the workloads with their Services,
+# ingress, autoscaler and disruption budgets. ../bss-database renders the rest, before
+# this; scripts/test_lab_gitops.py holds the two to an exact split of the overlay.
+#
+# The images by digest are not here: the Application's image override sets the ones
+# make lab-build pushed (make lab-gitops, K-05).
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../../k8s/overlays/local
+patches:
+  # bss-database/kustomization.yaml's kinds
+  - target:
+      kind: ^(Namespace|ServiceAccount|NetworkPolicy|ConfigMap|LimitRange|ResourceQuota|Cluster)$
+    patch: |-
+      $patch: delete
+      apiVersion: v1
+      kind: Any
+      metadata:
+        name: any

@@ -1,8 +1,9 @@
 # The migration Job (K-08): `alembic upgrade head` once, before the workloads of a new
 # version start; the app never migrates on start and refuses a schema it does not know.
-# Argo CD (#785) runs it as a PreSync hook; until then `make lab-apply` runs it between
-# the database and the workloads. A Job's pod template cannot change, so each apply
-# replaces the Job.
+# Argo CD runs it as the PreSync hook of the Application bss, after the Application
+# bss-database has created the database (deploy/argocd, #785); `make lab-apply` runs it
+# between the database and the workloads. A Job's pod template cannot change, so each
+# sync or apply replaces the Job.
 apiVersion: batch/v1
 kind: Job
 metadata:

@@ -2,7 +2,7 @@
 ## scripts/lab.py. Every target here is in the `lab` group, none in `ops`
 ## (scripts/test_make_help.py). Guide: docs/lab.md; decisions: docs/decisions/platform.md.
 
-.PHONY: lab-tools lab-up lab-stop lab-start lab-down lab-status lab-build lab-secrets lab-apply lab-restore lab-dump lab-smoke lab-e2e lab-check lab-netcheck lab-monitoring lab-monitoring-generate lab-monitoring-check lab-autoscaling lab-experiment
+.PHONY: lab-tools lab-up lab-stop lab-start lab-down lab-status lab-build lab-secrets lab-apply lab-restore lab-dump lab-smoke lab-e2e lab-check lab-netcheck lab-monitoring lab-monitoring-generate lab-monitoring-check lab-autoscaling lab-gitops lab-experiment
 
 lab-tools: ## [lab] Install the pinned, SHA-256-verified lab tools into ~/.local/bin (kubectl, k3d, kustomize, helm, kubeconform, kube-linter); no sudo
 	@python3 -B -u "$(HARNESS_DIR)scripts/lab.py" tools
@@ -77,6 +77,12 @@ lab-monitoring-check: ## [lab] On the lab: every Prometheus target up, the bss a
 
 lab-autoscaling: ## [lab] Install KEDA from the pinned chart and the ScaledObject that scales billing-worker from 0 to its maximum on the accounts due (bss_billing_accounts_due, bss_review_accounts_due via Prometheus); after make lab-monitoring
 	@python3 -B -u "$(HARNESS_DIR)scripts/lab.py" autoscaling
+
+# GitOps (#785), run by scripts/lab_gitops.py: Argo CD from the pinned chart and the root
+# Application of the app-of-apps deploy/argocd, read anonymously from the public repository.
+
+lab-gitops: ## [lab] Install Argo CD (no Dex, no notifications, no repository credential) and the root Application reading deploy/argocd anonymously from github.com/altharmz/bss at REVISION (default master), with the lab-build digests as its image override (not in git); waits until every Application is Synced and Healthy (REVISION=<commit or branch>)
+	@REVISION="$(REVISION)" python3 -B -u "$(HARNESS_DIR)scripts/lab.py" gitops
 
 # Failure experiments and the autoscaling run (#780), run by scripts/lab_experiment.py: k6
 # outside the cluster, three phases judged apart, make reconcile before and after, a report
