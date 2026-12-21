@@ -18,6 +18,7 @@ review (#404) on 24 November.
 | midnight retry (#340, 19 November) | pass | the retry of unfunded renewals in 72 s instead of 81 min; the midnight wake-up as a whole is still 26 to 30 min (the daily full review) |
 | midnight full review (#404, 24 November) | pass | the first wake-up of a business date in 6.7 to 8.7 min instead of 26 to 29; 1.50M statements down to 0.20M; the same outcome |
 | worker memory (#683, 20 December) | levels off | the worker alone for 9 h with the feed at the peak, four allocator variants side by side: RSS flat at 241 to 252 MiB after the first hour in every variant, peaks 276 to 288 MiB; `malloc_trim(0)` after each wake-up kept it flattest (0.4 MiB an hour over the last 3 h, against 3.6 without) at no cost to the wake-ups; production's 256m is too small |
+| feed insert (#684, 21 December) | cause found | the feed's batch `INSERT INTO usage_record` spends its time on random index-page reads, about two a record (784 ms and 1,081 reads per 500 on the idle stack): three quarters in the three line-keyed indexes, the rest in the primary key's random `uuid4` ids; time-ordered ids cut 28 % of the reads (#818); the rest grows with the month's partition (#789) |
 | `prod-shaped` | fails, as expected | at today's production limits the app serves about 16 requests/s of the 47 offered and is killed for memory after 103 s |
 | `prod-shaped` with the request bound (#341, 20 November) | thresholds fail; the app stays up | refuses the excess with 503 at once: memory flat at 228 MiB of 384, about 26 requests/s answered, read p95 499 ms; without the bound the same dump OOM-kills it after 85 s |
 
@@ -631,6 +632,55 @@ each, smoke first), the prod-shaped limits as above. The artifacts are in
   125,808 renewals and 42,550 commands in about 25 min, and the next ones were empty
   after 15 more.
 
+### feed insert (#684)
+
+Why the feed's batch `INSERT INTO usage_record … FROM unnest(…) ON CONFLICT DO NOTHING
+RETURNING *` (`insert_many`) is the top statement of every run: 381 ms a batch in steady,
+1,329 ms in stress. 21 December, `seed100k-lab-settled-20261219` restored on the idle
+load-test stack (no app, worker or k6). Each measurement is `EXPLAIN (ANALYZE, BUFFERS)`
+of the exact statement on 500 records (ids as the feed makes them) for lines drawn from
+about 50,000, into the November partition that holds the dataset's 6.8M records (2.4 GB,
+of it 1.16 GB of indexes; lt-db has 1 GB of shared buffers), rolled back. The variants
+ran interleaved, six rounds each. Scripts and output:
+`~/projects/bss-agents/worker1/state/issue684-plans/` on the workstation (`run-wide.sql`,
+`explain-wide.txt`).
+
+What is on the table: six indexes (`usage_record_pkey (id, event_date)`, the unique
+`(network_record_id, event_date)`, `(product_id, event_at DESC, id)`, `(product_id,
+event_date)`, `(billing_account_id, event_date)`, `(created_at)`; #718 dropped two more),
+two foreign keys (`product`, `billing_account`) and no other trigger: the `account_review`
+trigger is on 22 tables but not this one.
+
+| Variant (rolled back) | Median ms per batch | Median buffer reads |
+|---|---|---|
+| as it is | 784 | 1,081 |
+| without the primary key | 628 | 931 |
+| without the three line-keyed indexes | 351 | 204 |
+| time-ordered ids (UUIDv7 layout) | 664 | 776 |
+| time-ordered ids, without the line-keyed indexes | 145 | 0 |
+
+- **The time is random index-page reads, about two a record.** Four of the six indexes
+  take each record on a page of their own: the three keyed by the line or account (a
+  batch spreads over hundreds of lines, each with its own leaf pages; about three
+  quarters of the reads) and the primary key, whose `id` is a random `uuid4()` made in
+  Python (the rest). The other two are sequential (`network_record_id` from the feed,
+  `created_at`). Cold, right after the restore, a batch took 1.4 to 3.8 s with 1,200 to
+  1,800 reads; the load tests share the cache with the app's reads, hence their 0.4 to
+  1.3 s. Into the empty December partition, the same batch took 161 ms with no reads.
+- **The working set is the current partition's indexes.** The line-keyed ones are 503 MB
+  here; at the target of 2M records a day the month ends near 60M rows, about nine times
+  the dataset's. So the feed's cost grows through each month and with the volume, unless
+  the memory or the partition (weekly instead of monthly) is sized to it: an input to
+  the ingestion capacity assessment, #789.
+- **The rest is small.** The two FK checks take 150 to 200 ms a batch (1,000 row-by-row
+  lookups); `RETURNING id` instead of `*` and the partition routing did not show above
+  the noise (a first round, on few lines: 472 against 603 ms, the same reads). The batch
+  size was not varied: the cost is per record.
+- **The follow-up**, #818: time-ordered ids (UUIDv7) for new usage records append
+  to the primary key's right edge: 28 % fewer reads, 15 % less time a batch, no
+  migration. The line-keyed indexes serve the usage lists, the rating and the period
+  totals, so they stay; their reads are left to #789.
+
 ### Thresholds proven
 
 `steady-20261114T111440`: `make loadtest SCENARIO=steady MULT=6 DURATION=3m`. k6 exited 99
@@ -680,6 +730,10 @@ a prepaid purchase paid by a converted hold, which all three guard), naming that
 
 - **Legacy refund lines with float `applied_tax` amounts** in `seed100k`: found by
   `make reconcile` ([results](#reconciliation-773)), #797.
+- **The feed's batch insert reads about two index pages per record**, the top statement
+  of every run ([results](#feed-insert-684)): time-ordered ids for the primary key's
+  share are #818; the line-keyed indexes' share, which grows with the month's partition,
+  is an input to #789.
 - **The first wake-up of a business date took 26 to 30 minutes** after #340: the
   once-a-date full review of every prepaid account. Fixed by #404: 6.7 to 8.7 min
   ([results](#midnight-full-review-404)).
