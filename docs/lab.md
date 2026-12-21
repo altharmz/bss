@@ -876,6 +876,12 @@ and the same reconciliation (every check passes but `line_tax`, the 526 legacy r
 lines of #797), start state `ed73e5f5`, and `make loadtest-bench-compare` found them
 identical in every field. A copy is about 18 times faster than the restore it replaces.
 
+At 10k (`seed10k-20261221`, DATE=2026-12-22, revision `43f3c6b`) the template took 68 s,
+the copies 6.0 s and 3.8 s, and the prepares 242 s and 143 s. Both started from the start
+state the load-test stack prepares from the same dump (`daaca850`, 1,204,202 rows; at
+100k `ed73e5f5` on both as well), and `make loadtest-bench-compare VARY=platform` found
+the lab's and the stack's runs comparable ([loadtest.md](loadtest.md#controlled-runs)).
+
 ### Experiments
 
 ```sh

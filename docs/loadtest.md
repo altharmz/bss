@@ -150,6 +150,20 @@ Notes:
   times over (#404: many copies at once crashed `lt-db`), and with `FILE_COPY`, which
   copies the files after a checkpoint instead of writing every page to the WAL.
 
+Measured on 21 December 2026 (#786, revision `43f3c6b`, the stack on cpuset `4-7`):
+
+| Dataset | The template (restore, migration, freeze) | The copy (`FILE_COPY`) | With the drop | Start state |
+|---|---|---|---|---|
+| 10k (542 MB) | 80 s | 5.8 s, 3.5 s, 4.1 s | 12.6 s, 9.6 s, 15.3 s | `daaca850`: 1,204,202 rows in 114 tables, every check passes |
+| 100k (4.1 GB) | 437 s | 26.0 s | 31.7 s | `ed73e5f5`: 11,590,974 rows in 114 tables, every check but `line_tax` (#797) |
+
+Each start state is the one the lab prepares from the same dump
+([lab.md](lab.md#measurement-mode)), and `make loadtest-bench-compare VARY=platform` of the
+10k runs of both found them comparable: the same revision, the same bss image content,
+the same dataset, business date and start state, only the configuration differing. The
+platforms' PostgreSQL differs in its patch release (16.15 in `postgres:16-alpine`, 16.16
+in CloudNativePG's image), recorded under `tools`.
+
 ## Worker memory soak
 
 `make loadtest-worker-soak NAME=<dump> HOURS=8 [VARIANTS=default,arena2,trim,arena2-trim]`

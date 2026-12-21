@@ -342,7 +342,7 @@ loadtest: ## [loadtest] Run a k6 scenario on the load-test stack (SCENARIO=smoke
 loadtest-bench-prepare: ## [loadtest] Start a controlled run on the load-test stack (K-17): its database copied from the frozen template of the dataset (timed), the start state measured, the worker on DATE; run manifest in loadtest/out/bench-compose-*/ (DATASET=10k|100k DATE=YYYY-MM-DD [DUMP=<dump>] [FRESH=1])
 	@test -n "$(DATASET)" -a -n "$(DATE)" || { echo "loadtest-bench-prepare: DATASET= and DATE= are required" >&2; exit 2; }
 	@mkdir -p loadtest/out
-	python3 -B loadtest/bench.py prepare --dataset $(DATASET) --date $(DATE) $(if $(DUMP),--dump $(DUMP)) $(if $(FRESH),--fresh)
+	python3 -B -u loadtest/bench.py prepare --dataset $(DATASET) --date $(DATE) $(if $(DUMP),--dump $(DUMP)) $(if $(FRESH),--fresh)
 
 loadtest-bench-compare: ## [loadtest] Compare two run manifests (Compose or lab); refuses runs that differ in anything but the variable under test (A=<manifest> B=<manifest> [VARY=platform|revision|images|configuration|dataset|business_date|start])
 	@test -n "$(A)" -a -n "$(B)" || { echo "loadtest-bench-compare: A= and B= are required" >&2; exit 2; }
