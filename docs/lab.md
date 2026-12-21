@@ -786,8 +786,12 @@ when it starts, and a changed ConfigMap does not restart a pod, so restart it on
 `kubectl --kubeconfig ~/.local/share/bss/lab/kubeconfig -n bss rollout restart
 deployment/mcp`.
 
-Measured on the lab (#787): see the pull request for the install's time and the pods'
-memory.
+Measured on the lab (#787), turning an existing GitOps lab to the new revision: `make
+lab-gitops` took 193 s until every Application was Synced and Healthy, the four
+certificates Ready within it; cert-manager's pods use about 28 MiB (the controller),
+47 MiB (the CA injector) and 13 MiB (the webhook). `make lab-smoke` passed over HTTPS, and
+curl with the exported CA verified all three hosts (without it, curl refuses the
+certificate).
 
 ### GitOps
 

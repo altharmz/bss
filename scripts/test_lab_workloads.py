@@ -282,7 +282,11 @@ class SmokeTests(unittest.TestCase):
             patch.object(workloads, "prepaid_smoke") as prepaid,
             patch.object(workloads, "oauth_smoke") as oauth,
             patch.object(workloads.lab_tls, "ca_file", return_value=Path("/x/ca.crt")),
-            patch.object(workloads.lab_tls, "served", return_value={"subject": "s", "issuer": "i"}),
+            patch.object(
+                workloads.lab_tls,
+                "served",
+                return_value={"dns": ["h"], "notAfter": "n", "issuer": "i"},
+            ),
             redirect_stdout(io.StringIO()),
         ):
             self.assertEqual(workloads.cmd_smoke(), 0)

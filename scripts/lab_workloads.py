@@ -696,7 +696,7 @@ def cmd_smoke():
     # (#787); the smoke scripts' curl and Python trust that CA and nothing else.
     cafile = lab_tls.ca_file()
     cert = lab_tls.served("bss.lab.localhost", cafile=cafile)
-    print(f"lab-smoke: {INGRESS_URL} serves {cert['subject']}, issued by {cert['issuer']}")
+    print(f"lab-smoke: {INGRESS_URL} serves {lab_tls.summary(cert)}")
     trust = lab_tls.trust_env(cafile)
     smoke_secret = cluster_secret("bss-app-secrets", "BSS_SMOKE_SECRET")
     script(

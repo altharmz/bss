@@ -158,6 +158,12 @@ def served(host, port=HTTPS_PORT, cafile=None, address="127.0.0.1"):
     return describe(cert)
 
 
+def summary(cert):
+    """One line about a served certificate (served()'s result)."""
+    names = ", ".join(cert["dns"])
+    return f"a certificate for {names} until {cert['notAfter']}, issued by {cert['issuer']}"
+
+
 def describe(cert):
     def name(rdns):
         return ", ".join(f"{k}={v}" for rdn in rdns for k, v in rdn)
@@ -255,7 +261,7 @@ def cmd_install():
     for host, (namespace, secret) in HOSTS.items():
         if (namespace, secret) in wanted:
             cert = served(host)
-            print(f"lab-tls: {url(host)} serves {cert['subject']}, issued by {cert['issuer']}")
+            print(f"lab-tls: {url(host)} serves {summary(cert)}")
     for item in skipped:
         print(f"lab-tls: {item} skipped: its namespace does not exist yet (run make lab-tls again)")
     print(f"lab-tls: {len(wanted)} certificates Ready after {time.monotonic() - started:.0f} s")
@@ -271,7 +277,7 @@ def cmd_ca():
     path = ca_file()
     cert = served("bss.lab.localhost", cafile=path)
     print(f"lab-ca: the lab CA's certificate (no key) -> {path}")
-    print(f"lab-ca: {url()} serves {cert['subject']}, issued by {cert['issuer']}")
+    print(f"lab-ca: {url()} serves {summary(cert)}")
     print("lab-ca: to trust it in a browser, import the file as a trusted root authority")
     print('  (docs/lab.md, "TLS"); a rebuilt lab has a new CA, so export it again then')
     return 0

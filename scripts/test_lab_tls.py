@@ -312,6 +312,26 @@ class ServedCertificateTests(unittest.TestCase):
 
 
 class SmokeTests(unittest.TestCase):
+    def prepaid_smoke(self, base):
+        return subprocess.run(  # noqa: S603 - the interpreter and a repository script
+            [sys.executable, "-B", str(SCRIPTS / "mcp-prepaid-smoke.py"), base],
+            env={"MCP_SMOKE_TOKEN": "t", "PATH": "/usr/bin:/bin"},
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=60,
+        )
+
+    def test_the_prepaid_smoke_takes_the_lab_host_and_still_refuses_a_deployed_one(self):
+        """#787: the lab's MCP URL is https://bss.lab.localhost:8443, a loopback name
+        (RFC 6761); any other host is still refused before a request is sent."""
+        refused = self.prepaid_smoke("https://bss.example.org")
+        self.assertIn("needs a localhost base URL", refused.stderr)
+        # past the guard: it tries to connect (port 9 is closed) instead of refusing
+        local = self.prepaid_smoke("http://bss.lab.localhost:9")
+        self.assertNotEqual(local.returncode, 0)
+        self.assertNotIn("needs a localhost base URL", local.stderr)
+
     def test_the_smoke_verifies_the_certificate_before_the_https_smokes(self):
         events = []
         with (
@@ -333,7 +353,7 @@ class SmokeTests(unittest.TestCase):
                 tls,
                 "served",
                 side_effect=lambda h, cafile: (
-                    events.append(("served", h)) or {"subject": "s", "issuer": "i"}
+                    events.append(("served", h)) or {"dns": ["h"], "notAfter": "n", "issuer": "i"}
                 ),
             ),
         ):
