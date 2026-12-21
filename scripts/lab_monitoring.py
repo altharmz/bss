@@ -646,6 +646,7 @@ def wait_for(kind, name, timeout=300):
 def cmd_install():
     started = time.monotonic()
     workloads.require_cluster()
+    workloads.refuse_when_managed("make lab-monitoring")
     if not workloads.exists("secret", "bss-app-secrets"):
         raise lab.LabError("bss is not installed: run make lab-secrets and make lab-apply")
     out_of_date = stale()

@@ -7,8 +7,9 @@ UI behind one ingress host, `http://bss.lab.localhost:8480` (#776), with Prometh
 Grafana beside them (#779, [Monitoring](#monitoring)). The api scales on CPU within the
 connection budget, disruption budgets and a spread over the agents keep the workloads
 serving through a drain, and scripted experiments prove it under load (#780,
-[Availability](#availability), [Experiments](#experiments)). Later work adds Argo CD and
-the measurements at 10k and 100k subscribers. The decisions behind it are in
+[Availability](#availability), [Experiments](#experiments)). Argo CD can build the whole
+lab from git, read anonymously from the public repository (#785, [GitOps](#gitops)).
+Later work adds the measurements at 10k and 100k subscribers. The decisions behind it are in
 [decisions/platform.md](decisions/platform.md) (K-03 for k3d). The lab is additive:
 Docker Compose (`make up`), the load tests and production are unchanged (K-01).
 
@@ -105,6 +106,9 @@ again on the same content. It runs these checks and reports every failure:
 | monitoring files generated | `deploy/k8s/monitoring/rules.yaml` or a dashboard differs from what `make lab-monitoring-generate` writes from `ops/monitoring` and `scripts/lab_monitoring.py` ([Monitoring](#monitoring)) |
 | monitoring chart images | an image of the monitoring chart, rendered offline with `stack-values.yaml`, without a digest |
 | KEDA chart images | an image of the KEDA chart, rendered offline with `deploy/k8s/autoscaling/keda-values.yaml`, without a digest ([Autoscaling](#autoscaling)) |
+| Argo CD app-of-apps | `deploy/argocd/apps` does not render with placeholder digests, an Application or AppProject (or `deploy/argocd/namespace.yaml`) does not match its schema, or the render holds a Secret ([GitOps](#gitops)) |
+| Argo CD split | the kustomizations of `bss-database`, `bss`, `bss-monitoring` and `bss-autoscaling` do not hold every object of the renders they split exactly once, unchanged but for Argo CD's sync options |
+| Argo CD and CloudNativePG chart images | an image of either chart, rendered offline with its values in `deploy/argocd`, without a digest |
 
 The checks need no network. kubeconform reads only the schemas that `make lab-tools`
 installed:
@@ -113,7 +117,9 @@ installed:
 - the CloudNativePG and Traefik CRD schemas, generated from their verified manifests;
 - the ServiceMonitor, PodMonitor and PrometheusRule schemas, generated from the CRDs in
   the verified kube-prometheus-stack chart;
-- the ScaledObject schema, generated from the verified CRD manifest of KEDA's release.
+- the ScaledObject schema, generated from the verified CRD manifest of KEDA's release;
+- the Application and AppProject schemas, generated from the verified CRD manifests of
+  Argo CD's release.
 
 The tools run with an unreachable proxy, so an attempt to fetch anything fails instead
 of passing. Missing or outdated schemas fail the check with "run make lab-tools".
@@ -218,6 +224,11 @@ make lab-apply     # CloudNativePG, the database, the migration Job, api, worker
 The first install pulls the operator and PostgreSQL images, so its time depends mostly
 on the network. Measured on a fresh lab (#775): `make lab-apply` took 186 s to Ready,
 including the image pulls; the migration Job itself took 21 s.
+
+`make lab-apply`, `make lab-monitoring` and `make lab-autoscaling` are the imperative
+install. [GitOps](#gitops) installs the same system, and the monitoring stack and KEDA,
+from git through Argo CD: `make lab-up lab-secrets lab-build lab-gitops`. A lab uses one
+or the other; the imperative targets refuse a lab that Argo CD manages.
 
 ### Access
 
@@ -672,6 +683,123 @@ accounts due.
 
 `make lab-experiment NAME=billing-autoscale` checks all of this on one daily run
 ([Experiments](#experiments)).
+
+### GitOps
+
+Argo CD builds the whole lab from git (K-14 in [decisions/platform.md](decisions/platform.md)).
+From a fresh cluster:
+
+```sh
+make lab-up lab-secrets lab-build lab-gitops               # master
+make lab-gitops REVISION=<commit or branch>                # another revision, or new digests
+```
+
+`make lab-gitops` installs Argo CD 3.6.6 from the pinned chart (argo-cd 10.20.12; its
+version and SHA-256 are in `scripts/lab_gitops.py`) with `deploy/argocd/argocd-values.yaml`
+into the namespace `argocd`, which enforces the `restricted` profile. Then it creates one
+Application, the root `lab`, and waits until every Application is Synced and Healthy. The
+root reads the app-of-apps `deploy/argocd/apps` (a Helm chart of Applications) from
+`https://github.com/altharmz/bss` at `REVISION` (default `master`), anonymously over
+HTTPS. Its Helm values are the only state that is not in git: the revision, which every
+Application reads, and the digests of the last `make lab-build`, which reach the bss
+Application as its image override (K-05). After a new `make lab-build`, run
+`make lab-gitops` again: it updates the values and Argo CD rolls the workloads out.
+
+| Wave | Application | What it deploys |
+|---|---|---|
+| 0 | `cloudnative-pg` | the CloudNativePG operator 1.31.0 (chart 0.30.0, `deploy/argocd/cloudnative-pg-values.yaml`) |
+| 0 | `kube-prometheus-stack` | Prometheus and Grafana (chart 96.8.2, `deploy/k8s/monitoring/stack-values.yaml`), into `monitoring` |
+| 0 | `keda` | KEDA 2.21.2 (`deploy/k8s/autoscaling/keda-values.yaml`), into `keda` |
+| 1 | `bss-database` | the namespace `bss`, its ServiceAccounts, NetworkPolicies, ConfigMaps, limits and quota, and the database (`deploy/argocd/bss-database`) |
+| 2 | `bss` | the migration Job as a PreSync hook, then the Deployments, Services, ingress, autoscaler and disruption budgets (`deploy/argocd/bss`) |
+| 3 | `bss-monitoring` | the monitors, alert rules and dashboards of `deploy/k8s/monitoring` |
+| 3 | `bss-autoscaling` | the ScaledObject of `deploy/k8s/autoscaling` |
+
+How it is put together:
+
+- **Nothing in git is written twice.** The platform Applications use the same chart
+  versions and values files as `make lab-apply`, `lab-monitoring` and `lab-autoscaling`
+  (a test holds the versions equal). The bss Applications are kustomizations over
+  `deploy/k8s/overlays/local`, `deploy/k8s/monitoring` and `deploy/k8s/autoscaling`
+  that each keep a part. `make lab-check` and the tests fail unless the parts hold every
+  object of those renders exactly once, unchanged.
+- **Why two bss Applications.** A PreSync hook runs before anything of its Application is
+  applied. If the database were in the Application of the migration, a fresh cluster's
+  migration would wait for a database that is never created. So `bss-database` creates
+  the database and what the migration needs first, and the migration is the PreSync hook
+  of `bss`. A failed migration fails the sync of `bss` before any Deployment changes; Argo
+  CD retries the sync up to 5 times, then it stays failed until a new revision or a
+  `make lab-gitops`.
+- **The waves wait for health.** Argo CD has no health check for Applications by
+  default; the values add one, so the root starts a wave once the Applications of the
+  wave before report Healthy (Argo CD's own check for a CloudNativePG Cluster keeps
+  `bss-database` Progressing until the database is Ready). An Application that has just
+  synced can still report Healthy for a moment, before the health of what it created is
+  known: on the fresh cluster `bss` started 5 s after the sync of `bss-database` and
+  about 70 s before the database was Ready. The migration covers that itself: its init
+  container waits up to 2 minutes for the database, and a failed sync is retried.
+  Nothing in `bss-database` needs a running workload to be Healthy (a
+  HorizontalPodAutoscaler, a disruption budget or an unclaimed volume would), so the
+  database wave cannot wait for the wave after it.
+- **Autoscalers and Argo CD do not fight.** `api` (its HorizontalPodAutoscaler) and
+  `billing-worker` (KEDA) have no `replicas` in git, and the `bss` Application ignores
+  `/spec/replicas` for both (`RespectIgnoreDifferences`), so neither a sync nor a
+  self-heal resets their counts.
+- **The data outlives the Applications.** The namespace `bss` (with the Secrets of
+  `make lab-secrets`) and the database carry `Prune=false,Delete=false`.
+- **Every Application syncs automatically and heals itself.** A change made by hand to
+  something git describes is undone within seconds; a self-heal applies only what drifted,
+  so it does not run the migration again, while a sync of a new revision or new digests
+  (or one started by hand) does. `make lab-restore` and
+  `make lab-experiment` change such things (replica counts, a held worker, a patched
+  ScaledObject or Prometheus), so on a lab Argo CD manages they turn automated sync off
+  for every Application while they run and give it back to the root afterwards, which
+  brings the lab back to git. Measurements run paused anyway (K-17).
+
+What Argo CD can reach and hold:
+
+- **No credential.** No repository, credential template or cluster credential is
+  configured, and the project `bss-lab` allows only the public repository and the three
+  chart repositories as sources. `make lab-gitops` fails if a repository or credential
+  Secret exists in `argocd`. The Secrets there are Argo CD's own, generated in the
+  cluster: its server key, the Redis password and the admin password.
+- **The charts it fetches are the pinned ones.** Argo CD downloads the platform charts
+  itself and does not check a digest, so `make lab-gitops` first reads each repository's
+  index and refuses to continue unless the pinned version's digest there is the SHA-256
+  pinned in `scripts/lab_*.py`. Every image is pinned by digest; `make lab-check` renders
+  the Argo CD and CloudNativePG charts offline and fails on one without.
+- **No write-back.** Nothing writes to the repository: Argo CD only reads, and Argo CD
+  Image Updater is not installed. The digests stay in the cluster's root Application.
+- **No Dex, no notifications, no ApplicationSets** (their controller runs 0 replicas), and
+  no commit server; the chart's NetworkPolicies, with all other ingress to `argocd`
+  denied. Redis comes from Docker Hub (the same digest as the chart's default mirror,
+  which timed out from the nodes). Measured: about 420 MiB for the four pods (the
+  application controller 275 MiB, the repository server 86 MiB, the server 41 MiB, Redis
+  17 MiB).
+
+The UI is at **`http://argocd.lab.localhost:8480`** (user `admin`; plain HTTP until #787).
+The password is generated by Argo CD at its first start:
+
+```sh
+kubectl --kubeconfig ~/.local/share/bss/lab/kubeconfig -n argocd \
+  get secret argocd-initial-admin-secret -o jsonpath='{.data.password}' | base64 -d; echo
+kubectl --kubeconfig ~/.local/share/bss/lab/kubeconfig -n argocd get applications
+```
+
+Measured on a fresh cluster (#785, revision `81d5120`): `make lab-up lab-secrets lab-build
+lab-gitops` took 433 s, of which `make lab-gitops` took 324 s until every Application was
+Synced and Healthy (the image builds came from Docker's cache; every image was pulled into
+the new nodes). The platform wave took about 90 s, `bss-database` 5 s, `bss` 87 s (the
+migration, then the rollouts) and the last wave 2 s. Re-running `make lab-gitops` on a
+settled lab takes about 30 s. A `make lab-restore` of the 100k dataset under Argo CD took
+482 s, paused and resumed as described above.
+
+![The Argo CD applications view after make lab-gitops on a fresh cluster: eight Applications, all Healthy and Synced](images/lab-argocd-applications.png)
+
+`make lab-gitops` refuses a lab that the imperative targets installed (a Helm release of
+`make lab-monitoring` or `lab-autoscaling`, or the CloudNativePG operator of
+`make lab-apply`): GitOps starts from a fresh cluster (`make lab-down`). Restore a dataset
+afterwards with `make lab-restore`.
 
 ### Experiments
 

@@ -257,7 +257,8 @@ is a property of the cluster's Application and is recorded in each run manifest 
 uncommitted changes), pushes it to `localhost:5050` and records the digest in
 `~/.local/share/bss/lab/image.json`. Until Argo CD (#785), `make lab-apply` renders the
 `local` overlay and replaces the image of every workload with that digest before applying;
-nothing is written to git.
+nothing is written to git. Since #785, `make lab-gitops` sets the same digests as the image override of
+the Argo CD Application `bss`, through the root Application's Helm values (K-14).
 
 **Implementation (#776): the web image.** The admin UI is a second image, `bss-web`
 (`docker/web/Dockerfile`): the UI built on the compose `web` service's Node image and
@@ -328,7 +329,8 @@ check ([infra.md](infra.md)) refuses to serve a mismatched schema.
 **Implementation (#775).** The Job carries the PreSync hook annotations for #785. Until
 then `make lab-apply` runs it between the database and the workloads, replacing it each
 time (a Job's pod template is immutable). `backoffLimit` is 0: a failed migration is a
-finding, not something to retry.
+finding, not something to retry. Since #785 it is the PreSync hook of the Argo CD Application `bss`, which
+comes after the Application `bss-database` that creates the database (K-14).
 
 ## K-09: parallel billing and prepaid review
 
@@ -551,6 +553,65 @@ apply` already leaves a field that git does not name alone. One case needs a han
 `make lab-restore` scales the api to 0, and an autoscaler never scales up from 0, so the
 restore and `make lab-apply` set an autoscaled Deployment below its minimum back to the
 minimum.
+
+**Implementation (#785): Argo CD.** `make lab-gitops` installs Argo CD 3.6.6 (chart
+argo-cd 10.20.12, SHA-256-verified, images by digest, the namespace `argocd` at
+`restricted`) and the root Application `lab`, which reads the app-of-apps
+`deploy/argocd/apps` anonymously from the public repository at `REVISION`
+([lab.md](../lab.md#gitops)). These details were decided here:
+
+- **The app-of-apps is a Helm chart of Applications.** The revision and the image digests
+  are the only state outside git; Helm values on the root, which `make lab-gitops` creates,
+  carry them to every Application. Rejected: plain Application manifests (each would name
+  its revision in git, so a pinned revision for a measurement would need a commit, and
+  the root's self-heal would undo a digest set on a child); an ApplicationSet (a
+  controller for seven fixed Applications).
+- **Waves: the platform (0), `bss-database` (1), `bss` (2), `bss-monitoring` and
+  `bss-autoscaling` (3).** The platform Applications are the pinned charts from their
+  public Helm repositories with the values files the imperative targets use. The
+  monitors and the ScaledObject come last: the ScaledObject is not Ready until the
+  Deployment it scales exists, and a wave waits for health: Argo CD gets a health check
+  for Applications (it has had none by default since 1.8). The wait is not exact: an
+  Application that has just synced can report Healthy for a moment before the health of
+  what it created is known, so the migration may start before the database is Ready
+  (measured: about 70 s before). The migration's own wait for the database (K-08's init
+  container, 2 minutes) and the sync retries cover it; no ordering relies on the wave
+  alone. Rejected: a health check of our own for the Cluster (Argo CD's built-in one
+  already reports it Progressing until it is Ready; the race is in the Application's
+  health, not the Cluster's).
+- **The migration is the PreSync hook of `bss`, and the database is in `bss-database`
+  (K-08).** A PreSync hook runs before anything of its Application is applied, so a
+  migration in the same Application as the database would wait forever on a fresh
+  cluster. `bss-database` holds the namespace and what the migration needs (accounts,
+  policies, configuration, limits and quota, the database); `bss` the rest. The two are
+  kustomizations over the `local` overlay that delete each other's kinds, and a check
+  holds them to an exact split of it, so a new kind fails until it is placed. Rejected:
+  restructuring the base into two kustomizations (the base and the overlay would change
+  for one consumer); a Sync-phase hook in a later wave (K-08 decided PreSync, and its
+  failure semantics are the point).
+- **The image override is the `bss` Application's `kustomize.images`**, set from the
+  root's values: `make lab-gitops` sets it after `make lab-build` (the issue's `make
+  lab-deploy` is this target: one entry point, and the name `deploy` stays production's).
+- **Platform charts are checked against their index.** Argo CD fetches a chart itself and
+  checks no digest, so `make lab-gitops` refuses to start unless each repository's index
+  gives the pinned version the SHA-256 pinned in `scripts/lab_*.py`. Rejected: vendoring
+  the charts into git (megabytes of third-party templates in the repository). The
+  CloudNativePG operator comes from its chart 0.30.0 (operator 1.31.0, the same image
+  digest and names as the release manifest of `make lab-apply`), because Argo CD cannot
+  apply a remote manifest and keep `make lab-check` offline.
+- **Namespaces.** `monitoring` and `keda` are created by their platform Applications with
+  the labels of their `namespace.yaml` (a test holds them equal), and the bss
+  kustomizations of those directories leave the Namespace out, so no object has two
+  owners. The namespace `bss` and the database carry `Prune=false,Delete=false`.
+- **The imperative targets and GitOps do not mix.** `make lab-apply`, `lab-monitoring`
+  and `lab-autoscaling` refuse a lab Argo CD manages; `make lab-gitops` refuses a lab
+  they installed. `make lab-restore` and `make lab-experiment` turn automated sync off
+  for every Application while they run (the root first, as it would restore the others'
+  policies from git) and give it back to the root at the end.
+- **Trimmed.** No Dex, no notifications, the ApplicationSet controller at 0 replicas, the
+  chart's NetworkPolicies with all other ingress denied, the admin password Argo CD
+  generates at first start (Grafana's is still `grafana-admin`, created by `make
+  lab-gitops` before the stack starts, K-12).
 
 ## K-15: KEDA scales the billing worker pool
 

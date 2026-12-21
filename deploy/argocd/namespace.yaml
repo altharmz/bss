@@ -1,0 +1,14 @@
+# Argo CD's namespace (K-14, #785), created by `make lab-gitops` before the chart. Argo CD's
+# pods run as non-root on a read-only root filesystem with no capabilities and the
+# RuntimeDefault seccomp profile (the chart's defaults), so the namespace enforces
+# `restricted`, as bss does (K-11). It holds no repository credential: Argo CD reads the
+# public repository anonymously.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: argocd
+  labels:
+    app.kubernetes.io/part-of: bss
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/audit: restricted
+    pod-security.kubernetes.io/warn: restricted

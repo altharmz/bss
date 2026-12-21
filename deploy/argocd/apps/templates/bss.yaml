@@ -1,0 +1,128 @@
+# Wave 1, bss-database: the namespace and what the migration needs before it can run -
+# the ServiceAccounts, NetworkPolicies, ConfigMaps, the namespace's limits and quota, and
+# the database (bss-database/kustomization.yaml). The Secrets are make lab-secrets'
+# (K-12).
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: bss-database
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+spec:
+  project: bss-lab
+  source:
+    repoURL: "{{ .Values.repoURL }}"
+    targetRevision: "{{ .Values.revision }}"
+    path: deploy/argocd/bss-database
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: bss
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    retry:
+      limit: 5
+      backoff: {duration: 15s, factor: 2, maxDuration: 3m}
+---
+# Wave 2, bss: the migration Job as a PreSync hook (K-08), then the workloads, their
+# Services, ingress, autoscaler and disruption budgets (bss/kustomization.yaml), with the
+# images of make lab-build by digest. A failed migration fails the sync before any
+# workload changes. The api's HorizontalPodAutoscaler and KEDA own the replica counts of
+# api and billing-worker, which have none in git: Argo CD ignores the field, so a sync or
+# a self-heal never resets them.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: bss
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "2"
+spec:
+  project: bss-lab
+  source:
+    repoURL: "{{ .Values.repoURL }}"
+    targetRevision: "{{ .Values.revision }}"
+    path: deploy/argocd/bss
+    kustomize:
+      images:
+        - '{{ include "bss-lab-apps.image" (list $ "bss") }}'
+        - '{{ include "bss-lab-apps.image" (list $ "web") }}'
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: bss
+  ignoreDifferences:
+    - group: apps
+      kind: Deployment
+      name: api
+      jsonPointers:
+        - /spec/replicas
+    - group: apps
+      kind: Deployment
+      name: billing-worker
+      jsonPointers:
+        - /spec/replicas
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - RespectIgnoreDifferences=true
+    retry:
+      limit: 5
+      backoff: {duration: 15s, factor: 2, maxDuration: 3m}
+---
+# Wave 3, bss-monitoring: what Prometheus scrapes in bss, the alert rules and the
+# dashboards (deploy/k8s/monitoring, without its namespace, which kube-prometheus-stack's
+# Application creates).
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: bss-monitoring
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "3"
+spec:
+  project: bss-lab
+  source:
+    repoURL: "{{ .Values.repoURL }}"
+    targetRevision: "{{ .Values.revision }}"
+    path: deploy/argocd/bss-monitoring
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: monitoring
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    retry:
+      limit: 5
+      backoff: {duration: 15s, factor: 2, maxDuration: 3m}
+---
+# Wave 3, bss-autoscaling: the ScaledObject of the billing-worker pool (deploy/k8s/
+# autoscaling, without its namespace, which KEDA's Application creates), once the
+# Deployment it scales and the metrics it reads exist.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: bss-autoscaling
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "3"
+spec:
+  project: bss-lab
+  source:
+    repoURL: "{{ .Values.repoURL }}"
+    targetRevision: "{{ .Values.revision }}"
+    path: deploy/argocd/bss-autoscaling
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: bss
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    retry:
+      limit: 5
+      backoff: {duration: 15s, factor: 2, maxDuration: 3m}

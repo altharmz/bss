@@ -210,6 +210,7 @@ class MakefileTests(unittest.TestCase):
                 *("lab-e2e", "lab-check", "lab-netcheck"),
                 *("lab-monitoring", "lab-monitoring-generate", "lab-monitoring-check"),
                 "lab-autoscaling",
+                "lab-gitops",
                 "lab-experiment",
             ],
         )

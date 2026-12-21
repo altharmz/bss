@@ -1,0 +1,16 @@
+# The Application bss-monitoring (wave 3, K-14, #785): deploy/k8s/monitoring - the
+# ServiceMonitors, the alert rules and the dashboards - without its namespace, which the
+# Application kube-prometheus-stack creates with the same labels.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../../k8s/monitoring
+patches:
+  - target:
+      kind: ^Namespace$
+    patch: |-
+      $patch: delete
+      apiVersion: v1
+      kind: Namespace
+      metadata:
+        name: any
