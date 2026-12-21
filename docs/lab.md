@@ -111,7 +111,8 @@ again on the same content. It runs these checks and reports every failure:
 | monitoring chart images | an image of the monitoring chart, rendered offline with `stack-values.yaml`, without a digest |
 | KEDA chart images | an image of the KEDA chart, rendered offline with `deploy/k8s/autoscaling/keda-values.yaml`, without a digest ([Autoscaling](#autoscaling)) |
 | cert-manager chart images | an image of the cert-manager chart, rendered offline with `deploy/k8s/tls/cert-manager-values.yaml`, without a digest (the ACME solver's, which the controller names in an argument, included; [TLS](#tls)) |
-| Argo CD app-of-apps | `deploy/argocd/apps` does not render with placeholder digests, an Application or AppProject (or `deploy/argocd/namespace.yaml`) does not match its schema, or the render holds a Secret ([GitOps](#gitops)) |
+| Loki and Alloy chart images | an image of either chart of the logs profile, rendered offline with its values in `deploy/k8s/logs`, without a digest ([Logs (optional)](#logs-optional)) |
+| Argo CD app-of-apps | `deploy/argocd/apps` does not render with placeholder digests (with the logs profile off and on), an Application or AppProject (or `deploy/argocd/namespace.yaml`) does not match its schema, or the render holds a Secret ([GitOps](#gitops)) |
 | Argo CD split | the kustomizations of `bss-database`, `bss`, `bss-monitoring`, `bss-autoscaling` and `bss-tls` do not hold every object of the renders they split exactly once, unchanged but for Argo CD's sync options |
 | Argo CD and CloudNativePG chart images | an image of either chart, rendered offline with its values in `deploy/argocd`, without a digest |
 
@@ -583,6 +584,83 @@ reach the api and mcp on 8080 and the database on 9187 ([Security](#security)).
 Measured on the lab (#779): every target up, the 16 bss alerts loaded, the stack at
 0.97 GB of its 1.25 GB budget. The figures and dashboards are in the pull request.
 
+### Logs (optional)
+
+Loki and Alloy collect the lab's pod logs while the logs profile is on (K-13 in
+[decisions/platform.md](decisions/platform.md), #788). They are off by default: the
+profile is for investigations, such as a failure experiment or a memory issue, and its
+budget is 700 MB. It exists only on a lab Argo CD manages ([GitOps](#gitops)):
+
+```sh
+make lab-logs-on       # Loki, Alloy and Grafana's Loki data source; waits until Synced and Healthy
+make lab-logs-check    # a request's id found in Grafana; the memory budget
+make lab-logs-off      # everything of it deleted, the stored logs included
+```
+
+`LOGS=1` does the same from the other entry points: `make lab-gitops LOGS=1` installs the
+profile with Argo CD, and `make lab-up LOGS=1` turns it on when it starts a GitOps lab.
+On a fresh cluster the one variable serves the whole line,
+`make lab-up lab-secrets lab-build lab-gitops LOGS=1`. `make lab-gitops` without `LOGS`
+keeps the profile as it is; `LOGS=0` turns it off (then `make lab-logs-off` removes the
+namespace).
+
+`make lab-logs-on` sets the root Application's `logs` value. The app-of-apps then renders
+the Application `logs` (wave 0) and gives the Application `kube-prometheus-stack` a second
+values file:
+
+| Part | What it is |
+|---|---|
+| Loki 3.7.11 | chart `loki` 22.6.0 from `grafana-community.github.io/helm-charts`, `deploy/k8s/logs/loki-values.yaml`: one pod, a single binary on a 2 GiB volume, 3 days of retention (as Prometheus), one tenant, no gateway, caches, canary or usage reports |
+| Alloy v1.23.0 | chart `alloy` 1.17.0 from `grafana.github.io/helm-charts`, `deploy/k8s/logs/alloy-values.yaml`: one pod that reads every container's log through the Kubernetes API and pushes it to Loki |
+| the Loki data source | `deploy/k8s/logs/grafana-values.yaml`: Grafana's data sources, Prometheus as before and Loki (uid `loki`) |
+
+Loki's community chart is used because the `loki` chart in Grafana's own repository is
+now the chart of Grafana Enterprise Logs. Before it sets the value, `make lab-logs-on`
+checks that each repository's index gives the pinned version the SHA-256 pinned in
+`scripts/lab_logs.py`, as `make lab-gitops` does for the platform charts. Both images are
+pinned by digest, and `make lab-check` renders both charts offline and fails on an image
+without one.
+
+**What Alloy keeps.** Every line gets the labels `namespace`, `pod`, `container` and `app`
+(`app.kubernetes.io/name`). bss's lines are JSON (`app/logsetup.py`), and Alloy parses
+them: `level` and `process` (`app`, `worker`, `mcp`) become labels, the request id and the
+logger become structured metadata, and the line's `ts` becomes its time. The request id
+is not a label, because it has a new value for every request and Loki would open a stream
+per request. Other lines are kept as they are.
+
+**Find a request.** The api returns every request's id in `X-Request-Id`. In Grafana
+(`https://grafana.lab.localhost:8443`, Explore, data source Loki):
+
+```text
+{namespace="bss"} | request_id="599f23b61ba24d3194ad9e200f535022"
+```
+
+`{namespace="bss", process="worker", level="ERROR"}` shows the worker's errors, and
+`{namespace="keda"}` KEDA's lines. `make lab-logs-check` takes that path: it sends `GET
+/billing-status` through the ingress over HTTPS, reads the response's `X-Request-Id`,
+queries Grafana's Loki data source (`/api/ds/query`, as the admin of the Secret
+`grafana-admin`) until the lines arrive, and prints them. It fails when none arrives
+within 2 minutes, or when the profile's memory (`kubectl top`) is over 700 MB.
+
+**Security.** The namespace `logs` enforces the `restricted` Pod Security profile. Alloy
+needs no host path because it reads the logs through the API, not from the nodes' files,
+so one pod serves the whole cluster. Its ClusterRole allows only listing and watching
+pods and reading their logs, not the chart's default reading of every Secret and
+ConfigMap. Loki mounts no ServiceAccount token. A default-deny ingress policy covers the
+namespace, and one rule lets Alloy and Grafana (in `monitoring`) reach Loki's port 3100.
+Nothing is sent to the internet: both have their usage reports off.
+
+**Off means gone.** `make lab-logs-off` clears the value. Argo CD prunes the Application
+`logs`, and its `resources-finalizer.argocd.argoproj.io` finalizer deletes everything it
+created: Loki's StatefulSet, whose volume claim goes with it (`whenDeleted: Delete`),
+Alloy, and their cluster-wide role and binding. The target then deletes the namespace
+`logs` and fails unless no Application, namespace, pod, volume or cluster role of the
+profile is left. Grafana loses its Loki data source with the same sync.
+
+Turn the profile off before a controlled run (K-17, [Measurement mode](#measurement-mode)):
+it reads every pod's log through the API server, which a measurement should not share.
+`make lab-logs-on` refuses while Argo CD's automated sync is paused.
+
 ### Availability
 
 `deploy/k8s/base/availability.yaml` and `limits.yaml` (#780):
@@ -820,6 +898,7 @@ Application as its image override (K-05). After a new `make lab-build`, run
 | 0 | `kube-prometheus-stack` | Prometheus and Grafana (chart 96.8.2, `deploy/k8s/monitoring/stack-values.yaml`), into `monitoring` |
 | 0 | `keda` | KEDA 2.21.2 (`deploy/k8s/autoscaling/keda-values.yaml`), into `keda` |
 | 0 | `cert-manager` | cert-manager v1.21.4 (`deploy/k8s/tls/cert-manager-values.yaml`), into `cert-manager` |
+| 0 | `logs` | only with the logs profile on: Loki and Alloy (`deploy/k8s/logs`), into `logs` ([Logs (optional)](#logs-optional)) |
 | 1 | `bss-database` | the namespace `bss`, its ServiceAccounts, NetworkPolicies, ConfigMaps, limits and quota, and the database (`deploy/argocd/bss-database`) |
 | 2 | `bss` | the migration Job as a PreSync hook, then the Deployments, Services, ingress, autoscaler and disruption budgets (`deploy/argocd/bss`) |
 | 2 | `bss-tls` | the in-cluster CA and the lab hosts' certificates of `deploy/k8s/tls` ([TLS](#tls)) |
@@ -871,8 +950,8 @@ How it is put together:
 What Argo CD can reach and hold:
 
 - **No credential.** No repository, credential template or cluster credential is
-  configured, and the project `bss-lab` allows only the public repository and the four
-  chart repositories as sources. `make lab-gitops` fails if a repository or credential
+  configured, and the project `bss-lab` allows only the public repository and the six
+  chart repositories as sources (the logs profile's two among them). `make lab-gitops` fails if a repository or credential
   Secret exists in `argocd`. The Secrets there are Argo CD's own, generated in the
   cluster: its server key, the Redis password and the admin password.
 - **The charts it fetches are the pinned ones.** Argo CD downloads the platform charts

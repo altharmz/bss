@@ -94,7 +94,8 @@ class AppOfAppsTests(unittest.TestCase):
 
     def test_every_source_is_the_public_repository_or_a_pinned_chart_read_anonymously(self):
         project = self.docs[("AppProject", gitops.PROJECT)]["spec"]
-        allowed = {gitops.REPOSITORY, *(p.repository for p in gitops.PLATFORM)}
+        platforms = gitops.PLATFORM + gitops.LOGS_PLATFORM  # the logs profile's too (#788)
+        allowed = {gitops.REPOSITORY, *(p.repository for p in platforms)}
         self.assertEqual(set(project["sourceRepos"]), allowed)
         for name, app in self.apps.items():
             self.assertEqual(app["spec"]["project"], gitops.PROJECT, name)
@@ -371,7 +372,7 @@ class RootApplicationTests(unittest.TestCase):
         self.assertTrue((ROOT / gitops.APPS_PATH / "Chart.yaml").is_file())
         self.assertEqual(
             source["helm"]["valuesObject"],
-            {"revision": "issue-785-branch", "images": {"bss": BSS, "web": WEB}},
+            {"revision": "issue-785-branch", "images": {"bss": BSS, "web": WEB}, "logs": False},
         )
         self.assertEqual(root["spec"]["syncPolicy"]["automated"], gitops.AUTOMATED)
 

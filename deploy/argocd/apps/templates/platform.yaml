@@ -39,7 +39,8 @@ spec:
       backoff: {duration: 15s, factor: 2, maxDuration: 3m}
 ---
 # Prometheus and Grafana (K-13). Grafana's admin password is the Secret grafana-admin,
-# generated in the cluster by make lab-gitops (K-12); Argo CD manages no Secret.
+# generated in the cluster by make lab-gitops (K-12); Argo CD manages no Secret. With the
+# logs profile on, Grafana also gets the Loki data source (logs.yaml).
 apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
@@ -57,6 +58,12 @@ spec:
         releaseName: kps
         valueFiles:
           - $values/deploy/k8s/monitoring/stack-values.yaml
+          # The logs profile (#788): Grafana's Loki data source, only while it is on. (The
+          # condition sits in comments, so the file stays YAML for the checks that read it
+          # unrendered.)
+          # {{- if .Values.logs }}
+          - $values/deploy/k8s/logs/grafana-values.yaml
+          # {{- end }}
     - repoURL: "{{ .Values.repoURL }}"
       targetRevision: "{{ .Values.revision }}"
       ref: values
