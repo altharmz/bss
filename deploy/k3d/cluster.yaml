@@ -18,8 +18,13 @@ registries:
     hostPort: "5050"
     image: docker.io/library/registry:2@sha256:a3d8aaa63ed8681a604f1dea0aa03f100d5895b6a58ace528858a7b332415373
 ports:
-  # Traefik (k3s's bundled ingress controller, kept) on 127.0.0.1:8480 of the workstation.
+  # Traefik (k3s's bundled ingress controller, kept) on 127.0.0.1:8480 of the workstation,
+  # and its HTTPS entry point on 127.0.0.1:8443 (#787). make lab-up adds a port this file
+  # names to the load balancer of a cluster created before it.
   - port: 127.0.0.1:8480:80
+    nodeFilters:
+      - loadbalancer
+  - port: 127.0.0.1:8443:443
     nodeFilters:
       - loadbalancer
 options:

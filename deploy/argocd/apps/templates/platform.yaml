@@ -1,9 +1,9 @@
 # Wave 0, the platform: the operators and stacks bss runs on, each a pinned chart from its
 # public Helm repository with its values from this repository (the same values files and
-# versions `make lab-apply`, `lab-monitoring` and `lab-autoscaling` use; a test holds the
-# versions equal to scripts/lab_*.py, and make lab-gitops checks that each repository's
-# index gives the chart the SHA-256 pinned there). Server-side apply: the charts' CRDs are
-# too large for a client-side apply's annotation.
+# versions `make lab-apply`, `lab-monitoring`, `lab-autoscaling` and `lab-tls` use; a test
+# holds the versions equal to scripts/lab_*.py, and make lab-gitops checks that each
+# repository's index gives the chart the SHA-256 pinned there). Server-side apply: the
+# charts' CRDs are too large for a client-side apply's annotation.
 apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
@@ -115,6 +115,59 @@ spec:
     syncOptions:
       - CreateNamespace=true
       - ServerSideApply=true
+    retry:
+      limit: 5
+      backoff: {duration: 15s, factor: 2, maxDuration: 3m}
+---
+# cert-manager (K-12, #787); the CA and the certificates it issues are bss-tls's, in wave
+# 2. The CA injector writes the webhook configurations' CA bundles, which the chart leaves
+# empty: Argo CD ignores them, so a self-heal never takes them away.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: cert-manager
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "0"
+spec:
+  project: bss-lab
+  sources:
+    - repoURL: https://charts.jetstack.io
+      chart: cert-manager
+      targetRevision: v1.21.4
+      helm:
+        releaseName: cert-manager
+        valueFiles:
+          - $values/deploy/k8s/tls/cert-manager-values.yaml
+    - repoURL: "{{ .Values.repoURL }}"
+      targetRevision: "{{ .Values.revision }}"
+      ref: values
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: cert-manager
+  ignoreDifferences:
+    - group: admissionregistration.k8s.io
+      kind: ValidatingWebhookConfiguration
+      jqPathExpressions:
+        - .webhooks[]?.clientConfig.caBundle
+    - group: admissionregistration.k8s.io
+      kind: MutatingWebhookConfiguration
+      jqPathExpressions:
+        - .webhooks[]?.clientConfig.caBundle
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    # deploy/k8s/tls/namespace.yaml's labels (a test holds them equal)
+    managedNamespaceMetadata:
+      labels:
+        pod-security.kubernetes.io/enforce: restricted
+        pod-security.kubernetes.io/audit: restricted
+        pod-security.kubernetes.io/warn: restricted
+    syncOptions:
+      - CreateNamespace=true
+      - ServerSideApply=true
+      - RespectIgnoreDifferences=true
     retry:
       limit: 5
       backoff: {duration: 15s, factor: 2, maxDuration: 3m}

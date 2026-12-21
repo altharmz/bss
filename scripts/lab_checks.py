@@ -10,8 +10,8 @@ or a lab script changes) runs, in order, and reports every failure:
   component, K-04);
 - kubeconform: every rendered object against its schema, strict (no unknown field), from
   the schemas `make lab-tools` installs: Kubernetes v1.37.4 (the lab's k3s) and the CRDs
-  in use (CloudNativePG, Traefik, the monitoring stack's, KEDA's), generated from their
-  pinned, SHA-256-verified manifests. An object without a pinned schema fails;
+  in use (CloudNativePG, Traefik, the monitoring stack's, KEDA's, cert-manager's),
+  generated from their pinned, SHA-256-verified manifests. An object without a pinned schema fails;
 - kube-linter: the rendered objects, their images pinned by a digest as `make lab-apply`
   deploys them, with the reviewed config deploy/kube-linter.yaml;
 - secrets: no file under deploy/ holds a Secret with data, a sealed secret or a private
@@ -53,6 +53,7 @@ import lab_autoscaling
 import lab_gitops
 import lab_manifests as manifests
 import lab_monitoring
+import lab_tls
 import lab_workloads
 import yaml
 
@@ -100,8 +101,9 @@ CORE_SCHEMAS = {
 # Middleware from the chart k3s v1.37.4 bundles (traefik-crd 42.4.1), and the monitoring
 # ones (ServiceMonitor, PodMonitor, PrometheusRule) from the kube-prometheus-stack chart
 # make lab-monitoring installs (#779), KEDA's ScaledObject from the release manifest of
-# the chart make lab-autoscaling installs (#784), and Argo CD's Application and AppProject
-# from the release of the chart make lab-gitops installs (#785).
+# the chart make lab-autoscaling installs (#784), Argo CD's Application and AppProject
+# from the release of the chart make lab-gitops installs (#785), and cert-manager's
+# Certificate and ClusterIssuer from the release of the chart make lab-tls installs (#787).
 TRAEFIK_CRDS = lab.Tool(
     "traefik-middleware-crd",
     "42.4.1",
@@ -115,11 +117,19 @@ CRD_SOURCES = (
     lab_monitoring.CHART,
     lab_autoscaling.CRDS,
     *lab_gitops.CRDS,
+    lab_tls.CRDS,
 )
 # The charts make lab-check renders offline (their images pinned by digest): fetched and
 # verified by make lab-tools with the schemas. The monitoring chart is a CRD source too.
-# Argo CD's chart and the CloudNativePG chart its Application installs (#785).
-CHARTS = (lab_monitoring.CHART, lab_autoscaling.CHART, lab_gitops.CHART, lab_gitops.CNPG_CHART)
+# Argo CD's chart and the CloudNativePG chart its Application installs (#785), and
+# cert-manager's (#787).
+CHARTS = (
+    lab_monitoring.CHART,
+    lab_autoscaling.CHART,
+    lab_gitops.CHART,
+    lab_gitops.CNPG_CHART,
+    lab_tls.CHART,
+)
 CONVERTER = 1  # the version of crd_schemas: a change installs the schemas again
 
 
@@ -272,13 +282,13 @@ def tool_run(args, stdin=None):
 
 def targets(k8s=K8S):
     """(name, directory to build, component or None): every overlay, the `local` overlay
-    with each component, the monitoring kustomization (#779) and the autoscaling one
-    (#784)."""
+    with each component, the monitoring kustomization (#779), the autoscaling one (#784)
+    and the TLS one (#787)."""
     overlays = sorted(
         p for p in (k8s / "overlays").glob("*") if (p / "kustomization.yaml").is_file()
     )
     found = [(f"overlays/{p.name}", p, None) for p in overlays]
-    for name in ("monitoring", "autoscaling"):
+    for name in ("monitoring", "autoscaling", "tls"):
         if (k8s / name / "kustomization.yaml").is_file():
             found.append((name, k8s / name, None))
     for component in sorted((k8s / "components").glob("*")):
@@ -616,6 +626,18 @@ def run_checks(
                 lab.tool("helm"),
                 chart=lab_autoscaling.CHART,
                 release=(lab_autoscaling.RELEASE, lab_autoscaling.NAMESPACE),
+            ),
+            show=True,
+        )
+    tls = k8s / "tls"
+    if (tls / "cert-manager-values.yaml").is_file():
+        step(
+            "cert-manager chart images by digest",
+            lambda: chart_images(
+                tls / "cert-manager-values.yaml",
+                lab.tool("helm"),
+                chart=lab_tls.CHART,
+                release=(lab_tls.RELEASE, lab_tls.NAMESPACE),
             ),
             show=True,
         )

@@ -2,7 +2,7 @@
 ## scripts/lab.py. Every target here is in the `lab` group, none in `ops`
 ## (scripts/test_make_help.py). Guide: docs/lab.md; decisions: docs/decisions/platform.md.
 
-.PHONY: lab-tools lab-up lab-stop lab-start lab-down lab-status lab-build lab-secrets lab-apply lab-restore lab-dump lab-smoke lab-e2e lab-check lab-netcheck lab-monitoring lab-monitoring-generate lab-monitoring-check lab-autoscaling lab-gitops lab-experiment lab-bench-prepare lab-bench-release
+.PHONY: lab-tools lab-up lab-stop lab-start lab-down lab-status lab-build lab-secrets lab-apply lab-restore lab-dump lab-smoke lab-e2e lab-check lab-netcheck lab-monitoring lab-monitoring-generate lab-monitoring-check lab-autoscaling lab-tls lab-ca lab-gitops lab-experiment lab-bench-prepare lab-bench-release
 
 lab-tools: ## [lab] Install the pinned, SHA-256-verified lab tools into ~/.local/bin (kubectl, k3d, kustomize, helm, kubeconform, kube-linter); no sudo
 	@python3 -B -u "$(HARNESS_DIR)scripts/lab.py" tools
@@ -40,7 +40,7 @@ lab-restore: ## [lab] Replace the lab database with ~/.local/share/bss/loadtest/
 lab-dump: ## [lab] Write the lab database as it is now to ~/.local/share/bss/loadtest/<NAME>.dump for lab-restore, with the workloads running; never overwrites (NAME=)
 	@python3 -B -u "$(HARNESS_DIR)scripts/lab.py" dump "$(NAME)"
 
-lab-smoke: ## [lab] scripts/smoke.sh against the api (port-forward 127.0.0.1:8481), then through the ingress the web smoke (http://bss.lab.localhost:8480) and the MCP smoke (http://localhost:8480)
+lab-smoke: ## [lab] scripts/smoke.sh against the api (port-forward 127.0.0.1:8481), then over HTTPS through the ingress (https://bss.lab.localhost:8443, its certificate verified against the in-cluster CA) the web smoke and the MCP smoke
 	@python3 -B -u "$(HARNESS_DIR)scripts/lab.py" smoke
 
 lab-e2e: ## [lab] The Playwright CSP smoke (every screen, signed in as a throwaway admin) through the ingress; needs make web-install
@@ -63,7 +63,7 @@ lab-netcheck: ## [lab] Prove the NetworkPolicies on the lab: each allowed and de
 # chart, the monitors, the alert rules generated from ops/monitoring/alerts.yml and the
 # dashboards (deploy/k8s/monitoring).
 
-lab-monitoring: ## [lab] Install Prometheus (3-day retention) and Grafana (http://grafana.lab.localhost:8480, a generated admin password) from the pinned chart, then the bss monitors, alert rules and dashboards; after make lab-apply
+lab-monitoring: ## [lab] Install Prometheus (3-day retention) and Grafana (https://grafana.lab.localhost:8443, a generated admin password) from the pinned chart, then the bss monitors, alert rules and dashboards; after make lab-apply
 	@python3 -B -u "$(HARNESS_DIR)scripts/lab.py" monitoring
 
 lab-monitoring-generate: ## [lab] Write deploy/k8s/monitoring's PrometheusRule from ops/monitoring/alerts.yml and its dashboards (the ops dashboard and the lab's own); make lab-check fails when they are out of date
@@ -77,6 +77,15 @@ lab-monitoring-check: ## [lab] On the lab: every Prometheus target up, the bss a
 
 lab-autoscaling: ## [lab] Install KEDA from the pinned chart and the ScaledObject that scales billing-worker from 0 to its maximum on the accounts due (bss_billing_accounts_due, bss_review_accounts_due via Prometheus); after make lab-monitoring
 	@python3 -B -u "$(HARNESS_DIR)scripts/lab.py" autoscaling
+
+# TLS (#787), run by scripts/lab_tls.py: cert-manager from the pinned chart, the in-cluster CA
+# and a certificate per lab host (deploy/k8s/tls); the CA's certificate exported.
+
+lab-tls: ## [lab] Install cert-manager from the pinned chart, the in-cluster CA and a certificate per lab host (bss, Grafana, Argo CD), served by Traefik on https://<host>.lab.localhost:8443; waits until they are Ready; after make lab-apply (GitOps installs the same)
+	@python3 -B -u "$(HARNESS_DIR)scripts/lab.py" tls
+
+lab-ca: ## [lab] Export the in-cluster CA's certificate (never its key) to ~/.local/share/bss/lab/ca.crt, to trust in a browser if you choose, and check that https://bss.lab.localhost:8443 serves a certificate of it
+	@python3 -B -u "$(HARNESS_DIR)scripts/lab.py" ca
 
 # GitOps (#785), run by scripts/lab_gitops.py: Argo CD from the pinned chart and the root
 # Application of the app-of-apps deploy/argocd, read anonymously from the public repository.

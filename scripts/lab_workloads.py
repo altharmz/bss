@@ -13,11 +13,12 @@ lab-restore, lab-smoke, lab-e2e):
   worker, mcp and web, and the ingress; prints the time until everything is Ready.
 - restore NAME: replaces the lab database with ~/.local/share/bss/loadtest/<NAME>.dump,
   then migrates it and starts the workloads again.
-- smoke: scripts/smoke.sh against the api (a port-forward), then through the ingress
-  the web smoke of a deploy (UI, API routes, security headers) and the MCP smoke (as
-  make mcp-smoke runs it, with the routing checks of the Caddy mode).
+- smoke: scripts/smoke.sh against the api (a port-forward), then over HTTPS through the
+  ingress (its certificate verified against the in-cluster CA, #787) the web smoke of a
+  deploy (UI, API routes, security headers) and the MCP smoke (as make mcp-smoke runs it,
+  with the routing checks of the Caddy mode).
 - e2e: the Playwright CSP smoke (frontend/e2e/csp.spec.ts) in the official image against
-  the ingress host, signed in as a throwaway admin disabled afterwards.
+  the ingress host over plain HTTP, signed in as a throwaway admin disabled afterwards.
 
 Decisions: docs/decisions/platform.md (K-04 to K-08, K-12). Guide: docs/lab.md.
 """
@@ -40,6 +41,7 @@ from pathlib import Path
 
 import lab
 import lab_manifests as manifests
+import lab_tls
 
 NAMESPACE = "bss"
 PUSH_REGISTRY = "localhost:5050"  # the lab registry from the workstation
@@ -48,11 +50,13 @@ IMAGE_STATE = lab.DATA_HOME / "bss" / "lab" / "image.json"
 LOCAL_IMAGE = "k3d-bss-lab-registry:5000/bss"
 LOCAL_WEB_IMAGE = "k3d-bss-lab-registry:5000/bss-web"
 DUMPS = lab.DATA_HOME / "bss" / "loadtest"  # make loadtest-dump's directory
-# The ingress host (deploy/k8s/base/ingress.yaml) on Traefik's lab port
-# (deploy/k3d/cluster.yaml), and the same routes as `localhost`, the connector's public URL
-# (MCP_PUBLIC_URL, deploy/k8s/base/config.yaml) until TLS (#787).
-INGRESS_URL = "http://bss.lab.localhost:8480"
-MCP_URL = "http://localhost:8480"
+# The ingress host (deploy/k8s/base/ingress.yaml) over HTTPS on Traefik's lab port
+# (deploy/k3d/cluster.yaml, #787), which is also the connector's public URL (MCP_PUBLIC_URL,
+# deploy/k8s/base/config.yaml); and the same routes over plain HTTP, for the load (k6) and
+# the browser smoke, whose Chromium trusts no CA of ours (docs/lab.md, "TLS").
+INGRESS_URL = lab_tls.url()
+MCP_URL = INGRESS_URL
+HTTP_URL = f"http://bss.lab.localhost:{lab_tls.HTTP_PORT}"
 API_PORT = 8481  # lab-smoke's port-forward to the api, for scripts/smoke.sh
 
 # The CloudNativePG operator: the upstream release manifest, verified by its published
@@ -389,7 +393,7 @@ def cmd_apply():
     migrate(jobs)
     start_workloads(deployments, docs)
     print(f"lab-apply: {', '.join(images.values())} Ready after {time.monotonic() - started:.0f} s")
-    print(f"lab-apply: the UI and the API at {INGRESS_URL}, the MCP connector at {MCP_URL}")
+    print(f"lab-apply: the UI, the API and the MCP connector at {INGRESS_URL} (make lab-tls)")
     return 0
 
 
@@ -605,7 +609,7 @@ def in_pod(workload, *args, text_input=None, check=True):
     )
 
 
-def prepaid_smoke(mcp):
+def prepaid_smoke(mcp, trust=None):
     """The prepaid tools with a throwaway write token, revoked afterwards (make mcp-smoke)."""
     created = in_pod(
         "mcp",
@@ -622,12 +626,17 @@ def prepaid_smoke(mcp):
     if not token or not found:
         raise lab.LabError("could not create the smoke token")
     try:
-        script("python3", "scripts/mcp-prepaid-smoke.py", mcp, env={"MCP_SMOKE_TOKEN": token})
+        script(
+            "python3",
+            "scripts/mcp-prepaid-smoke.py",
+            mcp,
+            env={"MCP_SMOKE_TOKEN": token, **(trust or {})},
+        )
     finally:
         in_pod("mcp", "python", "-m", "bss_mcp.tokens", "revoke", found.group(1), check=False)
 
 
-def oauth_smoke(mcp):
+def oauth_smoke(mcp, trust=None):
     """The OAuth login with throwaway mcp and user accounts (random passwords, never
     printed), disabled afterwards whatever the result (make mcp-smoke)."""
     run = f"smoke-{os.getpid()}-{int(time.time())}"
@@ -657,6 +666,7 @@ def oauth_smoke(mcp):
                 "MCP_SMOKE_PASSWORD": passwords[mcp_user],
                 "MCP_SMOKE_UI_USER": ui_user,
                 "MCP_SMOKE_UI_PASSWORD": passwords[ui_user],
+                **(trust or {}),
             },
         )
     finally:
@@ -682,13 +692,24 @@ def cmd_smoke():
     build = built_state()["build"]
     with port_forward("api", API_PORT) as api:
         script("scripts/smoke.sh", api)  # the API contract: / is the app's own root here
+    # Over HTTPS: the certificate must verify against the in-cluster CA alone, for the host
+    # (#787); the smoke scripts' curl and Python trust that CA and nothing else.
+    cafile = lab_tls.ca_file()
+    cert = lab_tls.served("bss.lab.localhost", cafile=cafile)
+    print(f"lab-smoke: {INGRESS_URL} serves {cert['subject']}, issued by {cert['issuer']}")
+    trust = lab_tls.trust_env(cafile)
     smoke_secret = cluster_secret("bss-app-secrets", "BSS_SMOKE_SECRET")
-    script("scripts/web-smoke.sh", INGRESS_URL, build, env={"BSS_SMOKE_SECRET": smoke_secret})
+    script(
+        "scripts/web-smoke.sh",
+        INGRESS_URL,
+        build,
+        env={"BSS_SMOKE_SECRET": smoke_secret, **trust},
+    )
     # the Caddy mode adds the routing checks: only the connector's exact paths reach it
-    script("scripts/mcp-smoke.sh", MCP_URL, "caddy")
-    prepaid_smoke(MCP_URL)
-    oauth_smoke(MCP_URL)
-    print(f"lab-smoke: passed through {INGRESS_URL} and {MCP_URL}")
+    script("scripts/mcp-smoke.sh", MCP_URL, "caddy", env=trust)
+    prepaid_smoke(MCP_URL, trust)
+    oauth_smoke(MCP_URL, trust)
+    print(f"lab-smoke: passed over HTTPS through {INGRESS_URL}")
     return 0
 
 
@@ -740,7 +761,7 @@ def playwright_command(image, volume, credentials):
         "-e",
         "HOME=/tmp",
         "-e",
-        f"E2E_BASE_URL={INGRESS_URL}",
+        f"E2E_BASE_URL={HTTP_URL}",
         "-v",
         f"{lab.ROOT / 'frontend'}:/web",
         "-v",
@@ -758,7 +779,7 @@ def playwright_command(image, volume, credentials):
 def ui_request(path, body, cookie=None):
     """A JSON POST of the UI to the app through the ingress: (status, Set-Cookie)."""
     request = urllib.request.Request(  # noqa: S310 - the lab's fixed http URL
-        f"{INGRESS_URL}{path}",
+        f"{HTTP_URL}{path}",
         data=json.dumps(body).encode(),
         method="POST",
         headers={
@@ -819,5 +840,5 @@ def cmd_e2e():
             lab.run(playwright_command(image, volume, credentials))
     finally:
         in_pod("api", "python", "-m", "app.users", "disable", name, check=False)
-    print(f"lab-e2e: passed through {INGRESS_URL}")
+    print(f"lab-e2e: passed through {HTTP_URL}")
     return 0

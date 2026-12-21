@@ -134,3 +134,31 @@ spec:
     retry:
       limit: 5
       backoff: {duration: 15s, factor: 2, maxDuration: 3m}
+---
+# Wave 2, bss-tls: the in-cluster CA and the lab hosts' certificates (deploy/k8s/tls,
+# without its namespace, which cert-manager's Application creates), once cert-manager
+# serves its CRDs and the namespaces of the hosts exist (bss from wave 1, monitoring and
+# argocd before). Until a certificate is Ready, Traefik serves its own default one.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: bss-tls
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "2"
+spec:
+  project: bss-lab
+  source:
+    repoURL: "{{ .Values.repoURL }}"
+    targetRevision: "{{ .Values.revision }}"
+    path: deploy/argocd/bss-tls
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: cert-manager
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    retry:
+      limit: 5
+      backoff: {duration: 15s, factor: 2, maxDuration: 3m}

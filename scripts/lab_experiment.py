@@ -77,7 +77,11 @@ import yaml
 ROOT = lab.ROOT
 OUT = ROOT / "loadtest" / "out"
 NAMESPACE = workloads.NAMESPACE
-BASE_URL = workloads.MCP_URL  # every route is served for `localhost` too (docs/lab.md)
+# k6's target: the ingress host over plain HTTP (docs/lab.md, "TLS"), as the experiments
+# before TLS measured it (#787); the name is given to the container, whose resolver does
+# not know `.localhost`.
+BASE_URL = workloads.HTTP_URL
+INGRESS_HOST = "bss.lab.localhost"
 GROUPS = ("read", "list", "write", "auth", "ui", "mcp", "usage-post")
 # #281's targets (loadtest/run.py, docs/loadtest.md)
 P95, P99, ERRORS = 1000.0, 1500.0, 0.001
@@ -636,6 +640,7 @@ def k6_command(run, image, scenario, extra=()):
     environment of the call)."""
     return [
         "docker", "run", "-d", "--name", run.k6, "--network", "host",
+        "--add-host", f"{INGRESS_HOST}:127.0.0.1",
         "--cpuset-cpus", K6_CPUS, "--memory", "2g", "--memory-swap", "2g",
         "--user", f"{os.getuid()}:{os.getgid()}",
         "-v", f"{ROOT / 'loadtest' / 'k6'}:/scripts:ro", "-v", f"{OUT}:/out",
@@ -944,7 +949,7 @@ def billing_experiment(run, kill, with_pool=False):
 
 def catch_up(cookie, day):
     request = urllib.request.Request(  # noqa: S310 - the lab's fixed http URL
-        f"{workloads.INGRESS_URL}/internal/v1/billingRun/catchUp",
+        f"{workloads.HTTP_URL}/internal/v1/billingRun/catchUp",
         data=json.dumps({"upTo": str(day)}).encode(),
         method="POST",
         headers={"Content-Type": "application/json", "X-Bss-Request": "1", "Cookie": cookie},

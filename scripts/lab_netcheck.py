@@ -624,7 +624,7 @@ def attempt(path, database, pods):
 
 def ingress_attempt(target):
     """A request through Traefik to `target`'s route: Traefik connects to its pods."""
-    request = urllib.request.Request(f"{workloads.INGRESS_URL}{target.url_path}")  # noqa: S310
+    request = urllib.request.Request(f"{workloads.HTTP_URL}{target.url_path}")  # noqa: S310
     try:
         with urllib.request.urlopen(request, timeout=40) as response:  # noqa: S310 - lab URL
             status = response.status

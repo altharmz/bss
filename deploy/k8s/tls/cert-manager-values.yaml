@@ -1,0 +1,49 @@
+# cert-manager for the lab (K-12, #787): the values `make lab-tls` and the Argo CD
+# Application cert-manager install the pinned chart with (scripts/lab_tls.py: the version,
+# its SHA-256 and the release), into the namespace `cert-manager`. Three pods: the
+# controller, which issues the certificates; the webhook, which validates cert-manager's
+# objects; and the CA injector, which gives the webhook's configuration its CA bundle.
+# Every image is pinned by digest (public-repository rules); make lab-check renders the
+# chart offline and finds none without one.
+#
+# What cert-manager issues is in this directory's kustomization (issuers.yaml,
+# certificates.yaml), not here.
+
+image:
+  digest: sha256:797e6681925f16de9db1661c1aa59404ee47588e0a0a2ab2223a5747bc81a287
+webhook:
+  image:
+    digest: sha256:28d1af89de94754473c10924624a9089cf6eaaf5881e119ec2ea89a53ce71924
+  resources:
+    requests: {cpu: 10m, memory: 32Mi}
+    limits: {memory: 128Mi}
+cainjector:
+  image:
+    digest: sha256:453ca3e493397081a3331ae22109eda02c37cda0f6798d6117c2645f3127f520
+  resources:
+    requests: {cpu: 10m, memory: 48Mi}
+    limits: {memory: 192Mi}
+# Used only by an ACME issuer, which the lab has none of; pinned all the same, as the
+# controller names it in its arguments.
+acmesolver:
+  image:
+    digest: sha256:f057492e8473fdb09018bd534fa293dfe554356a90a0e753b3bdd3b680a7c3fa
+
+crds:
+  enabled: true
+  # The CRDs go with the release: removing cert-manager removes its certificates, and the
+  # Secrets they wrote stay until the lab is rebuilt.
+  keep: false
+
+# The Helm hook that waits for the webhook after an install: Argo CD waits for the
+# Deployments' health itself, and make lab-tls for the certificates to be Ready.
+startupapicheck:
+  enabled: false
+
+# No ServiceMonitor or PodMonitor: the lab's Prometheus watches bss, not its platform.
+prometheus:
+  enabled: false
+
+resources:
+  requests: {cpu: 10m, memory: 48Mi}
+  limits: {memory: 192Mi}

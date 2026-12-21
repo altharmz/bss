@@ -3,8 +3,8 @@
 The Kubernetes lab runs bss on a local multi-node k3s cluster, created with k3d in Docker
 (#774). On it run PostgreSQL (through CloudNativePG), the migration Job, the api, the
 worker and the MCP connector, all from manifests in this repository (#775), and the admin
-UI behind one ingress host, `http://bss.lab.localhost:8480` (#776), with Prometheus and
-Grafana beside them (#779, [Monitoring](#monitoring)). The api scales on CPU within the
+UI behind one ingress host, `https://bss.lab.localhost:8443` (#776; HTTPS since #787,
+[TLS](#tls)), with Prometheus and Grafana beside them (#779, [Monitoring](#monitoring)). The api scales on CPU within the
 connection budget, disruption budgets and a spread over the agents keep the workloads
 serving through a drain, and scripted experiments prove it under load (#780,
 [Availability](#availability), [Experiments](#experiments)). Argo CD can build the whole
@@ -24,8 +24,8 @@ Docker Compose (`make up`), the load tests and production are unchanged (K-01).
   `memory=20GB`), followed by `wsl --shutdown`. `make lab-up` reads the allocation
   (`docker info`) and prints a warning below the target. It never changes the setting. A
   20 GB allocation shows up in Docker as about 19 GiB, so the warning starts below 18 GiB.
-- **Free local ports** 5050 (the registry) and 8480 (the ingress), both bound to
-  127.0.0.1 only.
+- **Free local ports** 5050 (the registry), 8480 and 8443 (the ingress, HTTP and HTTPS),
+  all bound to 127.0.0.1 only.
 
 ## Tools
 
@@ -66,7 +66,10 @@ by hand, add it to your `PATH`.
 - **At most 256 processes per pod** (kubelet `podPidsLimit`, set with
   `--kubelet-arg=pod-max-pids=256`), so a runaway pod cannot exhaust a node.
 - **Traefik is kept.** It is k3s's bundled ingress controller, reachable on
-  `127.0.0.1:8480`. It serves the lab's ingress host (see [Access](#access)).
+  `127.0.0.1:8443` (HTTPS) and `127.0.0.1:8480` (plain HTTP). It serves the lab's ingress
+  hosts (see [Access](#access) and [TLS](#tls)). `make lab-up` publishes a port this file
+  names on the load balancer of a cluster created before it (`k3d cluster edit
+  --port-add`; the nodes and their data stay), as it did for 8443 in #787.
 - **Its own kubeconfig.** The kubeconfig is written to
   `~/.local/share/bss/lab/kubeconfig`. `~/.kube/config` and your current context are not
   touched. To use kubectl by hand, run
@@ -96,7 +99,7 @@ again on the same content. It runs these checks and reports every failure:
 
 | Check | What fails it |
 |---|---|
-| render | `kustomize build` fails for an overlay in `deploy/k8s/overlays`, for the `local` overlay with a component from `deploy/k8s/components` (such as the `loadtest` component, K-04), or for `deploy/k8s/monitoring` or `deploy/k8s/autoscaling` |
+| render | `kustomize build` fails for an overlay in `deploy/k8s/overlays`, for the `local` overlay with a component from `deploy/k8s/components` (such as the `loadtest` component, K-04), or for `deploy/k8s/monitoring`, `deploy/k8s/autoscaling` or `deploy/k8s/tls` |
 | kubeconform | an object that does not match its schema; strict, so an unknown or misspelt field fails too. An object whose kind has no pinned schema fails as well |
 | kube-linter | a finding from the reviewed configuration `deploy/kube-linter.yaml`. The images are pinned by a digest first, as `make lab-apply` deploys them |
 | no Secret in the render | any `Secret` in a render: the lab's secrets are created in the cluster (K-12) |
@@ -107,8 +110,9 @@ again on the same content. It runs these checks and reports every failure:
 | monitoring files generated | `deploy/k8s/monitoring/rules.yaml` or a dashboard differs from what `make lab-monitoring-generate` writes from `ops/monitoring` and `scripts/lab_monitoring.py` ([Monitoring](#monitoring)) |
 | monitoring chart images | an image of the monitoring chart, rendered offline with `stack-values.yaml`, without a digest |
 | KEDA chart images | an image of the KEDA chart, rendered offline with `deploy/k8s/autoscaling/keda-values.yaml`, without a digest ([Autoscaling](#autoscaling)) |
+| cert-manager chart images | an image of the cert-manager chart, rendered offline with `deploy/k8s/tls/cert-manager-values.yaml`, without a digest (the ACME solver's, which the controller names in an argument, included; [TLS](#tls)) |
 | Argo CD app-of-apps | `deploy/argocd/apps` does not render with placeholder digests, an Application or AppProject (or `deploy/argocd/namespace.yaml`) does not match its schema, or the render holds a Secret ([GitOps](#gitops)) |
-| Argo CD split | the kustomizations of `bss-database`, `bss`, `bss-monitoring` and `bss-autoscaling` do not hold every object of the renders they split exactly once, unchanged but for Argo CD's sync options |
+| Argo CD split | the kustomizations of `bss-database`, `bss`, `bss-monitoring`, `bss-autoscaling` and `bss-tls` do not hold every object of the renders they split exactly once, unchanged but for Argo CD's sync options |
 | Argo CD and CloudNativePG chart images | an image of either chart, rendered offline with its values in `deploy/argocd`, without a digest |
 
 The checks need no network. kubeconform reads only the schemas that `make lab-tools`
@@ -119,6 +123,8 @@ installed:
 - the ServiceMonitor, PodMonitor and PrometheusRule schemas, generated from the CRDs in
   the verified kube-prometheus-stack chart;
 - the ScaledObject schema, generated from the verified CRD manifest of KEDA's release;
+- the Certificate and ClusterIssuer schemas (and cert-manager's other kinds), generated
+  from the verified CRD manifest of cert-manager's release;
 - the Application and AppProject schemas, generated from the verified CRD manifests of
   Argo CD's release.
 
@@ -226,17 +232,18 @@ The first install pulls the operator and PostgreSQL images, so its time depends 
 on the network. Measured on a fresh lab (#775): `make lab-apply` took 186 s to Ready,
 including the image pulls; the migration Job itself took 21 s.
 
-`make lab-apply`, `make lab-monitoring` and `make lab-autoscaling` are the imperative
-install. [GitOps](#gitops) installs the same system, and the monitoring stack and KEDA,
-from git through Argo CD: `make lab-up lab-secrets lab-build lab-gitops`. A lab uses one
+`make lab-apply`, `make lab-monitoring`, `make lab-autoscaling` and `make lab-tls` are the
+imperative install. [GitOps](#gitops) installs the same system, and the monitoring stack,
+KEDA and cert-manager, from git through Argo CD: `make lab-up lab-secrets lab-build lab-gitops`. A lab uses one
 or the other; the imperative targets refuse a lab that Argo CD manages.
 
 ### Access
 
-Everything is served on one host, **`http://bss.lab.localhost:8480`**, by Traefik
-(`deploy/k8s/base/ingress.yaml`). Names under `.localhost` mean this machine (RFC 6761):
-browsers, curl and the system resolver send them to `127.0.0.1` without any `hosts`
-entry. The routes follow the shared Caddy of production:
+Everything is served on one host, **`https://bss.lab.localhost:8443`**, by Traefik
+(`deploy/k8s/base/ingress.yaml`), with a certificate from the in-cluster CA ([TLS](#tls)).
+Names under `.localhost` mean this machine (RFC 6761): browsers, curl and the system
+resolver send them to `127.0.0.1` without any `hosts` entry. The routes follow the shared
+Caddy of production:
 
 | Path | Goes to | Security headers |
 |---|---|---|
@@ -249,12 +256,14 @@ The two sources of the security headers both equal `frontend/security-headers.js
 (`scripts/test_lab_manifests.py`, `scripts/test_web_image.py`), and `make lab-smoke`
 compares what is served with the file.
 
-Every route is also served for the name `localhost`, and the MCP connector's public URL
-(`MCP_PUBLIC_URL`, its OAuth issuer) is **`http://localhost:8480`**: the MCP SDK refuses
-a plain-HTTP issuer on any name but `localhost`, `127.0.0.1` and `[::1]` (RFC 8414 asks
-for HTTPS). MCP clients therefore connect to `http://localhost:8480/mcp`. With TLS (#787)
-the connector moves to the lab host and the `localhost` name can go; until then HSTS,
-sent over plain HTTP, is ignored by browsers.
+The MCP connector's public URL (`MCP_PUBLIC_URL`, its OAuth issuer) is the same HTTPS
+host, so MCP clients connect to `https://bss.lab.localhost:8443/mcp`. Until #787 the lab had
+no TLS and the connector answered as `http://localhost:8480`, because the MCP SDK refuses a
+plain-HTTP issuer on any other name (RFC 8414 asks for HTTPS); that second name is gone.
+The same routes also answer over plain HTTP on `http://bss.lab.localhost:8480`, for the
+load and the browser smoke ([TLS](#tls) says why). A browser that has seen the site over
+HTTPS keeps to it for a year (the `Strict-Transport-Security` header), and therefore cannot
+open the HTTP port: use the HTTPS URL.
 
 To sign in to the UI, create a user in the api pod (the password is read from stdin):
 
@@ -341,14 +350,19 @@ This runs the smoke tests of Docker Compose and of a deploy against the lab:
 1. `scripts/smoke.sh` against the api, through `kubectl port-forward` on
    `127.0.0.1:8481` (the port must be free): its `/` is the app's own root, which the
    ingress gives to the UI.
-2. Through the ingress, `scripts/web-smoke.sh`, the web smoke of `make deploy`:
+2. The certificate `https://bss.lab.localhost:8443` serves, verified against the
+   in-cluster CA alone (read from the cluster as `make lab-ca` exports it) and the host
+   name; the issuer is printed. The smokes below run over HTTPS and trust that CA and no
+   other (`CURL_CA_BUNDLE`, `SSL_CERT_FILE`), so a certificate of any other issuer fails
+   them.
+3. Through the ingress, `scripts/web-smoke.sh`, the web smoke of `make deploy`:
    `index.html` of this build (the `bss-build` marker is the `make lab-build` tag), a deep
    link and a hashed asset, `/internal` and `/tmf-api` answered by the app, the smoke
    secret read-only, `/healthz` open, and the served security headers of `/` and
    `/internal/v1/context` compared with `frontend/security-headers.json`, value for value.
    The smoke secret is read from the cluster's Secret into the script's environment,
    never printed.
-3. Through the ingress as `localhost`, the MCP smoke as `make mcp-smoke` runs it (discovery and the 401
+4. Through the ingress, the MCP smoke as `make mcp-smoke` runs it (discovery and the 401
    challenge, the prepaid tools with a throwaway write token, and the OAuth login with
    throwaway accounts; the token is revoked and the accounts disabled afterwards), with
    the routing checks of its Caddy mode: `/MCP`, `/mcp/x` and other near misses reach the
@@ -363,7 +377,9 @@ make lab-e2e
 
 This runs `frontend/e2e/csp.spec.ts` in the official Playwright image of `make web-e2e`
 (pinned by digest in `compose.override.yaml`) against `http://bss.lab.localhost:8480`, on
-the host network where the ingress listens. It checks the security headers of `/`, signs
+the host network where the ingress listens. It uses the plain-HTTP port: the image's
+Chromium trusts no CA of ours, and ignoring certificate errors would check nothing that
+`make lab-smoke` does not already check over HTTPS ([TLS](#tls)). It checks the security headers of `/`, signs
 in as a throwaway admin and opens every screen of the sidebar, failing on any CSP
 violation. The admin is created in the api pod with a random password, which is changed
 through the UI's endpoints (a new user must change it at the first sign-in), and is
@@ -494,7 +510,7 @@ and SHA-256 are in `scripts/lab_monitoring.py`) with `deploy/k8s/monitoring/stac
 
 - **Prometheus** with 3 days of retention (at most 4 GB) on a 5 GiB volume, scraping
   every 30 seconds;
-- **Grafana** at `http://grafana.lab.localhost:8480`, as the user `admin`;
+- **Grafana** at `https://grafana.lab.localhost:8443` ([TLS](#tls)), as the user `admin`;
 - the **operator**, **kube-state-metrics** and a **node exporter** on every node.
 
 There is no Alertmanager: the lab sends no notifications, and an alert's state is read
@@ -685,6 +701,94 @@ accounts due.
 `make lab-experiment NAME=billing-autoscale` checks all of this on one daily run
 ([Experiments](#experiments)).
 
+### TLS
+
+The lab's hosts are served over HTTPS on `127.0.0.1:8443` with certificates that
+cert-manager issues from a CA created inside the cluster (K-12 in
+[decisions/platform.md](decisions/platform.md), #787). No key, certificate or Secret of it
+is in git: three objects describe the CA, and cert-manager makes the rest on the cluster.
+
+| Host | Serves | Certificate (namespace/Secret) |
+|---|---|---|
+| `https://bss.lab.localhost:8443` | the UI, the API and the MCP connector ([Access](#access)) | `bss/bss-tls` |
+| `https://grafana.lab.localhost:8443` | Grafana ([Monitoring](#monitoring)) | `monitoring/grafana-tls` |
+| `https://argocd.lab.localhost:8443` | Argo CD ([GitOps](#gitops)) | `argocd/argocd-ingress-tls` |
+
+On a GitOps lab the Applications `cert-manager` (wave 0) and `bss-tls` (wave 2) install it.
+On an imperative lab, after `make lab-apply`:
+
+```sh
+make lab-tls   # cert-manager, the CA and the certificates; waits until they are Ready
+make lab-ca    # the CA's certificate to ~/.local/share/bss/lab/ca.crt
+```
+
+`make lab-tls` installs cert-manager v1.21.4 from the pinned chart (its version and
+SHA-256, and those of the release's CRD manifest, are in `scripts/lab_tls.py`) with
+`deploy/k8s/tls/cert-manager-values.yaml` into the namespace `cert-manager`, which
+enforces the `restricted` profile. Three pods run: the controller, the webhook and the CA
+injector (which writes the webhook configurations' CA bundles; Argo CD ignores those
+fields). Their images, and the ACME solver's, are pinned by digest. The startup check
+Job and the metrics monitors are off. Then it applies `deploy/k8s/tls` and waits until
+every certificate is Ready. A certificate whose namespace does not exist yet (Argo CD's
+on an imperative lab, Grafana's before `make lab-monitoring`) is skipped and named; run
+the target again after that install. The kustomization is kept out of
+`deploy/k8s/base`, as the monitors are, so bss deploys on a cluster without
+cert-manager; there, and until a certificate is Ready, Traefik serves its own
+self-signed default certificate, which no client trusts.
+
+The chain (`deploy/k8s/tls/issuers.yaml`, `certificates.yaml`):
+
+- **`lab-selfsigned`**, a self-signing ClusterIssuer, signs one certificate: the root.
+- **`lab-ca`**, the root: ECDSA P-256, valid 10 years, its key only in the Secret `lab-ca`
+  of the namespace `cert-manager`. A rebuilt lab has a new CA, so nothing outside the
+  cluster depends on it for long.
+- **The ClusterIssuer `lab-ca`** issues each host's certificate from it: ECDSA P-256,
+  one DNS name, 90 days, renewed by cert-manager a third before the end. Each is written
+  to the namespace of the Ingress that serves its host, which names the Secret in its
+  `tls`.
+
+**Trusting the CA.** `make lab-ca` reads only the CA's certificate (`tls.crt`, never the
+key) from the cluster, writes it to `~/.local/share/bss/lab/ca.crt` and checks that the
+bss host serves a certificate of it. To open the UI in a browser without a warning,
+import that file as a trusted root authority, if you choose to:
+
+- **Windows** (a browser on the WSL2 host): copy the file to Windows, open it, *Install
+  Certificate*, *Current User*, *Trusted Root Certification Authorities*. Chrome and Edge
+  use that store. Firefox has its own: *Settings*, *Privacy & Security*, *View
+  Certificates*, *Authorities*, *Import*.
+- **Linux**: `certutil -d sql:$HOME/.pki/nssdb -A -t C,, -n "bss lab CA" -i
+  ~/.local/share/bss/lab/ca.crt` for Chrome; Firefox as above.
+
+The CA can sign a certificate for any name, and its key is on the cluster: trust it only
+on a workstation whose lab you run yourself, and remove it after `make lab-down`. For a
+single tool, pass the file instead (`curl --cacert ~/.local/share/bss/lab/ca.crt ...`).
+
+**Who uses which port.** `make lab-smoke` checks the certificate against the CA and runs
+the web and MCP smokes over HTTPS ([Smoke tests](#smoke-tests)), and the MCP connector's
+OAuth issuer is the HTTPS URL. Traefik attaches every route to both of its entry points,
+so the same routes answer over plain HTTP on `127.0.0.1:8480`. That port stays for two
+callers on purpose:
+
+- **k6 in the experiments and measurements** ([Experiments](#experiments)). Their
+  results are compared with runs measured before TLS existed (#780 to #786), and TLS
+  termination would add Traefik's handshakes and encryption to the measured path. A
+  measurement of HTTPS itself is a run of its own, not a side effect of this one.
+- **The Playwright smoke** ([Playwright smoke](#playwright-smoke)): the image's Chromium
+  trusts no CA of ours, and ignoring certificate errors would test nothing.
+
+The harness's other requests through the ingress (the throwaway admin's first sign-in of
+`make lab-e2e`, the catch-up of an experiment, `make lab-netcheck`'s ingress paths) use
+the same plain-HTTP port, so they work on a lab without cert-manager.
+
+**A lab from before #787** gains HTTPS without a rebuild: `make lab-up` publishes the
+port, and the new revision installs the rest. The MCP connector reads `MCP_PUBLIC_URL` only
+when it starts, and a changed ConfigMap does not restart a pod, so restart it once:
+`kubectl --kubeconfig ~/.local/share/bss/lab/kubeconfig -n bss rollout restart
+deployment/mcp`.
+
+Measured on the lab (#787): see the pull request for the install's time and the pods'
+memory.
+
 ### GitOps
 
 Argo CD builds the whole lab from git (K-14 in [decisions/platform.md](decisions/platform.md)).
@@ -711,18 +815,20 @@ Application as its image override (K-05). After a new `make lab-build`, run
 | 0 | `cloudnative-pg` | the CloudNativePG operator 1.31.0 (chart 0.30.0, `deploy/argocd/cloudnative-pg-values.yaml`) |
 | 0 | `kube-prometheus-stack` | Prometheus and Grafana (chart 96.8.2, `deploy/k8s/monitoring/stack-values.yaml`), into `monitoring` |
 | 0 | `keda` | KEDA 2.21.2 (`deploy/k8s/autoscaling/keda-values.yaml`), into `keda` |
+| 0 | `cert-manager` | cert-manager v1.21.4 (`deploy/k8s/tls/cert-manager-values.yaml`), into `cert-manager` |
 | 1 | `bss-database` | the namespace `bss`, its ServiceAccounts, NetworkPolicies, ConfigMaps, limits and quota, and the database (`deploy/argocd/bss-database`) |
 | 2 | `bss` | the migration Job as a PreSync hook, then the Deployments, Services, ingress, autoscaler and disruption budgets (`deploy/argocd/bss`) |
+| 2 | `bss-tls` | the in-cluster CA and the lab hosts' certificates of `deploy/k8s/tls` ([TLS](#tls)) |
 | 3 | `bss-monitoring` | the monitors, alert rules and dashboards of `deploy/k8s/monitoring` |
 | 3 | `bss-autoscaling` | the ScaledObject of `deploy/k8s/autoscaling` |
 
 How it is put together:
 
 - **Nothing in git is written twice.** The platform Applications use the same chart
-  versions and values files as `make lab-apply`, `lab-monitoring` and `lab-autoscaling`
-  (a test holds the versions equal). The bss Applications are kustomizations over
-  `deploy/k8s/overlays/local`, `deploy/k8s/monitoring` and `deploy/k8s/autoscaling`
-  that each keep a part. `make lab-check` and the tests fail unless the parts hold every
+  versions and values files as `make lab-apply`, `lab-monitoring`, `lab-autoscaling` and
+  `lab-tls` (a test holds the versions equal). The bss Applications are kustomizations
+  over `deploy/k8s/overlays/local`, `deploy/k8s/monitoring`, `deploy/k8s/autoscaling` and
+  `deploy/k8s/tls` that each keep a part. `make lab-check` and the tests fail unless the parts hold every
   object of those renders exactly once, unchanged.
 - **Why two bss Applications.** A PreSync hook runs before anything of its Application is
   applied. If the database were in the Application of the migration, a fresh cluster's
@@ -761,7 +867,7 @@ How it is put together:
 What Argo CD can reach and hold:
 
 - **No credential.** No repository, credential template or cluster credential is
-  configured, and the project `bss-lab` allows only the public repository and the three
+  configured, and the project `bss-lab` allows only the public repository and the four
   chart repositories as sources. `make lab-gitops` fails if a repository or credential
   Secret exists in `argocd`. The Secrets there are Argo CD's own, generated in the
   cluster: its server key, the Redis password and the admin password.
@@ -779,7 +885,7 @@ What Argo CD can reach and hold:
   application controller 275 MiB, the repository server 86 MiB, the server 41 MiB, Redis
   17 MiB).
 
-The UI is at **`http://argocd.lab.localhost:8480`** (user `admin`; plain HTTP until #787).
+The UI is at **`https://argocd.lab.localhost:8443`** (user `admin`; [TLS](#tls)).
 The password is generated by Argo CD at its first start:
 
 ```sh
@@ -799,7 +905,7 @@ settled lab takes about 30 s. A `make lab-restore` of the 100k dataset under Arg
 ![The Argo CD applications view after make lab-gitops on a fresh cluster: eight Applications, all Healthy and Synced](images/lab-argocd-applications.png)
 
 `make lab-gitops` refuses a lab that the imperative targets installed (a Helm release of
-`make lab-monitoring` or `lab-autoscaling`, or the CloudNativePG operator of
+`make lab-monitoring`, `lab-autoscaling` or `lab-tls`, or the CloudNativePG operator of
 `make lab-apply`): GitOps starts from a fresh cluster (`make lab-down`). Restore a dataset
 afterwards with `make lab-restore`.
 
@@ -942,7 +1048,9 @@ earlier date does not read, so the load does not change the digest.
 
 **The load, from outside the cluster (K-16).** k6 runs with `docker run`, in the pinned
 image of the load-test stack, on its own cpuset (`LAB_K6_CPUS`, default `8-9`) and the
-host's network, against the ingress at `http://localhost:8480`. Behind the ingress every
+host's network, against the ingress at `http://bss.lab.localhost:8480` (plain HTTP, as
+before TLS, so the runs stay comparable; the container is given the name, which its
+resolver does not know, [TLS](#tls)). Behind the ingress every
 request comes from one client address, so the sign-in throttle (20 a minute per address)
 allows only paced sign-ins: with `SHARED_ADDRESS=1` k6 signs its operators in 3.2 seconds
 apart and the `ui` VUs share their sessions. The operators are throwaway ones: an admin

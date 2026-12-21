@@ -6,12 +6,13 @@ No test talks to a cluster or Docker: kubectl is replaced by a recorder.
 """
 
 import base64
+import io
 import json
 import subprocess
 import sys
 import tempfile
 import unittest
-from contextlib import contextmanager
+from contextlib import contextmanager, redirect_stdout
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -280,8 +281,12 @@ class SmokeTests(unittest.TestCase):
             patch.object(workloads, "kubectl", return_value=encoded) as kubectl,
             patch.object(workloads, "prepaid_smoke") as prepaid,
             patch.object(workloads, "oauth_smoke") as oauth,
+            patch.object(workloads.lab_tls, "ca_file", return_value=Path("/x/ca.crt")),
+            patch.object(workloads.lab_tls, "served", return_value={"subject": "s", "issuer": "i"}),
+            redirect_stdout(io.StringIO()),
         ):
             self.assertEqual(workloads.cmd_smoke(), 0)
+        trust = workloads.lab_tls.trust_env(Path("/x/ca.crt"))
         url, mcp = workloads.INGRESS_URL, workloads.MCP_URL
         self.assertEqual(
             [args for args, _ in scripts],
@@ -294,11 +299,11 @@ class SmokeTests(unittest.TestCase):
         # only smoke.sh uses the port-forward; nothing else talks to a port-forward of mcp
         self.assertEqual(events[:3], ["forward api", "scripts/smoke.sh", "closed api"])
         # the smoke secret goes to the web smoke in its environment, never on a command line
-        self.assertEqual(scripts[1][1], {"BSS_SMOKE_SECRET": secret})
+        self.assertEqual(scripts[1][1], {"BSS_SMOKE_SECRET": secret, **trust})
         self.assertFalse([a for args, _ in scripts for a in args if secret in a])
         self.assertFalse([a for a in kubectl.call_args.args if secret in a])
-        prepaid.assert_called_once_with(mcp)
-        oauth.assert_called_once_with(mcp)
+        prepaid.assert_called_once_with(mcp, trust)
+        oauth.assert_called_once_with(mcp, trust)
 
 
 class E2ETests(unittest.TestCase):
@@ -309,7 +314,8 @@ class E2ETests(unittest.TestCase):
         command = workloads.playwright_command(image, "vol", Path("/e2e/c"))
         self.assertEqual(command[:4], ["docker", "run", "--rm", "--network"])
         self.assertEqual(command[4], "host")  # the ingress listens on the host's 127.0.0.1
-        self.assertIn(f"E2E_BASE_URL={workloads.INGRESS_URL}", command)
+        # plain HTTP: the image's Chromium trusts no CA of ours (#787)
+        self.assertIn(f"E2E_BASE_URL={workloads.HTTP_URL}", command)
         self.assertIn("/e2e/c:/web/.e2e:ro", command)
         self.assertIn("vol:/web/node_modules", command)
         self.assertEqual(command[-4:], ["npx", "playwright", "test", "e2e/csp.spec.ts"])
