@@ -379,7 +379,9 @@ class K6CommandTests(unittest.TestCase):
         self.assertIn("LOADTEST_MCP_TOKENS", command)
         self.assertIn("SHARED_ADDRESS=1", command)
         self.assertIn("MULT=1", command)
-        self.assertIn("BASE=http://localhost:8480", command)
+        # plain HTTP to the ingress host, which the container's resolver is told (#787)
+        self.assertIn("BASE=http://bss.lab.localhost:8480", command)
+        self.assertEqual(command[command.index("--add-host") + 1], "bss.lab.localhost:127.0.0.1")
         self.assertIn("csv=/out/lab-pod-kill-20261219T100000/k6.csv.gz", command)
 
     def test_the_billing_experiments_run_at_the_billing_night_share(self):

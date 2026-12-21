@@ -433,11 +433,9 @@ class IngressTests(Rendered):
         return {d["metadata"]["name"]: d for d in self.local if d["kind"] == "Ingress"}
 
     def routes(self, ingress):
-        """The routes of the host; `localhost` (the connector's name until TLS) has the
-        same ones."""
+        """The routes of the one host (`localhost` went with TLS, #787)."""
         rules = {rule["host"]: rule["http"]["paths"] for rule in ingress["spec"]["rules"]}
-        self.assertEqual(set(rules), {HOST, "localhost"})
-        self.assertEqual(rules[HOST], rules["localhost"])
+        self.assertEqual(set(rules), {HOST})
         self.assertEqual(ingress["spec"]["ingressClassName"], "traefik")
         return {(p["path"], p["pathType"]): p["backend"]["service"]["name"] for p in rules[HOST]}
 
@@ -483,17 +481,32 @@ class IngressTests(Rendered):
                 # the monitoring routes get none, as in Caddy
                 self.assertEqual(middlewares, reference if name == "bss-api" else None)
 
-    def test_the_connector_and_lab_smoke_use_the_ingress(self):
+    def test_every_route_is_served_with_the_hosts_certificate(self):
+        """#787: each Ingress names the Secret cert-manager writes the host's certificate
+        to (deploy/k8s/tls), for its one host."""
+        tls = rendered(manifests.TLS)
+        (certificate,) = [
+            d for d in tls if d["kind"] == "Certificate" and HOST in d["spec"].get("dnsNames", [])
+        ]
+        self.assertEqual(certificate["metadata"]["namespace"], "bss")
+        for name, ingress in self.ingresses().items():
+            with self.subTest(name):
+                self.assertEqual(
+                    ingress["spec"]["tls"],
+                    [{"hosts": [HOST], "secretName": certificate["spec"]["secretName"]}],
+                )
+
+    def test_the_connector_and_lab_smoke_use_the_ingress_over_https(self):
         config = manifests.find(self.local, "ConfigMap", "bss-mcp-config")["data"]
         cluster = yaml.safe_load((ROOT / "deploy" / "k3d" / "cluster.yaml").read_text())
-        (port,) = [p["port"] for p in cluster["ports"] if p["port"].endswith(":80")]
-        host_port = port.split(":")[1]
-        # a plain-HTTP OAuth issuer must be localhost for the MCP SDK until TLS (#787)
-        self.assertEqual(config["MCP_PUBLIC_URL"], f"http://localhost:{host_port}")
+        ports = {p["port"].rsplit(":", 1)[1]: p["port"].split(":")[1] for p in cluster["ports"]}
+        # the OAuth issuer over HTTPS on the lab host (RFC 8414), as the MCP SDK wants it
+        self.assertEqual(config["MCP_PUBLIC_URL"], f"https://{HOST}:{ports['443']}")
         import lab_workloads  # noqa: PLC0415 - only for its constants
 
         self.assertEqual(lab_workloads.MCP_URL, config["MCP_PUBLIC_URL"])
-        self.assertEqual(lab_workloads.INGRESS_URL, f"http://{HOST}:{host_port}")
+        self.assertEqual(lab_workloads.INGRESS_URL, f"https://{HOST}:{ports['443']}")
+        self.assertEqual(lab_workloads.HTTP_URL, f"http://{HOST}:{ports['80']}")
 
 
 class ConnectionBudgetTests(Rendered):

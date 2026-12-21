@@ -1,0 +1,57 @@
+# One certificate per lab host (K-12, #787), issued by the in-cluster CA (issuers.yaml)
+# into the namespace of the Ingress that serves the host. Traefik reads the Secret named
+# in the Ingress's `tls` and serves it on its HTTPS port, 127.0.0.1:8443 of the
+# workstation (deploy/k3d/cluster.yaml). cert-manager renews each one before it expires
+# (90 days, the default, renewed a third before the end).
+#
+# - bss-tls: the UI, the API and the MCP connector (deploy/k8s/base/ingress.yaml).
+# - grafana-tls: Grafana (deploy/k8s/monitoring/stack-values.yaml).
+# - argocd-ingress-tls: Argo CD's UI (deploy/argocd/argocd-values.yaml). Not
+#   argocd-server-tls, the name Argo CD's server reads its own certificate from.
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: bss-tls
+  namespace: bss
+spec:
+  secretName: bss-tls
+  dnsNames: [bss.lab.localhost]
+  privateKey:
+    algorithm: ECDSA
+    size: 256
+  issuerRef:
+    group: cert-manager.io
+    kind: ClusterIssuer
+    name: lab-ca
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: grafana-tls
+  namespace: monitoring
+spec:
+  secretName: grafana-tls
+  dnsNames: [grafana.lab.localhost]
+  privateKey:
+    algorithm: ECDSA
+    size: 256
+  issuerRef:
+    group: cert-manager.io
+    kind: ClusterIssuer
+    name: lab-ca
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: argocd-ingress-tls
+  namespace: argocd
+spec:
+  secretName: argocd-ingress-tls
+  dnsNames: [argocd.lab.localhost]
+  privateKey:
+    algorithm: ECDSA
+    size: 256
+  issuerRef:
+    group: cert-manager.io
+    kind: ClusterIssuer
+    name: lab-ca

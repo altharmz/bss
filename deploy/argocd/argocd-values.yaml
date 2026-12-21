@@ -1,7 +1,7 @@
 # Argo CD for the lab (K-14, #785): the values `make lab-gitops` installs the pinned chart
 # with (scripts/lab_gitops.py: the version, its SHA-256 and the release `argocd`), into the
 # namespace `argocd` (namespace.yaml). Argo CD reads https://github.com/altharmz/bss and
-# three public Helm repositories anonymously: no repository, credential template or
+# four public Helm repositories anonymously: no repository, credential template or
 # write-back is configured here or anywhere else, and Argo CD Image Updater is not
 # installed. Every image is pinned by digest (public-repository rules); make lab-check
 # renders the chart offline and finds none without one.
@@ -29,6 +29,8 @@ configs:
     # The local admin, whose password Argo CD generates at its first start into the
     # Secret argocd-initial-admin-secret (never in git, K-12); no SSO.
     admin.enabled: true
+    # Where the UI is reached (HTTPS on Traefik's lab port, #787)
+    url: https://argocd.lab.localhost:8443
     exec.enabled: false
     statusbadge.enabled: false
     # An Application's health is its own status.health, so the app-of-apps waits for each
@@ -46,7 +48,8 @@ configs:
       end
       return hs
   params:
-    # Plain HTTP behind Traefik until the lab has TLS (#787).
+    # Plain HTTP behind Traefik, which terminates TLS with the in-cluster CA's certificate
+    # (#787): the hop from Traefik to the server stays inside the cluster.
     server.insecure: true
   # No repository, credential template or cluster credential: the public repository and
   # the Helm repositories are read anonymously, and the only cluster is the one Argo CD
@@ -91,6 +94,11 @@ server:
     enabled: true
     ingressClassName: traefik
     hostname: argocd.lab.localhost
+    # HTTPS with the certificate cert-manager issues from the in-cluster CA (#787,
+    # deploy/k8s/tls/certificates.yaml), served by Traefik on 127.0.0.1:8443
+    extraTls:
+      - hosts: [argocd.lab.localhost]
+        secretName: argocd-ingress-tls
 
 redis:
   enabled: true

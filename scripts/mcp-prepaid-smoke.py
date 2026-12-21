@@ -5,8 +5,8 @@ Usage (make mcp-smoke does this with a throwaway write token it revokes afterwar
     MCP_SMOKE_TOKEN=... python3 scripts/mcp-prepaid-smoke.py http://localhost:8090
 
 Creates demo data in the LOCAL stack (a catalog entry, a customer, a prepaid account)
-and retires the catalog entries at the end; refuses any host but localhost, so it can
-never reach the deployed instance.
+and retires the catalog entries at the end; refuses any host but localhost (or a name
+under .localhost, such as the lab's), so it can never reach the deployed instance.
 """
 
 import json
@@ -32,7 +32,13 @@ def fail(message: str) -> None:
     sys.exit(f"\033[1;31mMCP PREPAID SMOKE FAILED:\033[0m {message}")
 
 
-if urlsplit(BASE).hostname not in ("localhost", "127.0.0.1") or not TOKEN:
+def loopback(host: str | None) -> bool:
+    """localhost, 127.0.0.1 or a name under .localhost, which always means this machine
+    (RFC 6761): the lab's ingress host bss.lab.localhost (#787)."""
+    return host in ("localhost", "127.0.0.1") or (host or "").endswith(".localhost")
+
+
+if not loopback(urlsplit(BASE).hostname) or not TOKEN:
     fail("needs a localhost base URL and MCP_SMOKE_TOKEN (local only)")
 
 

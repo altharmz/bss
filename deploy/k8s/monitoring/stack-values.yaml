@@ -129,12 +129,20 @@ grafana:
     ingressClassName: traefik
     hosts:
       - grafana.lab.localhost
+    # HTTPS with the certificate cert-manager issues from the in-cluster CA (#787,
+    # deploy/k8s/tls/certificates.yaml), served by Traefik on 127.0.0.1:8443
+    tls:
+      - hosts: [grafana.lab.localhost]
+        secretName: grafana-tls
   testFramework:
     enabled: false
   # Nothing from the internet at run time: no plugin downloads (Grafana installs its
   # preinstalled plugins at every start otherwise, which also outgrew the memory limit),
   # no update checks, no news feed.
   grafana.ini:
+    # the links Grafana writes (redirects, shared dashboards) name the HTTPS host
+    server:
+      root_url: https://grafana.lab.localhost:8443/
     plugins:
       preinstall_disabled: true
     news:

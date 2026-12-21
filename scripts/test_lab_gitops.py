@@ -27,6 +27,7 @@ import lab_autoscaling as keda  # noqa: E402
 import lab_gitops as gitops  # noqa: E402
 import lab_manifests as manifests  # noqa: E402
 import lab_monitoring as monitoring  # noqa: E402
+import lab_tls as tls  # noqa: E402
 import lab_workloads as workloads  # noqa: E402
 
 ROOT = SCRIPTS.parent
@@ -76,8 +77,9 @@ class AppOfAppsTests(unittest.TestCase):
         self.assertEqual(
             waves,
             {
-                "cloudnative-pg": 0, "kube-prometheus-stack": 0, "keda": 0,
-                "bss-database": 1, "bss": 2, "bss-monitoring": 3, "bss-autoscaling": 3,
+                "cloudnative-pg": 0, "kube-prometheus-stack": 0, "keda": 0, "cert-manager": 0,
+                "bss-database": 1, "bss": 2, "bss-tls": 2, "bss-monitoring": 3,
+                "bss-autoscaling": 3,
             },
         )  # fmt: skip
         project = self.docs[("AppProject", gitops.PROJECT)]
@@ -132,11 +134,13 @@ class AppOfAppsTests(unittest.TestCase):
                 self.assertIn("ServerSideApply=true", app["spec"]["syncPolicy"]["syncOptions"])
         self.assertEqual(gitops.PLATFORM[1].tool, monitoring.CHART)
         self.assertEqual(gitops.PLATFORM[2].tool, keda.CHART)
+        self.assertEqual(gitops.PLATFORM[3].tool, tls.CHART)
 
     def test_the_platform_namespaces_get_the_labels_of_their_namespace_files(self):
         for app, directory, name in (
             ("kube-prometheus-stack", monitoring.MONITORING, "monitoring"),
             ("keda", manifests.AUTOSCALING, "keda"),
+            ("cert-manager", manifests.TLS, "cert-manager"),
         ):
             namespace = manifests.find(rendered(directory), "Namespace", name)
             labels = {
@@ -238,6 +242,7 @@ class SplitTests(unittest.TestCase):
             "overlays/local": rendered(manifests.LOCAL),
             "monitoring": rendered(monitoring.MONITORING),
             "autoscaling": rendered(manifests.AUTOSCALING),
+            "tls": rendered(manifests.TLS),
         }
 
     def test_the_applications_hold_every_object_exactly_once(self):

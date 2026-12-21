@@ -37,6 +37,7 @@ K8S = ROOT / "deploy" / "k8s"
 BASE = K8S / "base"
 LOCAL = K8S / "overlays" / "local"
 AUTOSCALING = K8S / "autoscaling"  # KEDA's ScaledObject for the billing workers (#784)
+TLS = K8S / "tls"  # the in-cluster CA and the lab hosts' certificates (#787)
 COMPONENTS = K8S / "components"
 LOADTEST = COMPONENTS / "loadtest"  # the measurement configuration (K-04, K-17, #786)
 IMAGE = "bss"  # the image name in the base; an overlay names its registry

@@ -129,7 +129,10 @@ class) stay in the `local` overlay and the lab make targets, never in the base.
   `~/.kube/config`, so the lab does not change the user's current context.
 - `lab-up` pulls the pinned images itself, with retries, before calling k3d. k3d rolls
   the whole cluster back on its first failed pull.
-- The registry is on 127.0.0.1:5050 and Traefik on 127.0.0.1:8480.
+- The registry is on 127.0.0.1:5050 and Traefik on 127.0.0.1:8480 (HTTP) and, since #787,
+  127.0.0.1:8443 (HTTPS). `make lab-up` publishes a port the config names on the load
+  balancer of a cluster created before it (`k3d cluster edit --port-add`), so an existing
+  lab gains HTTPS without a rebuild.
 
 **Implementation (#776): the ingress.** The bundled Traefik serves one host,
 `bss.lab.localhost` ([lab.md](../lab.md#access)), so the lab needs no `hosts` entry or
@@ -147,11 +150,12 @@ DNS (`.localhost` names are loopback, RFC 6761):
   proxying the API through the UI's nginx (a second hop and a second routing table) and
   Gateway API filters (Traefik's Gateway provider is off in k3s, and the issue asks for an
   Ingress). A test keeps the Middleware equal to `frontend/security-headers.json`.
-- Every route is served for `localhost` too, and `MCP_PUBLIC_URL` is
+- Every route was served for `localhost` too, and `MCP_PUBLIC_URL` was
   `http://localhost:8480`: the MCP SDK refuses a plain-HTTP OAuth issuer on any other
-  name, and the lab has no TLS yet. With TLS (#787) the connector moves to the lab host
-  and the second name goes. Rejected: keeping the connector on a port-forward (the
-  ingress would not be its entry point) and patching the SDK's check.
+  name, and the lab had no TLS. Rejected: keeping the connector on a port-forward (the
+  ingress would not be its entry point) and patching the SDK's check. Since #787 (K-12)
+  the connector's URL is `https://bss.lab.localhost:8443` and the `localhost` rules are
+  gone.
 - The host and `MCP_PUBLIC_URL` are in the base, as the port-forward address was before:
   the sizing-only overlay (K-04) cannot change them. Another environment needs its own
   host there; that is a decision for when one exists.
@@ -480,6 +484,48 @@ owner, used by CloudNativePG's `initdb` and in each pod's `DATABASE_URL`) and
 value 43 random URL-safe characters, passed to `kubectl` on stdin. An existing Secret is
 kept, so the database keeps its password; new secrets mean a new lab.
 
+**Implementation (#787): TLS.** cert-manager v1.21.4 (chart SHA-256-verified, its images
+and the ACME solver's by digest, the namespace `cert-manager` at `restricted`) is the
+platform Application `cert-manager` and, on an imperative lab, `make lab-tls`; the CA and
+the certificates are the kustomization `deploy/k8s/tls` (the Application `bss-tls`, wave 2).
+`make lab-ca` exports the CA's certificate ([lab.md](../lab.md#tls)). These details were
+decided here:
+
+- **A self-signed root behind a CA ClusterIssuer**, the pattern cert-manager documents for
+  a private CA: the ClusterIssuer `lab-selfsigned` signs only the root `lab-ca` (10 years,
+  ECDSA P-256), and the ClusterIssuer `lab-ca` issues every host's certificate from it.
+  Rejected: a self-signed certificate per host (a browser would need each one trusted, and
+  a new one at every renewal) and an Issuer per namespace (three copies of the CA).
+- **Explicit Certificates, one per host, in the namespace of its Ingress.** The Ingresses
+  (bss's in the base, Grafana's and Argo CD's from their chart values) name the Secret in
+  their `tls`; the rendered-manifest tests hold the hosts, namespaces and Secret names of
+  both sides equal. Rejected: cert-manager's ingress-shim annotations (the certificates
+  would exist only on a cluster, so no test could check them). Argo CD's Secret is
+  `argocd-ingress-tls`, not the chart's `argocd-server-tls`, which Argo CD's server reads
+  for its own TLS; the server stays `insecure` behind Traefik.
+- **Kept out of the base**, as the monitors and the ScaledObject are, so bss still
+  deploys on a cluster without cert-manager's CRDs; there Traefik serves its default
+  certificate.
+- **HTTPS on 127.0.0.1:8443, and HTTP on 8480 kept, not redirected.** Traefik attaches each
+  route to both entry points. The HTTPS URL is the documented entry point, the MCP
+  connector's OAuth issuer (`MCP_PUBLIC_URL`) and what `make lab-smoke` checks, with the
+  certificate verified against the in-cluster CA alone. k6 keeps plain HTTP so the
+  measurements stay comparable with those before TLS (#780 to #786), and the Playwright
+  smoke keeps it because its Chromium trusts no CA of ours. Rejected: a redirect to HTTPS
+  (it would move the measured path, and the port would have to be in the base for the
+  `Location`), and `--ignore-certificate-errors` for Playwright (it would check nothing).
+- **The `localhost` name is gone** (#776's note): MCP clients use the lab host over HTTPS,
+  and k6, which used `localhost` because its container's resolver does not know
+  `.localhost` names, is given the name with `--add-host`.
+- **The harness trusts the CA alone.** `make lab-smoke` exports the CA's certificate from
+  the cluster (`tls.crt` only, never the key) and gives the smokes `CURL_CA_BUNDLE` and
+  `SSL_CERT_FILE` pointing at it, so a certificate of any other issuer fails them.
+- **Small.** The startup-check Job and the metrics monitors are off; the controller, the
+  webhook and the CA injector are kept (the injector writes the webhook configurations'
+  CA bundles, which the Application `cert-manager` ignores).
+- **`charts.jetstack.io` answers Python's default User-Agent with 403**, so the lab tools'
+  downloads and `make lab-gitops`'s index check send `bss-lab-tools`.
+
 ## K-13: observability
 
 **Context.** The application already exposes Prometheus metrics and has alert rules
@@ -570,7 +616,7 @@ argo-cd 10.20.12, SHA-256-verified, images by digest, the namespace `argocd` at
   the root's self-heal would undo a digest set on a child); an ApplicationSet (a
   controller for seven fixed Applications).
 - **Waves: the platform (0), `bss-database` (1), `bss` (2), `bss-monitoring` and
-  `bss-autoscaling` (3).** The platform Applications are the pinned charts from their
+  `bss-autoscaling` (3).** (`bss-tls` joined wave 2 with #787, K-12.) The platform Applications are the pinned charts from their
   public Helm repositories with the values files the imperative targets use. The
   monitors and the ScaledObject come last: the ScaledObject is not Ready until the
   Deployment it scales exists, and a wave waits for health: Argo CD gets a health check

@@ -36,9 +36,9 @@ data:
   BSS_BUILD: lab
   BSS_API_URL: http://api:8080
   # How clients reach the connector: the OAuth issuer and the protected resource are built
-  # from it, and the MCP smoke checks them exactly. The ingress (ingress.yaml) on the lab's
-  # Traefik port (deploy/k3d/cluster.yaml), named `localhost` until TLS (#787): the MCP SDK
-  # refuses a plain-HTTP issuer on any other name.
-  MCP_PUBLIC_URL: http://localhost:8480
+  # from it, and the MCP smoke checks them exactly. The ingress host (ingress.yaml) over
+  # HTTPS on the lab's Traefik port (deploy/k3d/cluster.yaml, #787), as RFC 8414 asks of an
+  # OAuth issuer.
+  MCP_PUBLIC_URL: https://bss.lab.localhost:8443
   MCP_STORE: /data/mcp.db
   MCP_TRUST_FORWARDED: "true"

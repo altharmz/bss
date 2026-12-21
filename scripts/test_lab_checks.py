@@ -567,6 +567,7 @@ class PrePushTests(CommitRepository):
             "lab_gitops.py",
             "lab_manifests.py",
             "lab_monitoring.py",
+            "lab_tls.py",
             "lab_workloads.py",
         ):
             shutil.copy(SCRIPTS / name, hook_dir / name)

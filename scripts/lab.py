@@ -2,7 +2,8 @@
 
 Usage: lab.py tools | up | stop | start | down | status | build | secrets | apply
               | restore NAME | dump NAME | smoke | e2e | check | netcheck | monitoring
-              | monitoring-generate | monitoring-check | autoscaling | experiment NAME
+              | monitoring-generate | monitoring-check | autoscaling | tls | ca
+              | experiment NAME
 
 `tools` installs kubectl, k3d, kustomize, helm, kubeconform and kube-linter into
 ~/.local/bin (LAB_BIN overrides), each pinned to one version and verified by SHA-256
@@ -12,14 +13,16 @@ against, so the checks need no network.
 The lifecycle commands drive the k3d cluster described by deploy/k3d/cluster.yaml. Its
 kubeconfig is written to ~/.local/share/bss/lab/kubeconfig, never merged into
 ~/.kube/config. `up` warns when Docker has less memory than the lab's 20 GB target; it
-reads the allocation only and changes no workstation setting.
+reads the allocation only and changes no workstation setting. On a cluster created before
+a port deploy/k3d/cluster.yaml names (HTTPS, #787), `up` publishes it with k3d.
 The bss workloads on the cluster (build, secrets, apply, restore, smoke; #775; e2e, #776;
 dump, #780)
 are in scripts/lab_workloads.py; `netcheck` (make lab-netcheck, #778), the network paths and
 pod security proven on the cluster, in scripts/lab_netcheck.py; `monitoring`,
 `monitoring-generate` and `monitoring-check` (#779), Prometheus and Grafana, in
 scripts/lab_monitoring.py; `autoscaling` (#784), KEDA and the billing workers'
-ScaledObject, in scripts/lab_autoscaling.py.
+ScaledObject, in scripts/lab_autoscaling.py; `tls` and `ca` (#787), cert-manager, the
+in-cluster CA and its exported certificate, in scripts/lab_tls.py.
 Decisions: docs/decisions/platform.md (K-03). Guide: docs/lab.md.
 """
 
@@ -154,12 +157,21 @@ def fetch(tool, downloads):
     return data
 
 
+# A plain client name: charts.jetstack.io answers Python's default one with 403 (#787).
+USER_AGENT = "bss-lab-tools"
+
+
+def request(url):
+    """A GET of `url` with the lab's client name."""
+    return urllib.request.Request(url, headers={"User-Agent": USER_AGENT})  # noqa: S310
+
+
 def download(tool, attempts=3):
     """The bytes at `tool.url`, retried on network errors (never on a checksum mismatch)."""
     print(f"lab-tools: downloading {tool.name} {tool.version}")
     for attempt in range(1, attempts + 1):
         try:
-            with urllib.request.urlopen(tool.url, timeout=120) as response:  # noqa: S310 - https or file
+            with urllib.request.urlopen(request(tool.url), timeout=120) as response:  # noqa: S310 - https or file
                 return response.read()
         except OSError as error:  # URLError, timeouts and TLS errors are OSErrors
             if attempt == attempts:
@@ -348,6 +360,46 @@ def pull_images(attempts=5):
             time.sleep(5 * attempt)
 
 
+LOAD_BALANCER = f"k3d-{CLUSTER}-serverlb"
+# A port of the load balancer in deploy/k3d/cluster.yaml: `- port: HOST:HOSTPORT:PORT`
+# with the node filter `loadbalancer`.
+LB_PORT = re.compile(r"^  - port: (\S+):(\d+):(\d+)\n    nodeFilters:\n      - loadbalancer$", re.M)
+
+
+def config_ports(text):
+    """The load balancer's ports deploy/k3d/cluster.yaml names: (host, host port, port)."""
+    return LB_PORT.findall(text)
+
+
+def missing_ports(ports, bindings):
+    """The `ports` (config_ports) the load balancer does not publish; `bindings`: its
+    container's HostConfig.PortBindings."""
+    return [
+        (host, host_port, port)
+        for host, host_port, port in ports
+        if {"HostIp": host, "HostPort": host_port} not in (bindings.get(f"{port}/tcp") or [])
+    ]
+
+
+def add_missing_ports():
+    """Publish the ports a cluster created before them lacks (HTTPS since #787): k3d
+    replaces the load balancer, the nodes and their data stay."""
+    inspected = run(
+        ["docker", "inspect", "-f", "{{json .HostConfig.PortBindings}}", LOAD_BALANCER],
+        capture=True,
+    ).stdout
+    for host, host_port, port in missing_ports(
+        config_ports(CLUSTER_CONFIG.read_text()), json.loads(inspected or "{}") or {}
+    ):
+        print(f"lab-up: publishing {host}:{host_port} -> {port} on the load balancer")
+        run(
+            [
+                tool("k3d"), "cluster", "edit", CLUSTER,
+                "--port-add", f"{host}:{host_port}:{port}@loadbalancer",
+            ]
+        )  # fmt: skip
+
+
 def cmd_up():
     require_docker()
     warning = memory_warning(docker_memory())
@@ -363,6 +415,7 @@ def cmd_up():
         start_cluster()
     else:
         print(f"lab-up: {CLUSTER} is already running")
+    add_missing_ports()
     write_kubeconfig()
     wait_ready(started)
     print(f"lab-up: export KUBECONFIG={KUBECONFIG}")
@@ -466,6 +519,17 @@ def autoscaling():
     return lab_autoscaling.cmd_install()
 
 
+def tls(name):
+    """make lab-tls and make lab-ca: scripts/lab_tls.py, imported only when it runs (#787)."""
+
+    def command():
+        import lab_tls  # noqa: PLC0415 - it imports this module
+
+        return getattr(lab_tls, f"cmd_{name}")()
+
+    return command
+
+
 def experiment(name):
     """make lab-experiment: scripts/lab_experiment.py, imported only when it runs (#780)."""
     import lab_experiment  # noqa: PLC0415 - it imports this module
@@ -532,6 +596,8 @@ COMMANDS = {
     "monitoring-generate": monitoring("generate"),
     "monitoring-check": monitoring("check"),
     "autoscaling": autoscaling,
+    "tls": tls("install"),
+    "ca": tls("ca"),
     "experiment": gitops_paused("experiment", experiment),
     "gitops": gitops,
     "bench-prepare": bench("prepare"),

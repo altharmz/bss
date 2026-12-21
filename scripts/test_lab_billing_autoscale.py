@@ -151,7 +151,7 @@ class ReportTests(unittest.TestCase):
 
     def test_the_grafana_link_names_the_billing_dashboard_and_the_window(self):
         link = auto.grafana_link(1000.0, 2000.5)
-        self.assertTrue(link.startswith("http://grafana.lab.localhost:8480/d/bss-lab-billing?"))
+        self.assertTrue(link.startswith("https://grafana.lab.localhost:8443/d/bss-lab-billing?"))
         self.assertIn("from=1000000", link)
         self.assertIn("to=2000500", link)
 

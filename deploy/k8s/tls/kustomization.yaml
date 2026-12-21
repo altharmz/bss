@@ -1,0 +1,15 @@
+# TLS for the lab's hosts (K-12, #787), beside the cert-manager chart that make lab-tls
+# (or the Argo CD Application cert-manager) installs with cert-manager-values.yaml: the
+# in-cluster CA (issuers.yaml) and a certificate per host (certificates.yaml). Kept apart
+# from ../base, as ../monitoring and ../autoscaling are, so bss deploys on a cluster
+# without cert-manager's CRDs; there Traefik serves its own default certificate instead.
+# cert-manager itself runs in the namespace `cert-manager` (namespace.yaml).
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+labels:
+  - pairs:
+      app.kubernetes.io/part-of: bss
+resources:
+  - namespace.yaml
+  - issuers.yaml
+  - certificates.yaml

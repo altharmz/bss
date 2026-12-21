@@ -1,0 +1,16 @@
+# The Application bss-tls (wave 2, K-12, K-14, #787): deploy/k8s/tls - the in-cluster CA
+# and the lab hosts' certificates - without its namespace, which the Application
+# cert-manager creates with the same labels.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../../k8s/tls
+patches:
+  - target:
+      kind: ^Namespace$
+    patch: |-
+      $patch: delete
+      apiVersion: v1
+      kind: Namespace
+      metadata:
+        name: any

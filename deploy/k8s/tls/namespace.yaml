@@ -1,0 +1,12 @@
+# cert-manager's namespace (K-12, #787). Its pods run as non-root on a read-only root
+# filesystem with no capabilities and the RuntimeDefault seccomp profile (the chart's
+# defaults), so the namespace enforces `restricted`, as bss does (K-11). It also holds the
+# lab CA's Secret `lab-ca`, created here by cert-manager and never anywhere else.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: cert-manager
+  labels:
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/audit: restricted
+    pod-security.kubernetes.io/warn: restricted

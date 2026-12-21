@@ -4,6 +4,7 @@ No test downloads anything or starts a cluster: the installer runs against file:
 of archives built here.
 """
 
+import contextlib
 import hashlib
 import io
 import json
@@ -15,6 +16,7 @@ import tarfile
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 SCRIPTS = Path(__file__).resolve().parent
 sys.path.insert(0, str(SCRIPTS))
@@ -197,6 +199,63 @@ class ClusterConfigTests(unittest.TestCase):
         self.assertIn("updateDefaultKubeconfig: false", self.text)
         self.assertIn("switchCurrentContext: false", self.text)
 
+    def test_traefik_is_published_on_loopback_for_http_and_https(self):
+        self.assertEqual(
+            lab.config_ports(self.text),
+            [("127.0.0.1", "8480", "80"), ("127.0.0.1", "8443", "443")],
+        )
+
+
+ANY_ADDRESS = "0.0.0.0"  # noqa: S104 - how Docker reports a port published on every address
+
+
+class PortTests(unittest.TestCase):
+    ports = [("127.0.0.1", "8480", "80"), ("127.0.0.1", "8443", "443")]
+
+    def test_a_cluster_from_before_https_lacks_its_port(self):
+        bindings = {
+            "6443/tcp": [{"HostIp": ANY_ADDRESS, "HostPort": "45339"}],
+            "80/tcp": [{"HostIp": "127.0.0.1", "HostPort": "8480"}],
+        }
+        self.assertEqual(lab.missing_ports(self.ports, bindings), [self.ports[1]])
+
+    def test_a_port_on_another_address_or_host_port_is_missing_too(self):
+        bindings = {
+            "80/tcp": [{"HostIp": ANY_ADDRESS, "HostPort": "8480"}],
+            "443/tcp": [{"HostIp": "127.0.0.1", "HostPort": "443"}],
+        }
+        self.assertEqual(lab.missing_ports(self.ports, bindings), self.ports)
+
+    def test_nothing_is_added_when_every_port_is_published(self):
+        bindings = {
+            "80/tcp": [{"HostIp": "127.0.0.1", "HostPort": "8480"}],
+            "443/tcp": [{"HostIp": "127.0.0.1", "HostPort": "8443"}],
+        }
+        self.assertEqual(lab.missing_ports(self.ports, bindings), [])
+
+    def test_lab_up_adds_a_missing_port_with_k3d(self):
+        calls = []
+
+        def run(args, check=True, capture=False, env=None):
+            calls.append(args)
+            out = json.dumps({"80/tcp": [{"HostIp": "127.0.0.1", "HostPort": "8480"}]})
+            return subprocess.CompletedProcess(args, 0, out if args[0] == "docker" else "", "")
+
+        with (
+            mock.patch.object(lab, "run", run),
+            mock.patch.object(lab, "tool", lambda name: name),
+            contextlib.redirect_stdout(io.StringIO()),
+        ):
+            lab.add_missing_ports()
+        self.assertEqual(
+            calls[1],
+            [
+                "k3d", "cluster", "edit", lab.CLUSTER,
+                "--port-add", "127.0.0.1:8443:443@loadbalancer",
+            ],
+        )  # fmt: skip
+        self.assertEqual(len(calls), 2)
+
 
 class MakefileTests(unittest.TestCase):
     def test_every_lab_target_runs_the_lab_script(self):
@@ -210,6 +269,7 @@ class MakefileTests(unittest.TestCase):
                 *("lab-e2e", "lab-check", "lab-netcheck"),
                 *("lab-monitoring", "lab-monitoring-generate", "lab-monitoring-check"),
                 "lab-autoscaling",
+                *("lab-tls", "lab-ca"),
                 "lab-gitops",
                 "lab-experiment",
                 *("lab-bench-prepare", "lab-bench-release"),
@@ -233,7 +293,7 @@ class MakefileTests(unittest.TestCase):
         self.assertIn(
             "usage: lab.py tools | up | stop | start | down | status | build | secrets | apply"
             " | restore NAME | dump NAME | smoke | e2e | check | netcheck | monitoring"
-            " | monitoring-generate | monitoring-check | autoscaling | experiment NAME",
+            " | monitoring-generate | monitoring-check | autoscaling | tls | ca | experiment NAME",
             result.stderr,
         )
 

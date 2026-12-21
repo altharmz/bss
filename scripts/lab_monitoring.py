@@ -43,7 +43,7 @@ RULES = MONITORING / "rules.yaml"
 KIT = lab.ROOT / "ops" / "monitoring"
 ALERTS = KIT / "alerts.yml"
 OVERVIEW = KIT / "grafana-dashboard.json"
-GRAFANA_URL = "http://grafana.lab.localhost:8480"  # the chart's Ingress on Traefik's lab port
+GRAFANA_URL = "https://grafana.lab.localhost:8443"  # the chart's Ingress, HTTPS on Traefik's port
 GRAFANA_SECRET = "grafana-admin"  # noqa: S105 - the Secret's name, not a value
 PROMETHEUS_PORT = 8483  # lab-monitoring-check's port-forward to Prometheus
 # The issue's budget for the stack's steady memory, in bytes (1.25 GB).
@@ -570,7 +570,8 @@ def cmd_generate():
 
 
 def chart_images(rendered_text):
-    """Every image a rendered chart runs, the config reloader the operator starts included."""
+    """Every image a rendered chart runs, the config reloader the operator starts and the
+    ACME solver cert-manager's controller would start (#787) included."""
     images = []
     for doc in yaml.safe_load_all(rendered_text):
         if not doc:
@@ -583,7 +584,9 @@ def chart_images(rendered_text):
                 images += [
                     a.split("=", 1)[1]
                     for a in container.get("args", [])
-                    if a.startswith("--prometheus-config-reloader=")
+                    if a.startswith(
+                        ("--prometheus-config-reloader=", "--acme-http01-solver-image=")
+                    )
                 ]
     return images
 
