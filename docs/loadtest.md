@@ -67,6 +67,103 @@ the run.
 
 The results are in [billing-worker.md](billing-worker.md#capacity).
 
+## Controlled runs
+
+A measurement that is compared with another (Compose against the lab, N workers against
+one, before and after a change) is a **controlled run** (K-17 in
+[decisions/platform.md](decisions/platform.md), #786): it starts from a copy of a frozen
+template of the dataset, on a pinned business date, and its revision, images,
+configuration and start state are written to a **run manifest** that is stored with its
+results. A run without a manifest is not used in the review.
+
+```sh
+make loadtest-up                                             # the images of this checkout
+make loadtest-bench-prepare DATASET=10k DATE=2026-12-21      # the load-test stack
+make lab-bench-prepare DATASET=10k DATE=2026-12-21           # the lab (docs/lab.md)
+make loadtest-bench-compare A=<manifest> B=<manifest> [VARY=platform]
+```
+
+| Dataset | Dump (`~/.local/share/bss/loadtest/`) | What it is |
+|---|---|---|
+| `10k` | `seed10k-20261221.dump` | `make loadtest-seed N=10000 DAYS=35 USAGE_DAYS=7 PROCESSES=4`, stopped after day 31 as the 100k dataset was (`SEED_ARGS="--stop-after N"` on the rerun): 31 simulated days, 16 November to 16 December, the last three with usage |
+| `100k` | `seed100k-lab-settled-20261219.dump` | the 100k dataset settled on the lab on 19 December ([lab-experiments.md](lab-experiments.md)) |
+
+`DUMP=<name>` uses another dump for the dataset. **`make loadtest-bench-prepare`**
+(`loadtest/bench.py prepare`, run on the host):
+
+1. stops `lt-app`, `lt-worker` and `lt-mcp`;
+2. the first time (or with `FRESH=1`, or when the dump's SHA-256 changed) restores the dump
+   with `make loadtest-restore`, which migrates and analyzes it, and freezes the database
+   as the template `bench_<dataset>`: renamed, marked `IS_TEMPLATE`, closed to sessions
+   (`ALLOW_CONNECTIONS false`) and commented with the dump's name and SHA-256;
+3. drops the stack's database and creates it again from the template
+   (`CREATE DATABASE ... TEMPLATE bench_<dataset> STRATEGY FILE_COPY`, timed), then runs
+   the migrations (none, unless the checkout is newer than the template);
+4. measures the **start state** before anything runs on it: the exact rows of every table
+   (`loadtest/bench-state.sql`) and `make reconcile`'s checks and billing digest (of the
+   latest daily run that billed an account), hashed
+   together;
+5. starts `lt-app`, `lt-worker` and `lt-mcp` with the worker's clock on the business date
+   (`LOADTEST_WORKER_FAKE_NOW`: DATE at 00:31 in the billing time zone, as
+   `make loadtest-billing-run` pins it) and checks it in the running container;
+6. writes `loadtest/out/bench-compose-<dataset>-<time>/manifest.json` with the
+   reconciliation beside it.
+
+The **run manifest** records:
+
+| Field | What |
+|---|---|
+| `revision` | the commit of the checkout (`-dirty` with uncommitted changes); on the lab, the commit Argo CD is pinned to |
+| `images` | the bss image's reference, id and content (a SHA-256 of its layers and configuration); on the lab also the web image, both registry digests and the commit they were built from |
+| `configuration` | a SHA-256 of what configures the run: on Compose each service's command, environment (secret values replaced by whether they are set, the business date left out), cpuset and limits, from `docker inspect`; on the lab the rendered manifests of the pinned commit |
+| `dataset` | the dataset, its dump and the dump's SHA-256, the template and when it was frozen |
+| `business_date` | the date and the worker's pinned clock |
+| `template_copy` | the copy's seconds (and with the drop) |
+| `start` | the rows per table, the reconciliation's checks, the billing digest and their SHA-256 |
+| `host`, `resources`, `tools` | the CPU model and count, memory, kernel and Docker; the cpusets and limits (Compose) or the nodes and their containers (lab) and k6's cpuset; the tool, chart and PostgreSQL versions and the k6 image |
+
+**`make loadtest-bench-compare A= B= [VARY=<field>]`** prints every field side by side and
+exits non-zero ("REFUSED") when the two runs differ in anything but `VARY` and what it
+implies, so a difference between their results has one cause:
+
+| `VARY` | May also differ |
+|---|---|
+| none | nothing: two runs of one setup |
+| `revision` | `images`, `configuration` (a commit brings its own) |
+| `platform` | `configuration` (Compose and the lab are configured differently); the images are then compared by the bss image's content: with Docker's containerd image store every build gets its own id (the digest of its index and attestations), but one build's layers and configuration are the same in the lab registry and on the stack |
+| `dataset` | `start` |
+| `configuration`, `images`, `business_date`, `start` | nothing else |
+
+Notes:
+
+- The template stays in the stack's database volume for the next prepare (a second
+  prepare only copies); `make finish-task` deletes the volume with it.
+- The business date is set on the containers `make loadtest-bench-prepare` starts. A later
+  `make loadtest-up` recreates them on the system clock; prepare again instead.
+- The copy needs the dataset's size twice on the disk: the template and the copy.
+- The 10k dump also holds an empty daily run of 21 December: the stack's worker ran it on
+  the empty database when `make loadtest-up` started it before the seed, and a billing run
+  cannot be deleted (`billing_run_identity_retained`). It bills nobody; the start state's
+  digest is of the latest run that billed an account (16 December), and a business date
+  after 21 December (`DATE=2026-12-22`) keeps every run in the past.
+- `CREATE DATABASE ... TEMPLATE` of the 100k database is used once per prepare, not many
+  times over (#404: many copies at once crashed `lt-db`), and with `FILE_COPY`, which
+  copies the files after a checkpoint instead of writing every page to the WAL.
+
+Measured on 21 December 2026 (#786, revision `43f3c6b`, the stack on cpuset `4-7`):
+
+| Dataset | The template (restore, migration, freeze) | The copy (`FILE_COPY`) | With the drop | Start state |
+|---|---|---|---|---|
+| 10k (542 MB) | 80 s | 5.8 s, 3.5 s, 4.1 s | 12.6 s, 9.6 s, 15.3 s | `daaca850`: 1,204,202 rows in 114 tables, every check passes |
+| 100k (4.1 GB) | 437 s | 26.0 s | 31.7 s | `ed73e5f5`: 11,590,974 rows in 114 tables, every check but `line_tax` (#797) |
+
+Each start state is the one the lab prepares from the same dump
+([lab.md](lab.md#measurement-mode)), and `make loadtest-bench-compare VARY=platform` of the
+10k runs of both found them comparable: the same revision, the same bss image content,
+the same dataset, business date and start state, only the configuration differing. The
+platforms' PostgreSQL differs in its patch release (16.15 in `postgres:16-alpine`, 16.16
+in CloudNativePG's image), recorded under `tools`.
+
 ## Worker memory soak
 
 `make loadtest-worker-soak NAME=<dump> HOURS=8 [VARIANTS=default,arena2,trim,arena2-trim]`

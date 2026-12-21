@@ -176,6 +176,34 @@ class ReconcileTests(unittest.TestCase):
         self.assertEqual([a for a in before if a.startswith("EXPECT=")], ["EXPECT="])
         self.assertIn(f"EXPECT={out / 'base.json'}", after)
 
+    def test_the_business_date_of_the_caller_never_chooses_the_digest(self):
+        """#786: make lab-bench-prepare's DATE= (the business date) reached make reconcile
+        through the environment and gave the start state the digest of that date, not of
+        the latest daily run. The command line names DATE every time."""
+        calls = []
+
+        def run(args, env, **_):
+            calls.append((args, env))
+            return SimpleNamespace(stdout="", stderr="", returncode=0)
+
+        with tempfile.TemporaryDirectory() as directory:
+            out = Path(directory)
+            fake = SimpleNamespace(secrets=[], dir=out, event=lambda _: None)
+            with (
+                mock.patch.dict(experiment.os.environ, {"DATE": "2026-12-20"}),
+                mock.patch.object(experiment, "OUT", out),
+                mock.patch.object(experiment.workloads, "cluster_secret", return_value="pw"),
+                mock.patch.object(experiment.workloads, "port_forward"),
+                mock.patch.object(experiment.subprocess, "run", side_effect=run),
+            ):
+                experiment.reconcile(fake, "start")
+                experiment.reconcile(fake, "after", "2026-11-05")
+        (start, env_start), (after, env_after) = calls
+        self.assertNotIn("DATE", env_start)
+        self.assertNotIn("DATE", env_after)
+        self.assertEqual([a for a in start if a.startswith("DATE=")], ["DATE="])
+        self.assertEqual([a for a in after if a.startswith("DATE=")], ["DATE=2026-11-05"])
+
 
 def pod(name, node, component, ip=None):
     return {"name": name, "node": node, "component": component, "ip": ip}

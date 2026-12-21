@@ -6,6 +6,9 @@ scripts/test_lab_manifests.py, which checks every rule below on the rendered out
 - `overlay_violations`: the `local` overlay patches only sizing, replicas, placement,
   storage and PostgreSQL parameters, and names the lab registry for its two images (K-04,
   portability rule 3).
+- `component_violations`: the only component is `loadtest`, and it adds nothing but
+  APP_ENV=test to the api and the workers and WORKER_FAKE_NOW (from the ConfigMap
+  bss-loadtest) to the workers (K-04, K-17, #786).
 - `connection_budget`: the workloads can never open more connections than PostgreSQL's
   `max_connections` allows (portability rule 5), the api at its autoscaler's maximum,
   which `api_max_replicas` derives from the same budget (#780), and the billing workers
@@ -20,8 +23,10 @@ Decisions: docs/decisions/platform.md. Guide: docs/lab.md.
 """
 
 import ipaddress
+import os
 import re
 import subprocess
+import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -32,6 +37,8 @@ K8S = ROOT / "deploy" / "k8s"
 BASE = K8S / "base"
 LOCAL = K8S / "overlays" / "local"
 AUTOSCALING = K8S / "autoscaling"  # KEDA's ScaledObject for the billing workers (#784)
+COMPONENTS = K8S / "components"
+LOADTEST = COMPONENTS / "loadtest"  # the measurement configuration (K-04, K-17, #786)
 IMAGE = "bss"  # the image name in the base; an overlay names its registry
 WEB_IMAGE = "bss-web"  # the admin UI's image (docker/web, #776)
 IMAGES = (IMAGE, WEB_IMAGE)
@@ -43,6 +50,24 @@ def render(directory, kustomize):
         [kustomize, "build", str(directory)], check=True, capture_output=True, text=True
     )
     return [doc for doc in yaml.safe_load_all(result.stdout) if doc]
+
+
+def render_with(directory, components, kustomize):
+    """The documents of `directory` with Kustomize `components` applied on top (a component
+    cannot be built by itself), through a kustomization in a temporary directory."""
+    with tempfile.TemporaryDirectory(prefix="bss-lab-render-") as temporary:
+        root = Path(temporary)
+        (root / "kustomization.yaml").write_text(
+            yaml.safe_dump(
+                {
+                    "apiVersion": "kustomize.config.k8s.io/v1beta1",
+                    "kind": "Kustomization",
+                    "resources": [os.path.relpath(directory, root)],
+                    "components": [os.path.relpath(c, root) for c in components],
+                }
+            )
+        )
+        return render(root, kustomize)
 
 
 def find(docs, kind, name):
@@ -129,6 +154,80 @@ def overlay_violations(kustomization):
             path = operation.get("path", "")
             if operation.get("op") not in ("add", "replace") or not patch_allowed(kind, path):
                 found.append(f"patches: {kind} {operation.get('op')} {path}: not sizing")
+    return found
+
+
+# --- the loadtest component (K-04, K-17, #786) -----------------------------------------
+
+# The env entries the loadtest component may add, per Deployment: the test environment
+# (compose.loadtest.yaml's APP_ENV) and, for the processes that bill, the pinned clock,
+# whose value make lab-bench-prepare writes to the ConfigMap bss-loadtest in the cluster.
+TEST_ENV = {"name": "APP_ENV", "value": "test"}
+FAKE_NOW_ENV = {
+    "name": "WORKER_FAKE_NOW",
+    "valueFrom": {"configMapKeyRef": {"name": "bss-loadtest", "key": "WORKER_FAKE_NOW"}},
+}
+LOADTEST_ENV = {
+    "api": (TEST_ENV,),
+    "worker": (TEST_ENV, FAKE_NOW_ENV),
+    "billing-worker": (TEST_ENV, FAKE_NOW_ENV),
+}
+ENV_PATH = "/spec/template/spec/containers/0/env/-"
+COMPONENT_KEYS = {"apiVersion", "kind", "patches"}
+
+
+def component_violations(name, kustomization):
+    """Every way a parsed component kustomization.yaml breaks the rule (K-04): only the
+    component `loadtest` exists, and it only adds LOADTEST_ENV's entries; empty when it
+    keeps it."""
+    if name != LOADTEST.name:
+        return [f"components/{name}: the only component allowed is {LOADTEST.name} (K-04)"]
+    found = [
+        f"{key}: not allowed in the loadtest component"
+        for key in kustomization.keys() - COMPONENT_KEYS
+    ]
+    if kustomization.get("kind") != "Component":
+        found.append("kind: must be Component")
+    for entry in kustomization.get("patches", []):
+        target = entry.get("target", {})
+        deployment = target.get("name")
+        try:
+            operations = yaml.safe_load(entry.get("patch", ""))
+        except yaml.YAMLError:
+            operations = None
+        if (
+            set(target) != {"kind", "name"}
+            or target.get("kind") != "Deployment"
+            or deployment not in LOADTEST_ENV
+        ):
+            found.append(f"patches: {target}: only the Deployments {', '.join(LOADTEST_ENV)}")
+            continue
+        if "path" in entry or not isinstance(operations, list):
+            found.append(f"patches: {deployment}: only inline JSON patches (op/path/value lists)")
+            continue
+        for operation in operations:
+            allowed = (
+                operation.get("op") == "add"
+                and operation.get("path") == ENV_PATH
+                and operation.get("value") in LOADTEST_ENV[deployment]
+            )
+            if not allowed:
+                found.append(
+                    f"patches: {deployment} {operation.get('op')} {operation.get('path')}"
+                    f" {operation.get('value')}: not the test environment or the pinned clock"
+                )
+    return found
+
+
+def components_violations(components=COMPONENTS):
+    """component_violations for every component under deploy/k8s/components."""
+    found = []
+    for directory in sorted(p for p in components.glob("*") if p.is_dir()):
+        path = directory / "kustomization.yaml"
+        if not path.is_file():
+            found.append(f"components/{directory.name}: no kustomization.yaml")
+            continue
+        found += component_violations(directory.name, yaml.safe_load(path.read_text()) or {})
     return found
 
 

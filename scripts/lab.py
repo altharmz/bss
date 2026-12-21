@@ -493,6 +493,18 @@ def gitops_paused(name, command):
     return run
 
 
+def bench(name):
+    """make lab-bench-prepare and lab-bench-release: scripts/lab_bench.py, imported only
+    when it runs (#786). Not paused around: they pin and pause Argo CD themselves."""
+
+    def command():
+        import lab_bench  # noqa: PLC0415 - it imports this module
+
+        return getattr(lab_bench, f"cmd_{name}")()
+
+    return command
+
+
 def netcheck():
     """make lab-netcheck: scripts/lab_netcheck.py, imported only when it runs (#778)."""
     import lab_netcheck  # noqa: PLC0415 - it imports this module
@@ -522,6 +534,8 @@ COMMANDS = {
     "autoscaling": autoscaling,
     "experiment": gitops_paused("experiment", experiment),
     "gitops": gitops,
+    "bench-prepare": bench("prepare"),
+    "bench-release": bench("release"),
 }
 ARGUMENTS = {
     "restore": "NAME",

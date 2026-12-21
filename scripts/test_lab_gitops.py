@@ -45,11 +45,13 @@ def helm(*args):
     )
 
 
-def apps(images=None, revision=None):
+def apps(images=None, revision=None, loadtest=None):
     """The app-of-apps rendered: {(kind, name): doc}."""
     args = gitops.apps_template(lab.tool("helm"), images=images or {"bss": BSS, "web": WEB})
     if revision:
         args += ["--set", f"revision={revision}"]
+    if loadtest is not None:
+        args += ["--set", f"loadtest={str(loadtest).lower()}"]
     result = subprocess.run(args, capture_output=True, text=True, check=True)  # noqa: S603
     return {(d["kind"], d["metadata"]["name"]): d for d in yaml.safe_load_all(result.stdout) if d}
 
@@ -149,6 +151,37 @@ class AppOfAppsTests(unittest.TestCase):
         source = self.apps["bss"]["spec"]["source"]
         self.assertEqual(source["kustomize"]["images"], [BSS, WEB])
         self.assertEqual(source["path"], "deploy/argocd/bss")
+
+    def test_measurement_mode_adds_the_loadtest_component_to_bss_alone(self):
+        """K-17 (#786): the root's `loadtest` value, set by make lab-bench-prepare, adds the
+        component to the Application bss; nothing else changes, and it is off by default."""
+        measured = {n: d for (k, n), d in apps(loadtest=True).items() if k == "Application"}
+        for name, app in self.apps.items():
+            self.assertNotIn("components", json.dumps(app["spec"]), name)
+        component = "../../k8s/components/loadtest"
+        source = measured["bss"]["spec"]["source"]
+        self.assertEqual(source["kustomize"]["components"], [component])
+        self.assertTrue((ROOT / source["path"] / component / "kustomization.yaml").is_file())
+        del source["kustomize"]["components"]
+        self.assertEqual(measured, self.apps)
+        self.assertEqual(
+            {n: d for (k, n), d in apps(loadtest=False).items() if k == "Application"}, self.apps
+        )
+
+    def test_the_component_patches_only_objects_of_bss(self):
+        """Argo CD applies the component to the Application bss's kustomization: everything
+        it changes is there, and the render is bss's part with the env added."""
+        part = rendered(ROOT / "deploy" / "argocd" / "bss")
+        measured = manifests.render_with(
+            ROOT / "deploy" / "argocd" / "bss", [manifests.LOADTEST], lab.tool("kustomize")
+        )
+        self.assertEqual(
+            [(d["kind"], d["metadata"]["name"]) for d in measured],
+            [(d["kind"], d["metadata"]["name"]) for d in part],
+        )
+        for name, entries in manifests.LOADTEST_ENV.items():
+            env = manifests.find(measured, "Deployment", name)["spec"]["template"]["spec"]
+            self.assertEqual(env["containers"][0]["env"][-len(entries) :], list(entries), name)
 
     def test_without_a_digest_the_render_fails(self):
         for images in (

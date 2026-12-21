@@ -16,7 +16,9 @@ or a lab script changes) runs, in order, and reports every failure:
   deploys them, with the reviewed config deploy/kube-linter.yaml;
 - secrets: no file under deploy/ holds a Secret with data, a sealed secret or a private
   key, and no render contains a Secret;
-- overlay rule: every overlay is sizing-only (lab_manifests.overlay_violations, K-04);
+- overlay rule: every overlay is sizing-only (lab_manifests.overlay_violations, K-04), and
+  the only component is `loadtest`, which adds only the test environment and the pinned
+  clock (lab_manifests.component_violations, #786);
 - compose drift: every setting compose.prod.yaml gives the app, the worker or mcp reaches
   the same lab workload (its ConfigMap, env or Secret keys) or is in DRIFT_ALLOWED with a
   reason;
@@ -452,6 +454,8 @@ def overlay_findings(k8s=K8S):
             f"overlays/{name}: {v}"
             for v in manifests.overlay_violations(yaml.safe_load(overlay.read_text()))
         ]
+    if (k8s / "components").is_dir():
+        found += manifests.components_violations(k8s / "components")
     return found
 
 

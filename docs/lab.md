@@ -8,8 +8,9 @@ Grafana beside them (#779, [Monitoring](#monitoring)). The api scales on CPU wit
 connection budget, disruption budgets and a spread over the agents keep the workloads
 serving through a drain, and scripted experiments prove it under load (#780,
 [Availability](#availability), [Experiments](#experiments)). Argo CD can build the whole
-lab from git, read anonymously from the public repository (#785, [GitOps](#gitops)).
-Later work adds the measurements at 10k and 100k subscribers. The decisions behind it are in
+lab from git, read anonymously from the public repository (#785, [GitOps](#gitops)), and
+pin it for a controlled measurement (#786, [Measurement mode](#measurement-mode)). Later
+work adds the measurements at 10k and 100k subscribers. The decisions behind it are in
 [decisions/platform.md](decisions/platform.md) (K-03 for k3d). The lab is additive:
 Docker Compose (`make up`), the load tests and production are unchanged (K-01).
 
@@ -754,7 +755,8 @@ How it is put together:
   `make lab-experiment` change such things (replica counts, a held worker, a patched
   ScaledObject or Prometheus), so on a lab Argo CD manages they turn automated sync off
   for every Application while they run and give it back to the root afterwards, which
-  brings the lab back to git. Measurements run paused anyway (K-17).
+  brings the lab back to git. Measurements run paused anyway (K-17, [Measurement
+  mode](#measurement-mode)).
 
 What Argo CD can reach and hold:
 
@@ -800,6 +802,85 @@ settled lab takes about 30 s. A `make lab-restore` of the 100k dataset under Arg
 `make lab-monitoring` or `lab-autoscaling`, or the CloudNativePG operator of
 `make lab-apply`): GitOps starts from a fresh cluster (`make lab-down`). Restore a dataset
 afterwards with `make lab-restore`.
+
+### Measurement mode
+
+A controlled run on the lab (K-17 in [decisions/platform.md](decisions/platform.md), #786;
+the run manifest and the comparison are in
+[loadtest.md](loadtest.md#controlled-runs)) starts with:
+
+```sh
+make lab-bench-prepare DATASET=100k DATE=2026-12-20 [REVISION=<commit SHA>]
+# ... the measurement, its results stored beside the run manifest ...
+make lab-bench-prepare DATASET=100k DATE=2026-12-20     # the next run: the same start
+make lab-bench-release                                  # back to master, on the clock
+```
+
+It needs a lab Argo CD manages (`make lab-gitops`). `make lab-bench-prepare`:
+
+1. writes the business date to the ConfigMap `bss-loadtest` in the cluster
+   (`WORKER_FAKE_NOW`: DATE at 00:31 in the billing time zone, as on Compose);
+2. pins the root Application to a commit: `REVISION=`, or the commit Argo CD has synced,
+   for every Application, and turns on the **loadtest component**
+   (`deploy/k8s/components/loadtest`, the root's `loadtest` value): the api, the worker and
+   the billing workers run with `APP_ENV=test`, as on the load-test stack, and the workers
+   read `WORKER_FAKE_NOW` from the ConfigMap. Once every Application is Synced and Healthy
+   at the commit, it pauses automated sync for all of them until the release, so nothing
+   moves under the measurement;
+3. renders the pinned commit's `deploy/` (from `git archive`, not the checkout) as the
+   Applications do, with the deployed digests, and hashes it: the `configuration` of the
+   manifest;
+4. stops the workloads with a database session (KEDA holds the billing-worker pool at 0)
+   and, the first time (or with `FRESH=1`, or when the dump changed), restores the
+   dataset's dump into `bss`, runs the pinned commit's migration Job and freezes the
+   database as the template `bench_<dataset>` (renamed, `IS_TEMPLATE`, no sessions, the
+   dump's name and SHA-256 in its comment). Then it drops `bss` and creates it from the
+   template with `STRATEGY FILE_COPY`, timed, and runs the migration Job;
+5. measures the start state (the rows of every table, `make reconcile`'s checks and
+   digest) before any workload starts;
+6. starts the workloads at their counts again (KEDA gets the pool back), checks the
+   worker's clock in its pod and that every bss pod runs the deployed digests, and writes
+   `loadtest/out/bench-lab-<dataset>-<time>/manifest.json`.
+
+The workloads keep the database name and settings of a normal install: the copy is `bss`,
+so nothing but the component changes for a measurement. `make lab-bench-release` sets
+the root back to the revision it followed before the first prepare (normally `master`)
+with the component off and automated sync on, and removes the ConfigMap once every
+Application is back. The templates stay in the database volume for the next session
+(`DROP_TEMPLATES=1` drops them); the database stays the last copy, and the worker carries
+on from it on the system clock.
+
+Notes:
+
+- Do not run `make lab-restore` or `make lab-apply` in measurement mode: they apply the
+  checkout's manifests, without the component. `make lab-bench-prepare` replaces the
+  restore for a controlled run.
+- The template and the copy need the dataset's size twice in the database volume (the
+  100k database is 4.1 GB; the volume is 20 GiB).
+- A pod of the component started without the ConfigMap fails (`CreateContainerConfigError`):
+  the clock is never the system's by accident.
+
+Measured on 21 December 2026 (#786, revision `00c359d`, DATE=2026-12-20, the 100k
+dataset `seed100k-lab-settled-20261219`):
+
+| Step | Time |
+|---|---|
+| The first prepare (the pin, the restore of the dump into the template, the copy, the start state) | 780 s |
+| The template: restore, migration and freeze | 539 s |
+| The copy of the 4.1 GB template (`FILE_COPY`), three prepares | 31.6 s, 29.5 s, 28.9 s (with the drop: 32.1, 30.7, 29.9 s) |
+| A later prepare (the template kept) | 159 s and 211 s |
+
+The two later prepares started from one state: 11,590,974 rows in 114 tables, the same
+billing digest (the daily run of 4 November: 2,407 lines, 1,067 bills, 100,000 outcomes)
+and the same reconciliation (every check passes but `line_tax`, the 526 legacy refund
+lines of #797), start state `ed73e5f5`, and `make loadtest-bench-compare` found them
+identical in every field. A copy is about 18 times faster than the restore it replaces.
+
+At 10k (`seed10k-20261221`, DATE=2026-12-22, revision `43f3c6b`) the template took 68 s,
+the copies 6.0 s and 3.8 s, and the prepares 242 s and 143 s. Both started from the start
+state the load-test stack prepares from the same dump (`daaca850`, 1,204,202 rows; at
+100k `ed73e5f5` on both as well), and `make loadtest-bench-compare VARY=platform` found
+the lab's and the stack's runs comparable ([loadtest.md](loadtest.md#controlled-runs)).
 
 ### Experiments
 

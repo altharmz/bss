@@ -74,6 +74,9 @@ class Fixture(unittest.TestCase):
         shutil.copy(ROOT / "mk" / "lab.mk", self.root / "mk" / "lab.mk")
         self.deploy = self.root / "deploy"
         self.k8s = self.deploy / "k8s"
+        # without the loadtest component (#786), which would repeat every failure of the
+        # local overlay under its own render; the tests of components write their own
+        shutil.rmtree(self.k8s / "components")
 
     def edit(self, relative, old, new):
         path = self.root / relative
@@ -230,7 +233,17 @@ class ChecksTests(Fixture):
             "      - op: add\n        path: /spec/template/spec/containers/0/envFrm\n"
             "        value: []\n",
         )
-        self.assertFails(["kubeconform overlays/local+components/loadtest"], "envFrm")
+        self.assertFails(
+            ["kubeconform overlays/local+components/loadtest", "overlay rule (K-04)"], "envFrm"
+        )
+
+    def test_a_second_component_breaks_the_overlay_rule(self):
+        self.write(
+            "deploy/k8s/components/fast-clock/kustomization.yaml",
+            "apiVersion: kustomize.config.k8s.io/v1alpha1\nkind: Component\nlabels:\n"
+            "  - pairs: {clock: fast}\n",
+        )
+        self.assertFails(["overlay rule (K-04)"], "the only component allowed is loadtest")
 
     def test_a_hand_edited_monitoring_rule_is_out_of_date(self):
         self.edit("deploy/k8s/monitoring/rules.yaml", "for: 5m", "for: 1m")

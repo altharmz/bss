@@ -702,8 +702,10 @@ def reconcile(run, label, day=None, expect=None):
     host, port = DB_FORWARD
     known = set(OUT.glob("reconcile-*.json"))
     args = ["make", "--no-print-directory", "reconcile", "STACK=dev"]
-    if day:
-        args.append(f"DATE={day}")
+    # always on the command line, as EXPECT below: make lab-bench-prepare's own DATE= (the
+    # business date, #786) reaches this make through the environment and must not choose
+    # the digest's run
+    args.append(f"DATE={day}" if day else "DATE=")
     # always on the command line: make lab-experiment's own EXPECT= reaches this make through
     # MAKEFLAGS and the environment, and must not apply to the run before the experiment
     if expect:
@@ -711,7 +713,7 @@ def reconcile(run, label, day=None, expect=None):
     else:
         args.append("EXPECT=")
     with workloads.port_forward("bss-db-rw", port, target=5432, address=host):
-        env = {k: v for k, v in os.environ.items() if k != "EXPECT"}
+        env = {k: v for k, v in os.environ.items() if k not in ("EXPECT", "DATE")}
         env["RECONCILE_URL"] = f"postgresql://bss:{password}@{host}:{port}/bss"
         result = subprocess.run(  # noqa: S603 - make with fixed arguments
             args, cwd=ROOT, env=env, capture_output=True, text=True, check=False

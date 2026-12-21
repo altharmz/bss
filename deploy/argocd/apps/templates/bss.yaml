@@ -49,6 +49,14 @@ spec:
       images:
         - '{{ include "bss-lab-apps.image" (list $ "bss") }}'
         - '{{ include "bss-lab-apps.image" (list $ "web") }}'
+      # Measurement mode (K-17, make lab-bench-prepare): the loadtest component, the api
+      # and the workers under APP_ENV=test, the workers on the business date of the
+      # ConfigMap bss-loadtest; make lab-bench-release turns it off. (The condition sits
+      # in comments, so the file stays YAML for the checks that read it unrendered.)
+      # {{- if .Values.loadtest }}
+      components:
+        - ../../k8s/components/loadtest
+      # {{- end }}
   destination:
     server: https://kubernetes.default.svc
     namespace: bss

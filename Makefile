@@ -258,7 +258,7 @@ DAYS ?= 90
 USAGE_DAYS ?= 30
 SEED_ARGS ?=
 LT_DATA := $(or $(XDG_DATA_HOME),$(HOME)/.local/share)/bss/loadtest
-.PHONY: loadtest loadtest-worker-soak reconcile loadtest-round-trips loadtest-up loadtest-down loadtest-ps loadtest-logs loadtest-migrate loadtest-reset loadtest-secret loadtest-seed loadtest-dump loadtest-restore loadtest-pg-stats-reset loadtest-pg-stats loadtest-billing-run loadtest-growth
+.PHONY: loadtest-bench-prepare loadtest-bench-compare loadtest loadtest-worker-soak reconcile loadtest-round-trips loadtest-up loadtest-down loadtest-ps loadtest-logs loadtest-migrate loadtest-reset loadtest-secret loadtest-seed loadtest-dump loadtest-restore loadtest-pg-stats-reset loadtest-pg-stats loadtest-billing-run loadtest-growth
 
 .PHONY: loadtest-plan-sweep
 loadtest-plan-sweep: ## [loadtest] Collect full-suite SQL and EXPLAIN on seed100k (PHASE=all|collect|measure [SWEEP=plan-sweep-<stamp>]); restore seed100k first
@@ -338,6 +338,15 @@ loadtest: ## [loadtest] Run a k6 scenario on the load-test stack (SCENARIO=smoke
 	@test -n "$(SCENARIO)" || { echo "loadtest: SCENARIO=<name> is required" >&2; exit 2; }
 	@mkdir -p loadtest/out
 	python3 -B loadtest/run.py --scenario $(SCENARIO) --mult $(or $(MULT),1) $(if $(DURATION),--duration $(DURATION))
+
+loadtest-bench-prepare: ## [loadtest] Start a controlled run on the load-test stack (K-17): its database copied from the frozen template of the dataset (timed), the start state measured, the worker on DATE; run manifest in loadtest/out/bench-compose-*/ (DATASET=10k|100k DATE=YYYY-MM-DD [DUMP=<dump>] [FRESH=1])
+	@test -n "$(DATASET)" -a -n "$(DATE)" || { echo "loadtest-bench-prepare: DATASET= and DATE= are required" >&2; exit 2; }
+	@mkdir -p loadtest/out
+	python3 -B -u loadtest/bench.py prepare --dataset $(DATASET) --date $(DATE) $(if $(DUMP),--dump $(DUMP)) $(if $(FRESH),--fresh)
+
+loadtest-bench-compare: ## [loadtest] Compare two run manifests (Compose or lab); refuses runs that differ in anything but the variable under test (A=<manifest> B=<manifest> [VARY=platform|revision|images|configuration|dataset|business_date|start])
+	@test -n "$(A)" -a -n "$(B)" || { echo "loadtest-bench-compare: A= and B= are required" >&2; exit 2; }
+	python3 -B loadtest/bench.py compare $(A) $(B) $(if $(VARY),--vary $(VARY))
 
 loadtest-round-trips: ## [loadtest] Statements per billed account, swept account and usage record, and ledger checks per prepaid transaction, on the restored dataset, rolled back (DATE=YYYY-MM-DD [ACCOUNTS=2000] [RECORDS=5000] [LEDGER=500]); report in loadtest/out/
 	@test -n "$(DATE)" || { echo "loadtest-round-trips: DATE=<run date> is required" >&2; exit 2; }

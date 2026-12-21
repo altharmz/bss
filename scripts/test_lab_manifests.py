@@ -292,6 +292,102 @@ class OverlayRuleTests(Rendered):
         self.assertEqual(manifests.overlay_violations(overlay), [])
 
 
+class ComponentRuleTests(Rendered):
+    """The loadtest component (K-04, K-17, #786): the only component, and it adds only the
+    test environment and the pinned clock."""
+
+    def component(self):
+        return yaml.safe_load((manifests.LOADTEST / "kustomization.yaml").read_text())
+
+    def test_loadtest_is_the_only_component_and_keeps_the_rule(self):
+        names = sorted(p.name for p in manifests.COMPONENTS.iterdir() if p.is_dir())
+        self.assertEqual(names, ["loadtest"])
+        self.assertEqual(manifests.components_violations(), [])
+
+    def test_the_component_adds_the_test_environment_and_the_clock_and_nothing_else(self):
+        measured = manifests.render_with(
+            manifests.LOCAL, [manifests.LOADTEST], lab.tool("kustomize")
+        )
+        added = {}
+        stripped = []
+        for doc in copy.deepcopy(measured):
+            if doc["kind"] == "Deployment":
+                container = doc["spec"]["template"]["spec"]["containers"][0]
+                extra = [
+                    e
+                    for e in container.get("env", [])
+                    if e["name"] in ("APP_ENV", "WORKER_FAKE_NOW")
+                ]
+                if extra:
+                    added[doc["metadata"]["name"]] = tuple(extra)
+                    container["env"] = [e for e in container["env"] if e not in extra]
+            stripped.append(doc)
+        self.assertEqual(stripped, self.local)
+        self.assertEqual(added, manifests.LOADTEST_ENV)
+        # explicit env wins over bss-config's APP_ENV=staging, which stays for everything else
+        self.assertEqual(
+            manifests.find(measured, "ConfigMap", "bss-config")["data"]["APP_ENV"], "staging"
+        )
+        for name in ("worker", "billing-worker"):
+            env = self.container(name, measured)["env"]
+            self.assertIn(manifests.FAKE_NOW_ENV, env, name)
+            self.assertNotIn("optional", json.dumps(env), "a missing date must stop the pod")
+        self.assertNotIn("WORKER_FAKE_NOW", json.dumps(self.container("api", measured)))
+
+    def test_anything_but_the_test_environment_and_the_clock_is_rejected(self):
+        env_path = "/spec/template/spec/containers/0/env/-"
+
+        def entry(name, *operations, kind="Deployment"):
+            return {
+                "target": {"kind": kind, "name": name},
+                "patch": yaml.safe_dump(list(operations)),
+            }
+
+        bad = {
+            "another variable": entry(
+                "api", op("add", env_path, {"name": "LOG_LEVEL", "value": "debug"})
+            ),
+            "another environment": entry(
+                "api", op("add", env_path, {"name": "APP_ENV", "value": "prod"})
+            ),
+            "a literal clock": entry(
+                "worker",
+                op(
+                    "add",
+                    env_path,
+                    {"name": "WORKER_FAKE_NOW", "value": "2026-12-01T00:31:00+03:00"},
+                ),
+            ),
+            "the clock on the api": entry("api", op("add", env_path, manifests.FAKE_NOW_ENV)),
+            "a replace": entry(
+                "worker",
+                op("replace", "/spec/template/spec/containers/0/env/0", manifests.TEST_ENV),
+            ),
+            "a sizing patch": entry("worker", op("replace", "/spec/replicas", 1)),
+            "the mcp": entry("mcp", op("add", env_path, manifests.TEST_ENV)),
+            "a ConfigMap": entry(
+                "bss-config", op("replace", "/data/APP_ENV", "test"), kind="ConfigMap"
+            ),
+            "a patch file": {"target": {"kind": "Deployment", "name": "api"}, "path": "patch.yaml"},
+        }
+        for name, patch_entry in bad.items():
+            with self.subTest(name):
+                component = {**self.component(), "patches": [patch_entry]}
+                self.assertTrue(manifests.component_violations("loadtest", component))
+        for key, value in (("resources", ["extra.yaml"]), ("configMapGenerator", [{"name": "x"}])):
+            with self.subTest(key):
+                component = {**self.component(), key: value}
+                self.assertTrue(manifests.component_violations("loadtest", component))
+        with self.subTest("another component"):
+            self.assertEqual(
+                manifests.component_violations("fast-clock", self.component()),
+                ["components/fast-clock: the only component allowed is loadtest (K-04)"],
+            )
+        with self.subTest("a kustomization, not a component"):
+            component = {**self.component(), "kind": "Kustomization"}
+            self.assertTrue(manifests.component_violations("loadtest", component))
+
+
 def op(name, path, value=None):
     return {"op": name, "path": path, **({} if value is None else {"value": value})}
 
