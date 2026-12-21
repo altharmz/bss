@@ -45,6 +45,26 @@ configs:
         end
       end
       return hs
+    # A CloudNativePG Cluster is Healthy once the operator reports it Ready: Argo CD has
+    # no check of its own for it, so bss-database (wave 1) would be Healthy at once and
+    # the migration of bss (wave 2) would start before the database accepts connections.
+    resource.customizations.health.postgresql.cnpg.io_Cluster: |
+      hs = {}
+      hs.status = "Progressing"
+      hs.message = "waiting for the operator"
+      if obj.status ~= nil then
+        if obj.status.phase ~= nil then
+          hs.message = obj.status.phase
+        end
+        if obj.status.conditions ~= nil then
+          for _, condition in ipairs(obj.status.conditions) do
+            if condition.type == "Ready" and condition.status == "True" then
+              hs.status = "Healthy"
+            end
+          end
+        end
+      end
+      return hs
   params:
     # Plain HTTP behind Traefik until the lab has TLS (#787).
     server.insecure: true

@@ -87,6 +87,11 @@ class AppOfAppsTests(unittest.TestCase):
         values = yaml.safe_load(gitops.VALUES.read_text())
         script = values["configs"]["cm"]["resource.customizations.health.argoproj.io_Application"]
         self.assertIn("obj.status.health.status", script)
+        # ... and the database wave for the database: Argo CD has no check for a Cluster
+        cluster = values["configs"]["cm"][
+            "resource.customizations.health.postgresql.cnpg.io_Cluster"
+        ]
+        self.assertIn('condition.type == "Ready"', cluster)
 
     def test_every_source_is_the_public_repository_or_a_pinned_chart_read_anonymously(self):
         project = self.docs[("AppProject", gitops.PROJECT)]["spec"]

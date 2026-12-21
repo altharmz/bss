@@ -570,8 +570,9 @@ argo-cd 10.20.12, SHA-256-verified, images by digest, the namespace `argocd` at
   `bss-autoscaling` (3).** The platform Applications are the pinned charts from their
   public Helm repositories with the values files the imperative targets use. The
   monitors and the ScaledObject come last: the ScaledObject is not Ready until the
-  Deployment it scales exists, and a wave waits for health (Argo CD gets a health check
-  for Applications, which it has not had by default since 1.8).
+  Deployment it scales exists, and a wave waits for health: Argo CD gets a health check
+  for Applications (it has had none by default since 1.8) and one for the CloudNativePG
+  Cluster (Ready), so the migration starts only once the database accepts connections.
 - **The migration is the PreSync hook of `bss`, and the database is in `bss-database`
   (K-08).** A PreSync hook runs before anything of its Application is applied, so a
   migration in the same Application as the database would wait forever on a fresh

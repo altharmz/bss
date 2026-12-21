@@ -730,9 +730,11 @@ How it is put together:
   of `bss`. A failed migration fails the sync of `bss` before any Deployment changes; Argo
   CD retries the sync up to 5 times, then it stays failed until a new revision or a
   `make lab-gitops`.
-- **The waves wait for health.** Argo CD has no health check for Applications by
-  default; the values add one, so the root starts a wave only when the one before is
-  Healthy. Nothing in `bss-database` needs a running workload to be Healthy (a
+- **The waves wait for health.** Argo CD has no health check for Applications or for a
+  CloudNativePG Cluster by default; the values add both, so the root starts a wave only
+  when the one before is Healthy, and `bss-database` is Healthy only once the database is
+  Ready (without the second check the migration started about a minute before the
+  database accepted connections, saved only by its init container's 2-minute wait). Nothing in `bss-database` needs a running workload to be Healthy (a
   HorizontalPodAutoscaler, a disruption budget or an unclaimed volume would), so the
   database wave cannot wait for the wave after it.
 - **Autoscalers and Argo CD do not fight.** `api` (its HorizontalPodAutoscaler) and
