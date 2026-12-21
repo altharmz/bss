@@ -142,7 +142,7 @@ def turn_on(who):
     g = gitops()
     started = time.monotonic()
     root = require_gitops(f"make {who}")
-    g.verify_charts(g.LOGS_PLATFORM)
+    g.verify_charts(g.LOGS_PLATFORM, who=who)
     if enabled(root):
         print(f"{who}: the logs profile is already on")
     patch_root(True)

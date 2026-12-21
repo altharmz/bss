@@ -434,7 +434,7 @@ class SwitchTests(unittest.TestCase):
             patch.object(workloads, "built_images", return_value=images),
             patch.object(workloads, "require_secrets"),
             patch.object(gitops, "imperative_installs", return_value=[]),
-            patch.object(gitops, "verify_charts", side_effect=verified.append),
+            patch.object(gitops, "verify_charts", side_effect=lambda p, **_: verified.append(p)),
             patch.object(gitops, "kubectl"),
             patch.object(gitops, "helm"),
             patch.object(gitops, "chart_file"),
@@ -489,14 +489,11 @@ class FakeLab:
 
 class TargetTests(unittest.TestCase):
     def run_with(self, fake, function, verified=None):
+        verified = [] if verified is None else verified
         with (
             patch.object(gitops, "application", side_effect=fake.application),
             patch.object(logs, "kubectl", side_effect=fake.kubectl),
-            patch.object(
-                gitops,
-                "verify_charts",
-                side_effect=(verified if verified is not None else []).append,
-            ),
+            patch.object(gitops, "verify_charts", side_effect=lambda p, **_: verified.append(p)),
             patch.object(gitops, "wait_settled"),
             patch.object(logs, "leftovers", return_value=[]),
             patch("builtins.print"),

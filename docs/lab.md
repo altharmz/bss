@@ -657,6 +657,15 @@ Alloy, and their cluster-wide role and binding. The target then deletes the name
 `logs` and fails unless no Application, namespace, pod, volume or cluster role of the
 profile is left. Grafana loses its Loki data source with the same sync.
 
+Measured on the lab (#788, the 100k dataset, every bss workload running): `make
+lab-logs-on` took 81 s and `make lab-logs-off` 95 s; `make lab-gitops LOGS=1` on a settled
+lab 166 s. After `make lab-smoke`, `make lab-logs-check` found the request's line through
+Grafana 7 to 53 s after the request (Alloy batches and its API streams reconnect), and
+the profile used 208 to 239 MB (Loki about 110 MiB, Alloy 80 to 120 MiB) of its 700 MB,
+at about 0.1 CPU. The lab wrote about 9,000 lines in 15 minutes, most of them the
+worker's. After `make lab-logs-off` no Application, namespace, pod, volume or cluster
+role of the profile was left, and Grafana listed only Prometheus.
+
 Turn the profile off before a controlled run (K-17, [Measurement mode](#measurement-mode)):
 it reads every pod's log through the API server, which a measurement should not share.
 `make lab-logs-on` refuses while Argo CD's automated sync is paused.

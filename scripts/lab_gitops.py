@@ -444,7 +444,7 @@ def fetch_index(repository):
     return yaml.load(text, Loader=loader)  # noqa: S506 - a SafeLoader
 
 
-def verify_charts(platforms=PLATFORM, fetch=fetch_index):
+def verify_charts(platforms=PLATFORM, fetch=fetch_index, who="lab-gitops"):
     """Every platform chart Argo CD will fetch is the pinned archive (by its index)."""
     found = []
     indexes = {}
@@ -459,7 +459,7 @@ def verify_charts(platforms=PLATFORM, fetch=fetch_index):
         raise lab.LabError("platform charts not as pinned:\n  " + "\n  ".join(found))
     for platform in platforms:
         print(
-            f"lab-gitops: {platform.chart} {platform.tool.version} from {platform.repository}"
+            f"{who}: {platform.chart} {platform.tool.version} from {platform.repository}"
             f" (index digest = pinned SHA-256)"
         )
 
