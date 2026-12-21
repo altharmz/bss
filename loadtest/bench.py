@@ -6,7 +6,7 @@ business date, with its revision, images and configuration recorded in a run man
 variable under test is equal; `compare` refuses the rest.
 
 - `python3 -B loadtest/bench.py prepare --dataset 10k|100k --date YYYY-MM-DD [--dump NAME]
-  [--fresh]` (`make loadtest-bench-prepare`) prepares the Compose load-test stack: the
+  [--fresh] [--at HH:MM]` (`make loadtest-bench-prepare`) prepares the Compose load-test stack: the
   template `bench_<dataset>` restored once from the dataset's dump (or again with
   --fresh), the stack's database dropped and copied from it (CREATE DATABASE ... TEMPLATE,
   timed), the start state measured (the rows of every table, make reconcile's checks and
@@ -82,12 +82,23 @@ def business_date(text):
         raise ValueError(f"DATE={text!r} is not a date (YYYY-MM-DD)") from None
 
 
-def worker_fake_now(day, tz=TZ, run_at=RUN_AT):
+def clock_time(text):
+    """AT=HH:MM, the worker's clock on the business date."""
+    try:
+        return dtime.fromisoformat(text)
+    except ValueError:
+        raise ValueError(f"AT={text!r} is not a time of day (HH:MM)") from None
+
+
+def worker_fake_now(day, tz=TZ, run_at=RUN_AT, at=None):
     """The worker's pinned clock for the business date `day`: one minute after the daily
     run's time on that date, in the billing time zone, as make loadtest-billing-run pins it
-    (loadtest/billing_run.py)."""
-    at = datetime.combine(day, run_at, tzinfo=ZoneInfo(tz)) + timedelta(minutes=1)
-    return at.isoformat()
+    (loadtest/billing_run.py); with `at`, that time of the date instead (a run that must
+    start after the dataset's recorded history, as the usage feed's, #789)."""
+    if at is not None:
+        return datetime.combine(day, at, tzinfo=ZoneInfo(tz)).isoformat()
+    pinned = datetime.combine(day, run_at, tzinfo=ZoneInfo(tz)) + timedelta(minutes=1)
+    return pinned.isoformat()
 
 
 # --- the dataset and its template ---------------------------------------------------------
@@ -359,8 +370,8 @@ def manifest(
     }
 
 
-def business(day):
-    return {"date": day.isoformat(), CLOCK: worker_fake_now(day), "tz": TZ}
+def business(day, at=None):
+    return {"date": day.isoformat(), CLOCK: worker_fake_now(day, at=at), "tz": TZ}
 
 
 # --- the comparison -------------------------------------------------------------------------
@@ -601,7 +612,7 @@ def cmd_prepare(args):
     directory = OUT / f"bench-compose-{args.dataset}-{stamp}"
     directory.mkdir(parents=True)
     dump_sha = file_sha256(dump_path)
-    clock = business(day)
+    clock = business(day, clock_time(args.at) if args.at else None)
     run([*LT, "rm", "--stop", "--force", *APPS])
     run([*LT, "up", "-d", "--wait", "lt-db"])
     database = lt_env("POSTGRES_DB")
@@ -678,6 +689,7 @@ def main(argv=None):
     prepare.add_argument("--date", required=True)
     prepare.add_argument("--dump")
     prepare.add_argument("--fresh", action="store_true")
+    prepare.add_argument("--at")
     comparison = commands.add_parser("compare")
     comparison.add_argument("a")
     comparison.add_argument("b")

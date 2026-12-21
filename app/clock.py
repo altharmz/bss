@@ -4,7 +4,8 @@ Everything time-dependent receives a Clock, or a `now`/`today` value derived fro
 tests can pin time with FixedClock.
 """
 
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
+from time import monotonic
 from typing import Protocol
 from zoneinfo import ZoneInfo
 
@@ -51,3 +52,22 @@ class FixedClock:
         if at.tzinfo is None:
             raise ValueError("FixedClock needs a timezone-aware datetime")
         self.at = at
+
+
+class RunningClock:
+    """A clock that starts at a chosen instant and then runs with real time. For load
+    tests that need a pinned business date and a clock that moves (budgets, generated
+    usage): WORKER_FAKE_CLOCK=running (app/worker/runtime.py)."""
+
+    def __init__(self, at: datetime, tz: str | None = None) -> None:
+        if at.tzinfo is None:
+            raise ValueError("RunningClock needs a timezone-aware datetime")
+        self.at = at
+        self.origin = monotonic()
+        self.tz = ZoneInfo(tz or settings.billing_tz)
+
+    def now(self) -> datetime:
+        return self.at + timedelta(seconds=monotonic() - self.origin)
+
+    def today(self) -> date:
+        return self.now().astimezone(self.tz).date()

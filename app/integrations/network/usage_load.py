@@ -5,7 +5,10 @@ at that daily average with a daily shape: `SHAPE` has one factor per local hour 
 BILLING_TZ (mean 1; peak 3.04 at 20:00, 0.35 at 04:00, so 23/s gives about 70/s at 20:00
 and 8/s at 04:00), linear between the hours. `BSS_STUB_USAGE_HOUR=<0-23>` keeps one hour's
 factor for the whole run instead (20: the peak, 4: the night), so a scenario measures the
-same feed at any time of day. Each record names an MSISDN assigned on the
+same feed at any time of day. `BSS_STUB_USAGE_BACKLOG=<seconds>` starts the generator that
+long before the clock: its first call makes those seconds' records at once, a backlog as
+after an intake outage, whose drain a load test measures (#789). Each record names an
+MSISDN assigned on the
 day, drawn from the database. The records wait in the stub's queue until the worker's
 existing feed step stores and acknowledges them; `usage_records` logs the age of the oldest
 unacknowledged record (the feed lag).
@@ -102,10 +105,13 @@ class UsageLoad:
         numbers: Callable[[date], list[str]],
         seed: int | None = None,
         hour: int | None = None,
+        backlog: timedelta = timedelta(0),
     ) -> None:
         check_allowed(app_env, rate)
         if rate <= 0:
             raise ValueError("the usage rate must be positive")
+        if backlog < timedelta(0):
+            raise ValueError("the usage backlog must not be negative")
         if hour is not None and not 0 <= hour < len(SHAPE):
             raise ValueError("the usage hour must be 0-23")
         self.rate = rate
@@ -115,13 +121,21 @@ class UsageLoad:
         self.numbers = numbers
         self.rng = random.Random(seed)  # noqa: S311 - test data
         self.started = clock.now()
-        self.since = self.started
+        self.since = self.started - backlog
         self.carry = 0.0
         self.made = 0
         self.dropped = 0
         self.prefix = f"lt-gen-{self.started.astimezone(UTC):%Y%m%dT%H%M%S}"
         self._pool: list[str] = []
         self._pool_at: datetime | None = None
+        # the run's record ids start with the prefix: a load test counts its records by it
+        log.info(
+            "stub usage load: prefix=%s rate=%s hour=%s backlog_seconds=%d",
+            self.prefix,
+            rate,
+            hour,
+            backlog.total_seconds(),
+        )
 
     def _pool_for(self, now: datetime) -> list[str]:
         if self._pool_at is None or now - self._pool_at >= REFRESH:

@@ -78,6 +78,13 @@ def run_manifest(**changes):
 
 def test_the_business_date_pins_the_clock_a_minute_after_the_daily_run_in_the_billing_zone():
     assert bench.worker_fake_now(date(2026, 12, 21)) == "2026-12-21T00:31:00+03:00"
+    # AT= starts the clock at that time of the date instead (#789)
+    assert (
+        bench.worker_fake_now(date(2026, 12, 19), at=bench.clock_time("19:00"))
+        == "2026-12-19T19:00:00+03:00"
+    )
+    with pytest.raises(ValueError, match="HH:MM"):
+        bench.clock_time("7pm")
     assert bench.business(date(2026, 12, 21)) == {
         "date": "2026-12-21",
         "WORKER_FAKE_NOW": "2026-12-21T00:31:00+03:00",

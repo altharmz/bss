@@ -10,7 +10,7 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
-from app.clock import FixedClock
+from app.clock import FixedClock, RunningClock
 from app.config import Settings
 from app.integrations import network
 from app.integrations.network.stub import StubNetwork
@@ -205,3 +205,82 @@ def test_the_worker_feed_stores_generated_usage_on_assigned_lines(
     assert gen.made > 0
     assert rows == [(MSISDN, product["id"], gen.made)]
     assert start.astimezone(UTC) < clock.now()
+
+
+def test_a_backlog_is_made_at_once_on_the_first_call_then_the_rate_goes_on(caplog):
+    caplog.set_level("INFO", "app.network.usage_load")
+    clock = FixedClock(local(12))
+    gen = UsageLoad(
+        23.0,
+        app_env="test",
+        clock=clock,
+        tz=ISTANBUL_TZ,
+        numbers=lambda _day: ["1"],
+        seed=1,
+        hour=20,
+        backlog=timedelta(hours=1),
+    )
+    assert f"prefix={gen.prefix} rate=23.0 hour=20 backlog_seconds=3600" in caplog.text
+    backlog = gen.due(queued=0)
+    hour = expected(23, local(11), local(12), ISTANBUL_TZ, hour=20)
+    assert len(backlog) == int(hour) and 69 * 3600 < len(backlog) < 71 * 3600
+    assert local(11) < backlog[0].event_at and backlog[-1].event_at == local(12)
+    clock.set(local(12, 1))
+    assert len(gen.due(queued=0)) == pytest.approx(70 * 60, abs=30)
+    with pytest.raises(ValueError, match="backlog must not be negative"):
+        UsageLoad(
+            23.0,
+            app_env="test",
+            clock=clock,
+            tz=ISTANBUL_TZ,
+            numbers=lambda _day: ["1"],
+            backlog=timedelta(seconds=-1),
+        )
+
+
+class _Unread:
+    """A queued record past the batch: reading it fails the test."""
+
+    @property
+    def id(self):
+        raise AssertionError("the acknowledgement scanned the whole queue")
+
+
+def test_acknowledging_the_queues_head_does_not_scan_the_queue():
+    stub = StubNetwork()
+    for n in range(3):
+        stub.inject_usage(f"r{n}", "sms", 1, local(12))
+    stub.usage_queue.append(_Unread())
+    stub.ack_usage(["r0", "r1"])
+    assert [r.id for r in stub.usage_queue[:1]] == ["r2"] and len(stub.usage_queue) == 2
+    # anything but the head is still taken out wherever it is
+    stub.usage_queue.pop()
+    stub.inject_usage("r3", "sms", 1, local(12))
+    stub.ack_usage(["r3"])
+    assert [r.id for r in stub.usage_queue] == ["r2"]
+
+
+def test_the_worker_refuses_a_usage_rate_on_a_clock_that_stands_still(monkeypatch, capsys):
+    monkeypatch.setenv("APP_ENV", "test")
+    monkeypatch.setenv("BSS_STUB_USAGE_RATE", "23")
+    monkeypatch.setenv("WORKER_FAKE_NOW", "2026-12-19T00:31:00+03:00")
+    monkeypatch.delenv("WORKER_FAKE_CLOCK", raising=False)
+    monkeypatch.setattr("app.worker.__main__.settings", Settings())
+    assert worker_main(["--once"]) == 2
+    assert "WORKER_FAKE_CLOCK=running" in capsys.readouterr().err
+
+
+def test_the_adapters_generator_runs_on_the_workers_clock_with_the_backlog():
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setenv("APP_ENV", "test")
+        patch.setenv("BSS_STUB_USAGE_RATE", "23")
+        patch.setenv("BSS_STUB_USAGE_BACKLOG", "3600")
+        patch.setenv("WORKER_FAKE_NOW", "2026-12-19T00:31:00+03:00")
+        patch.setenv("WORKER_FAKE_CLOCK", "running")
+        patch.setattr(network, "settings", Settings())
+        patch.setattr(network, "_ADAPTERS", {})
+        load = network.adapter().load
+    assert isinstance(load.clock, RunningClock)
+    business = datetime(2026, 12, 19, 0, 31, tzinfo=ISTANBUL_TZ)
+    assert business <= load.started < business + timedelta(minutes=1)
+    assert load.since == load.started - timedelta(hours=1)

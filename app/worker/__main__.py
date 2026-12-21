@@ -7,8 +7,9 @@ the liveness file.
 
 Refuses to start (exit 2) when BILLING_RUN_AT is not strictly between 00:00 and 02:00
 (D-W13), or WORKER_FAKE_NOW or BSS_STUB_USAGE_RATE is set outside APP_ENV=test (Q14,
-#281). Exits 2 when its database schema is older than the code (read on every new
-connection, #722; app/schema_version.py). Wakes at least every
+#281), or the usage rate is set on a clock that stands still (#789). Exits 2 when its
+database schema is older than the code (read on every new connection, #722;
+app/schema_version.py). Wakes at least every
 WAKE_SECONDS; SIGTERM (what `docker compose stop` / `up` send) and SIGINT finish the
 account in hand, leave the run running for the next worker, close the connection (which
 releases the ownership lock) and exit 0 (D-W11). The liveness file is touched on every
@@ -31,6 +32,7 @@ from zoneinfo import ZoneInfo
 import psycopg
 
 from app import logsetup, schema_version
+from app.clock import FixedClock
 from app.config import settings
 from app.integrations.network.usage_load import LoadRefused, check_allowed
 from app.worker import db, memory, pool
@@ -58,6 +60,11 @@ def main(argv: list[str] | None = None) -> int:
         run_at = check_run_at(settings.billing_run_at)
         clock = clock_from_environment()
         check_allowed(settings.app_env, settings.stub_usage_rate)
+        if settings.stub_usage_rate and isinstance(clock, FixedClock):
+            raise StartRefused(
+                "BSS_STUB_USAGE_RATE needs a clock that moves: with WORKER_FAKE_NOW, set"
+                " WORKER_FAKE_CLOCK=running"
+            )
     except (StartRefused, LoadRefused) as refused:
         print(f"worker: refusing to start: {refused}", file=sys.stderr)
         return 2

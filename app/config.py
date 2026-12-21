@@ -85,6 +85,13 @@ class Settings(BaseSettings):
         le=23,
         validation_alias=AliasChoices("BSS_STUB_USAGE_HOUR", "stub_usage_hour"),
     )
+    # The generator starts this many seconds before the clock, so its first call makes a
+    # backlog of them at once, as after an intake outage (#789). 0 = none.
+    stub_usage_backlog: int = Field(
+        default=0,
+        ge=0,
+        validation_alias=AliasChoices("BSS_STUB_USAGE_BACKLOG", "stub_usage_backlog"),
+    )
     # The worker gives the C heap's free pages back to the kernel (glibc malloc_trim(0))
     # after each wake-up and each drained burst of a billing worker (#683,
     # docs/decisions/worker.md "Worker memory"): on, the soak's choice; false turns it off.
