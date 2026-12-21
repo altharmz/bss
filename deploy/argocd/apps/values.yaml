@@ -10,3 +10,7 @@ revision: master
 images:
   bss: ""
   web: ""
+# Measurement mode (K-17): true adds the loadtest component (deploy/k8s/components/
+# loadtest) to the Application bss. Set by make lab-bench-prepare, cleared by
+# make lab-bench-release.
+loadtest: false

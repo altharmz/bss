@@ -1,0 +1,55 @@
+# The measurement configuration (K-04, K-17, #786): the one component the overlay rule
+# allows next to the sizing-only `local` overlay, never part of a normal lab install.
+# As compose.loadtest.yaml does for the load-test stack, it runs the api and the workers
+# with APP_ENV=test, and the workers with their clock pinned to the run's business date
+# (WORKER_FAKE_NOW, which the worker accepts under APP_ENV=test only). The date is not in
+# git: `make lab-bench-prepare` writes it to the ConfigMap bss-loadtest in the cluster
+# before it enables this component, and `make lab-bench-release` removes both. A pod
+# started without that ConfigMap fails, so the component never runs on the system clock
+# by accident. scripts/lab_manifests.py holds the rule (component_violations).
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+patches:
+  - target:
+      kind: Deployment
+      name: api
+    patch: |-
+      - op: add
+        path: /spec/template/spec/containers/0/env/-
+        value:
+          name: APP_ENV
+          value: test
+  - target:
+      kind: Deployment
+      name: worker
+    patch: |-
+      - op: add
+        path: /spec/template/spec/containers/0/env/-
+        value:
+          name: APP_ENV
+          value: test
+      - op: add
+        path: /spec/template/spec/containers/0/env/-
+        value:
+          name: WORKER_FAKE_NOW
+          valueFrom:
+            configMapKeyRef:
+              name: bss-loadtest
+              key: WORKER_FAKE_NOW
+  - target:
+      kind: Deployment
+      name: billing-worker
+    patch: |-
+      - op: add
+        path: /spec/template/spec/containers/0/env/-
+        value:
+          name: APP_ENV
+          value: test
+      - op: add
+        path: /spec/template/spec/containers/0/env/-
+        value:
+          name: WORKER_FAKE_NOW
+          valueFrom:
+            configMapKeyRef:
+              name: bss-loadtest
+              key: WORKER_FAKE_NOW

@@ -189,7 +189,10 @@ system clock.
   (portability rule 3); a tag or a digest there is rejected. `scripts/lab_manifests.py`
   holds the rule and `scripts/test_lab_manifests.py` applies it, and also checks that the
   rendered overlay differs from the base only in those fields.
-- The `loadtest` component comes with the first measurement issue that needs it.
+- The `loadtest` component came with #786 (`deploy/k8s/components/loadtest`, K-17's
+  implementation note): `component_violations` allows it only to add `APP_ENV=test` to
+  the api, the worker and the billing workers and `WORKER_FAKE_NOW` (from a ConfigMap) to
+  the workers, and allows no other component.
 - `MCP_PUBLIC_URL` is in the base and names the port-forward `make lab-smoke` uses
   (`http://127.0.0.1:8482`), because the MCP smoke checks the issuer exactly. Since #776
   it names the ingress as `localhost` instead (K-03).
@@ -831,3 +834,51 @@ a template database is fast and identical every time; restoring a dump is slow.
 
 **Consequences.** Each result in the review cites its run manifest (portability rule 6);
 a run without one is not used.
+
+**Implementation (#786).** `make lab-bench-prepare` and `lab-bench-release`
+(`scripts/lab_bench.py`, [lab.md](../lab.md#measurement-mode)), `make
+loadtest-bench-prepare` and `loadtest-bench-compare` (`loadtest/bench.py`,
+[loadtest.md](../loadtest.md#controlled-runs)). These details were decided here:
+
+- **The business date is not in git and not in the manifests' hash.** The component adds
+  `WORKER_FAKE_NOW` from the ConfigMap `bss-loadtest`, which the prepare writes in the
+  cluster, as `make lab-secrets` writes the Secrets; the reference is not optional, so a
+  pod of the component without the date fails instead of running on the system clock.
+  The date is recorded as the manifest's `business_date`, and the configuration hash
+  stays one per configuration, so runs of one setup on two dates compare on the date
+  alone. Rejected: the date in the root's Helm values as an Argo CD Kustomize patch (each
+  date a new configuration hash); a literal in git (a commit per date).
+- **The component is switched on by the root's values.** A `loadtest` value adds it to
+  the Application `bss` (`kustomize.components`); the database Application is untouched,
+  since the component patches only Deployments. The pin patches the root's
+  `targetRevision`, its `revision` and `loadtest` values with automated sync on, waits for
+  every Application to settle at the commit, then pauses them all; the release does the
+  reverse. `APP_ENV=test` goes to the api and the workers (the services
+  `compose.loadtest.yaml` runs under it that the measurements exercise); mcp, which only
+  calls the api, keeps its settings.
+- **The run database keeps its name.** The restored dataset is renamed to the template
+  `bench_<dataset>`, frozen (`IS_TEMPLATE`, no connections, the dump's name and SHA-256 in
+  its comment), and each prepare drops `bss` and creates it from the template, so the
+  workloads' configuration is the one of a normal install. A template is reused only when
+  its comment names the same dump and SHA-256. Rejected: a run database under a new name
+  per run (a configuration change per run, outside git); restoring the dump per run
+  (K-17's rejection, about ten times slower at 100k).
+- **`STRATEGY FILE_COPY`.** PostgreSQL 15 and later copy a template by writing every page
+  to the WAL (`WAL_LOG`); for a database of gigabytes `FILE_COPY` (a checkpoint, then a
+  file copy) is faster and leaves the WAL alone. One copy per prepare, never many at once
+  (#404).
+- **The start state is measured before anything runs on it**: the exact rows of every
+  table (planner estimates would come from the template's copied statistics), `make
+  reconcile`'s checks with their violations, and its billing digest, hashed together. Two
+  prepares from one template give one hash; the workers start afterwards, on the date.
+- **The manifests' hash is rendered from the pinned commit**, through `git archive`, as
+  the Applications render it (the `local` overlay with the component, the monitoring and
+  autoscaling kustomizations, the deployed digests), not from the checkout, which may
+  differ. On Compose, `scripts/task-compose` refuses to print the resolved configuration
+  (it holds secrets), so the configuration hash is taken from `docker inspect` of the
+  running services, secret values replaced by whether they are set.
+- **A comparison names its one variable.** `make loadtest-bench-compare` refuses two
+  manifests that differ in any field but `VARY=` and what it implies (a revision brings
+  its images and manifests, a platform its configuration, a dataset its start state), and
+  across platforms compares the images by the bss image's id. Rejected: a warning that
+  still exits 0 (a script comparing results would not notice).

@@ -2,7 +2,7 @@
 ## scripts/lab.py. Every target here is in the `lab` group, none in `ops`
 ## (scripts/test_make_help.py). Guide: docs/lab.md; decisions: docs/decisions/platform.md.
 
-.PHONY: lab-tools lab-up lab-stop lab-start lab-down lab-status lab-build lab-secrets lab-apply lab-restore lab-dump lab-smoke lab-e2e lab-check lab-netcheck lab-monitoring lab-monitoring-generate lab-monitoring-check lab-autoscaling lab-gitops lab-experiment
+.PHONY: lab-tools lab-up lab-stop lab-start lab-down lab-status lab-build lab-secrets lab-apply lab-restore lab-dump lab-smoke lab-e2e lab-check lab-netcheck lab-monitoring lab-monitoring-generate lab-monitoring-check lab-autoscaling lab-gitops lab-experiment lab-bench-prepare lab-bench-release
 
 lab-tools: ## [lab] Install the pinned, SHA-256-verified lab tools into ~/.local/bin (kubectl, k3d, kustomize, helm, kubeconform, kube-linter); no sudo
 	@python3 -B -u "$(HARNESS_DIR)scripts/lab.py" tools
@@ -90,3 +90,13 @@ lab-gitops: ## [lab] Install Argo CD (no Dex, no notifications, no repository cr
 
 lab-experiment: ## [lab] Run an experiment under k6 load on the lab, judged in phases with make reconcile before and after (NAME=pod-kill|drain|worker-baseline|worker-failover|worker-coordinator-failover|autoscale [EXPECT=<reconcile report>] [PHASE_SECONDS=300]), or NAME=billing-scale|review-scale [WORKERS="1 2 4"] [DUMP=<dump>]: one daily run (billing-scale) or full prepaid review (review-scale, #783) per worker count from a restore, timed, digests compared; or NAME=billing-autoscale [DUMP=<dump>] [EXPECT=<reconcile report>] (#784): KEDA's scale-out, scale-in, metric loss and a coordinator kill in one run from a restore; or NAME=worker-memory [VARIANTS=default,trim] [POOL=3] [STEADY_SECONDS=1800] [DUMP=<dump>] (#683): each worker pod's memory through the full review, the daily run and steady wake-ups, per allocator variant; report in loadtest/out/
 	@EXPECT="$(EXPECT)" PHASE_SECONDS="$(PHASE_SECONDS)" WORKERS="$(WORKERS)" DUMP="$(DUMP)" VARIANTS="$(VARIANTS)" POOL="$(POOL)" STEADY_SECONDS="$(STEADY_SECONDS)" python3 -B -u "$(HARNESS_DIR)scripts/lab.py" experiment "$(NAME)"
+
+# Measurement mode (#786, K-17), run by scripts/lab_bench.py: a controlled run's start on a
+# GitOps lab - the revision pinned, the loadtest component on, the run database copied from
+# a frozen template, the business date set, a run manifest written.
+
+lab-bench-prepare: ## [lab] Start a controlled run (K-17): Argo CD pinned to a commit with sync paused and the loadtest component (APP_ENV=test, the workers on DATE), the database copied from the frozen template of the dataset (timed), the start state measured, a run manifest in loadtest/out/bench-lab-*/ (DATASET=10k|100k DATE=YYYY-MM-DD [DUMP=<dump>] [REVISION=<commit SHA>] [FRESH=1])
+	@DATASET="$(DATASET)" DATE="$(DATE)" DUMP="$(DUMP)" REVISION="$(REVISION)" FRESH="$(FRESH)" python3 -B -u "$(HARNESS_DIR)scripts/lab.py" bench-prepare
+
+lab-bench-release: ## [lab] End measurement mode: Argo CD back at the revision it followed (master by default), the loadtest component off, automated sync on; the templates stay ([DROP_TEMPLATES=1] drops them)
+	@DROP_TEMPLATES="$(DROP_TEMPLATES)" python3 -B -u "$(HARNESS_DIR)scripts/lab.py" bench-release

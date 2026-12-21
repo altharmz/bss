@@ -212,6 +212,7 @@ class MakefileTests(unittest.TestCase):
                 "lab-autoscaling",
                 "lab-gitops",
                 "lab-experiment",
+                *("lab-bench-prepare", "lab-bench-release"),
             ],
         )
         for target, recipe in recipes:
