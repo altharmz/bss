@@ -50,19 +50,23 @@ def _usage_load():  # noqa: ANN202 - imported lazily, like the stub
     APP_ENV=test), else None."""
     if not settings.stub_usage_rate:
         return None
+    from datetime import timedelta
     from functools import partial
     from zoneinfo import ZoneInfo
 
-    from app.clock import SystemClock
     from app.integrations.network.usage_load import UsageLoad, assigned_numbers
+    from app.worker.runtime import clock_from_environment
 
     return UsageLoad(
         settings.stub_usage_rate,
         app_env=settings.app_env,
-        clock=SystemClock(),
+        # the worker's clock: a load test's business date (WORKER_FAKE_CLOCK=running) dates
+        # the records too
+        clock=clock_from_environment(),
         tz=ZoneInfo(settings.billing_tz),
         numbers=partial(assigned_numbers, settings.database_url),
         hour=None if settings.stub_usage_hour < 0 else settings.stub_usage_hour,
+        backlog=timedelta(seconds=settings.stub_usage_backlog),
     )
 
 

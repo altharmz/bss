@@ -88,7 +88,8 @@ make loadtest-bench-compare A=<manifest> B=<manifest> [VARY=platform]
 | `10k` | `seed10k-20261221.dump` | `make loadtest-seed N=10000 DAYS=35 USAGE_DAYS=7 PROCESSES=4`, stopped after day 31 as the 100k dataset was (`SEED_ARGS="--stop-after N"` on the rerun): 31 simulated days, 16 November to 16 December, the last three with usage |
 | `100k` | `seed100k-lab-settled-20261219.dump` | the 100k dataset settled on the lab on 19 December ([lab-experiments.md](lab-experiments.md)) |
 
-`DUMP=<name>` uses another dump for the dataset. **`make loadtest-bench-prepare`**
+`DUMP=<name>` uses another dump for the dataset; `AT=HH:MM` starts the worker's clock at
+that time of the business date instead of 00:31 (#789). **`make loadtest-bench-prepare`**
 (`loadtest/bench.py prepare`, run on the host):
 
 1. stops `lt-app`, `lt-worker` and `lt-mcp`;
@@ -163,6 +164,50 @@ Each start state is the one the lab prepares from the same dump
 the same dataset, business date and start state, only the configuration differing. The
 platforms' PostgreSQL differs in its patch release (16.15 in `postgres:16-alpine`, 16.16
 in CloudNativePG's image), recorded under `tools`.
+
+## Usage ingestion
+
+`make loadtest-ingest RATE=<records/s> [MINUTES=60] [BACKLOG=<seconds>] [DATASET=100k]
+[DATE=2026-12-19] [AT=19:00]` (#789, `loadtest/ingest.py`, run on the host) measures how much of the
+network's usage feed the worker stores, on a [controlled run](#controlled-runs):
+
+1. It prepares the run with `loadtest/bench.py prepare` (the database copied from the
+   dataset's frozen template, the start state and `make reconcile` measured, the manifest
+   written) with the feed in the worker's environment, so the feed's settings are part of
+   the run's configuration hash: `BSS_STUB_USAGE_RATE` set so that the pinned peak hour
+   (`BSS_STUB_USAGE_HOUR=20`) gives RATE, and `BSS_STUB_USAGE_BACKLOG=BACKLOG`, which
+   starts the generator that many seconds before the clock, so its first call makes a
+   backlog of them at once (an intake outage to drain; the stub keeps at most 1M records
+   waiting and drops the rest, counted).
+2. The worker's clock starts at DATE AT (`make loadtest-bench-prepare AT=`) and runs
+   (`WORKER_FAKE_CLOCK=running`; a clock that stands still would never end the feed
+   step's 120 s budget, and the generator, which runs on the worker's clock, would make
+   nothing; the worker refuses a usage rate on a fixed clock). The records are dated on
+   the business date. The defaults fit the `100k` dataset: its last billed date, 19
+   December, at 19:00, after its recorded history (the lab's last writes are at 18:58;
+   a clock before them fails the wake-up: "command decision precedes recorded history").
+   So the run bills nothing and the date's full review is already done: the wake-ups are
+   the feed and what it marks.
+3. It resets `pg_stat_statements`, snapshots the block counters of the database and of
+   the `usage_record` indexes, and samples `docker stats` of `lt-worker` and `lt-db`
+   every 15 s for MINUTES.
+4. It saves the worker's log, the top statements and the counters, stops `lt-app`,
+   `lt-worker` and `lt-mcp`, counts the run's records (by the generator's id prefix,
+   which the worker logs: every record stored once, numbered without a gap) and runs
+   `make reconcile`: every check that passed at the start must pass, a legacy finding
+   (`line_tax`, #797) may not grow.
+5. `report.md` and `report.json` beside the run manifest
+   (`loadtest/out/bench-compose-<dataset>-<time>/`): records stored per second (whole run
+   and per 5 minutes), the feed lag (p50, p95, max, last, from the worker's `stub usage
+   load:` lines, logged at each batch it asks for), the backlog's drain time (the first
+   batch that finds less than 500 waiting), the wake-ups and the feed step's share,
+   CPU of the worker and the database, block reads per stored record and per
+   `usage_record` index, and the top 10 statements. `REPORT=<run dir>` rebuilds it.
+
+Each run writes to the database: the next one prepares a fresh copy. The worker starts
+with the prepare, a minute before the measured window: a backlog is made by its first feed
+call, so its size and drain time are counted from that call. The results are in
+[loadtest-results.md](loadtest-results.md#usage-ingestion-789).
 
 ## Worker memory soak
 

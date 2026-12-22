@@ -4,7 +4,7 @@ How the runs are made: [loadtest.md](loadtest.md#the-k6-scenarios-281). Each sce
 full report is `loadtest/out/<scenario>-<time>/report.md` on the workstation (not
 committed); this page keeps the numbers. Run dates: 13 and 14 November 2026; the
 midnight retry on 19 November; the request bound (#341) on 20 November; the midnight full
-review (#404) on 24 November.
+review (#404) on 24 November; the usage ingestion (#789) on 22 December.
 
 ## Summary
 
@@ -19,6 +19,7 @@ review (#404) on 24 November.
 | midnight full review (#404, 24 November) | pass | the first wake-up of a business date in 6.7 to 8.7 min instead of 26 to 29; 1.50M statements down to 0.20M; the same outcome |
 | worker memory (#683, 20 December) | levels off | the worker alone for 9 h with the feed at the peak, four allocator variants side by side: RSS flat at 241 to 252 MiB after the first hour in every variant, peaks 276 to 288 MiB; `malloc_trim(0)` after each wake-up kept it flattest (0.4 MiB an hour over the last 3 h, against 3.6 without) at no cost to the wake-ups; production's 256m is too small |
 | feed insert (#684, 21 December) | cause found | the feed's batch `INSERT INTO usage_record` spends its time on random index-page reads, about two a record (784 ms and 1,081 reads per 500 on the idle stack): three quarters in the three line-keyed indexes, the rest in the primary key's random `uuid4` ids; time-ordered ids cut 28 % of the reads (#818); the rest grows with the month's partition (#789) |
+| usage ingestion (#789, 22 December) | no broker needed at 100k | the worker alone on controlled runs: 70/s and 700/s for an hour stored as offered with the lag at most 3.1 min (one wake-up); at 2,100/s one worker stored 988/s (1,017 falling to 837 as the month's partition grew to 3.4M rows); an hour's backlog at the peak (252,000 records) drained in 110 s; every record stored once and `make reconcile` as at the start after each run |
 | `prod-shaped` | fails, as expected | at today's production limits the app serves about 16 requests/s of the 47 offered and is killed for memory after 103 s |
 | `prod-shaped` with the request bound (#341, 20 November) | thresholds fail; the app stays up | refuses the excess with 503 at once: memory flat at 228 MiB of 384, about 26 requests/s answered, read p95 499 ms; without the bound the same dump OOM-kills it after 85 s |
 
@@ -681,6 +682,57 @@ trigger is on 22 tables but not this one.
   migration. The line-keyed indexes serve the usage lists, the rating and the period
   totals, so they stay; their reads are left to #789.
 
+### usage ingestion (#789)
+
+How much of the network's usage feed the worker stores, to decide K-10
+([decisions/platform.md](decisions/platform.md#k-10-usage-intake-stays-in-the-worker-until-measured)):
+`make loadtest-ingest` ([loadtest.md](loadtest.md#usage-ingestion)), 22 December, four
+controlled runs (K-17) of an hour each on the `100k` dataset
+(`seed100k-lab-settled-20261219`, start state `ed73e5f5`), revision `698782e`, business
+date 19 December from 19:00 (after the dataset's history, so nothing is billed and the
+full review is done): the worker alone with the stub feed at the rate (the app and mcp
+idle), the load-test cpuset `4-7`. The k3d lab of the same workstation was running
+(about 1.5 CPUs). The runs' manifests and reports:
+`~/.local/share/bss/loadtest/reports-789/` on the workstation.
+
+| Run | Offered/s | Stored/s | Stored | Lag p50 / p95 / max s | Queued at most | Wake-up median s (feed step) | Worker / lt-db CPU % avg |
+|---|---|---|---|---|---|---|---|
+| `bench-compose-100k-20261221T222918` | 70 | 70 (73.9 with the start) | 249,918 | 93 / 176 / 189 | 13,206 | 127 (71) | 26 / 36 |
+| `bench-compose-100k-20261221T233723` | 700 | 700 (738.7) | 2,486,577 | 93 / 176 / 186 | 130,395 | 191 (133) | 25 / 46 |
+| `bench-compose-100k-20261222T004537` | 2,100 | **988** | 3,418,500 | 941 / 1,183 / 1,186 | 1,000,000 (the stub's cap; 3.26M dropped) | 244 (186) | 26 / 50 |
+| `bench-compose-100k-20261222T015401` | 70 after an hour's backlog | 70 after the drain | 387,994 | 141 / 1,845 / 2,114 | 252,000 | 128 (71) | 25 / 36 |
+
+(The feed step is inside `prepaid_commands`, with the commands' retries; CPU in % of one
+CPU.)
+
+- **70/s and 700/s are stored as offered**, every 5 minutes of the hour (at 700/s
+  between 425 and 1,022 a second by the wake-ups' phase, 700 on average). The lag never
+  passed 3.1 minutes: the length of a wake-up, since the feed is drained once in each.
+- **One worker's ceiling is about 1,000 records/s**, 14 times the 100k peak. At 2,100/s
+  it stored 1,017/s in the first quarter hour and 837 to 854/s in the last, as the
+  December partition grew from empty to 3.4M rows (621 MB, 840 MB of indexes): the queue
+  reached the stub's 1M after about 15 minutes and the lag rose to 20 minutes. The limit is
+  the loop, not the database: each wake-up feeds for its 120 s budget (`FEED_BUDGET`) and
+  then does the rest of its work (about 65 s), and lt-db used half a CPU on average with
+  99.6 % of its block reads from the cache. While it feeds, the worker stores about 2,300
+  records/s.
+- **An hour's backlog at the peak drains in 110 s**: 252,000 records in one feed step
+  (about 2,300/s), then the feed at 70/s as in the first run.
+- **The insert is still the top statement**: 105 ms a batch of 500 on average at 2,100/s
+  and 96 to 103 ms in the others, with 0.1 to 0.2 block reads per record. The December
+  partition's indexes stayed under `shared_buffers` (1 GB); #684 measured the same batch
+  at 784 ms, two reads a record, into the 6.8M-row November partition, whose indexes are
+  larger than the cache. At that cost a worker would store about 640 records/s while
+  feeding, some 300/s over a wake-up: still four times the 100k peak, but the month's
+  partition is what decides it at larger volumes.
+- **No record lost or stored twice**: after every run the run's records were in
+  `usage_record` once each, numbered from 0 without a gap (the generator's ids), and
+  `make reconcile` gave every check as at the start (all pass but `line_tax`, the 526
+  legacy lines of #797, unchanged), the usage charges of the rated records included.
+- **The rest of the wake-up** is mostly the prepaid commands: on this dataset each
+  wake-up selects about 92,000 pending commands (2.2 s) and attempts them for its 60 s
+  budget (`COMMAND_BUDGET`). That sets the lag at the peak, not the intake.
+
 ### Thresholds proven
 
 `steady-20261114T111440`: `make loadtest SCENARIO=steady MULT=6 DURATION=3m`. k6 exited 99
@@ -732,8 +784,14 @@ a prepaid purchase paid by a converted hold, which all three guard), naming that
   `make reconcile` ([results](#reconciliation-773)), #797.
 - **The feed's batch insert reads about two index pages per record**, the top statement
   of every run ([results](#feed-insert-684)): time-ordered ids for the primary key's
-  share are #818; the line-keyed indexes' share, which grows with the month's partition,
-  is an input to #789.
+  share are #818; the line-keyed indexes' share grows with the month's partition. At 100k
+  it leaves the intake a wide margin ([usage ingestion](#usage-ingestion-789)); it is an
+  input to the 1M phase (weekly partitions or memory sized to the month's indexes).
+- **The feed lag is the length of a wake-up**, about 3 minutes on the 100k dataset, not
+  the intake's speed: the feed is drained once per wake-up, and the rest of it is mostly
+  the prepaid commands' retries ([usage ingestion](#usage-ingestion-789)). Within the
+  5-minute target; a feed with its own loop would bring it down if a tighter target is
+  set.
 - **The first wake-up of a business date took 26 to 30 minutes** after #340: the
   once-a-date full review of every prepaid account. Fixed by #404: 6.7 to 8.7 min
   ([results](#midnight-full-review-404)).

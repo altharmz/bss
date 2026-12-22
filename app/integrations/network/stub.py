@@ -146,6 +146,12 @@ class StubNetwork:
         if self.load is None:  # a load test acknowledges millions: do not keep them (#281)
             self.usage_acked.extend(ids)
         acked = set(ids)  # once, not per queued record: the load-test feed acks 500 at a time
+        head = len(ids)
+        if [r.id for r in self.usage_queue[:head]] == ids:
+            # the feed acknowledges the batch it was given, the queue's head: a load test's
+            # queue holds up to MAX_QUEUED records, too many to scan per batch (#789)
+            del self.usage_queue[:head]
+            return
         self.usage_queue = [r for r in self.usage_queue if r.id not in acked]
 
     def complete_port_in(self, msisdn: str) -> None:

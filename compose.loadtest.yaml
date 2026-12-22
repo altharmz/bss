@@ -104,10 +104,15 @@ services:
       # the billing-run measurement (#283, make loadtest-billing-run): the worker's clock
       # pinned to the run's start (APP_ENV=test only); empty = the real clock
       WORKER_FAKE_NOW: ${LOADTEST_WORKER_FAKE_NOW:-}
+      # fixed: that clock stands still; running: it starts there and runs (#789, the
+      # usage feed's measurements); empty = fixed
+      WORKER_FAKE_CLOCK: ${LOADTEST_WORKER_FAKE_CLOCK:-}
       # the stub network's usage feed (#281): records/s, daily average, shaped; 0 = off
       BSS_STUB_USAGE_RATE: ${LOADTEST_STUB_USAGE_RATE:-0}
       # the hour of the daily shape the feed keeps (20 = the peak, 4 = the night); -1 = the clock
       BSS_STUB_USAGE_HOUR: ${LOADTEST_STUB_USAGE_HOUR:--1}
+      # seconds of the feed made at once on its first call: a backlog to drain (#789); 0 = none
+      BSS_STUB_USAGE_BACKLOG: ${LOADTEST_STUB_USAGE_BACKLOG:-0}
     cpuset: ${LOADTEST_SUT_CPUS:-4-7}
     cpus: ${LOADTEST_WORKER_CPUS:-3.0}
     mem_limit: 1024m
