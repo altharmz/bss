@@ -328,21 +328,43 @@ def images_record(images):
     return record
 
 
+STARTING_TIMEOUT = 300  # containers still being created when the workloads start again
+
+
 def running_digests(images):
-    """The bss pods whose containers run another image than the deployed digests."""
+    """The bss pods whose containers run another image than the deployed digests, and
+    those whose containers have no image yet (being created: KEDA scales the billing pool
+    up for the first wake-up's review as the workloads start, #790)."""
     wanted = {reference.rsplit("@", 1)[-1] for reference in images.values()}
     listed = json.loads(
         kubectl(
             "-n", NAMESPACE, "get", "pods", "-l", "app.kubernetes.io/name=bss", "-o", "json"
         ).stdout
     )
-    found = []
+    found, starting = [], []
     for pod in listed["items"]:
         for status in pod.get("status", {}).get("containerStatuses", []):
+            if "bss" not in status.get("image", ""):
+                continue
             digest = status.get("imageID", "").rsplit("@", 1)[-1]
-            if "bss" in status.get("image", "") and digest not in wanted:
+            if not digest:
+                starting.append(pod["metadata"]["name"])
+            elif digest not in wanted:
                 found.append(f"{pod['metadata']['name']}: {digest}")
-    return found
+    return found, starting
+
+
+def wrong_digests(images, timeout=STARTING_TIMEOUT):
+    """running_digests' wrong ones once no container is still being created (or, after
+    `timeout`, those still being created too)."""
+    deadline = time.monotonic() + timeout
+    while True:
+        found, starting = running_digests(images)
+        if not starting:
+            return found
+        if time.monotonic() > deadline:
+            return found + [f"{name}: no image after {timeout} s" for name in starting]
+        time.sleep(5)
 
 
 def lab_resources():
@@ -484,7 +506,7 @@ def cmd_prepare():
         raise lab.LabError(
             f"the worker runs with {bench.CLOCK}={shown!r}, not {clock[bench.CLOCK]}"
         )
-    wrong = running_digests(images)
+    wrong = wrong_digests(images)
     if wrong:
         raise lab.LabError("pods run other images than the deployed digests: " + ", ".join(wrong))
     resources, k6, nodes = lab_resources()

@@ -13,11 +13,7 @@ metadata:
 spec:
   # No `replicas`: the HorizontalPodAutoscaler (availability.yaml) owns the count, 2 to the
   # maximum the connection budget allows (K-14, K-15). A rollout adds one pod at a time and
-  # removes none first; the budget counts that extra pod (scripts/lab_manifests.py). Each
-  # new pod serves for 30 s before the next old one goes (minReadySeconds): a pod's first
-  # seconds under load are its slowest, and in #790's rollout the last old pods left while
-  # three new ones were seconds old, whose in-flight bound answered 98 requests with 503.
-  minReadySeconds: 30
+  # removes none first; the budget counts that extra pod (scripts/lab_manifests.py).
   strategy:
     type: RollingUpdate
     rollingUpdate:

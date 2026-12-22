@@ -1038,10 +1038,6 @@ nine ([lab.md](../lab.md#experiments)). These details were decided here:
   autoscaler's maximum (its minimum raised for the run): from 2 pods the autoscaler
   scaled out 80 s into the load and the in-flight bound answered 503s meanwhile, and a
   plain scale to 5 was taken back to 3 by the autoscaler's memory of idle minutes.
-- **A new api pod serves 30 s before the next old one goes** (`minReadySeconds`, lab
-  manifests only). The suite's `rollout` lost 98 requests to the in-flight bound when the
-  last old pods left while three new ones were seconds old: a pod's first seconds under
-  load are its slowest (the first seconds of every run show it too).
 
 ## K-17: controlled measurements
 

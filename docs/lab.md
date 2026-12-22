@@ -1267,7 +1267,9 @@ rest of that wake-up, the day's prepaid commands one at a time (on the day after
 `DATE=2026-12-20` for `100k`, about 100,000 for two hours), is not waited for. `DATE=` is
 never the dump's own day: the worker's clock would precede the history it settled, and
 every wake-up fails. An experiment that
-fails or breaks does not stop the suite. At the end `make lab-bench-release` gives the lab back to the revision Argo
+fails or breaks does not stop the suite. The billing experiments do not
+start under the suite yet: after the first wake-up's two hours the catch-up did not start
+within 600 s (#824). At the end `make lab-bench-release` gives the lab back to the revision Argo
 CD followed. Besides each experiment's report the suite writes
 `loadtest/out/lab-experiments-<time>/` (`suite.md`, `suite.json`): a row per experiment
 with its verdict, summary, report, run manifest and start state, and links to the API,
