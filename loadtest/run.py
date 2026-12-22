@@ -18,6 +18,13 @@ only). Scenarios: smoke, steady, stress, soak, billing-night, prod-shaped. It
 
 Everything goes to loadtest/out/<scenario>-<time>/ (ignored by git); no secret is written
 there, which the runner checks before it ends.
+
+`make loadtest-bench-api SCENARIO=steady|stress DATASET=10k|100k DATE=<business date>
+[RUNS=3]` makes it a controlled run (K-17, #791), RUNS times: each starts with
+`loadtest/bench.py prepare` (the database copied from the dataset's template, the start
+state measured, the stack started on the business date with the usage feed off, as on the
+lab), recreates nothing, waits for the worker's first wake-up, writes its report beside
+the run manifest and ends with `make reconcile`, which must hold against the start state.
 """
 
 # A host tool: fixed docker commands; SQL built only from the database's own values.
@@ -50,6 +57,10 @@ LAG_LIMIT = 300.0  # the feed lag target, seconds
 RUN_LIMIT = 90 * 60.0  # the 100k daily run, seconds
 DUMP_AFTER = 105 * 60.0  # the 02:15 backup's slot after the 00:30 run start
 RSS_GROWTH = 0.20
+# the scenarios of a controlled run (--bench-dataset, #791): the API benchmarks
+BENCH_SCENARIOS = ("smoke", "steady", "stress")
+IDLE_SECONDS = 120  # a controlled run's idle sample before k6 starts
+MANIFEST_LINE = re.compile(r"bench-prepare: run manifest (\S+)")
 # today's production limits (compose.prod.yaml), for the prod-shaped scenario
 PROD_SHAPED = {
     "LOADTEST_APP_CPUS": "0.5",
@@ -225,6 +236,26 @@ def container_stats(path: Path) -> dict:
             "mem_growth": round((last - first) / first, 3) if first else None,
         }
     return out
+
+
+def sut_total(path: Path) -> dict | None:
+    """The whole system under test per sample (every lt-* container summed): its CPU (100 =
+    one CPU) and memory, as the lab's benchmark reports its nodes' (#791)."""
+    rows = [json.loads(line) for line in path.read_text().splitlines() if line.strip()]
+    sums = [
+        (sum(r[s]["cpu"] for s in SUT if s in r), sum(r[s]["mem_mb"] for s in SUT if s in r))
+        for r in rows
+        if "t" in r
+    ]
+    if not sums:
+        return None
+    cpu, mem = [c for c, _ in sums], [m for _, m in sums]
+    return {
+        "cpu_avg": round(sum(cpu) / len(cpu), 1),
+        "cpu_max": round(max(cpu), 1),
+        "mem_avg_mb": round(sum(mem) / len(mem), 1),
+        "mem_max_mb": round(max(mem), 1),
+    }
 
 
 FEED_LINE = re.compile(
@@ -418,6 +449,52 @@ def billing_date(last: str, today: date) -> date:
     return run_date
 
 
+def worker_started() -> str:
+    """When lt-worker's container started (ISO 8601): a controlled run's worker was
+    started by the prepare, and only its log from then on counts."""
+    info = json.loads(run(["docker", "inspect", container("lt-worker")]))[0]
+    return info["State"]["StartedAt"][:19] + "Z"
+
+
+def prepare_bench(dataset: str, day: str) -> Path:
+    """loadtest/bench.py prepare (K-17): a fresh copy of the dataset's template, the start
+    state measured, the stack started on the business date with the usage feed off; the
+    run manifest's directory."""
+    result = subprocess.run(
+        ["python3", "-B", "-u", "loadtest/bench.py", "prepare", "--dataset", dataset,
+         "--date", day],
+        capture_output=True, text=True, check=False,
+    )  # fmt: skip
+    sys.stdout.write(result.stdout)
+    sys.stderr.write(result.stderr)
+    found = MANIFEST_LINE.search(result.stdout)
+    if result.returncode or not found:
+        raise SystemExit(f"loadtest: bench prepare failed (exit {result.returncode})")
+    return Path(found.group(1)).parent
+
+
+def reconcile_after(rundir: Path, start_path: Path) -> list[str]:
+    """make reconcile after a controlled run, against its start state (bench.py); the
+    report saved as reconcile-after.json; the conditions that failed."""
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+    from loadtest import bench  # noqa: PLC0415 - a host tool run as a script
+
+    known = set(OUT.glob("reconcile-*.json"))
+    env = {k: v for k, v in os.environ.items() if k not in ("EXPECT", "DATE", "STACK")}
+    result = subprocess.run(
+        ["make", "--no-print-directory", "reconcile", "EXPECT=", "DATE=", "STACK="],
+        env=env, capture_output=True, text=True, check=False,
+    )  # fmt: skip
+    (rundir / "reconcile-after.txt").write_text(result.stdout + result.stderr)
+    new = sorted(set(OUT.glob("reconcile-*.json")) - known)
+    if not new:
+        return ["make reconcile wrote no report"]
+    target = rundir / "reconcile-after.json"
+    new[-1].replace(target)
+    start = json.loads(start_path.read_text()) if start_path.is_file() else None
+    return bench.reconcile_holds(start, json.loads(target.read_text()))
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--scenario", choices=SCENARIOS, required=True)
@@ -425,6 +502,10 @@ def main() -> int:
     parser.add_argument("--duration", default="")
     parser.add_argument("--tz", default="Europe/Istanbul")
     parser.add_argument("--settle-timeout", type=float, default=3 * 3600)
+    # a controlled run (K-17, #791): RUNS times, each from its own bench prepare
+    parser.add_argument("--bench-dataset", default="")
+    parser.add_argument("--bench-date", default="")
+    parser.add_argument("--runs", type=int, default=1)
     # debugging only (not for recorded results): keep the running SUT, skip the settle wait,
     # and print each failed check's response
     parser.add_argument("--reuse", action="store_true")
@@ -433,11 +514,32 @@ def main() -> int:
     if not SECRET.is_file() or not SECRET.stat().st_size:
         print("loadtest: run make loadtest-secret first", file=sys.stderr)
         return 2
+    if bool(args.bench_dataset) != bool(args.bench_date):
+        print("loadtest: a controlled run needs DATASET= and DATE=", file=sys.stderr)
+        return 2
+    if not args.bench_dataset:
+        return measure(args, None)
+    if args.scenario not in BENCH_SCENARIOS:
+        print(f"loadtest: a controlled run is one of {', '.join(BENCH_SCENARIOS)}", file=sys.stderr)
+        return 2
+    worst = 0
+    for number in range(1, args.runs + 1):
+        log(f"controlled run {number} of {args.runs}: {args.scenario}, {args.bench_dataset}")
+        manifest = prepare_bench(args.bench_dataset, args.bench_date)
+        worst = max(worst, measure(args, manifest))
+    return worst
+
+
+def measure(args: argparse.Namespace, manifest: Path | None) -> int:
+    """One k6 run; with `manifest`, on the controlled stack its prepare started (nothing
+    recreated, the feed off, the report beside the manifest, make reconcile after it)."""
     password = SECRET.read_text().strip()
     stamp = datetime.now().strftime("%Y%m%dT%H%M%S")
     name = f"{args.scenario}-{stamp}"
-    rundir = OUT / name
+    rundir = (manifest or OUT) / name
     rundir.mkdir(parents=True)
+    # k6 writes under /out (loadtest/out) at RUN
+    k6_run = f"{manifest.name}/{name}" if manifest else name
     tz = ZoneInfo(args.tz)
     run_date = None
     if args.scenario == "billing-night":
@@ -458,7 +560,8 @@ def main() -> int:
         env.pop(key, None)
     if args.scenario == "prod-shaped":
         env.update(PROD_SHAPED)
-    rate, hour = feed_of(args.scenario)
+    # a controlled run keeps the stack its prepare started: the usage feed off (#791)
+    rate, hour = (0.0, -1) if manifest else feed_of(args.scenario)
     env["LOADTEST_STUB_USAGE_RATE"] = str(rate)
     env["LOADTEST_STUB_USAGE_HOUR"] = str(hour)
     metrics_token = secrets.token_urlsafe(24)
@@ -468,7 +571,11 @@ def main() -> int:
     since = datetime.now(UTC).isoformat(timespec="seconds")
     # a fresh lt-app and lt-worker (new token, rate): memory starts from zero in each run
     settled_after = 0.0
-    if not args.reuse:
+    if manifest:
+        log("waiting for the prepared worker's first wake-up")
+        settled_after = settle(worker_started(), args.settle_timeout, False)
+        log(f"worker settled after {settled_after:.0f} s")
+    elif not args.reuse:
         subprocess.run([*LT, "up", "-d", "--wait", "lt-db"], env=env, check=True)
         subprocess.run(
             [*LT, "up", "-d", "--wait", "--force-recreate", "lt-app", "lt-worker", "lt-mcp"],
@@ -500,13 +607,24 @@ def main() -> int:
         "LOADTEST_OPERATOR_PASSWORD": password,
         "LOADTEST_MCP_TOKENS": ",".join(tokens),
     }
-    extra = []
+    extra = ["--out", f"csv=/out/{k6_run}/k6.csv.gz"] if manifest else []
     if args.scenario == "billing-night":
         extra = ["-e", f"CATCHUP_DATE={run_date}", "--out", f"csv=/out/{name}/k6.csv.gz"]
         billing["run_date"] = str(run_date)
 
     psql("CREATE EXTENSION IF NOT EXISTS pg_stat_statements; SELECT pg_stat_statements_reset();")
     ids = {s: container(s) for s in SUT}
+    idle = None
+    if manifest:
+        # the stack's idle cost, as the lab's benchmark samples its nodes' (#791)
+        idle_path = rundir / "idle.jsonl"
+        idle_stats = Stats(idle_path, ids)
+        idle_stats.start()
+        time.sleep(IDLE_SECONDS)
+        idle_stats.stop.set()
+        idle_stats.join()
+        idle = sut_total(idle_path)
+        log(f"idle cost sampled for {IDLE_SECONDS} s")
     stats = Stats(rundir / "stats.jsonl", ids)
     stats.start()
     scrape_name = f"lt-scrape-{stamp}"
@@ -525,7 +643,7 @@ def main() -> int:
 
     cmd = [
         *LT, "run", "--rm", "--no-deps", "-T", "lt-k6", "run", "--quiet",
-        "-e", f"SCENARIO={args.scenario}", "-e", f"RUN={name}", "-e", f"MULT={args.mult}",
+        "-e", f"SCENARIO={args.scenario}", "-e", f"RUN={k6_run}", "-e", f"MULT={args.mult}",
         "-e", f"RUN_TAG={int(stamp[-6:])}",
         *(["-e", "VERBOSE=1"] if args.verbose else []),
         *(["-e", f"DURATION={args.duration}"] if args.duration else []),
@@ -578,6 +696,8 @@ def main() -> int:
         "context": ctx,
         "groups": groups_of(summary, seconds),
         "containers": container_stats(rundir / "stats.jsonl"),
+        "platform_total": sut_total(rundir / "stats.jsonl"),
+        "idle": idle,
         "feed": feed_lag(worker_log, started),
         "pool_timeouts": len(re.findall(r"PoolTimeout|couldn't get a connection", app_log)),
         "pg_stats": pg_stats,
@@ -614,6 +734,12 @@ def main() -> int:
             )
         report["billing"] = billing
         checks["run < 90 min"] = (billing.get("run_seconds") or 1e9) < RUN_LIMIT
+    if manifest:
+        failures = reconcile_after(rundir, manifest / "reconcile-start.json")
+        checks["reconciles"] = not failures
+        report["reconcile_failures"] = failures
+        report["manifest"] = manifest.name
+        log("make reconcile after the run: " + ("holds" if not failures else "; ".join(failures)))
     report["checks"] = checks
     if args.scenario == "stress" or args.scenario == "prod-shaped":
         report["pass"] = None  # a ceiling to find, not a verdict

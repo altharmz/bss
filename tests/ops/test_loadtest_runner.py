@@ -1,10 +1,11 @@
 """Guard against measuring the wrong billing date and hiding failed endpoint groups."""
 
+import json
 from datetime import UTC, date, datetime
 
 import pytest
 
-from loadtest.run import billing_date, feed_lag, feed_of, groups_of, mcp_tokens, settled
+from loadtest.run import billing_date, feed_lag, feed_of, groups_of, mcp_tokens, settled, sut_total
 
 
 def test_billing_night_catches_up_the_first_unbilled_date_before_today():
@@ -89,3 +90,31 @@ def test_the_run_waits_for_a_finished_wake_up_and_a_caught_up_feed():
     assert not settled(feed_line("2026-11-13T18:00:00.000Z", 0, 0, 0.0) + woke, feed=True)
     assert not settled(woke + feed_line("2026-11-13T18:07:00.000Z", 8000, 45000, 350.1), feed=True)
     assert settled(woke + LOG, feed=True)
+
+
+def test_the_whole_stack_is_summed_per_sample(tmp_path):
+    """The system under test's total (#791), comparable with the lab's nodes: every lt-*
+    container of a sample summed, error lines left out."""
+    path = tmp_path / "stats.jsonl"
+    rows = [
+        {
+            "t": "1",
+            "lt-app": {"cpu": 50.0, "mem_mb": 400.0},
+            "lt-db": {"cpu": 30.0, "mem_mb": 600.0},
+        },
+        {"error": "docker stats failed"},
+        {
+            "t": "2",
+            "lt-app": {"cpu": 150.0, "mem_mb": 500.0},
+            "lt-db": {"cpu": 50.0, "mem_mb": 700.0},
+        },
+    ]
+    path.write_text("".join(json.dumps(r) + "\n" for r in rows))
+    assert sut_total(path) == {
+        "cpu_avg": 140.0,
+        "cpu_max": 200.0,
+        "mem_avg_mb": 1100.0,
+        "mem_max_mb": 1200.0,
+    }
+    path.write_text("")
+    assert sut_total(path) is None

@@ -563,6 +563,14 @@ def suite():
     return lab_suite.cmd_suite()
 
 
+def bench_api():
+    """make lab-bench-api: scripts/lab_bench_api.py, imported only when it runs (#791). Not
+    paused around: each run's make lab-bench-prepare pins and pauses Argo CD."""
+    import lab_bench_api  # noqa: PLC0415 - it imports this module
+
+    return lab_bench_api.cmd_bench_api()
+
+
 def gitops():
     """make lab-gitops: scripts/lab_gitops.py, imported only when it runs (#785)."""
     import lab_gitops  # noqa: PLC0415 - it imports this module
@@ -629,6 +637,7 @@ COMMANDS = {
     "gitops": gitops,
     "bench-prepare": bench("prepare"),
     "bench-release": bench("release"),
+    "bench-api": bench_api,
     "logs-on": logs("on"),
     "logs-off": logs("off"),
     "logs-check": logs("check"),

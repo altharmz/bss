@@ -272,7 +272,7 @@ class MakefileTests(unittest.TestCase):
                 *("lab-tls", "lab-ca"),
                 "lab-gitops",
                 *("lab-experiment", "lab-experiments"),
-                *("lab-bench-prepare", "lab-bench-release"),
+                *("lab-bench-prepare", "lab-bench-release", "lab-bench-api"),
                 *("lab-logs-on", "lab-logs-off", "lab-logs-check"),
             ],
         )
