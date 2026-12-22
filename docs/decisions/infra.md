@@ -333,6 +333,29 @@ History - the open check before the pool:
   KPI report's path is a 503 `statementTimeout` with the log line and the counter, the
   connection serves the next request, and the wholesale import still runs a 0.3 s statement.
 
+### Database unavailable: 503 (2026-12-22, #790)
+
+**Decided:** a request that cannot reach the database is answered 503, `code`
+`databaseUnavailable`, with `Retry-After: 5`, inside the middleware (the request log and
+`X-Request-Id` carry it), and logged as `database unavailable on <method> <path> (route
+<template>)`. That is the pool's `PoolTimeout` (no connection within `DB_CONNECT_TIMEOUT`)
+and a `psycopg.OperationalError` of a lost or refused connection: no SQLSTATE (no answer
+came), class 08, or 57P01 to 57P03 (the server terminating the session or not yet
+accepting). `app/api/errors.py`, `database_unavailable`.
+
+- **Why:** the lab's database failover and outage (#790) cut the api off its database
+  while requests were in flight. Those requests were answered 500 `internal error` with a
+  traceback, while the same api, once its readiness probe failed, was answered 503 by the
+  ingress. A client cannot tell a bug from an outage by a 500; a 503 with `Retry-After`
+  says to retry, and the K-07 rule (a database outage makes the api unready, not broken)
+  now holds for the requests too.
+- **Not affected:** an operational error the database answered (a lock or serialization
+  failure, a disk full) stays a 500 with its traceback; `QueryCanceled` keeps its own
+  `statementTimeout` 503. The 503 counts in `BssHigh5xxRate` like any 5xx.
+- **Proof:** `tests/ops/test_database_unavailable.py`: the API pointed at an address where
+  nothing listens answers 503 `databaseUnavailable` with `Retry-After`; the classification
+  per exception; a lock failure stays 500.
+
 ### Migration lock timeout (2026-12-13, #693)
 
 **Decided:** `alembic/env.py` sets `lock_timeout` on the migration connection, session-wide,

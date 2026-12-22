@@ -28,13 +28,14 @@ COLUMNS = (
 
 
 def k6_csv(path, rows):
-    """A gzipped k6 CSV of (metric, unix ms, value, extra_tags) rows."""
+    """A gzipped k6 CSV of (metric, unix ms, value, extra_tags[, status, url]) rows."""
     text = io.StringIO()
     writer = csv.DictWriter(text, COLUMNS)
     writer.writeheader()
-    for metric, ms, value, tags in rows:
+    for metric, ms, value, tags, *more in rows:
+        status, url = (*more, "", "")[:2]
         writer.writerow({"metric_name": metric, "timestamp": ms, "metric_value": value,
-                         "extra_tags": tags})  # fmt: skip
+                         "extra_tags": tags, "status": status, "url": url})  # fmt: skip
     with gzip.open(path, "wt") as stream:
         stream.write(text.getvalue())
 
@@ -67,6 +68,26 @@ class K6CsvTests(unittest.TestCase):
             found = experiment.read_k6_csv(path)
         self.assertEqual(found.durations, [(1000.5, "read", 12.5), (1001.0, "write", 900.0)])
         self.assertEqual(found.failures, [(1000.5, "read", False), (1001.0, "write", True)])
+
+    def test_failed_requests_keep_their_status_and_duration(self):
+        """#790: the database experiments accept 503 only, and node-stop asks when a failed
+        request started, so each failed request keeps its status (0: no answer) and its
+        duration, matched by time, group, URL and status."""
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "k6.csv.gz"
+            k6_csv(
+                path,
+                [
+                    ("http_req_duration", 1000500, 12.5, "grp=read", "200", "http://x/a"),
+                    ("http_req_failed", 1000500, 0, "grp=read", "200", "http://x/a"),
+                    ("http_req_duration", 1001000, 3.5, "grp=write", "503", "http://x/b"),
+                    ("http_req_failed", 1001000, 1, "grp=write", "503", "http://x/b"),
+                    ("http_req_duration", 1001000, 60000, "grp=read", "0", "http://x/c"),
+                    ("http_req_failed", 1001000, 1, "grp=read", "0", "http://x/c"),
+                ],
+            )
+            found = experiment.read_k6_csv(path)
+        self.assertEqual(found.failed, [(1001.0, "write", 503, 3.5), (1001.0, "read", 0, 60000.0)])
 
 
 class PhaseTests(unittest.TestCase):

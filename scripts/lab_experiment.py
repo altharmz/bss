@@ -24,7 +24,9 @@
   first wake-up is the full prepaid review of the date, whose lifecycle and entitlement
   passes the pool helps with. The passes' times from the wake-up's log line, the accounts
   each drainer reviewed, the review digest (loadtest/review-digest.sql), which must equal
-  the first count's, and make reconcile before and after.
+  the first count's, and make reconcile before and after;
+- rollout, rollback, node-stop, db-failover and db-outage (#790): the reliability
+  experiments, in the phases below, with their disruption in scripts/lab_reliability.py.
 
 Each failure experiment runs k6's steady mix throughout (outside the cluster, K-16), at 1x
 (the peak) or, for the billing experiments, at BILLING_MULT (#281's billing night), and is
@@ -113,6 +115,9 @@ SELECT (SELECT count(*) FROM (SELECT billing_account_id FROM billing_run_account
        (SELECT count(*) FROM (SELECT billing_account_id, bill_period FROM customer_bill
           WHERE billing_run_id = '{run}' GROUP BY 1, 2 HAVING count(*) > 1) b)
 """
+# The reliability experiments of #790 (scripts/lab_reliability.py): the same phases,
+# their disruption, preparation and undo there.
+RELIABILITY = ("rollout", "rollback", "node-stop", "db-failover", "db-outage")
 EXPERIMENTS = (
     "pod-kill",
     "drain",
@@ -120,6 +125,7 @@ EXPERIMENTS = (
     "worker-failover",
     "worker-coordinator-failover",
     "autoscale",
+    *RELIABILITY,
 )
 # the billing experiments that kill the lock holder, and the one with the pool (#782)
 FAILOVERS = ("worker-failover", "worker-coordinator-failover")
@@ -151,16 +157,19 @@ REVIEWED = re.compile(
 @dataclass
 class Requests:
     """k6's requests, from its CSV output: (time in s, group, duration in ms) and
-    (time in s, group, failed)."""
+    (time in s, group, failed); each failed request as (time in s, group, status, duration
+    in ms), its HTTP status 0 when no response came (#790)."""
 
     durations: list = field(default_factory=list)
     failures: list = field(default_factory=list)
+    failed: list = field(default_factory=list)
 
 
 def read_k6_csv(path):
     """The http_req_duration and http_req_failed rows of k6's gzipped CSV (unix_milli
     times); setup()'s own requests (group `setup`, or no group) are left out."""
     found = Requests()
+    took = {}  # one request's samples share its time, group, URL and status
     with gzip.open(path, "rt", newline="") as stream:
         for row in csv.DictReader(stream):
             name = row["metric_name"]
@@ -172,10 +181,15 @@ def read_k6_csv(path):
                 continue
             at = int(row["timestamp"]) / 1000
             value = float(row["metric_value"])
+            key = (row["timestamp"], grp, row.get("url") or "", row.get("status") or "")
             if name == "http_req_duration":
                 found.durations.append((at, grp, value))
+                took[key] = value
             else:
                 found.failures.append((at, grp, value >= 1))
+                if value >= 1:
+                    found.failed.append((at, grp, int(row.get("status") or 0), key))
+    found.failed = [(at, grp, status, took.get(key)) for at, grp, status, key in found.failed]
     return found
 
 
@@ -255,10 +269,13 @@ def error_rate_below(stats, limit):
 # --- the reconciliation -----------------------------------------------------------------
 
 
-def reconcile_criteria(before, after, expect_digest):
+def reconcile_criteria(
+    before, after, expect_digest, digest="digest equals the uninterrupted run's"
+):
     """make reconcile after the experiment against before it: every check that passed
     before passes after, a check that failed before (a known finding, #797) has no more
-    violations after, and with an expected digest the digest check passes."""
+    violations after, and with an expected digest the digest check passes (the criterion
+    named `digest`)."""
     if after is None:
         return {"reconcile ran": False}
     earlier = {c["name"]: c for c in (before or {}).get("checks", [])}
@@ -268,7 +285,7 @@ def reconcile_criteria(before, after, expect_digest):
         old = earlier.get(name)
         if name == "billing_digest":
             if expect_digest:
-                criteria["digest equals the uninterrupted run's"] = check["status"] == "pass"
+                criteria[digest] = check["status"] == "pass"
             continue
         if old is None or old["status"] == "pass":
             criteria[f"{name} passes"] = check["status"] == "pass"
@@ -499,6 +516,7 @@ class Run:
         self.day = None  # the billing experiments' run date
         self.mult = load_multiplier(name)
         self.secrets = [self.initial, self.password]  # never written to the run's files
+        self.judge = None  # a reliability experiment's judge of its failure window (#790)
 
     def event(self, text):
         now = time.time()
@@ -986,6 +1004,12 @@ def failure_experiment(run, phase_seconds):
     elif run.name == "drain":
         t0, t1, facts, criteria = drain_node(run)
         window = {}
+    elif run.name in RELIABILITY:
+        import lab_reliability  # noqa: PLC0415 - it imports this module
+
+        outcome = lab_reliability.EXPERIMENTS[run.name].disrupt(run)
+        t0, t1, facts, criteria = outcome.t0, outcome.t1, outcome.facts, outcome.criteria
+        window, run.judge = outcome.window, outcome.judge
     else:
         t0, t1, facts, criteria, window = billing_experiment(
             run, run.name in FAILOVERS, with_pool=run.name == WITH_POOL
@@ -1409,6 +1433,11 @@ def cmd_experiment(name):
             "no billing worker is Ready and KEDA does not scale the pool:"
             " kubectl scale deployment/billing-worker --replicas=1"
         )
+    reliability = None
+    if name in RELIABILITY:
+        import lab_reliability  # noqa: PLC0415 - it imports this module
+
+        reliability = lab_reliability.EXPERIMENTS[name]
     run = Run(name)
     report = {"experiment": name, "started": iso(time.time())}
     report["environment"] = environment(run, docs)
@@ -1419,6 +1448,8 @@ def cmd_experiment(name):
             wait_for(worker_settled, SETTLE_TIMEOUT, "the worker's first wake-up", every=15)
             run.event("the billing worker has ended a wake-up (settled after the restore)")
         before = reconcile(run, "before")
+        if reliability and reliability.prepare:
+            reliability.prepare(run)
         run.create_operators()
         run.create_tokens(mcp_tokens(5 if name == "autoscale" else 1))
         sampler.start()
@@ -1435,14 +1466,23 @@ def cmd_experiment(name):
     finally:
         run.stop_sampling.set()
         run.stop_k6()
-        run.clean_up()
+        try:
+            if reliability and reliability.undo:
+                reliability.undo(run)
+        finally:
+            run.clean_up()
     (run.dir / "samples.jsonl").write_text("".join(json.dumps(s) + "\n" for s in run.samples))
     strip_setup_data(run.dir / "k6-summary.json")
     expect_path = None
+    digest_label = "digest equals the uninterrupted run's"
     if name in FAILOVERS:
         expect_path = Path(expect) if expect else latest_baseline(run.day)
         if expect_path is None:
             run.event(f"no worker-baseline of {run.day} to compare with: EXPECT=")
+    elif reliability and reliability.digest_unchanged and before:
+        # the database experiments: the digest of the latest daily run as before (#790)
+        expect_path, digest_label = run.dir / "reconcile-before.json", "digest unchanged"
+        run.day = (before.get("digest") or {}).get("date")
     after = reconcile(run, "after", run.day, expect_path)
     requests = read_k6_csv(run.dir / "k6.csv.gz")
     phases = {}
@@ -1461,13 +1501,17 @@ def cmd_experiment(name):
                 "no failed request": failure_stats["total"]["requests"] > 0
                 and failure_stats["total"]["failed"] == 0
             }
+        window_facts = {}
+        if run.judge is not None:
+            judged, window_facts = run.judge(failure_stats, requests)
+            window_criteria = {**window_criteria, **judged}
         before_stats = window_stats(requests, *windows["before"])
         after_stats = window_stats(requests, *windows["after"])
         phases["normal (before)"] = phase_report(before_stats, normal_criteria(before_stats))
-        phases["failure window"] = phase_report(failure_stats, window_criteria)
+        phases["failure window"] = phase_report(failure_stats, window_criteria, window_facts)
         phases["recovery"] = phase_report({}, criteria, facts)
         phases["normal (after)"] = phase_report(after_stats, normal_criteria(after_stats))
-    reconciled = reconcile_criteria(before, after, expect_path is not None)
+    reconciled = reconcile_criteria(before, after, expect_path is not None, digest_label)
     phases["reconciliation"] = phase_report(
         {},
         reconciled,

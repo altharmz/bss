@@ -271,7 +271,7 @@ class MakefileTests(unittest.TestCase):
                 "lab-autoscaling",
                 *("lab-tls", "lab-ca"),
                 "lab-gitops",
-                "lab-experiment",
+                *("lab-experiment", "lab-experiments"),
                 *("lab-bench-prepare", "lab-bench-release"),
                 *("lab-logs-on", "lab-logs-off", "lab-logs-check"),
             ],

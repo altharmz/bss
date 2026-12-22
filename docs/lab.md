@@ -1096,6 +1096,12 @@ make lab-experiment NAME=billing-scale WORKERS="1 2 4"  # restores DUMP= itself,
 make lab-experiment NAME=review-scale WORKERS="1 2 4"   # the full prepaid review, the same way
 make lab-experiment NAME=billing-autoscale              # KEDA's scaling (restores DUMP= itself, no load)
 make lab-experiment NAME=worker-memory VARIANTS=default,trim  # memory per worker pod (restores DUMP= itself)
+make lab-experiment NAME=rollout            # a new release through Argo CD (#790; GitOps lab)
+make lab-experiment NAME=rollback           # a release that fails readiness, rolled back by Argo CD
+make lab-experiment NAME=node-stop          # an agent's container stopped
+make lab-experiment NAME=db-failover        # CloudNativePG promotes the replica (2 instances)
+make lab-experiment NAME=db-outage          # the database cut off for 2 minutes
+make lab-experiments DATASET=100k DATE=2026-12-20   # the nine, unattended (below)
 ```
 
 `scripts/lab_experiment.py` runs one experiment against the lab as installed and serving
@@ -1109,10 +1115,15 @@ a restored dataset (`make lab-restore NAME=seed100k`). Each takes 20 to 75 minut
 | `worker-failover` | the same catch-up; when 10 % of its accounts are done, the worker that holds the billing lock is deleted with no grace period | no account billed twice | another worker holds the lock within one wake-up (75 s), the run completes, and its digest equals the latest `worker-baseline` of the same date |
 | `worker-coordinator-failover` (#782) | `worker-failover` with at least one billing worker Ready: the coordinator (the lock holder) is killed while the pool bills | no account billed twice | as `worker-failover`, and the billing workers billed accounts while no coordinator held the lock |
 | `autoscale` | k6's stress scenario: 1x, 2x, 3x and 5x of the mix, 4 minutes each | none (a ceiling to find) | the api scaled out above 2 pods, never above 5, back at 2 afterwards, and the database's client connections never above the budget |
+| `rollout` (#790) | a new release (the deployed bss image with one more label, so a new digest) set on the Application `bss` and synced by Argo CD; the api rolls with `maxSurge: 1`, `maxUnavailable: 0` | no failed request (mcp apart) | the sync succeeded and every api, worker, billing-worker and mcp pod runs the new digest, Ready |
+| `rollback` (#790) | a release whose `/healthz` answers 503 (the deployed image with `BSS_HEALTH_DRILL=unhealthy`), synced; when its api pod is not Ready 90 s after it was created, Argo CD's rollback to the previous history entry | no failed request (mcp apart); no pod of the release ever Ready or a ready endpoint | the rollback succeeded and the release of git is back, every pod Ready, within 180 s of it; the first failed probe, the detection and the recovery times recorded |
+| `node-stop` (#790) | `docker stop` of the agent with the most bss pods that holds no pod on a volume claim (not the database, mcp or Prometheus); the lab's single Traefik and CoreDNS are moved off it first | every failed request (mcp apart) started before Kubernetes took the node's api and web pods out of the endpoints, or got no answer (a keep-alive connection through the stopped node) | every api, worker and web pod of the node replaced on another node with no step of ours; the times to NotReady, out of the endpoints and replaced recorded; the node started again afterwards |
+| `db-failover` (#790) | a second database instance first; then the primary deleted with no grace period, and CloudNativePG promotes the replica | every failed request (mcp apart) answered 503 | a replica promoted; no liveness restart; every api pod Ready within 30 s of the new primary; the billing digest unchanged; back to one instance afterwards |
+| `db-outage` (#790) | the NetworkPolicy `bss-db` without its rule for the workloads, then every session of the `bss` role terminated; for 120 s | no app session in `pg_stat_activity` (sampled every 2 s); every api pod unready; every failed request (mcp apart) answered 503 | no liveness restart, the workers retried without crashing; every api pod Ready within 30 s after the cut, the worker holding the billing lock again; the billing digest unchanged |
 
 **The phases.** Every failure experiment runs k6's `steady` mix (`loadtest/k6/main.js`,
-as `make loadtest SCENARIO=steady`) from start to end: at 1x, the peak, for `pod-kill` and
-`drain`; at 0.2x, #281's `billing-night` share, for the two worker experiments, whose
+as `make loadtest SCENARIO=steady`) from start to end: at 1x, the peak, for `pod-kill`,
+`drain` and the five of #790; at 0.2x, #281's `billing-night` share, for the two worker experiments, whose
 daily run is the night's work (at the 1x peak on top of the run the lab's api answered
 some requests with 503 from its in-flight bound and write p99 passed 1.5 s). Each is
 judged in phases with separate criteria:
@@ -1128,7 +1139,8 @@ judged in phases with separate criteria:
    the lab database through a port-forward. Every check that passed before must pass
    after. A check that failed before must not have more violations: on `seed100k` that is
    `line_tax`, the legacy refund lines of #797. For `worker-failover` the digest of the
-   run's date must equal the `worker-baseline` report's (`EXPECT=` names another).
+   run's date must equal the `worker-baseline` report's (`EXPECT=` names another); for
+   `db-failover` and `db-outage` the digest of the latest daily run must be the one before.
 
 The experiment passes when every phase does. Two runs of one billing date bill the same
 only from the same starting point, so restore the dataset between `worker-baseline` and
@@ -1228,7 +1240,30 @@ The report, `loadtest/out/lab-worker-memory-<time>/`, gives per variant and pod 
 and the last RSS of each phase and the limit, the review's and the run's duration, and a
 link to the memory dashboard over the variant's window. Two variants take about two hours.
 
-**Results** (#780, #782, #783, #784 and #683, `seed100k` on the lab): [lab-experiments.md](lab-experiments.md).
+**The reliability experiments** (#790, `scripts/lab_reliability.py`) need a lab Argo CD
+manages for `rollout` and `rollback` (`make lab-gitops`); each leaves the lab as it found
+it, also when it fails: the Application's images back and synced, the node started, one
+database instance, the NetworkPolicy as before. How they were decided, and why mcp is
+judged apart (one pod with `Recreate`, so a release replaces it with a gap), is in K-16 of
+[decisions/platform.md](decisions/platform.md). The failure window's report adds mcp's
+requests and failures and the failed requests by HTTP status (0: no answer).
+
+**The suite.** `make lab-experiments DATASET=10k|100k DATE=YYYY-MM-DD` runs `pod-kill`,
+`drain`, `node-stop`, `rollout`, `rollback`, `db-failover`, `db-outage`,
+`worker-failover` and `billing-autoscale` unattended (`ONLY="<names>"` a part, in that
+order). Each starts from `make lab-bench-prepare`'s controlled state ([Measurement
+mode](#measurement-mode): Argo CD pinned and paused, the database copied from the frozen
+template of the dataset's dump, `DUMP=`, a run manifest). `worker-failover` and
+`billing-autoscale` compare their digest with an uninterrupted run of the same date from
+the same start, so `worker-baseline` runs first as their reference unless `EXPECT=` names
+one; `billing-autoscale` skips its own restore. An experiment that fails or breaks does not
+stop the suite. At the end `make lab-bench-release` gives the lab back to the revision Argo
+CD followed. Besides each experiment's report the suite writes
+`loadtest/out/lab-experiments-<time>/` (`suite.md`, `suite.json`): a row per experiment
+with its verdict, summary, report, run manifest and start state, and links to the API,
+PostgreSQL and billing pool dashboards in Grafana over its window.
+
+**Results** (#780, #782, #783, #784, #683 and #790, `seed100k` on the lab): [lab-experiments.md](lab-experiments.md).
 
 ### Look around
 

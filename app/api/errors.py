@@ -5,6 +5,7 @@ import logging
 from http import HTTPStatus
 
 import psycopg
+import psycopg_pool
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from pydantic import ValidationError
@@ -14,6 +15,23 @@ from app.api.tmfjson import TmfJSONResponse
 from app.config import settings
 
 log = logging.getLogger("app.api")
+
+
+# SQLSTATEs of a lost or refused connection: class 08 (connection exception) and the
+# server shutting down or not yet accepting (57P01 to 57P03)
+CONNECTION_STATES = ("57P01", "57P02", "57P03")
+DATABASE_RETRY_AFTER = "5"
+
+
+def database_unavailable(exc: Exception) -> bool:
+    """Whether `exc` means the database could not be reached: the pool gave no connection
+    in time, or the connection failed or was lost (no SQLSTATE: it never got an answer)."""
+    if isinstance(exc, psycopg_pool.PoolTimeout):
+        return True
+    if not isinstance(exc, psycopg.OperationalError):
+        return False
+    state = exc.sqlstate
+    return state is None or state.startswith("08") or state in CONNECTION_STATES
 
 
 class TmfError(Exception):
@@ -144,6 +162,29 @@ def install(app: FastAPI) -> None:
             " ms and was cancelled; nothing was changed. Narrow the request or retry later",
             code="statementTimeout",
             reason="Request took too long",
+        )
+
+    @app.exception_handler(psycopg.OperationalError)
+    @app.exception_handler(psycopg_pool.PoolTimeout)
+    def _database_unavailable(request: Request, exc: Exception) -> TmfJSONResponse:
+        # The database cannot be reached: no connection within DB_CONNECT_TIMEOUT, or one
+        # broken under the request (a failover, a cut network, #790). 503 with Retry-After,
+        # as the api's readiness answers then; other operational errors stay 500.
+        if not database_unavailable(exc):
+            return _unhandled(request, exc)
+        route = getattr(request.scope.get("route"), "path", None) or "unmatched"
+        log.warning(
+            "database unavailable on %s %s (route %s): %s",
+            request.method,
+            request.url.path,
+            route,
+            type(exc).__name__,
+        )
+        return error_response(
+            503,
+            "the database is unavailable; retry later",
+            {"Retry-After": DATABASE_RETRY_AFTER},
+            code="databaseUnavailable",
         )
 
     @app.exception_handler(Exception)
