@@ -46,6 +46,11 @@ def _pool(url: str) -> ConnectionPool:
                 configure=configure_json_loader,
                 # a connection broken by a database restart is replaced, not handed out
                 check=ConnectionPool.check_connection,
+                # a failed connect is retried with a doubling delay (1, 2, 4 ... 64 s)
+                # until this gives up; meanwhile no other attempt starts. Given up, the
+                # next request connects at once: back within a second of the database
+                # rather than up to a minute after it (#790)
+                reconnect_timeout=settings.db_connect_timeout,
                 open=True,
             )
             _pools[url] = pool

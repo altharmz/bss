@@ -405,7 +405,6 @@ class Release:
     back to it."""
 
     def __init__(self):
-        hold_sync()
         self.images = app_images()
         self.reference = next(i for i in self.images if i.startswith(f"{workloads.LOCAL_IMAGE}@"))
         self.digest = digest_of(self.reference)

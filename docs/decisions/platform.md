@@ -967,6 +967,12 @@ nine ([lab.md](../lab.md#experiments)). These details were decided here:
   last-applied configuration that had them (`make lab-restore` applies the api at its
   minimum, K-14), so the api fell from 5 pods to 1 and a billing worker started, and the
   rollout answered 3 % of the requests with the in-flight bound's 503.
+- **No automated sync during a reliability experiment.** Each waits, before it changes
+  anything, until no Application runs an operation and none syncs automatically, and
+  pauses again whatever got its automated sync back. A pause made right after the
+  previous experiment's resume raced the root's running sync, which re-enabled automated
+  sync on the children: Argo CD synced the broken release again 30 s after the rollback,
+  and its selfHeal removed db-failover's second instance while it was being copied.
 - **The rollback is Argo CD's.** The harness sends what `argocd app rollback` sends: a
   sync of the latest history entry's revision and source (with its images). Rejected:
   the `argocd` CLI or the API with the admin password (a credential the harness would

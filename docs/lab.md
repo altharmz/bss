@@ -1125,8 +1125,11 @@ a restored dataset (`make lab-restore NAME=seed100k`). Each takes 20 to 75 minut
 as `make loadtest SCENARIO=steady`) from start to end: at 1x, the peak, for `pod-kill`,
 `drain` and the five of #790; at 0.2x, #281's `billing-night` share, for the two worker experiments, whose
 daily run is the night's work (at the 1x peak on top of the run the lab's api answered
-some requests with 503 from its in-flight bound and write p99 passed 1.5 s). Each is
-judged in phases with separate criteria:
+some requests with 503 from its in-flight bound and write p99 passed 1.5 s). The 1x
+experiments start with the api at its autoscaler's maximum, the size the peak needs: from
+its minimum the autoscaler scaled out about 80 s into the load, and the in-flight bound
+answered 503s in the first measured minutes meanwhile. Each is judged in phases with
+separate criteria:
 
 1. **Normal operation before**: 5 minutes (`PHASE_SECONDS=`), after k6's setup and a
    minute of warm-up. Every endpoint group meets #281's targets: p95 below 1 s, p99 below

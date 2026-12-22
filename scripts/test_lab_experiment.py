@@ -547,5 +547,29 @@ class SettledTests(unittest.TestCase):
         self.assertTrue(experiment.settled(missed + "\n" + whole))
 
 
+class AtPeakTests(unittest.TestCase):
+    def test_the_1x_experiments_start_with_the_api_at_its_maximum(self):
+        """#790: from 2 pods the autoscaler scaled out 80 s into the load, and the in-flight
+        bound answered 503s in the first normal phase."""
+        self.assertEqual(set(experiment.AT_PEAK), {"pod-kill", "drain", *experiment.RELIABILITY})
+        self.assertNotIn("autoscale", experiment.AT_PEAK)  # it starts at the minimum
+        calls = []
+
+        def kubectl(*args, **_kwargs):
+            calls.append(args)
+
+        run = mock.Mock()
+        with (
+            mock.patch.object(experiment, "kube_json", return_value={"spec": {"maxReplicas": 5}}),
+            mock.patch.object(experiment, "kubectl", side_effect=kubectl),
+        ):
+            experiment.api_at_peak(run)
+        self.assertIn(
+            ("-n", experiment.NAMESPACE, "scale", "deployment/api", "--replicas=5"), calls
+        )
+        self.assertEqual(calls[-1][2:4], ("rollout", "status"))
+        run.event.assert_called_once()
+
+
 if __name__ == "__main__":
     unittest.main()

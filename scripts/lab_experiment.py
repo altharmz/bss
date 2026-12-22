@@ -1031,6 +1031,21 @@ def failure_experiment(run, phase_seconds):
     )
 
 
+# The 1x experiments start with the api at its autoscaler's maximum, the size it reaches
+# under the peak: from 2 pods, the autoscaler took about 80 s after k6's start to scale out
+# and the in-flight bound answered 503s in the first normal phase meanwhile (#790). The
+# scale-in waits 5 minutes of lower load, then the autoscaler sizes it for the load.
+AT_PEAK = ("pod-kill", "drain", *RELIABILITY)
+
+
+def api_at_peak(run):
+    """The api scaled to its autoscaler's maximum, every pod Ready."""
+    most = kube_json("get", "hpa", "api")["spec"]["maxReplicas"]
+    kubectl("-n", NAMESPACE, "scale", "deployment/api", f"--replicas={most}")
+    kubectl("-n", NAMESPACE, "rollout", "status", "deployment/api", "--timeout=600s")
+    run.event(f"api at its autoscaler's maximum, {most} pods (the 1x peak's size)")
+
+
 def at_minimum():
     """The api's autoscaler is at its minimum."""
     hpa = kube_json("get", "hpa", "api")
@@ -1448,8 +1463,13 @@ def cmd_experiment(name):
             wait_for(worker_settled, SETTLE_TIMEOUT, "the worker's first wake-up", every=15)
             run.event("the billing worker has ended a wake-up (settled after the restore)")
         before = reconcile(run, "before")
-        if reliability and reliability.prepare:
-            reliability.prepare(run)
+        if reliability:
+            # what they change (the Cluster, a policy, an Application) Argo CD would heal
+            lab_reliability.hold_sync()
+            if reliability.prepare:
+                reliability.prepare(run)
+        if name in AT_PEAK:
+            api_at_peak(run)
         run.create_operators()
         run.create_tokens(mcp_tokens(5 if name == "autoscale" else 1))
         sampler.start()

@@ -274,6 +274,13 @@ connection per request; a pool only after measuring on the VPS" (history below).
 - **Database restarts** (nightly reboot, a db restart): `check=` tests a connection
   before handing it out and replaces a dead one. `tests/ops/test_db_pool.py` proves reuse,
   rollback of leftovers, and replacement after `pg_terminate_backend`.
+- **Database outages** (#790, the lab's db-outage and db-failover): `reconnect_timeout`
+  is `DB_CONNECT_TIMEOUT`, not psycopg_pool's 5 min. A failed connect is retried with a
+  doubling delay (1, 2, 4 ... 64 s) and, while it backs off, no request starts another
+  one; after a 2-minute outage the api stayed unready 40 s after the database was back.
+  Given up sooner, the next request (or `/healthz`) connects at once. What is lost: the
+  pool's one idle connection is not re-created until a request asks; `/healthz` asks
+  every 10 s. `test_the_pool_connects_as_soon_as_the_database_is_back` proves it.
 - **Tests:** pools are keyed by URL, so each test database gets its own; conftest's
   `_drop_database` closes it before the drop (else its workers would reconnect to a
   dropped database). `--reload` restarts the process, so no pool outlives a reload.
