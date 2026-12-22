@@ -28,13 +28,14 @@ COLUMNS = (
 
 
 def k6_csv(path, rows):
-    """A gzipped k6 CSV of (metric, unix ms, value, extra_tags) rows."""
+    """A gzipped k6 CSV of (metric, unix ms, value, extra_tags[, status, url]) rows."""
     text = io.StringIO()
     writer = csv.DictWriter(text, COLUMNS)
     writer.writeheader()
-    for metric, ms, value, tags in rows:
+    for metric, ms, value, tags, *more in rows:
+        status, url = (*more, "", "")[:2]
         writer.writerow({"metric_name": metric, "timestamp": ms, "metric_value": value,
-                         "extra_tags": tags})  # fmt: skip
+                         "extra_tags": tags, "status": status, "url": url})  # fmt: skip
     with gzip.open(path, "wt") as stream:
         stream.write(text.getvalue())
 
@@ -67,6 +68,26 @@ class K6CsvTests(unittest.TestCase):
             found = experiment.read_k6_csv(path)
         self.assertEqual(found.durations, [(1000.5, "read", 12.5), (1001.0, "write", 900.0)])
         self.assertEqual(found.failures, [(1000.5, "read", False), (1001.0, "write", True)])
+
+    def test_failed_requests_keep_their_status_and_duration(self):
+        """#790: the database experiments accept 503 only, and node-stop asks when a failed
+        request started, so each failed request keeps its status (0: no answer) and its
+        duration, matched by time, group, URL and status."""
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "k6.csv.gz"
+            k6_csv(
+                path,
+                [
+                    ("http_req_duration", 1000500, 12.5, "grp=read", "200", "http://x/a"),
+                    ("http_req_failed", 1000500, 0, "grp=read", "200", "http://x/a"),
+                    ("http_req_duration", 1001000, 3.5, "grp=write", "503", "http://x/b"),
+                    ("http_req_failed", 1001000, 1, "grp=write", "503", "http://x/b"),
+                    ("http_req_duration", 1001000, 60000, "grp=read", "0", "http://x/c"),
+                    ("http_req_failed", 1001000, 1, "grp=read", "0", "http://x/c"),
+                ],
+            )
+            found = experiment.read_k6_csv(path)
+        self.assertEqual(found.failed, [(1001.0, "write", 503, 3.5), (1001.0, "read", 0, 60000.0)])
 
 
 class PhaseTests(unittest.TestCase):
@@ -524,6 +545,68 @@ class SettledTests(unittest.TestCase):
         self.assertFalse(experiment.settled(""))
         self.assertFalse(experiment.settled(back_off + "\n" + missed))
         self.assertTrue(experiment.settled(missed + "\n" + whole))
+
+
+class AtPeakTests(unittest.TestCase):
+    def test_the_1x_experiments_hold_the_api_at_its_maximum(self):
+        """#790: from 2 pods the autoscaler scaled out 80 s into the load, and the in-flight
+        bound answered 503s in the first normal phase; a plain scale to 5 was taken back to
+        3 by the autoscaler, so its minimum is raised."""
+        self.assertEqual(set(experiment.AT_PEAK), {"pod-kill", "drain", *experiment.RELIABILITY})
+        self.assertNotIn("autoscale", experiment.AT_PEAK)  # it starts at the minimum
+        calls = []
+
+        def kubectl(*args, **_kwargs):
+            calls.append(args)
+
+        def kube_json(*args):
+            if args[1] == "hpa":
+                return {"spec": {"minReplicas": 2, "maxReplicas": 5}}
+            return {"status": {"readyReplicas": 5}}
+
+        run = mock.Mock()
+        with (
+            mock.patch.object(experiment, "kube_json", side_effect=kube_json),
+            mock.patch.object(experiment, "kubectl", side_effect=kubectl),
+        ):
+            least = experiment.api_at_peak(run)
+            experiment.hpa_minimum(least)
+        patch = ("-n", experiment.NAMESPACE, "patch", "hpa", "api", "--type=merge", "-p")
+        self.assertEqual(calls[0], (*patch, '{"spec": {"minReplicas": 5}}'))
+        self.assertEqual(least, 2)
+        self.assertEqual(calls[1], (*patch, '{"spec": {"minReplicas": 2}}'))
+        run.event.assert_called_once()
+
+
+class BillingIdleTests(unittest.TestCase):
+    LIFECYCLE = (
+        '{"msg": "the coordinator reviewed 819 accounts of the lifecycle pass (generation 1)"}'
+    )
+    COMMANDS = '{"msg": "prepaid command 1f48 needs top-up: required 143.02, available 16.98"}'
+
+    def idle(self, replicas=0, queued="0", log=LIFECYCLE):
+        with (
+            mock.patch.object(
+                experiment, "kube_json", return_value={"status": {"replicas": replicas}}
+            ),
+            mock.patch.object(experiment, "psql", return_value=[[queued]]),
+            mock.patch.object(experiment, "lock_address", return_value="10.0.0.1"),
+            mock.patch.object(experiment, "pods", return_value=[]),
+            mock.patch.object(experiment, "holder_pod", return_value="worker-1"),
+            mock.patch.object(experiment, "kubectl", return_value=mock.Mock(stdout=log)),
+        ):
+            return experiment.billing_idle()
+
+    def test_the_1x_experiments_wait_for_the_review_after_the_restore(self):
+        """#790: drain's first normal phase ran under the first wake-up's prepaid review
+        with the pool (5 % errors, p95 2.9 s)."""
+        self.assertTrue(self.idle())
+        self.assertFalse(self.idle(replicas=2))  # the pool still up
+        self.assertFalse(self.idle(queued="1780"))  # accounts left to review
+        self.assertFalse(self.idle(log=self.COMMANDS))  # the review not started yet
+
+    def test_the_day_s_prepaid_commands_are_not_waited_for(self):
+        self.assertTrue(self.idle(log=self.LIFECYCLE + "\n" + self.COMMANDS))
 
 
 if __name__ == "__main__":

@@ -2,7 +2,7 @@
 ## scripts/lab.py. Every target here is in the `lab` group, none in `ops`
 ## (scripts/test_make_help.py). Guide: docs/lab.md; decisions: docs/decisions/platform.md.
 
-.PHONY: lab-tools lab-up lab-stop lab-start lab-down lab-status lab-build lab-secrets lab-apply lab-restore lab-dump lab-smoke lab-e2e lab-check lab-netcheck lab-monitoring lab-monitoring-generate lab-monitoring-check lab-autoscaling lab-tls lab-ca lab-gitops lab-experiment lab-bench-prepare lab-bench-release lab-logs-on lab-logs-off lab-logs-check
+.PHONY: lab-tools lab-up lab-stop lab-start lab-down lab-status lab-build lab-secrets lab-apply lab-restore lab-dump lab-smoke lab-e2e lab-check lab-netcheck lab-monitoring lab-monitoring-generate lab-monitoring-check lab-autoscaling lab-tls lab-ca lab-gitops lab-experiment lab-experiments lab-bench-prepare lab-bench-release lab-logs-on lab-logs-off lab-logs-check
 
 lab-tools: ## [lab] Install the pinned, SHA-256-verified lab tools into ~/.local/bin (kubectl, k3d, kustomize, helm, kubeconform, kube-linter); no sudo
 	@python3 -B -u "$(HARNESS_DIR)scripts/lab.py" tools
@@ -97,8 +97,14 @@ lab-gitops: ## [lab] Install Argo CD (no Dex, no notifications, no repository cr
 # outside the cluster, three phases judged apart, make reconcile before and after, a report
 # in loadtest/out/lab-<name>-<time>/.
 
-lab-experiment: ## [lab] Run an experiment under k6 load on the lab, judged in phases with make reconcile before and after (NAME=pod-kill|drain|worker-baseline|worker-failover|worker-coordinator-failover|autoscale [EXPECT=<reconcile report>] [PHASE_SECONDS=300]), or NAME=billing-scale|review-scale [WORKERS="1 2 4"] [DUMP=<dump>]: one daily run (billing-scale) or full prepaid review (review-scale, #783) per worker count from a restore, timed, digests compared; or NAME=billing-autoscale [DUMP=<dump>] [EXPECT=<reconcile report>] (#784): KEDA's scale-out, scale-in, metric loss and a coordinator kill in one run from a restore; or NAME=worker-memory [VARIANTS=default,trim] [POOL=3] [STEADY_SECONDS=1800] [DUMP=<dump>] (#683): each worker pod's memory through the full review, the daily run and steady wake-ups, per allocator variant; report in loadtest/out/
+lab-experiment: ## [lab] Run an experiment under k6 load on the lab, judged in phases with make reconcile before and after (NAME=pod-kill|drain|worker-baseline|worker-failover|worker-coordinator-failover|autoscale|rollout|rollback|node-stop|db-failover|db-outage [EXPECT=<reconcile report>] [PHASE_SECONDS=300]; rollout and rollback need a GitOps lab, #790), or NAME=billing-scale|review-scale [WORKERS="1 2 4"] [DUMP=<dump>]: one daily run (billing-scale) or full prepaid review (review-scale, #783) per worker count from a restore, timed, digests compared; or NAME=billing-autoscale [DUMP=<dump>] [EXPECT=<reconcile report>] (#784): KEDA's scale-out, scale-in, metric loss and a coordinator kill in one run from a restore; or NAME=worker-memory [VARIANTS=default,trim] [POOL=3] [STEADY_SECONDS=1800] [DUMP=<dump>] (#683): each worker pod's memory through the full review, the daily run and steady wake-ups, per allocator variant; report in loadtest/out/
 	@EXPECT="$(EXPECT)" PHASE_SECONDS="$(PHASE_SECONDS)" WORKERS="$(WORKERS)" DUMP="$(DUMP)" VARIANTS="$(VARIANTS)" POOL="$(POOL)" STEADY_SECONDS="$(STEADY_SECONDS)" python3 -B -u "$(HARNESS_DIR)scripts/lab.py" experiment "$(NAME)"
+
+# The suite (#790), run by scripts/lab_suite.py: the nine reliability and scaling
+# experiments, each from make lab-bench-prepare's controlled start state.
+
+lab-experiments: ## [lab] Run the nine experiments unattended, each from the controlled start state of make lab-bench-prepare (pod-kill, drain, node-stop, rollout, rollback, db-failover, db-outage, worker-failover, billing-autoscale; worker-baseline first as the digest reference unless EXPECT=), one report each and a suite report in loadtest/out/lab-experiments-*/; ends with make lab-bench-release (DATASET=10k|100k DATE=YYYY-MM-DD [DUMP=<dump>] [REVISION=<commit SHA>] [ONLY="<names>"] [EXPECT=<reconcile report>] [PHASE_SECONDS=300])
+	@DATASET="$(DATASET)" DATE="$(DATE)" DUMP="$(DUMP)" REVISION="$(REVISION)" ONLY="$(ONLY)" EXPECT="$(EXPECT)" PHASE_SECONDS="$(PHASE_SECONDS)" python3 -B -u "$(HARNESS_DIR)scripts/lab.py" experiments
 
 # Measurement mode (#786, K-17), run by scripts/lab_bench.py: a controlled run's start on a
 # GitOps lab - the revision pinned, the loadtest component on, the run database copied from

@@ -198,5 +198,54 @@ class CommandTests(unittest.TestCase):
             cluster.assert_not_called()
 
 
+class DigestTests(unittest.TestCase):
+    IMAGES = {"bss": "k3d-bss-lab-registry:5000/bss@sha256:good"}
+
+    @staticmethod
+    def listed(*containers):
+        items = [
+            {
+                "metadata": {"name": name},
+                "status": {
+                    "containerStatuses": [
+                        {"image": "k3d-bss-lab-registry:5000/bss@sha256:good", "imageID": image}
+                    ]
+                },
+            }
+            for name, image in containers
+        ]
+        return SimpleNamespace(stdout=json.dumps({"items": items}))
+
+    def test_a_container_still_being_created_is_waited_for(self):
+        """#790: the prepare failed on billing workers KEDA was starting (no imageID yet)."""
+        answers = iter(
+            [
+                self.listed(("api-a", "registry@sha256:good"), ("billing-worker-b", "")),
+                self.listed(
+                    ("api-a", "registry@sha256:good"), ("billing-worker-b", "x@sha256:good")
+                ),
+            ]
+        )
+        with (
+            patch.object(lab_bench, "kubectl", side_effect=lambda *a, **k: next(answers)),
+            patch.object(lab_bench.time, "sleep"),
+        ):
+            self.assertEqual(lab_bench.wrong_digests(self.IMAGES), [])
+
+    def test_another_digest_is_wrong(self):
+        with patch.object(
+            lab_bench, "kubectl", return_value=self.listed(("api-a", "x@sha256:old"))
+        ):
+            self.assertEqual(lab_bench.wrong_digests(self.IMAGES), ["api-a: sha256:old"])
+
+    def test_a_container_that_never_gets_an_image_is_reported(self):
+        with (
+            patch.object(lab_bench, "kubectl", return_value=self.listed(("w-a", ""))),
+            patch.object(lab_bench.time, "sleep"),
+            patch.object(lab_bench.time, "monotonic", side_effect=[0, 400]),
+        ):
+            self.assertEqual(lab_bench.wrong_digests(self.IMAGES), ["w-a: no image after 300 s"])
+
+
 if __name__ == "__main__":
     unittest.main()

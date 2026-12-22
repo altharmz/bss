@@ -274,6 +274,13 @@ connection per request; a pool only after measuring on the VPS" (history below).
 - **Database restarts** (nightly reboot, a db restart): `check=` tests a connection
   before handing it out and replaces a dead one. `tests/ops/test_db_pool.py` proves reuse,
   rollback of leftovers, and replacement after `pg_terminate_backend`.
+- **Database outages** (#790, the lab's db-outage and db-failover): `reconnect_timeout`
+  is `DB_CONNECT_TIMEOUT`, not psycopg_pool's 5 min. A failed connect is retried with a
+  doubling delay (1, 2, 4 ... 64 s) and, while it backs off, no request starts another
+  one; after a 2-minute outage the api stayed unready 40 s after the database was back.
+  Given up sooner, the next request (or `/healthz`) connects at once. What is lost: the
+  pool's one idle connection is not re-created until a request asks; `/healthz` asks
+  every 10 s. `test_the_pool_connects_as_soon_as_the_database_is_back` proves it.
 - **Tests:** pools are keyed by URL, so each test database gets its own; conftest's
   `_drop_database` closes it before the drop (else its workers would reconnect to a
   dropped database). `--reload` restarts the process, so no pool outlives a reload.
@@ -332,6 +339,29 @@ History - the open check before the pool:
 - **Proof:** `tests/ops/test_statement_timeout.py`, with a 100 ms bound: `pg_sleep(1)` in the
   KPI report's path is a 503 `statementTimeout` with the log line and the counter, the
   connection serves the next request, and the wholesale import still runs a 0.3 s statement.
+
+### Database unavailable: 503 (2026-12-22, #790)
+
+**Decided:** a request that cannot reach the database is answered 503, `code`
+`databaseUnavailable`, with `Retry-After: 5`, inside the middleware (the request log and
+`X-Request-Id` carry it), and logged as `database unavailable on <method> <path> (route
+<template>)`. That is the pool's `PoolTimeout` (no connection within `DB_CONNECT_TIMEOUT`)
+and a `psycopg.OperationalError` of a lost or refused connection: no SQLSTATE (no answer
+came), class 08, or 57P01 to 57P03 (the server terminating the session or not yet
+accepting). `app/api/errors.py`, `database_unavailable`.
+
+- **Why:** the lab's database failover and outage (#790) cut the api off its database
+  while requests were in flight. Those requests were answered 500 `internal error` with a
+  traceback, while the same api, once its readiness probe failed, was answered 503 by the
+  ingress. A client cannot tell a bug from an outage by a 500; a 503 with `Retry-After`
+  says to retry, and the K-07 rule (a database outage makes the api unready, not broken)
+  now holds for the requests too.
+- **Not affected:** an operational error the database answered (a lock or serialization
+  failure, a disk full) stays a 500 with its traceback; `QueryCanceled` keeps its own
+  `statementTimeout` 503. The 503 counts in `BssHigh5xxRate` like any 5xx.
+- **Proof:** `tests/ops/test_database_unavailable.py`: the API pointed at an address where
+  nothing listens answers 503 `databaseUnavailable` with `Retry-After`; the classification
+  per exception; a lock failure stays 500.
 
 ### Migration lock timeout (2026-12-13, #693)
 

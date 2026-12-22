@@ -596,14 +596,19 @@ def keda_query():
 # --- the experiment ---------------------------------------------------------------------------
 
 
-def cmd_billing_autoscale():
+def cmd_billing_autoscale(restore=True):
+    """The experiment from a restore of DUMP; with `restore` False from the database as it
+    is (make lab-experiments' controlled start state, #790)."""
     workloads.require_cluster()
     obj = keda.scaled_object()
     if obj is None:
         raise lab.LabError("no ScaledObject for billing-worker: make lab-autoscaling")
     docs = workloads.rendered({}) + manifests.render(manifests.AUTOSCALING, lab.tool("kustomize"))
     dump = os.environ.get("DUMP") or ex.SCALE_DUMP
-    workloads.dump_path(dump)  # refused before anything changes when it is not there
+    if restore:
+        workloads.dump_path(dump)  # refused before anything changes when it is not there
+    else:
+        dump = None
     expect = os.environ.get("EXPECT") or None
     spec = obj["spec"]
     fallback = spec["fallback"]["replicas"]
@@ -613,8 +618,11 @@ def cmd_billing_autoscale():
     phases = {}
     started = time.time()
     try:
-        run.event(f"restoring {dump}")
-        workloads.cmd_restore(dump)
+        if restore:
+            run.event(f"restoring {dump}")
+            workloads.cmd_restore(dump)
+        else:
+            run.event("no restore: the database as it is (the controlled start state)")
         # after the restore: it reads the dataset, and a failed restore leaves none
         report["environment"] = ex.environment(run, docs)
         report["environment"]["load"] = "none (no k6)"

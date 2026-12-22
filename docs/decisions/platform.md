@@ -946,6 +946,99 @@ details were decided here:
   Prometheus would lose its data. The node is cordoned like any drain and uncordoned at
   the end.
 
+**Implementation (#790): the reliability experiments and the suite.** `rollout`,
+`rollback`, `node-stop`, `db-failover` and `db-outage` (`scripts/lab_reliability.py`) run
+in the same harness and phases; `make lab-experiments` (`scripts/lab_suite.py`) runs the
+nine ([lab.md](../lab.md#experiments)). These details were decided here:
+
+- **A release is the deployed image with one change.** `rollout` builds `FROM` the
+  deployed bss image by digest with a version label only, `rollback` with
+  `BSS_HEALTH_DRILL=unhealthy` as well (the production rollback drill's switch: `/healthz`
+  answers 503), and pushes it to the lab registry; nothing is rebuilt, so the release
+  differs in its digest (and, for `rollback`, in readiness) alone. The harness sets it on
+  the Application `bss` (its `kustomize.images`, while sync is paused) and starts a sync
+  by setting the Application's `operation`, as Argo CD's API does. Rejected: a commit
+  per release (the experiment would write to git, and a pinned revision, K-17, would
+  have to move); `make lab-build` from a changed checkout (minutes per build, and more
+  than one change).
+- **A sync started by the harness carries the Application's sync options**, as Argo CD's
+  API copies them. The first rollout's operation had none: without
+  `RespectIgnoreDifferences` Argo CD applied the api without `replicas` over a
+  last-applied configuration that had them (`make lab-restore` applies the api at its
+  minimum, K-14), so the api fell from 5 pods to 1 and a billing worker started, and the
+  rollout answered 3 % of the requests with the in-flight bound's 503.
+- **No automated sync during a reliability experiment.** Each waits, before it changes
+  anything, until no Application runs an operation and none syncs automatically, and
+  pauses again whatever got its automated sync back. A pause made right after the
+  previous experiment's resume raced the root's running sync, which re-enabled automated
+  sync on the children: Argo CD synced the broken release again 30 s after the rollback,
+  and its selfHeal removed db-failover's second instance while it was being copied.
+- **The rollback is Argo CD's.** The harness sends what `argocd app rollback` sends: a
+  sync of the latest history entry's revision and source (with its images). Rejected:
+  the `argocd` CLI or the API with the admin password (a credential the harness would
+  hold, against K-14's no-credential rule); putting the good digest back and syncing
+  (a rollout, not a rollback).
+- **When a release has failed.** Its first api pod not Ready 90 s after it was created
+  (a healthy api pod is Ready within 60 s, the `pod-kill` limit). Argo CD alone would
+  report the Application Degraded only after the Deployment's `progressDeadlineSeconds`,
+  600 s. The report records the first failed probe, the detection, the rollback and the
+  recovery.
+- **mcp is judged apart.** It is one pod on a ReadWriteOnce volume with the `Recreate`
+  strategy (its tokens live in SQLite), so every release replaces it with a gap; the failure windows'
+  criteria cover the other groups and the report gives mcp's requests and failures
+  beside them. Rejected: an image per Deployment (the overlay names one bss image for
+  all, K-05), which would release the api alone and hide the gap.
+- **node-stop's node** is an agent without a bss pod on a volume claim (the database and
+  mcp could not move: their volumes are local to the node) with the most bss pods, an api
+  pod first; one without Prometheus first. With three agents the database's primary (which
+  db-failover moves), mcp and Prometheus can hold one each, as in the first suite: then
+  Prometheus stops with the node and comes back with it, and the report names it. The lab runs one
+  Traefik and one CoreDNS, which a node-stop would take with it, so they are moved off
+  that node first (the node cordoned, their pods deleted, uncordoned once their
+  replacements are Ready elsewhere): the experiment is about bss's pods, and a cluster
+  beyond the lab replicates both. Kubernetes notices the node after its grace period and
+  evicts its pods after the default 300 s toleration; nothing of the experiment's is
+  tuned. "Errors only from requests in flight on that node" is read as: every failed
+  request started before Kubernetes took the node's api and web pods out of the
+  endpoints (a request sent to them before that has nowhere else to go), or got no answer
+  at all. The second kind went over a keep-alive connection through the stopped node: k3d's
+  load balancer spreads connections over every node, and a connection through a stopped
+  one hangs until k6 gives up (60 s), wherever the pods behind it run. The report counts
+  each kind.
+- **db-failover** deletes the primary with no grace period after the second instance
+  (K-06) has caught up; CloudNativePG promotes the replica. Two instances only for the
+  experiment: it scales the Cluster to 2 first and back to 1 at the end (CloudNativePG
+  removes the replica, so the primary may end up on another node than before). The
+  digest of the latest daily run must be unchanged.
+- **db-outage cuts the port and the sessions.** NetworkPolicies add up, so a deny policy
+  cannot take away what `bss-db` allows: the harness patches `bss-db` without the rule
+  that admits the workloads (replication, the operator and Prometheus keep theirs), waits
+  until an api pod can no longer connect, then terminates every session of the `bss`
+  role, whose pooled connections would otherwise outlive the policy. `pg_stat_activity`
+  is sampled every 2 s for the 120 s of the cut and must show no app session; the policy
+  is put back from the copy taken before.
+- **503 while the database is gone.** The api answered requests that lost their database
+  with 500; it now answers 503 `databaseUnavailable` ([infra.md](infra.md#database-unavailable-503-2026-12-22-790)),
+  so the database experiments require every failed request (mcp apart) to be a 503:
+  the ingress's for an unready api, or the api's own.
+- **The suite.** Every experiment starts from `make lab-bench-prepare`'s controlled state
+  (K-17; a copy of the frozen template, minutes instead of a restore). `worker-failover`
+  and `billing-autoscale` compare their digest with an uninterrupted run from the same
+  start, so the suite runs `worker-baseline` first unless `EXPECT=` names a reference;
+  `billing-autoscale` runs without its own restore. A failed experiment does not stop
+  the suite: each undoes its change, and the next starts from a fresh copy. The suite
+  ends with `make lab-bench-release`.
+- **The 1x experiments run without the billing work, at the api's peak size.** A fresh
+  copy's first wake-up reviews the prepaid accounts with the billing pool for minutes; the
+  first suite's `drain` met it in its first normal phase (5 % errors, p95 2.9 s; the 1x
+  peak during billing is #806). `pod-kill`, `drain` and the five of #790 therefore wait
+  until that review is done, its queue empty and the pool at 0; not for the rest of the
+  wake-up, the day's prepaid commands one at a time for two hours on the day after the
+  dump, under which `pod-kill` met every target. They also hold the api at its
+  autoscaler's maximum (its minimum raised for the run): from 2 pods the autoscaler
+  scaled out 80 s into the load and the in-flight bound answered 503s meanwhile, and a
+  plain scale to 5 was taken back to 3 by the autoscaler's memory of idle minutes.
+
 ## K-17: controlled measurements
 
 **Context.** The review compares runs (10k against 100k, before and after a change, Compose

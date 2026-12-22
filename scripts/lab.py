@@ -555,6 +555,14 @@ def experiment(name):
     return lab_experiment.cmd_experiment(name)
 
 
+def suite():
+    """make lab-experiments: scripts/lab_suite.py, imported only when it runs (#790). Not
+    paused around: each experiment's make lab-bench-prepare pins and pauses Argo CD."""
+    import lab_suite  # noqa: PLC0415 - it imports this module
+
+    return lab_suite.cmd_suite()
+
+
 def gitops():
     """make lab-gitops: scripts/lab_gitops.py, imported only when it runs (#785)."""
     import lab_gitops  # noqa: PLC0415 - it imports this module
@@ -617,6 +625,7 @@ COMMANDS = {
     "tls": tls("install"),
     "ca": tls("ca"),
     "experiment": gitops_paused("experiment", experiment),
+    "experiments": suite,
     "gitops": gitops,
     "bench-prepare": bench("prepare"),
     "bench-release": bench("release"),

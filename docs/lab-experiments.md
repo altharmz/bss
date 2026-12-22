@@ -1,4 +1,4 @@
-# Lab experiments (#780, #782, #783, #784)
+# Lab experiments (#780, #782, #783, #784, #790)
 
 How the experiments are run and judged: [lab.md](lab.md#experiments). Each run's full
 report is `loadtest/out/lab-<name>-<time>/` (`report.md`, `report.json`, k6's CSV and log,
@@ -280,3 +280,68 @@ memory dashboard draws per pod:
 - The standby (no lock, no work) stays at its start-up size.
 - As the Compose soak found ([loadtest-results.md](loadtest-results.md#worker-memory-683)),
   the trim is kept on, and the coordinator's peaks need more than production's 256m.
+
+## The reliability experiments (#790)
+
+Run on 22 December 2026 with `make lab-experiments DATASET=100k DATE=2026-12-20`: each
+experiment from `make lab-bench-prepare`'s controlled state (Argo CD pinned to
+`d32e94fc`, the same start state `ed73e5f55373ea03` for every copy of
+`seed100k-lab-settled-20261219`), the bss image `sha256:b319d9e0f6db` (built from
+`e2c46b53`: the 503 `databaseUnavailable` and the pool's `reconnect_timeout`), the api
+held at 5 pods, k6's steady mix at 1x, 5-minute normal phases. The suite's summary is
+`loadtest/out/lab-experiments-20261222T130257/suite.json`; node-stop ran again in
+`lab-experiments-20261222T191345` (pinned to `7997e1d2`) after the first suite found no
+agent to stop.
+
+| Experiment | Verdict | Failure window | Recovery |
+|---|---|---|---|
+| `pod-kill` | pass | 2,882 requests in 60 s, none failed | the replacement Ready 26.1 s after the kill |
+| `drain` | pass | 3,042 requests in 60 s, none failed | the drain took 29.2 s; both evicted api pods running on the other agents after 44.4 s |
+| `rollout` | **fail** | 5,631 requests in 118 s; 98 (mcp apart) answered 503 by the in-flight bound of the new pods in 10 s at the end, when the last old pods left | synced in 31.2 s; every bss pod on the new digest after 118.5 s |
+| `rollback` | pass | 9,640 requests in 198 s, none failed (mcp apart); the broken release's api pod never Ready, never an endpoint | the failure detected 117.8 s after the sync (the pod created after 27.1 s, its first failed probe after 31.1 s); Argo CD's rollback to history entry 29; every bss pod on the release of git 80.1 s later |
+| `node-stop` | **fail** | 17,557 requests in 395 s; of the 822 failed (mcp apart) 700 started before the node's pods left the endpoints (504 and 502 from Traefik, no answer), 13 had no answer (a keep-alive connection through the stopped node), and 109 were answered 503 by the bound of the 3 surviving api pods about 135 s after the stop | the node NotReady after 52.1 s, its api and web pods out of the endpoints after 55.4 s; every pod of it replaced on the other agents after 394.8 s (the 300 s toleration), with no step of ours |
+| `db-failover` | pass | 3,082 requests in 71 s; 768 failed, every one a 503 (`databaseUnavailable`) | the replica promoted and Ready 22.5 s after the primary's deletion; no api pod went unready (the failover was shorter than the readiness probe's 3 failures) and none restarted; the digest unchanged |
+| `db-outage` | pass | 5,806 requests in 153 s; 4,566 failed, every one a 503; no app session in `pg_stat_activity` in 39 samples of the 120 s cut; every api pod unready 28.4 s after the cut began | 109 app sessions terminated; every api pod Ready 15.8 s after the policy came back, the billing lock held again after 23.5 s; no liveness restart; the digest unchanged |
+
+Every normal phase before and after met #281's targets (0 failed requests in each), and
+`make reconcile` after each run found what it found before: every check passes but
+`line_tax` (526, #797). mcp is judged apart in the failure windows: its pod is replaced
+on any rollout (`Recreate`, one ReadWriteOnce volume), so its requests fail until the new
+one is up (125 of 196 in rollout, 150 of 323 in rollback).
+
+**What the runs found and changed.**
+
+- **A request without its database answered 500.** The api now answers 503
+  `databaseUnavailable` with `Retry-After` for a pool timeout or a lost connection
+  ([infra.md](decisions/infra.md#database-unavailable-503-2026-12-22-790)): db-failover
+  and db-outage count every failed request as a 503.
+- **The api came back 40 s after the database.** psycopg_pool backs off a failed connect
+  up to 64 s and starts no other attempt meanwhile; the pool's `reconnect_timeout` is now
+  `DB_CONNECT_TIMEOUT`, and db-outage's api was Ready 15.8 s after the cut
+  ([infra.md](decisions/infra.md#db-connection-pool)).
+- **Argo CD synced the broken release again 30 s after the rollback**, and its selfHeal
+  removed db-failover's second instance: a pause made right after the previous
+  experiment's resume raced the root's sync. Each experiment now waits until no
+  Application syncs automatically or runs an operation.
+- **The harness's own sync reset the api from 5 pods to 1** (an operation without the
+  Application's `RespectIgnoreDifferences`).
+- **The 1x phases met the billing work.** A fresh copy's first wake-up reviews the
+  prepaid accounts with the billing pool; the first suite's drain measured under it (5 %
+  errors, p95 2.9 s) and the api started at 2 pods (the autoscaler took 80 s to scale
+  out). The 1x experiments now wait for that review and hold the api at 5 pods
+  ([platform.md](decisions/platform.md#k-16-k6-outside-the-cluster), #790).
+- **node-stop found no agent** in the first suite: the database's primary (moved by
+  db-failover), mcp and Prometheus held one each. Prometheus's agent may be stopped now.
+
+**Open** ([#825](https://github.com/altharmz/bss/issues/825)): rollout and node-stop lose
+requests to the api's in-flight bound, on new pods at the rollout's end and on the
+surviving pods about 135 s after the node stops. A rerun of rollout with the api's
+`minReadySeconds: 30` lost 108 requests, but its normal phase before failed too (the
+workstation was loaded), so it proved nothing and was not kept. The suite's billing
+experiments (worker-baseline, worker-failover, billing-autoscale) did not run under
+measurement mode: a copy's first wake-up on the day after the dump works through about
+100,000 prepaid commands for almost two hours, and worker-baseline's catch-up then did not
+start within 600 s ([#824](https://github.com/altharmz/bss/issues/824)).
+
+Grafana: the suite's `suite.json` keeps, for each experiment, links to the API,
+PostgreSQL and billing pool dashboards over its window (no captures were taken).
