@@ -548,9 +548,10 @@ class SettledTests(unittest.TestCase):
 
 
 class AtPeakTests(unittest.TestCase):
-    def test_the_1x_experiments_start_with_the_api_at_its_maximum(self):
+    def test_the_1x_experiments_hold_the_api_at_its_maximum(self):
         """#790: from 2 pods the autoscaler scaled out 80 s into the load, and the in-flight
-        bound answered 503s in the first normal phase."""
+        bound answered 503s in the first normal phase; a plain scale to 5 was taken back to
+        3 by the autoscaler, so its minimum is raised."""
         self.assertEqual(set(experiment.AT_PEAK), {"pod-kill", "drain", *experiment.RELIABILITY})
         self.assertNotIn("autoscale", experiment.AT_PEAK)  # it starts at the minimum
         calls = []
@@ -558,16 +559,22 @@ class AtPeakTests(unittest.TestCase):
         def kubectl(*args, **_kwargs):
             calls.append(args)
 
+        def kube_json(*args):
+            if args[1] == "hpa":
+                return {"spec": {"minReplicas": 2, "maxReplicas": 5}}
+            return {"status": {"readyReplicas": 5}}
+
         run = mock.Mock()
         with (
-            mock.patch.object(experiment, "kube_json", return_value={"spec": {"maxReplicas": 5}}),
+            mock.patch.object(experiment, "kube_json", side_effect=kube_json),
             mock.patch.object(experiment, "kubectl", side_effect=kubectl),
         ):
-            experiment.api_at_peak(run)
-        self.assertIn(
-            ("-n", experiment.NAMESPACE, "scale", "deployment/api", "--replicas=5"), calls
-        )
-        self.assertEqual(calls[-1][2:4], ("rollout", "status"))
+            least = experiment.api_at_peak(run)
+            experiment.hpa_minimum(least)
+        patch = ("-n", experiment.NAMESPACE, "patch", "hpa", "api", "--type=merge", "-p")
+        self.assertEqual(calls[0], (*patch, '{"spec": {"minReplicas": 5}}'))
+        self.assertEqual(least, 2)
+        self.assertEqual(calls[1], (*patch, '{"spec": {"minReplicas": 2}}'))
         run.event.assert_called_once()
 
 

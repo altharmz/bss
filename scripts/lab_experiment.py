@@ -1031,19 +1031,35 @@ def failure_experiment(run, phase_seconds):
     )
 
 
-# The 1x experiments start with the api at its autoscaler's maximum, the size it reaches
-# under the peak: from 2 pods, the autoscaler took about 80 s after k6's start to scale out
-# and the in-flight bound answered 503s in the first normal phase meanwhile (#790). The
-# scale-in waits 5 minutes of lower load, then the autoscaler sizes it for the load.
+# The 1x experiments run with the api held at its autoscaler's maximum, the size the peak
+# needs: from 2 pods, the autoscaler took about 80 s after k6's start to scale out and the
+# in-flight bound answered 503s in the first normal phase meanwhile (#790). A plain scale
+# does not hold: the autoscaler, remembering 5 idle minutes, took it back to 3. So its
+# minimum is raised to its maximum for the run (Argo CD's sync held) and put back after.
 AT_PEAK = ("pod-kill", "drain", *RELIABILITY)
 
 
+def hpa_minimum(count):
+    patch = json.dumps({"spec": {"minReplicas": count}})
+    kubectl("-n", NAMESPACE, "patch", "hpa", "api", "--type=merge", "-p", patch)
+
+
 def api_at_peak(run):
-    """The api scaled to its autoscaler's maximum, every pod Ready."""
-    most = kube_json("get", "hpa", "api")["spec"]["maxReplicas"]
-    kubectl("-n", NAMESPACE, "scale", "deployment/api", f"--replicas={most}")
-    kubectl("-n", NAMESPACE, "rollout", "status", "deployment/api", "--timeout=600s")
-    run.event(f"api at its autoscaler's maximum, {most} pods (the 1x peak's size)")
+    """The api held at its autoscaler's maximum, every pod Ready; returns the minimum to
+    put back."""
+    spec = kube_json("get", "hpa", "api")["spec"]
+    least, most = spec["minReplicas"], spec["maxReplicas"]
+    hpa_minimum(most)
+    wait_for(
+        lambda: (
+            kube_json("get", "deployment", "api").get("status", {}).get("readyReplicas") == most
+        ),
+        600,
+        f"the api at {most} Ready pods",
+        every=5,
+    )
+    run.event(f"api held at its autoscaler's maximum, {most} pods (the 1x peak's size)")
+    return least
 
 
 def at_minimum():
@@ -1448,11 +1464,11 @@ def cmd_experiment(name):
             "no billing worker is Ready and KEDA does not scale the pool:"
             " kubectl scale deployment/billing-worker --replicas=1"
         )
-    reliability = None
-    if name in RELIABILITY:
+    reliability = least = None
+    if name in AT_PEAK:
         import lab_reliability  # noqa: PLC0415 - it imports this module
 
-        reliability = lab_reliability.EXPERIMENTS[name]
+        reliability = lab_reliability.EXPERIMENTS.get(name)
     run = Run(name)
     report = {"experiment": name, "started": iso(time.time())}
     report["environment"] = environment(run, docs)
@@ -1463,13 +1479,13 @@ def cmd_experiment(name):
             wait_for(worker_settled, SETTLE_TIMEOUT, "the worker's first wake-up", every=15)
             run.event("the billing worker has ended a wake-up (settled after the restore)")
         before = reconcile(run, "before")
-        if reliability:
-            # what they change (the Cluster, a policy, an Application) Argo CD would heal
-            lab_reliability.hold_sync()
-            if reliability.prepare:
-                reliability.prepare(run)
         if name in AT_PEAK:
-            api_at_peak(run)
+            # what they change (the autoscaler, the Cluster, a policy, an Application) Argo
+            # CD would heal
+            lab_reliability.hold_sync()
+            least = api_at_peak(run)
+        if reliability and reliability.prepare:
+            reliability.prepare(run)
         run.create_operators()
         run.create_tokens(mcp_tokens(5 if name == "autoscale" else 1))
         sampler.start()
@@ -1490,6 +1506,9 @@ def cmd_experiment(name):
             if reliability and reliability.undo:
                 reliability.undo(run)
         finally:
+            if least is not None:
+                hpa_minimum(least)
+                run.event(f"the api's autoscaler minimum back at {least}")
             run.clean_up()
     (run.dir / "samples.jsonl").write_text("".join(json.dumps(s) + "\n" for s in run.samples))
     strip_setup_data(run.dir / "k6-summary.json")

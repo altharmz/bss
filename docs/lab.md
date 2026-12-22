@@ -1126,8 +1126,9 @@ as `make loadtest SCENARIO=steady`) from start to end: at 1x, the peak, for `pod
 `drain` and the five of #790; at 0.2x, #281's `billing-night` share, for the two worker experiments, whose
 daily run is the night's work (at the 1x peak on top of the run the lab's api answered
 some requests with 503 from its in-flight bound and write p99 passed 1.5 s). The 1x
-experiments start with the api at its autoscaler's maximum, the size the peak needs: from
-its minimum the autoscaler scaled out about 80 s into the load, and the in-flight bound
+experiments run with the api held at its autoscaler's maximum, the size the peak needs
+(the autoscaler's minimum raised to it, Argo CD's sync held, put back after): from its
+minimum the autoscaler scaled out about 80 s into the load, and the in-flight bound
 answered 503s in the first measured minutes meanwhile. Each is judged in phases with
 separate criteria:
 
