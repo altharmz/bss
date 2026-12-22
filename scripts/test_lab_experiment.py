@@ -578,5 +578,36 @@ class AtPeakTests(unittest.TestCase):
         run.event.assert_called_once()
 
 
+class BillingIdleTests(unittest.TestCase):
+    LIFECYCLE = (
+        '{"msg": "the coordinator reviewed 819 accounts of the lifecycle pass (generation 1)"}'
+    )
+    COMMANDS = '{"msg": "prepaid command 1f48 needs top-up: required 143.02, available 16.98"}'
+
+    def idle(self, replicas=0, queued="0", log=LIFECYCLE):
+        with (
+            mock.patch.object(
+                experiment, "kube_json", return_value={"status": {"replicas": replicas}}
+            ),
+            mock.patch.object(experiment, "psql", return_value=[[queued]]),
+            mock.patch.object(experiment, "lock_address", return_value="10.0.0.1"),
+            mock.patch.object(experiment, "pods", return_value=[]),
+            mock.patch.object(experiment, "holder_pod", return_value="worker-1"),
+            mock.patch.object(experiment, "kubectl", return_value=mock.Mock(stdout=log)),
+        ):
+            return experiment.billing_idle()
+
+    def test_the_1x_experiments_wait_for_the_review_after_the_restore(self):
+        """#790: drain's first normal phase ran under the first wake-up's prepaid review
+        with the pool (5 % errors, p95 2.9 s)."""
+        self.assertTrue(self.idle())
+        self.assertFalse(self.idle(replicas=2))  # the pool still up
+        self.assertFalse(self.idle(queued="1780"))  # accounts left to review
+        self.assertFalse(self.idle(log=self.COMMANDS))  # the review not started yet
+
+    def test_the_day_s_prepaid_commands_are_not_waited_for(self):
+        self.assertTrue(self.idle(log=self.LIFECYCLE + "\n" + self.COMMANDS))
+
+
 if __name__ == "__main__":
     unittest.main()

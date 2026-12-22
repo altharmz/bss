@@ -601,19 +601,28 @@ def component(pod):
 
 
 def choose_stop_node(nodes, pods):
-    """The agent to stop: no control-plane node, none with a pod on a volume claim (its
-    volume is local to the node, so the pod could not move: the database, mcp,
-    Prometheus), and holding the most api, worker and web pods (an api pod first). None
-    when no agent qualifies."""
-    blocked = {p["node"] for p in pods if p["claims"]}
+    """The agent to stop: no control-plane node, none with a bss pod on a volume claim (its
+    volume is local to the node, so the pod could not move: the database, mcp), one with
+    no other such pod first (Prometheus would stop with it, back with the node), then the
+    one holding the most api, worker and web pods (an api pod first). None when no agent
+    qualifies. With three agents, the database, mcp and Prometheus can hold one each (the
+    database's primary moves with db-failover)."""
+    blocked = {p["node"] for p in pods if p["claims"] and p["namespace"] == NAMESPACE}
     candidates = [n["name"] for n in nodes if not n["control_plane"] and n["name"] not in blocked]
 
     def weight(node):
         mine = [p for p in pods if p["node"] == node and component(p) in ("api", "worker", "web")]
-        return (any(component(p) == "api" for p in mine), len(mine), node)
+        return (not stuck_on(pods, node), any(component(p) == "api" for p in mine), len(mine), node)
 
     ranked = sorted(candidates, key=weight, reverse=True)
-    return ranked[0] if ranked and weight(ranked[0])[1] else None
+    return ranked[0] if ranked and weight(ranked[0])[2] else None
+
+
+def stuck_on(pods, node):
+    """The pods on `node` with a volume claim: they stop with it and come back with it."""
+    return sorted(
+        f"{p['namespace']}/{p['name']}" for p in pods if p["node"] == node and p["claims"]
+    )
 
 
 def singletons_on(pods, node):
@@ -661,6 +670,9 @@ def node_stop_prepare(run):
         raise lab.LabError("no agent to stop: each holds a pod with a volume claim, or no bss pod")
     move_singletons(run, node)
     run.node = node
+    run.stuck = stuck_on(all_pods(), node)
+    if run.stuck:
+        run.event(f"node-stop: {', '.join(run.stuck)} stops with {node} (its volume is there)")
 
 
 def node_ready(name):
@@ -756,6 +768,10 @@ def node_stop(run):
         {
             "node": node,
             "its bss pods": ", ".join(p["name"] for p in mine),
+            "stopped with it, back with it (a volume on the node)": ", ".join(
+                getattr(run, "stuck", None) or []
+            )
+            or "none",
             "node NotReady after (s)": round(not_ready - t0, 1) if not_ready else None,
             "its api and web pods out of the endpoints after (s)": round(out - t0, 1)
             if out

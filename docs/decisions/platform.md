@@ -988,8 +988,11 @@ nine ([lab.md](../lab.md#experiments)). These details were decided here:
   criteria cover the other groups and the report gives mcp's requests and failures
   beside them. Rejected: an image per Deployment (the overlay names one bss image for
   all, K-05), which would release the api alone and hide the gap.
-- **node-stop's node** is an agent without a pod on a volume claim (the database, mcp and
-  Prometheus could not move) with the most bss pods, an api pod first. The lab runs one
+- **node-stop's node** is an agent without a bss pod on a volume claim (the database and
+  mcp could not move: their volumes are local to the node) with the most bss pods, an api
+  pod first; one without Prometheus first. With three agents the database's primary (which
+  db-failover moves), mcp and Prometheus can hold one each, as in the first suite: then
+  Prometheus stops with the node and comes back with it, and the report names it. The lab runs one
   Traefik and one CoreDNS, which a node-stop would take with it, so they are moved off
   that node first (the node cordoned, their pods deleted, uncordoned once their
   replacements are Ready elsewhere): the experiment is about bss's pods, and a cluster
@@ -1025,6 +1028,20 @@ nine ([lab.md](../lab.md#experiments)). These details were decided here:
   `billing-autoscale` runs without its own restore. A failed experiment does not stop
   the suite: each undoes its change, and the next starts from a fresh copy. The suite
   ends with `make lab-bench-release`.
+- **The 1x experiments run without the billing work, at the api's peak size.** A fresh
+  copy's first wake-up reviews the prepaid accounts with the billing pool for minutes; the
+  first suite's `drain` met it in its first normal phase (5 % errors, p95 2.9 s; the 1x
+  peak during billing is #806). `pod-kill`, `drain` and the five of #790 therefore wait
+  until that review is done, its queue empty and the pool at 0; not for the rest of the
+  wake-up, the day's prepaid commands one at a time for two hours on the day after the
+  dump, under which `pod-kill` met every target. They also hold the api at its
+  autoscaler's maximum (its minimum raised for the run): from 2 pods the autoscaler
+  scaled out 80 s into the load and the in-flight bound answered 503s meanwhile, and a
+  plain scale to 5 was taken back to 3 by the autoscaler's memory of idle minutes.
+- **A new api pod serves 30 s before the next old one goes** (`minReadySeconds`, lab
+  manifests only). The suite's `rollout` lost 98 requests to the in-flight bound when the
+  last old pods left while three new ones were seconds old: a pod's first seconds under
+  load are its slowest (the first seconds of every run show it too).
 
 ## K-17: controlled measurements
 

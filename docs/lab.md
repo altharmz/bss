@@ -1117,7 +1117,7 @@ a restored dataset (`make lab-restore NAME=seed100k`). Each takes 20 to 75 minut
 | `autoscale` | k6's stress scenario: 1x, 2x, 3x and 5x of the mix, 4 minutes each | none (a ceiling to find) | the api scaled out above 2 pods, never above 5, back at 2 afterwards, and the database's client connections never above the budget |
 | `rollout` (#790) | a new release (the deployed bss image with one more label, so a new digest) set on the Application `bss` and synced by Argo CD; the api rolls with `maxSurge: 1`, `maxUnavailable: 0` | no failed request (mcp apart) | the sync succeeded and every api, worker, billing-worker and mcp pod runs the new digest, Ready |
 | `rollback` (#790) | a release whose `/healthz` answers 503 (the deployed image with `BSS_HEALTH_DRILL=unhealthy`), synced; when its api pod is not Ready 90 s after it was created, Argo CD's rollback to the previous history entry | no failed request (mcp apart); no pod of the release ever Ready or a ready endpoint | the rollback succeeded and the release of git is back, every pod Ready, within 180 s of it; the first failed probe, the detection and the recovery times recorded |
-| `node-stop` (#790) | `docker stop` of the agent with the most bss pods that holds no pod on a volume claim (not the database, mcp or Prometheus); the lab's single Traefik and CoreDNS are moved off it first | every failed request (mcp apart) started before Kubernetes took the node's api and web pods out of the endpoints, or got no answer (a keep-alive connection through the stopped node) | every api, worker and web pod of the node replaced on another node with no step of ours; the times to NotReady, out of the endpoints and replaced recorded; the node started again afterwards |
+| `node-stop` (#790) | `docker stop` of the agent with the most bss pods that holds no bss pod on a volume claim (not the database's or mcp's; Prometheus's only when every agent holds one); the lab's single Traefik and CoreDNS are moved off it first | every failed request (mcp apart) started before Kubernetes took the node's api and web pods out of the endpoints, or got no answer (a keep-alive connection through the stopped node) | every api, worker and web pod of the node replaced on another node with no step of ours; the times to NotReady, out of the endpoints and replaced recorded; the node started again afterwards |
 | `db-failover` (#790) | a second database instance first; then the primary deleted with no grace period, and CloudNativePG promotes the replica | every failed request (mcp apart) answered 503 | a replica promoted; no liveness restart; every api pod Ready within 30 s of the new primary; the billing digest unchanged; back to one instance afterwards |
 | `db-outage` (#790) | the NetworkPolicy `bss-db` without its rule for the workloads, then every session of the `bss` role terminated; for 120 s | no app session in `pg_stat_activity` (sampled every 2 s); every api pod unready; every failed request (mcp apart) answered 503 | no liveness restart, the workers retried without crashing; every api pod Ready within 30 s after the cut, the worker holding the billing lock again; the billing digest unchanged |
 
@@ -1260,8 +1260,14 @@ mode](#measurement-mode): Argo CD pinned and paused, the database copied from th
 template of the dataset's dump, `DUMP=`, a run manifest). `worker-failover` and
 `billing-autoscale` compare their digest with an uninterrupted run of the same date from
 the same start, so `worker-baseline` runs first as their reference unless `EXPECT=` names
-one; `billing-autoscale` skips its own restore. An experiment that fails or breaks does not
-stop the suite. At the end `make lab-bench-release` gives the lab back to the revision Argo
+one; `billing-autoscale` skips its own restore. The 1x experiments wait, before they start,
+until the first wake-up's prepaid review is done, its queue empty and the billing pool back
+at 0: they measure the api without the billing work (the 1x peak during it is #806). The
+rest of that wake-up, the day's prepaid commands one at a time (on the day after the dump,
+`DATE=2026-12-20` for `100k`, about 100,000 for two hours), is not waited for. `DATE=` is
+never the dump's own day: the worker's clock would precede the history it settled, and
+every wake-up fails. An experiment that
+fails or breaks does not stop the suite. At the end `make lab-bench-release` gives the lab back to the revision Argo
 CD followed. Besides each experiment's report the suite writes
 `loadtest/out/lab-experiments-<time>/` (`suite.md`, `suite.json`): a row per experiment
 with its verdict, summary, report, run manifest and start state, and links to the API,

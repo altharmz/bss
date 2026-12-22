@@ -606,6 +606,10 @@ class AutoscalerTests(Rendered):
         strategy = self.deployment("api")["spec"]["strategy"]
         self.assertEqual(strategy["rollingUpdate"], {"maxSurge": 1, "maxUnavailable": 0})
 
+    def test_a_new_api_pod_serves_30_s_before_the_next_old_one_goes(self):
+        """#790: three seconds-old pods took the whole load at the rollout's end."""
+        self.assertEqual(self.deployment("api")["spec"]["minReadySeconds"], 30)
+
 
 class AvailabilityTests(Rendered):
     SPREAD = ("api", "worker", "web")

@@ -282,8 +282,22 @@ class NodeTests(unittest.TestCase):
     def test_the_stopped_agent_holds_no_pod_on_a_volume_claim(self):
         # agent-1 holds Prometheus' volume, agent-2 mcp's: agent-0, with an api pod
         self.assertEqual(rel.choose_stop_node(self.NODES, self.pods()), "agent-0")
-        everywhere = self.pods() + [self.cluster_pod("x", "agent-0", claims=True)]
+        # a bss pod on a volume claim on every agent: none to stop
+        everywhere = self.pods() + [
+            self.cluster_pod(name, node, claims=True)
+            for name, node in (("x", "agent-0"), ("y", "agent-1"))
+        ]
         self.assertIsNone(rel.choose_stop_node(self.NODES, everywhere))
+
+    def test_prometheus_s_agent_when_every_agent_holds_a_volume(self):
+        """#790's suite: the database's primary moved to agent-0 after db-failover, mcp on
+        agent-2, Prometheus on agent-1: Prometheus stops with its agent, the bss pods
+        never do."""
+        c = self.cluster_pod
+        moved = self.pods() + [c("bss-db-2", "agent-0", claims=True, **{"cnpg.io/cluster": "x"})]
+        self.assertEqual(rel.choose_stop_node(self.NODES, moved), "agent-1")
+        self.assertEqual(rel.stuck_on(moved, "agent-1"), ["monitoring/prometheus-0"])
+        self.assertEqual(rel.stuck_on(moved, "server-0"), ["bss/bss-db-1"])
 
     def test_errors_only_from_requests_in_flight_on_the_stopped_node(self):
         key = (

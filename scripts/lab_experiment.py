@@ -886,6 +886,37 @@ def worker_settled():
     return settled(kubectl("-n", NAMESPACE, "logs", holder, "-c", "worker", check=False).stdout)
 
 
+def reviewed(log):
+    """A worker's log shows the first wake-up's lifecycle review pass done (or a whole
+    wake-up): the pass the billing pool helps with."""
+    return settled(log) or "of the lifecycle pass" in log
+
+
+def billing_idle():
+    """The first wake-up's review done, its queue empty and the billing pool back at 0:
+    the 1x experiments measure the api without the billing work (#790). In the suite each
+    starts from a fresh copy, whose first wake-up reviews the prepaid accounts with the
+    pool for minutes; under it drain's first normal phase had 5 % errors and p95 2.9 s
+    (the 1x peak during billing is #806). The rest of that wake-up, the day's prepaid
+    commands one at a time for up to two hours, is not waited for: pod-kill met every
+    target under it."""
+    pool = kube_json("get", "deployment", "billing-worker").get("status", {})
+    if int(pool.get("replicas") or 0):
+        return False
+    if (
+        psql(
+            "SELECT (SELECT count(*) FROM review_queue) + (SELECT count(*) FROM billing_run"
+            " WHERE status = 'running')"
+        )[0][0]
+        != "0"
+    ):
+        return False
+    holder = holder_pod(lock_address(), pods())
+    return holder is not None and reviewed(
+        kubectl("-n", NAMESPACE, "logs", holder, "-c", "worker", check=False).stdout
+    )
+
+
 def billing_experiment(run, kill, with_pool=False):
     """worker-baseline and the failovers: the operator's catch-up of the first unbilled
     date; with `kill`, the lock holder is killed when KILL_AT of the run is done; with
@@ -1478,6 +1509,9 @@ def cmd_experiment(name):
         if name.startswith("worker-"):
             wait_for(worker_settled, SETTLE_TIMEOUT, "the worker's first wake-up", every=15)
             run.event("the billing worker has ended a wake-up (settled after the restore)")
+        elif name in AT_PEAK:
+            wait_for(billing_idle, SETTLE_TIMEOUT, "the billing work after the restore", every=15)
+            run.event("the first wake-up's review done and the billing pool idle")
         before = reconcile(run, "before")
         if name in AT_PEAK:
             # what they change (the autoscaler, the Cluster, a policy, an Application) Argo
