@@ -407,6 +407,43 @@ journals that already give delivery guarantees.
 **Consequences.** The usage ingestion capacity assessment is a measurement issue, not a
 build issue; its result decides whether a design discussion follows.
 
+**Outcome (#789, 22 December 2026): the intake stays in the worker; no broker.** Measured
+with `make loadtest-ingest` on controlled runs of the 100k dataset
+([results](../loadtest-results.md#usage-ingestion-789)): one worker stored 70/s (the 100k
+peak) and 700/s for an hour each as offered, the lag at most 3.1 minutes (one wake-up);
+its ceiling was about 1,000 records/s (14 times the peak), falling to about 850/s as the
+month's partition grew to 3.4M rows; an hour's backlog at the peak drained in 110 s;
+every record was stored once and `make reconcile` held after each run. The limit is the
+worker's loop (a 120 s feed budget per wake-up, then the rest of the wake-up), not the
+database, which used half a CPU with 99.6 % cache hits. So there is no measured limit at
+100k and no scalable intake is proposed. For the 1M phase (700/s at the peak, at the
+single worker's edge) the evidence points first at the loop and the partition, not a
+broker: a feed with its own loop or process, and the month's partition sized against
+memory (weekly partitions, #684's index reads); Kafka is evaluated only if those fall
+short.
+
+How it was measured, decided here:
+
+- **A running business clock.** `WORKER_FAKE_CLOCK=running` (with `WORKER_FAKE_NOW`, test
+  only) starts the worker's clock at the business date and lets it run: a clock that
+  stands still never ends the feed's 120 s budget, so a fixed one would measure a feed
+  without wake-ups. The stub's generator runs on the worker's clock (it was on the
+  system clock), so the records are dated on the business date, and the worker refuses a
+  usage rate on a fixed clock. Rejected: the system clock (no manifest, a different
+  start state every day, K-17).
+- **The clock starts after the dataset's history** (`make loadtest-bench-prepare AT=`,
+  19:00 on 19 December for `100k`): at the default 00:31 the dataset's later commands
+  fail every wake-up ("command decision precedes recorded history"), and a later date
+  would bill 100,000 accounts and run the full review first.
+- **A backlog by the generator** (`BSS_STUB_USAGE_BACKLOG`): it starts that many seconds
+  before the clock, so its first call makes the outage's records at once. Rejected:
+  stopping the worker for an hour (the stub's queue lives in the worker).
+- **The stub acknowledges the queue's head without scanning the queue**: a load test's
+  queue holds up to 1M records, and the scan per batch of 500 would have been the
+  worker's own cost, not the BSS's.
+- **No record lost or duplicated** is proven by the generator's numbering (every id of
+  the run once, none missing) on top of `make reconcile`.
+
 ## K-11: security baseline
 
 **Context.** The lab should show a production-grade baseline without extra controllers.

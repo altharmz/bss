@@ -69,6 +69,10 @@ def test_throughput_lag_and_the_backlogs_drain_come_from_the_feed_lines():
     # lines outside the window do not count; without a backlog nothing is "drained"
     later = ingest.feed_summary(lines, T0 + timedelta(seconds=500), T0 + timedelta(hours=1), 70, 0)
     assert later["samples"] == 2 and later["drained_after_seconds"] is None
+    # the backlog is made before the window opens (the worker starts with the prepare): its
+    # size and drain still count from the worker's first feed call
+    late = ingest.feed_summary(lines, T0 + timedelta(seconds=30), T0 + timedelta(hours=1), 70, 3600)
+    assert late["backlog_records"] == 252_000 and late["drained_after_seconds"] == 600
 
 
 def test_one_prefix_per_run():

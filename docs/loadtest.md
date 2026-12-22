@@ -204,7 +204,10 @@ network's usage feed the worker stores, on a [controlled run](#controlled-runs):
    CPU of the worker and the database, block reads per stored record and per
    `usage_record` index, and the top 10 statements. `REPORT=<run dir>` rebuilds it.
 
-Each run writes to the database: the next one prepares a fresh copy.
+Each run writes to the database: the next one prepares a fresh copy. The worker starts
+with the prepare, a minute before the measured window: a backlog is made by its first feed
+call, so its size and drain time are counted from that call. The results are in
+[loadtest-results.md](loadtest-results.md#usage-ingestion-789).
 
 ## Worker memory soak
 

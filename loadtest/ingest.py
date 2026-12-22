@@ -133,7 +133,10 @@ def feed_summary(lines, start, end, rate, backlog):
 
     A line is logged when the worker asks the feed for a batch, before storing it:
     `made - queued` is what the worker had stored by then. The backlog is drained at the
-    first line after the first one that finds less than a batch waiting."""
+    first line after the first one that finds less than a batch waiting. The backlog is
+    made by the worker's first feed call, which may come before `start` (the worker starts
+    with the prepare): its size and drain come from all the lines, from that first one."""
+    every = lines
     lines = [line for line in lines if start <= line[0] <= end]
     if not lines:
         return {"samples": 0}
@@ -157,9 +160,8 @@ def feed_summary(lines, start, end, rate, backlog):
         )
         at += WINDOW
     lags = [line[4] for line in lines]
-    drained = next(
-        (line for line in lines[1:] if line[1] < BATCH), None
-    ) if backlog else None  # fmt: skip
+    made = every[0] if backlog else None
+    drained = next((line for line in every[1:] if line[1] < BATCH), None) if backlog else None
     return {
         "samples": len(lines),
         "offered_per_second": rate,
@@ -179,8 +181,8 @@ def feed_summary(lines, start, end, rate, backlog):
             "last": lags[-1],
         },
         "backlog_seconds": backlog,
-        "backlog_records": first[1] if backlog else 0,
-        "drained_after_seconds": round((drained[0] - first[0]).total_seconds(), 1)
+        "backlog_records": made[1] if backlog else 0,
+        "drained_after_seconds": round((drained[0] - made[0]).total_seconds(), 1)
         if drained
         else None,
         "windows": windows,
