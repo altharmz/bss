@@ -17,6 +17,7 @@ targets; do not invent commands** (`make help`).
 | `make migrate` | `alembic upgrade head` against the local stack |
 | `make seed` | demo data (US names, USD amounts, numbered mobile, categories and catalogs) **through the public TMF API** with a FixedClock that walks 120 days forward, billing each day; refuses `APP_ENV=prod` and any database but the local one; a second run is a no-op (`tests/seed.py`, `tests/ops/test_seed.py`) |
 | `make worker-once` | one wake-up of the billing worker, then exit (there is no long-running local worker) |
+| `make -s voucher-issue COUNT= AMOUNT= CURRENCY=` / `make voucher-list [UNREDEEMED=1]` | issue prepaid vouchers (codes once, as CSV on stdout) / count them by amount and currency, never codes ([Prepaid vouchers](#prepaid-issuing-vouchers)) |
 | `make psql` | interactive psql in the local db (the db port is not published) |
 | `make test` | `pytest -n auto` in the app container |
 | `make lint` / `make fmt` | ruff check + format check / auto-format (the writable `tools` service) |
@@ -285,6 +286,32 @@ image).
    adjustment or reversal, never by editing rows.
 5. After a VPS reboot nothing needs doing: the worker resumes pending commands and
    renewals from the database on its first tick.
+
+## Prepaid: issuing vouchers
+
+Vouchers are redeemed on a TMF654 top-up (`voucher` with the matching amount and
+currency) and issued only by `python -m app.vouchers` (#727; decision in
+[prepaid.md](decisions/prepaid.md#issuing-vouchers-727)). Issue them once the voucher
+batch is paid for; each code is spendable money.
+
+- **Issue.** `issue --count N --amount 10.00 --currency USD` inserts N new vouchers in one
+  transaction (all or none) and then writes them **once** to stdout as CSV:
+  `code,amount,currency,issued_at`. Codes are 20 random Crockford base32 characters
+  (100 bits) as `XXXXX-XXXXX-XXXXX-XXXXX`; redemption needs the code exactly as printed.
+  The log gets only the count, amount and currency. `count` is 1 to 10000; `amount` is
+  positive exact cents.
+- **Count.** `list [--unredeemed]` prints `amount,currency,count`, never codes.
+- **Locally:** `make -s voucher-issue COUNT=10 AMOUNT=10.00 CURRENCY=USD > vouchers.csv`
+  and `make voucher-list UNREDEEMED=1`.
+- **On the VPS (the human runs it):** outside `APP_ENV=dev`/`test` (the VPS is `staging`;
+  unset reads as `prod`) `issue` refuses without `--confirm`:
+  `make -s remote CMD="python -m app.vouchers issue --count 100 --amount 10.00 --currency USD --confirm" > vouchers.csv`
+  (`-s` keeps make's own echo out of the file). Keep the CSV where only the distributor of
+  the vouchers can read it, and delete it once handed over. The codes are not printed
+  again, but they are stored in plaintext: anyone with database read access can see them
+  (hashing them is a recorded follow-up idea).
+- A failed `issue` (a refused argument, a lost connection before the commit) issued
+  nothing and printed no code: run it again.
 
 ## Backups
 

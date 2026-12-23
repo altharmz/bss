@@ -21,7 +21,7 @@ TAG ?= $(shell git rev-parse --short HEAD 2>/dev/null || date +%Y%m%d%H%M%S)
 # Hypothesis examples per property test (tests/conftest.py): dev = 50, ci = 200 (verify).
 HYPOTHESIS_PROFILE ?= dev
 
-.PHONY: help help-ops up down logs ps psql deployed progress wait-local test test-smoke test-changed lint fmt smoke deploy rollback check verify tunnel ssh clean migrate worker-once remote hooks spec-verify-upstream bill-fonts seed web-install deploy-web-install web-dev web-build web-lint web-test web-types web-fmt web-e2e web-shots docs docs-check mcp-smoke mcp-token-create mcp-tokens mcp-token-revoke
+.PHONY: help help-ops up down logs ps psql deployed progress wait-local test test-smoke test-changed lint fmt smoke deploy rollback check verify tunnel ssh clean migrate worker-once voucher-issue voucher-list remote hooks spec-verify-upstream bill-fonts seed web-install deploy-web-install web-dev web-build web-lint web-test web-types web-fmt web-e2e web-shots docs docs-check mcp-smoke mcp-token-create mcp-tokens mcp-token-revoke
 
 help: ## [task] Show the common targets (GROUP=<name> for one group, GROUP=all for every group)
 	@python3 -B scripts/make_help.py "$(firstword $(MAKEFILE_LIST))" "$(GROUP)"
@@ -403,6 +403,17 @@ endif
 
 worker-once: ## [stack] One wake-up of the billing worker against the local stack (due dates, queue, flips), then exit
 	./scripts/task-compose run --rm app python -m app.worker --once
+
+voucher-issue: ## [stack] Issue prepaid vouchers on the local stack; codes once to stdout as CSV: make -s voucher-issue COUNT=10 AMOUNT=10.00 CURRENCY=USD
+	@if [ -z "$(COUNT)" ] || [ -z "$(AMOUNT)" ] || [ -z "$(CURRENCY)" ]; then \
+		echo 'usage: make -s voucher-issue COUNT=10 AMOUNT=10.00 CURRENCY=USD > vouchers.csv' >&2; \
+		exit 1; \
+	fi
+	@./scripts/task-compose run --rm -T app python -m app.vouchers issue \
+	  --count "$(COUNT)" --amount "$(AMOUNT)" --currency "$(CURRENCY)"
+
+voucher-list: ## [stack] Count the local stack's prepaid vouchers by amount and currency, never codes (UNREDEEMED=1: only those not redeemed)
+	@./scripts/task-compose run --rm -T app python -m app.vouchers list $(if $(UNREDEEMED),--unredeemed)
 
 migrate: ## [stack] Apply Alembic migrations against the local stack
 	./scripts/task-compose run --rm app alembic upgrade head

@@ -595,7 +595,8 @@ idempotency key.
 ### Voucher redemption and scheduled top-ups (issue #550)
 
 A trusted inventory process provisions `prepaid_voucher` with a randomly generated code,
-exact amount, currency and issue instant after receiving payment for the voucher. The code
+exact amount, currency and issue instant after receiving payment for the voucher (since
+#727 the `app.vouchers` command, [below](#issuing-vouchers-727)). The code
 uses up to 128 URL-safe alphanumeric, dash or underscore characters. Provisioning uses the
 database inventory and has no TMF endpoint. An operator redeems it by sending `voucher`
 on a one-time monetary top-up with matching amount and currency. Unknown or mismatched
@@ -618,6 +619,36 @@ its parent in `balanceTopup`. Both surfaces expose the recurrence terms in
 `topupBalance` and `balanceActionHistory`. `PATCH` can cancel an active instruction
 without reversing existing receipts. Failed and canceled instructions are retained.
 See [payment processing and timing](payments.md#scheduled-tmf654-top-ups-issue-550).
+
+### Issuing vouchers (#727)
+
+Until #727 nothing issued vouchers: only a test inserted rows. `python -m app.vouchers`
+is the trusted inventory process (`make voucher-issue` locally, `make remote` on the VPS;
+[operations.md](../operations.md#prepaid-issuing-vouchers)). It is a command, not an API
+operation: TMF654 defines no voucher inventory, and an endpoint would put minting money
+behind any `write` token.
+
+- **Codes.** 20 characters from `secrets.choice` over the Crockford base32 alphabet
+  (`0-9A-Z` without `I L O U`), 100 bits, grouped `XXXXX-XXXXX-XXXXX-XXXXX`. 100 bits keeps
+  guessing hopeless at any request rate the API allows, even with millions of vouchers
+  outstanding; the alphabet has no look-alike letters to read out or type. The format fits
+  the existing column check and the TMF654 `voucher` pattern, so redemption is unchanged and
+  matches the code exactly as printed (no case folding or dash stripping).
+- **One transaction.** `issue` inserts the whole batch with one statement in one
+  transaction; any failure (including a code collision, 2^-100 per pair) issues none.
+  The batch is limited to 10000 so one run stays one short transaction.
+- **Printed once, never logged.** The codes go to stdout as CSV (`code,amount,currency,
+  issued_at`) only after the commit, so a printed code is always a stored one. The log line
+  carries the count, amount and currency. `list [--unredeemed]` prints counts by amount and
+  currency, never codes.
+- **Production guard.** Outside the local `APP_ENV`s (`dev`, `test`; the VPS runs
+  `staging` and an unset value reads as `prod`, [secret_rules](../../app/secret_rules.py))
+  `issue` refuses without `--confirm`, the same local set the secret-length rule uses. The
+  issue asked for `prod`; `staging` is the deployed instance, so it is guarded too.
+- **Plaintext stays.** Codes are still stored as the 0101 schema has them, so database
+  read access can see every unredeemed code. Storing `sha256(code)` and redeeming by hash is
+  a data-model change (the primary key, the TMF654 receipt that echoes the code, history)
+  kept as a follow-up idea, not done here.
 
 ## P4e: adjustments (2026-10-23)
 
