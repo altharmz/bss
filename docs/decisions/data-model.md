@@ -77,7 +77,8 @@ Index: [README.md](README.md).
 - **No balance column.** Balance = payments (`done`) - sum of all ABRs; refunds are stored
   negative, so they already count as credits. Since 2026-10-18 an ABR counts with its
   taxes (`amount + tax_amount`).
-- **Money** is `numeric(12,2)` / `Decimal`, never float. One currency per billing account,
+- **Money** is `numeric(12,2)` / `Decimal`, never float (locked by
+  [Schema conventions](#schema-conventions-2026-12-23-725)). One currency per billing account,
   enforced by composite FKs to `billing_account (id, currency)`. Taxes: a price's tax
   items, applied per ABR since 2026-10-18 ([billing-core.md](billing-core.md#taxes-2026-10-18)).
 - **Injected clock.** Nothing in `app/` may call `datetime.now()`, `date.today()`,
@@ -206,6 +207,27 @@ and after in the PR.
   counts since #284: 0.3 ms) and the resource list's `allocationStatus`/`usageState`
   filters, which derive the state of every number before filtering (3.4 s at 115k
   numbers): that needs the state stored or a different filter shape.
+
+## Schema conventions (2026-12-23, #725)
+
+`tests/schema/test_conventions.py` checks the schema after `alembic upgrade head` and
+requires the breaks it finds to equal `tests/schema/conventions-allow.txt`, where each line
+carries a `# reason` (the pattern of `fk-unindexed.txt`, #680). The file is empty: migration
+0120 fixed the two breaks the first run found.
+
+- **Every table has a primary key.** `sign_in_attempt` (0069) was the only one without; it
+  gets `id bigint GENERATED ALWAYS AS IDENTITY`, since a throttle key may make two attempts
+  at the same instant, so `(key, at)` is no key. The throttle's queries are unchanged.
+- **No `timestamp without time zone`, `real` or `double precision`** (arrays of them too):
+  instants are `timestamptz`, amounts and quantities `numeric`. None existed; the test keeps
+  it so.
+- **Every `numeric` has a scale.** Money is `numeric(12,2)` (a few totals `numeric(14,2)`),
+  quantities `numeric(18,3)`. `prepaid_funding_shortfall.required` and `.available` (0042)
+  were unscaled; 0120 makes them `numeric(12,2)` with `USING round(x, 2)`, a no-op since
+  they are computed from cent amounts. An explicit scale of 0 (`numeric(10)`) counts as a
+  scale.
+- **Partitions** are checked on their parent, whose columns and primary key they inherit.
+  Views are not checked: their columns follow the tables'.
 
 ## Foreign keys without an index (2026-12-12, #680)
 

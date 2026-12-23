@@ -181,6 +181,7 @@ KEPT_REPLAYS = frozenset(
         "tests/schema/test_migrations.py::test_0117_billing_run_queue",
         "tests/schema/test_migrations.py::test_0118_review_queue",
         "tests/schema/test_migrations.py::test_0119_worker_memory",
+        "tests/schema/test_migrations.py::test_0120_schema_conventions",
         "tests/perf/test_worker_round_trips.py::"
         "test_an_older_schema_is_asked_again_and_a_later_migration_is_seen",
     }

@@ -1549,3 +1549,51 @@ def test_0119_worker_memory(temp_db_url):
     with psycopg.connect(temp_db_url) as conn:
         assert conn.execute("SELECT to_regclass('worker_memory')").fetchone() == (None,)
     command.upgrade(cfg, "head")
+
+
+def test_0120_schema_conventions(temp_db_url):
+    """#725: the funding shortfall's amounts become numeric(12,2), and sign_in_attempt gets an
+    identity primary key that numbers the rows already there; the downgrade restores the
+    unscaled columns and drops the key."""
+    cfg = Config("alembic.ini")
+    command.upgrade(cfg, "0119")
+    types = (
+        "SELECT column_name, format_type(atttypid, atttypmod) FROM information_schema.columns"
+        " JOIN pg_attribute ON attrelid = 'prepaid_funding_shortfall'::regclass"
+        " AND attname = column_name"
+        " WHERE table_name = 'prepaid_funding_shortfall'"
+        " AND column_name IN ('required', 'available') ORDER BY 1"
+    )
+    with psycopg.connect(temp_db_url) as conn:
+        conn.execute(
+            "INSERT INTO sign_in_attempt (key, at)"
+            " VALUES ('address|a', now()), ('address|a', now())"
+        )
+    command.upgrade(cfg, "0120")
+    with psycopg.connect(temp_db_url) as conn:
+        assert conn.execute(types).fetchall() == [
+            ("available", "numeric(12,2)"),
+            ("required", "numeric(12,2)"),
+        ]
+        conn.execute("INSERT INTO sign_in_attempt (key, at) VALUES ('address|a', now())")
+        assert conn.execute("SELECT id FROM sign_in_attempt ORDER BY id").fetchall() == [
+            (1,),
+            (2,),
+            (3,),
+        ]
+        assert conn.execute(
+            "SELECT conname FROM pg_constraint"
+            " WHERE conrelid = 'sign_in_attempt'::regclass AND contype = 'p'"
+        ).fetchall() == [("sign_in_attempt_pkey",)]
+    command.downgrade(cfg, "0119")
+    with psycopg.connect(temp_db_url) as conn:
+        assert conn.execute(types).fetchall() == [
+            ("available", "numeric"),
+            ("required", "numeric"),
+        ]
+        assert conn.execute("SELECT count(*) FROM sign_in_attempt").fetchone() == (3,)
+        assert conn.execute(
+            "SELECT count(*) FROM pg_attribute"
+            " WHERE attrelid = 'sign_in_attempt'::regclass AND attname = 'id'"
+        ).fetchone() == (0,)
+    command.upgrade(cfg, "head")

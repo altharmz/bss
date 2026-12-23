@@ -12,12 +12,14 @@ Sign-in attempts of the last minute, one row per throttle key and attempt (20 a 
 |---|---|---|---|---|
 | `key` | `text` | no |  | The throttle key: user\|<username, case-folded>\|<address> or address\|<address>. |
 | `at` | `timestamp with time zone` | no |  | When the attempt was made (injected clock). |
+| `id` | `bigint` | no |  | Surrogate key: a key may make several attempts at the same instant. |
 
 ## Constraints
 
 | Name | Kind | Definition |
 |---|---|---|
 | `sign_in_attempt_key_check` | check | `CHECK ((key <> ''::text))` |
+| `sign_in_attempt_pkey` | primary key | `PRIMARY KEY (id)` |
 
 ## Indexes
 
@@ -25,3 +27,4 @@ Sign-in attempts of the last minute, one row per throttle key and attempt (20 a 
 |---|---|---|
 | `sign_in_attempt_at_idx` | `CREATE INDEX sign_in_attempt_at_idx ON sign_in_attempt USING btree (at)` | no |
 | `sign_in_attempt_key_at_idx` | `CREATE INDEX sign_in_attempt_key_at_idx ON sign_in_attempt USING btree (key, at)` | no |
+| `sign_in_attempt_pkey` | `CREATE UNIQUE INDEX sign_in_attempt_pkey ON sign_in_attempt USING btree (id)` | yes |
