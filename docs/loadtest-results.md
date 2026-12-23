@@ -882,14 +882,19 @@ stopped writing on 27 November. It is legacy data in the dump, not a defect of t
 current code (the `make seed` data passes every check); it is #797. Every other check
 passes on the dataset.
 
+**Repaired (#797, 2026-12-24).** Migration 0121 rounds such applied taxes to cents where
+the rounded parts add up to `tax_amount` (docs/decisions/data-model.md, "Legacy float
+applied taxes"). `make loadtest-restore NAME=seed100k-lab-settled-20261219` logged
+`0121: 526 line(s) with float applied taxes rounded to cents` and no line left alone, and
+`make reconcile` then passed every check, `line_tax` with 0 violations (126 s, the ledger
+check 120 s on a loaded host).
+
 **A planted fault.** One bill's `amount_due` raised by 0.01 by hand (triggers off), then
 put back: the suite failed `bill_totals`, `bill_states` and `funding_holds` (the bill was
 a prepaid purchase paid by a converted hold, which all three guard), naming that bill.
 
 ## Found and left open
 
-- **Legacy refund lines with float `applied_tax` amounts** in `seed100k`: found by
-  `make reconcile` ([results](#reconciliation-773)), #797.
 - **The feed's batch insert reads about two index pages per record**, the top statement
   of every run ([results](#feed-insert-684)): time-ordered ids for the primary key's
   share are #818; the line-keyed indexes' share grows with the month's partition. At 100k

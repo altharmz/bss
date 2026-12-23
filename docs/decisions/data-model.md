@@ -229,6 +229,24 @@ carries a `# reason` (the pattern of `fk-unindexed.txt`, #680). The file is empt
 - **Partitions** are checked on their parent, whose columns and primary key they inherit.
   Views are not checked: their columns follow the tables'.
 
+## Legacy float applied taxes (2026-12-24, #797)
+
+Before #515 (2026-11-27) a replayed charge could store `applied_tax[].taxAmount` as a
+binary float (`-3.0199999999999998712...` for `-3.02`), so its applied taxes no longer add
+up to its `tax_amount` (make reconcile's `line_tax`: 526 refund lines in `seed100k`).
+**Decision: a data migration (0121)**, not only a repaired dataset: production may hold
+such lines (a refund replayed before #515), and every restored dump is migrated to head
+(`make loadtest-restore`, `make lab-restore`).
+
+- It repairs a line only when its applied taxes do not add up to `tax_amount`, at least one
+  of them is a JSON number with more than two decimals, and the parts rounded to cents add
+  up exactly to `tax_amount`. Each such part is rounded; other keys and the order stay.
+- Any other line that fails `line_tax` is left alone and counted in a warning in the
+  migration's log, so no money is invented to make a line add up.
+- It is idempotent (a repaired line adds up, so a rerun finds nothing). The update fires
+  the line's triggers (`updated_at`, the account review mark) like any change.
+- The downgrade is a no-op: the float values are not worth restoring.
+
 ## Foreign keys without an index (2026-12-12, #680)
 
 `tests/schema/test_fk_indexes.py` lists every foreign key no index covers, after `alembic

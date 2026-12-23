@@ -1597,3 +1597,92 @@ def test_0120_schema_conventions(temp_db_url):
             " WHERE attrelid = 'sign_in_attempt'::regclass AND attname = 'id'"
         ).fetchone() == (0,)
     command.upgrade(cfg, "head")
+
+
+def test_0121_rounds_legacy_float_applied_taxes(temp_db_url, capsys):
+    """#797: a line whose float applied taxes round to cents that add up to its tax_amount
+    is repaired (other keys and order kept); one that would still not add up, and a line
+    that adds up already, are left alone; a second run changes nothing; the downgrade
+    keeps the repair."""
+    from loadtest import reconcile
+    from tests import factories
+
+    cfg = Config("alembic.ini")
+    command.upgrade(cfg, "0120")
+    line_tax = next(c for c in reconcile.CHECKS if c.name == "line_tax")
+    taxes = {
+        # one float part, as #797 found them
+        "single": (
+            "-3.02",
+            '[{"taxCategory": "VAT", "taxRate": 20, "taxAmount": -3.0199999999999998712141291435}]',
+        ),
+        # two float parts, in order, one with a jurisdiction
+        "parts": (
+            "3.02",
+            '[{"taxCategory": "VAT", "taxRate": 10,'
+            ' "taxAmount": 1.0100000000000000088817841970012523, "jurisdiction": "S"},'
+            ' {"taxCategory": "GST", "taxRate": 20,'
+            ' "taxAmount": 2.0099999999999997868371792719699442}]',
+        ),
+        # rounds to -3.03: still not -3.02, so left alone
+        "mismatch": (
+            "-3.02",
+            '[{"taxCategory": "VAT", "taxRate": 20, "taxAmount": -3.0349999999999999}]',
+        ),
+        # adds up already (sub-cent parts that sum to cents): not touched
+        "clean": (
+            "2.01",
+            '[{"taxCategory": "VAT", "taxRate": 20, "taxAmount": 1.005},'
+            ' {"taxCategory": "VAT", "taxRate": 20, "taxAmount": 1.005}]',
+        ),
+    }
+    ids = {}
+    with psycopg.connect(temp_db_url) as conn:
+        world = factories.world(conn)
+        for n, (name, (tax, applied)) in enumerate(taxes.items()):
+            line = factories.charge(
+                conn, world, factories.days(date(2026, 1, 1 + n), date(2026, 1, 2 + n))
+            )
+            conn.execute(
+                "UPDATE applied_customer_billing_rate SET tax_amount = %s, applied_tax = %s::jsonb"
+                " WHERE id = %s",
+                (tax, applied, line["id"]),
+            )
+            ids[name] = line["id"]
+        assert reconcile.violations(conn, line_tax)[0] == 3
+
+    def applied(conn, name):
+        return conn.execute(
+            "SELECT applied_tax::text FROM applied_customer_billing_rate WHERE id = %s",
+            (ids[name],),
+        ).fetchone()[0]
+
+    with psycopg.connect(temp_db_url) as conn:
+        before = {name: applied(conn, name) for name in taxes}
+    capsys.readouterr()
+    command.upgrade(cfg, "0121")
+    err = capsys.readouterr().err
+    assert "0121: 2 line(s) with float applied taxes rounded to cents" in err
+    assert "0121: 1 line(s) whose applied taxes do not add up" in err
+    with psycopg.connect(temp_db_url) as conn:
+        assert applied(conn, "single") == (
+            '[{"taxRate": 20, "taxAmount": -3.02, "taxCategory": "VAT"}]'
+        )
+        assert applied(conn, "parts") == (
+            '[{"taxRate": 10, "taxAmount": 1.01, "taxCategory": "VAT", "jurisdiction": "S"},'
+            ' {"taxRate": 20, "taxAmount": 2.01, "taxCategory": "GST"}]'
+        )
+        assert applied(conn, "mismatch") == before["mismatch"]
+        assert applied(conn, "clean") == before["clean"]
+        count, samples = reconcile.violations(conn, line_tax)
+        assert (count, [s[0] for s in samples]) == (1, [f"line {ids['mismatch']}"])
+        after = {name: applied(conn, name) for name in taxes}
+    command.downgrade(cfg, "0120")
+    with psycopg.connect(temp_db_url) as conn:
+        assert {name: applied(conn, name) for name in taxes} == after
+    capsys.readouterr()
+    command.upgrade(cfg, "0121")
+    assert "0121: 0 line(s) with float applied taxes rounded" in capsys.readouterr().err
+    with psycopg.connect(temp_db_url) as conn:
+        assert {name: applied(conn, name) for name in taxes} == after
+    command.upgrade(cfg, "head")
