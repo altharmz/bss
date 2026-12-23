@@ -258,7 +258,7 @@ DAYS ?= 90
 USAGE_DAYS ?= 30
 SEED_ARGS ?=
 LT_DATA := $(or $(XDG_DATA_HOME),$(HOME)/.local/share)/bss/loadtest
-.PHONY: loadtest-bench-prepare loadtest-bench-compare loadtest loadtest-ingest loadtest-worker-soak reconcile loadtest-round-trips loadtest-up loadtest-down loadtest-ps loadtest-logs loadtest-migrate loadtest-reset loadtest-secret loadtest-seed loadtest-dump loadtest-restore loadtest-pg-stats-reset loadtest-pg-stats loadtest-billing-run loadtest-growth
+.PHONY: loadtest-bench-prepare loadtest-bench-compare loadtest-bench-api bench-summary loadtest loadtest-ingest loadtest-worker-soak reconcile loadtest-round-trips loadtest-up loadtest-down loadtest-ps loadtest-logs loadtest-migrate loadtest-reset loadtest-secret loadtest-seed loadtest-dump loadtest-restore loadtest-pg-stats-reset loadtest-pg-stats loadtest-billing-run loadtest-growth
 
 .PHONY: loadtest-plan-sweep
 loadtest-plan-sweep: ## [loadtest] Collect full-suite SQL and EXPLAIN on seed100k (PHASE=all|collect|measure [SWEEP=plan-sweep-<stamp>]); restore seed100k first
@@ -338,6 +338,15 @@ loadtest: ## [loadtest] Run a k6 scenario on the load-test stack (SCENARIO=smoke
 	@test -n "$(SCENARIO)" || { echo "loadtest: SCENARIO=<name> is required" >&2; exit 2; }
 	@mkdir -p loadtest/out
 	python3 -B loadtest/run.py --scenario $(SCENARIO) --mult $(or $(MULT),1) $(if $(DURATION),--duration $(DURATION))
+
+loadtest-bench-api: ## [loadtest] The API benchmark on the load-test stack (#791): RUNS controlled runs (K-17) of a k6 scenario, each from its own make loadtest-bench-prepare, the usage feed off, make reconcile after each; reports beside the run manifests in loadtest/out/bench-compose-*/ (SCENARIO=steady|stress DATASET=10k|100k DATE=YYYY-MM-DD [RUNS=3] [DURATION=])
+	@test -n "$(SCENARIO)" -a -n "$(DATASET)" -a -n "$(DATE)" || { echo "loadtest-bench-api: SCENARIO=, DATASET= and DATE= are required" >&2; exit 2; }
+	@mkdir -p loadtest/out
+	python3 -B -u loadtest/run.py --scenario $(SCENARIO) --bench-dataset $(DATASET) --bench-date $(DATE) --runs $(or $(RUNS),3) $(if $(DURATION),--duration $(DURATION))
+
+bench-summary: ## [loadtest] Summarize repeated benchmark runs (#791): per platform and dataset the median, minimum and maximum of p50/p95/p99, throughput, errors, CPU and memory, [BY=<field>] the scaling efficiency; writes summary.json/.md and the runs' files to docs/review/data/<NAME>/ (NAME= RUNS="<run dir> ...")
+	@test -n "$(NAME)" -a -n "$(RUNS)" || { echo "bench-summary: NAME= and RUNS= are required" >&2; exit 2; }
+	python3 -B loadtest/summary.py --name $(NAME) --out docs/review/data/$(NAME) $(if $(BY),--by $(BY)) $(RUNS)
 
 loadtest-bench-prepare: ## [loadtest] Start a controlled run on the load-test stack (K-17): its database copied from the frozen template of the dataset (timed), the start state measured, the worker on DATE; run manifest in loadtest/out/bench-compose-*/ (DATASET=10k|100k DATE=YYYY-MM-DD [AT=HH:MM, default 00:31] [DUMP=<dump>] [FRESH=1])
 	@test -n "$(DATASET)" -a -n "$(DATE)" || { echo "loadtest-bench-prepare: DATASET= and DATE= are required" >&2; exit 2; }

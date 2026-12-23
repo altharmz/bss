@@ -1,0 +1,388 @@
+"""lab_bench_api.py: `make lab-bench-api`, the API benchmark on the lab (#791).
+
+    make lab-bench-api SCENARIO=steady|stress|smoke DATASET=10k|100k DATE=YYYY-MM-DD
+                       [RUNS=3] [REVISION=<commit SHA>] [DURATION=30m]
+
+The lab's side of the Compose against Kubernetes comparison; `make loadtest-bench-api`
+(loadtest/run.py) is the load-test stack's. RUNS controlled runs (K-17), each:
+
+1. make lab-bench-prepare (scripts/lab_bench.py): Argo CD pinned to REVISION and paused,
+   the database copied from the dataset's frozen template, the start state measured, the
+   workers on the business date, a run manifest in loadtest/out/bench-lab-*/;
+2. the lab's node containers pinned to the system under test's cpuset, SUT_CPUS (default
+   4-7, the load-test stack's LOADTEST_SUT_CPUS): both platforms get the same four CPUs,
+   and k6 keeps its own (8-9, K-16). The node containers' own cpusets are put back at the
+   end;
+3. the wait for the first wake-up's review and an idle billing pool (as the 1x
+   experiments, #790), then the api held at its autoscaler's maximum (the 1x peak's size;
+   the autoscaler is measured by its own benchmark) and IDLE_SECONDS of samples with no
+   load: the platform's idle cost;
+4. k6's scenario through the ingress (lab_experiment.py's k6: one client address,
+   throwaway operators and MCP tokens), with `kubectl top pods` per component and `docker
+   stats` of the node containers every SAMPLE_SECONDS;
+5. make reconcile, which must hold against the start state (every check that passed
+   passes, a known finding does not grow);
+6. report.json and report.md beside the run manifest, in loadtest/run.py's format (the
+   groups from k6's summary: p50, p95, p99, requests a second, errors; the CPU and memory
+   per component) plus the platform's total and idle cost, for loadtest/summary.py.
+
+After the last run make lab-bench-release gives the lab back to the revision Argo CD
+followed (automated sync and self-heal on). The usage feed stays off, as in
+make loadtest-bench-api: the API is measured alone; the feed has its own benchmark (#789).
+"""
+
+import json
+import os
+import subprocess
+import sys
+import threading
+import time
+from datetime import datetime
+from pathlib import Path
+
+import lab
+import lab_bench
+import lab_experiment as ex
+
+sys.path.insert(0, str(lab.ROOT))
+from loadtest import run as compose_run  # noqa: E402 - the repository root on the path first
+
+SCENARIOS = ("smoke", "steady", "stress")
+SUT_CPUS = os.environ.get("LAB_SUT_CPUS", "4-7")
+NODE_PREFIX = "k3d-bss-lab-"
+REGISTRY = "k3d-bss-lab-registry"  # not a node: it serves images, idle during a run
+IDLE_SECONDS = 120
+SAMPLE_SECONDS = 15
+END_GRACE = 600  # seconds k6 may run past its scenario's length
+SCENARIO_SECONDS = {"smoke": 120, "steady": 30 * 60, "stress": 42 * 60}
+# bss pods by the start of their name; everything else is the platform, per namespace
+COMPONENTS = ("billing-worker", "api", "worker", "web", "mcp", "bss-db")
+
+
+# --- the samples ------------------------------------------------------------------------
+
+
+def component_of(namespace, pod):
+    """The component a pod's resources count towards."""
+    if namespace == "bss":
+        for name in COMPONENTS:
+            if pod.startswith(f"{name}-"):
+                return "db" if name == "bss-db" else name
+        return "bss (other)"
+    if namespace == "kube-system" and (pod.startswith("traefik-") or pod.startswith("svclb-")):
+        return "ingress"
+    return f"platform: {namespace}"
+
+
+def cpu_percent(text):
+    """kubectl top's CPU (`250m`, `2`) in % of one CPU, as docker stats counts it."""
+    if text.endswith("m"):
+        return float(text[:-1]) / 10
+    if text.endswith("n"):
+        return float(text[:-1]) / 1e7
+    return float(text) * 100
+
+
+def memory_mb(text):
+    """kubectl top's memory (`120Mi`, `1Gi`, `900Ki`) in MiB."""
+    units = {"Ki": 1 / 1024, "Mi": 1, "Gi": 1024, "Ti": 1024 * 1024}
+    for unit, factor in units.items():
+        if text.endswith(unit):
+            return float(text[: -len(unit)]) * factor
+    return float(text) / 2**20
+
+
+def top_components(text):
+    """`kubectl top pods -A --no-headers` summed per component: {component: (cpu, mem)}."""
+    found = {}
+    for line in text.splitlines():
+        parts = line.split()
+        if len(parts) < 4:
+            continue
+        namespace, pod, cpu, mem = parts[:4]
+        name = component_of(namespace, pod)
+        old = found.get(name, (0.0, 0.0))
+        found[name] = (old[0] + cpu_percent(cpu), old[1] + memory_mb(mem))
+    return {k: {"cpu": round(c, 1), "mem_mb": round(m, 1)} for k, (c, m) in found.items()}
+
+
+def node_containers():
+    names = lab.run(
+        ["docker", "ps", "--format", "{{.Names}}", "--filter", f"name={NODE_PREFIX}"], capture=True
+    ).stdout.split()
+    return sorted(n for n in names if n.startswith(NODE_PREFIX) and n != REGISTRY)
+
+
+def node_totals(names):
+    """docker stats of the node containers, summed: CPU % (100 = one CPU) and MiB."""
+    out = lab.run(
+        ["docker", "stats", "--no-stream", "--format", "{{.CPUPerc}}\t{{.MemUsage}}", *names],
+        capture=True,
+    ).stdout
+    cpu = mem = 0.0
+    for line in out.splitlines():
+        percent, usage = line.split("\t")
+        cpu += float(percent.rstrip("%"))
+        mem += compose_run.parse_mem(usage)
+    return {"cpu": round(cpu, 1), "mem_mb": round(mem, 1)}
+
+
+class Sampler(threading.Thread):
+    """Every SAMPLE_SECONDS: the components (kubectl top) and the node containers."""
+
+    def __init__(self, names):
+        super().__init__(daemon=True)
+        self.names, self.rows, self.stop = names, [], threading.Event()
+
+    def run(self):
+        while not self.stop.is_set():
+            started = time.monotonic()
+            row = {"t": time.time()}
+            try:
+                top = ex.kubectl("top", "pods", "-A", "--no-headers", check=False)
+                row["components"] = top_components(top.stdout)
+                row["nodes"] = node_totals(self.names)
+            except (subprocess.CalledProcessError, ValueError) as error:
+                row["error"] = str(error)[:200]
+            self.rows.append(row)
+            self.stop.wait(max(0.0, SAMPLE_SECONDS - (time.monotonic() - started)))
+
+
+def window(rows, start, end):
+    return [r for r in rows if start <= r["t"] <= end and "error" not in r]
+
+
+def series_stats(samples):
+    """loadtest/run.py's container_stats of one series of {cpu, mem_mb}."""
+    if not samples:
+        return None
+    cpu = [s["cpu"] for s in samples]
+    mem = [s["mem_mb"] for s in samples]
+    n = max(1, len(mem) // 10)
+    first, last = sum(mem[:n]) / n, sum(mem[-n:]) / n
+    return {
+        "cpu_avg": round(sum(cpu) / len(cpu), 1),
+        "cpu_max": round(max(cpu), 1),
+        "mem_avg_mb": round(sum(mem) / len(mem), 1),
+        "mem_max_mb": round(max(mem), 1),
+        "mem_growth": round((last - first) / first, 3) if first else None,
+    }
+
+
+def component_stats(rows):
+    names = sorted({c for r in rows for c in r.get("components", {})})
+    out = {}
+    for name in names:
+        stats = series_stats([r["components"][name] for r in rows if name in r["components"]])
+        if stats:
+            out[name] = stats
+    return out
+
+
+# --- the node cpusets ---------------------------------------------------------------------
+
+
+def cpusets(names):
+    found = {}
+    for name in names:
+        out = lab.run(
+            ["docker", "inspect", "-f", "{{.HostConfig.CpusetCpus}}", name], capture=True
+        ).stdout
+        found[name] = out.strip()
+    return found
+
+
+def pin_nodes(names, cpus):
+    """Every node container on `cpus`; their cpusets before (empty: every CPU)."""
+    before = cpusets(names)
+    for name in names:
+        lab.run(["docker", "update", "--cpuset-cpus", cpus, name], capture=True)
+    return before
+
+
+def unpin_nodes(before):
+    """The node containers' cpusets back; an empty one (every CPU) as the whole range."""
+    every = f"0-{(os.cpu_count() or 1) - 1}"
+    for name, cpus in before.items():
+        lab.run(
+            ["docker", "update", "--cpuset-cpus", cpus or every, name], capture=True, check=False
+        )
+
+
+# --- one run ------------------------------------------------------------------------------
+
+
+class BenchRun(ex.Run):
+    """lab_experiment's Run with its directory beside the run manifest."""
+
+    def __init__(self, scenario, manifest_dir):
+        super().__init__("bench")
+        self.dir.rmdir()  # lab_experiment's own directory, still empty
+        self.label = f"{manifest_dir.name}/{scenario}-{self.stamp}"
+        self.dir = ex.OUT / self.label
+        self.dir.mkdir(parents=True)
+        self.mult = 1
+
+
+def checks_of(summary, groups, failures):
+    reqs = compose_run.metric(summary, "http_reqs") or {}
+    failed = compose_run.metric(summary, "http_req_failed") or {}
+    dropped = (compose_run.metric(summary, "dropped_iterations") or {}).get("count", 0)
+    return {
+        "k6 summary collected": bool(summary.get("metrics")),
+        "requests": int(reqs.get("count", 0)),
+        "error_rate": round(failed.get("rate", 0.0), 5),
+        "all endpoint groups measured": set(groups) == set(compose_run.GROUPS),
+        "every group meets the targets": bool(groups) and all(g["pass"] for g in groups.values()),
+        "no dropped iterations": dropped == 0,
+        "reconciles": not failures,
+    }
+
+
+def report_markdown(report):
+    verdict = {True: "PASS", False: "FAIL", None: "a ceiling, no verdict"}[report["pass"]]
+    lines = [
+        f"# lab {report['scenario']} ({report['started']})",
+        "",
+        f"Verdict: **{verdict}**."
+        f" Run manifest {report['manifest']}; the nodes on cpuset {report['sut_cpuset']},"
+        f" k6 on {report['k6_cpuset']}; api held at {report['api_replicas']} pods.",
+        "",
+        "| Group | Requests | RPS | p50 ms | p95 ms | p99 ms | Errors | Pass |",
+        "|---|---|---|---|---|---|---|---|",
+    ]
+    for g, r in report["groups"].items():
+        lines.append(
+            f"| {g} | {r['count']} | {r['rps']} | {r['p50']} | {r['p95']} | {r['p99']} |"
+            f" {(r['error_rate'] or 0):.3%} | {'yes' if r['pass'] else 'no'} |"
+        )
+    lines += ["", "| Component | CPU avg % | CPU max % | RAM avg MiB | RAM max MiB |",
+              "|---|---|---|---|---|"]  # fmt: skip
+    rows = dict(report["containers"])
+    if report.get("platform_total"):
+        rows["(all nodes)"] = report["platform_total"]
+    for c, r in rows.items():
+        lines.append(
+            f"| {c} | {r['cpu_avg']} | {r['cpu_max']} | {r['mem_avg_mb']} | {r['mem_max_mb']} |"
+        )
+    if report.get("idle"):
+        lines += ["", f"Idle before the load (all nodes): CPU {report['idle']['cpu_avg']} %,"
+                      f" memory {report['idle']['mem_avg_mb']} MiB."]  # fmt: skip
+    lines += ["", "```", json.dumps(report["checks"], indent=1), "```"]
+    if report.get("reconcile_failures"):
+        lines += ["", "Reconciliation: " + "; ".join(report["reconcile_failures"])]
+    return "\n".join(lines) + "\n"
+
+
+def measure(scenario, manifest_dir, duration):
+    """One run on the prepared lab; its report."""
+    names = node_containers()
+    before_cpus = pin_nodes(names, SUT_CPUS)
+    run = BenchRun(scenario, manifest_dir)
+    run.event(f"node containers on cpuset {SUT_CPUS} (k6 on {ex.K6_CPUS})")
+    sampler = Sampler(names)
+    least = None
+    report = {"scenario": scenario, "mult": "1", "manifest": manifest_dir.name}
+    try:
+        ex.wait_for(ex.billing_idle, ex.SETTLE_TIMEOUT, "the billing work after the copy", every=15)
+        run.event("the first wake-up's review done and the billing pool idle")
+        least = ex.api_at_peak(run)
+        report["api_replicas"] = ex.kube_json("get", "hpa", "api")["spec"]["maxReplicas"]
+        sampler.start()
+        idle_start = time.time()
+        time.sleep(IDLE_SECONDS)
+        idle = series_stats([r["nodes"] for r in window(sampler.rows, idle_start, time.time())])
+        run.event(f"idle cost sampled for {IDLE_SECONDS} s")
+        (run.dir / "data.json").write_text(
+            ex.psql((lab.ROOT / "loadtest" / "k6-data.sql").read_text())[0][0]
+        )
+        run.create_operators()
+        run.create_tokens(ex.mcp_tokens(5 if scenario == "stress" else 1))
+        extra = ["-e", f"DURATION={duration}"] if duration else []
+        if scenario == "steady" and not duration:
+            extra = ["-e", "DURATION=30m"]
+        started = time.time()
+        run.start_k6(scenario, extra)
+        run.wait_k6_end(SCENARIO_SECONDS[scenario] + END_GRACE)
+        ended = run.event(f"k6 {scenario} ended")
+        run.stop_k6()
+    finally:
+        sampler.stop.set()
+        run.stop_k6()
+        if least is not None:
+            ex.hpa_minimum(least)
+            run.event(f"the api's autoscaler minimum back at {least}")
+        run.clean_up()
+        unpin_nodes(before_cpus)
+        run.event("node containers back on their own cpusets")
+    seconds = ended - started
+    start_report = manifest_dir / "reconcile-start.json"
+    after = ex.reconcile(run, "after")
+    before = json.loads(start_report.read_text()) if start_report.is_file() else None
+    failures = [k for k, v in ex.reconcile_criteria(before, after, False).items() if v is not True]
+    summary_path = run.dir / "k6-summary.json"
+    ex.strip_setup_data(summary_path)
+    summary = json.loads(summary_path.read_text()) if summary_path.exists() else {"metrics": {}}
+    groups = compose_run.groups_of(summary, seconds)
+    measured = window(sampler.rows, started, ended)
+    report.update(
+        {
+            "started": ex.iso(started),
+            "ended": ex.iso(ended),
+            "seconds": round(seconds),
+            "sut_cpuset": SUT_CPUS,
+            "k6_cpuset": ex.K6_CPUS,
+            "groups": groups,
+            "containers": component_stats(measured),
+            "platform_total": series_stats([r["nodes"] for r in measured]),
+            "idle": idle,
+            "reconcile_failures": failures,
+            "events": run.events,
+        }
+    )
+    report["checks"] = checks_of(summary, groups, failures)
+    report["error_rate"] = report["checks"]["error_rate"]
+    if scenario == "stress":
+        steps = {s: compose_run.groups_of(summary, 0, step=s) for s in ("1", "2", "3", "5")}
+        report["steps"] = steps
+        broken = [(s, g) for s, gs in steps.items() for g, r in gs.items() if not r["pass"]]
+        report["first_break"] = broken[0] if broken else None
+        report["pass"] = None  # a ceiling to find, not a verdict (loadtest/run.py)
+    else:
+        report["pass"] = all(v for v in report["checks"].values() if isinstance(v, bool))
+    (run.dir / "samples.jsonl").write_text("".join(json.dumps(r) + "\n" for r in sampler.rows))
+    (run.dir / "report.json").write_text(json.dumps(report, indent=1, default=str))
+    (run.dir / "report.md").write_text(report_markdown(report))
+    leaked = ex.leaked(run.dir, run.secrets)
+    if leaked:
+        raise lab.LabError(f"a secret was in {leaked}; those files were deleted")
+    print(report_markdown(report))
+    print(f"lab-bench-api: report {run.dir / 'report.md'}", flush=True)
+    return report
+
+
+def cmd_bench_api():
+    environ = os.environ
+    scenario = (environ.get("SCENARIO") or "").strip()
+    if scenario not in SCENARIOS:
+        raise lab.LabError(f"SCENARIO= one of {', '.join(SCENARIOS)}")
+    for key in ("DATASET", "DATE"):
+        if not (environ.get(key) or "").strip():
+            raise lab.LabError("DATASET= and DATE= are required: each run is a controlled run")
+    runs = int((environ.get("RUNS") or "3").strip())
+    duration = (environ.get("DURATION") or "").strip()
+    worst = 0
+    try:
+        for number in range(1, runs + 1):
+            print(f"lab-bench-api: run {number} of {runs}: {scenario}", flush=True)
+            lab_bench.cmd_prepare()
+            saved = (lab_bench.saved_state() or {}).get("manifest")
+            if not saved:
+                raise lab.LabError("make lab-bench-prepare recorded no run manifest")
+            report = measure(scenario, Path(saved).parent, duration)
+            if report["pass"] is False:
+                worst = 1
+    finally:
+        lab_bench.cmd_release()
+    print(f"lab-bench-api: {runs} runs done at {datetime.now():%H:%M:%S}", flush=True)
+    return worst

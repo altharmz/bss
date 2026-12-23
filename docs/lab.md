@@ -1080,6 +1080,42 @@ state the load-test stack prepares from the same dump (`daaca850`, 1,204,202 row
 100k `ed73e5f5` on both as well), and `make loadtest-bench-compare VARY=platform` found
 the lab's and the stack's runs comparable ([loadtest.md](loadtest.md#controlled-runs)).
 
+### API benchmark
+
+The lab's side of the API benchmark (#791; the stack's side and the summary are in
+[loadtest.md](loadtest.md#api-benchmark-791)):
+
+```sh
+make lab-bench-api SCENARIO=steady DATASET=10k DATE=2026-12-22 RUNS=3 REVISION=<commit SHA>
+```
+
+`make lab-bench-api SCENARIO=steady|stress|smoke DATASET= DATE= [RUNS=3] [REVISION=]
+[DURATION=]` (`scripts/lab_bench_api.py`) runs, RUNS times:
+
+1. `make lab-bench-prepare` ([measurement mode](#measurement-mode)) at REVISION, which
+   must be a commit on GitHub (Argo CD reads it there); the stack's runs give the same
+   revision when they run from that commit;
+2. the lab's node containers (`k3d-bss-lab-*` but the registry) pinned to `LAB_SUT_CPUS`
+   (default `4-7`, the load-test stack's cpuset) with `docker update`; k6 keeps `8-9`
+   (`LAB_K6_CPUS`). Each node's own cpuset is put back at the end of the run (an empty one,
+   every CPU, as `0-11`);
+3. the wait for the first wake-up's review and an idle billing pool, then the api held at
+   its autoscaler's maximum (5 pods; the minimum put back at the end), as in the 1x
+   experiments;
+4. 120 s of samples with no load: the idle cost of the whole lab (`docker stats` of the
+   node containers);
+5. k6's scenario through the ingress, as the experiments run it (one client address,
+   throwaway operators and read-only MCP tokens, disabled and revoked at the end); every
+   15 s `kubectl top pods -A`, summed per component (`api`, `worker`, `billing-worker`,
+   `web`, `mcp`, `db`, `ingress` and `platform: <namespace>`), and the node containers'
+   `docker stats`;
+6. `make reconcile`, which must hold against the start state;
+7. `report.json` and `report.md` in `<manifest dir>/<scenario>-<time>/`, in the stack's
+   format (the groups from k6's summary), for `make bench-summary`.
+
+After the last run `make lab-bench-release` gives the lab back to the revision Argo CD
+followed. The usage feed is off, as on the stack.
+
 ### Experiments
 
 ```sh

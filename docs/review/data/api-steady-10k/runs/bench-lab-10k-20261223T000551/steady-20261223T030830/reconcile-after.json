@@ -1,0 +1,98 @@
+{
+  "at": "2026-12-23T00:53:48+00:00",
+  "database": "172.17.0.1:15432/bss",
+  "read_only": true,
+  "passed": true,
+  "seconds": 2.917,
+  "checks": [
+    {
+      "name": "usage_charges",
+      "proves": "Every rated usage record has exactly one charge (usage_charge, keyed by the record), on the record's own account and product; every charge whose record is still kept belongs to a rated record; and a charge that names a line (ABR) names a usage line of the same account and rating pass.",
+      "status": "pass",
+      "violations": 0,
+      "samples": [],
+      "seconds": 0.164
+    },
+    {
+      "name": "balance_ledger",
+      "proves": "The prepaid balance ledger of every prepaid account passes balance_ledger_check: no payment, credit note or credit source is used beyond its amount, every source matches the balance action that introduced it, and every action's consumption and reversal match its effect.",
+      "status": "pass",
+      "violations": 0,
+      "samples": [],
+      "seconds": 2.269
+    },
+    {
+      "name": "bill_totals",
+      "proves": "Every bill collects at least one line (ABR), and its amount due is exactly the sum of its lines with their tax (amount + tax_amount).",
+      "status": "pass",
+      "violations": 0,
+      "samples": [],
+      "seconds": 0.032
+    },
+    {
+      "name": "line_tax",
+      "proves": "Every line's tax amount is exactly the sum of its applied taxes (applied_tax).",
+      "status": "pass",
+      "violations": 0,
+      "samples": [],
+      "seconds": 0.018
+    },
+    {
+      "name": "allocations",
+      "proves": "No bill is allocated more than it is due, and no payment, credit note or credit source (funding_source) is used beyond its amount by bill allocations, payouts (refund_source), outstanding funding holds and prepaid consumption together; for every account, postpaid ones included.",
+      "status": "pass",
+      "violations": 0,
+      "samples": [],
+      "seconds": 0.05
+    },
+    {
+      "name": "bill_states",
+      "proves": "Every issued bill's state is what its allocations make it: a credit note or zero bill is settled; a positive bill is sent with nothing allocated, partiallyPaid with part, settled when paid in full (a bill on hold is the operator's).",
+      "status": "pass",
+      "violations": 0,
+      "samples": [],
+      "seconds": 0.027
+    },
+    {
+      "name": "billing_outcomes",
+      "proves": "At most one billing outcome per account and date (billing_run_account over every run of the date), and at most one on-cycle bill per account and bill date.",
+      "status": "pass",
+      "violations": 0,
+      "samples": [],
+      "seconds": 0.189
+    },
+    {
+      "name": "funding_holds",
+      "proves": "Every prepaid funding hold holds exactly the sum of its sources; a converted hold was released at its conversion, its converted bills are settled and due exactly the held amount, and each held source was allocated exactly once, in full, from the same payment, credit note or credit source.",
+      "status": "pass",
+      "violations": 0,
+      "samples": [],
+      "seconds": 0.058
+    },
+    {
+      "name": "billing_digest",
+      "proves": "The billing digest (loadtest/billing-digest.sql) of one daily run: its lines, bills and account outcomes as counts and an md5 each. With --expect, it must equal the digest of that earlier report for the same date.",
+      "status": "pass",
+      "violations": 0,
+      "samples": [],
+      "seconds": 0.026
+    }
+  ],
+  "digest": {
+    "date": "2026-12-22",
+    "parts": {
+      "abrs": {
+        "count": 785,
+        "md5": "74cc7bef34b5a83c4cfed6cdf3d02ac3"
+      },
+      "bills": {
+        "count": 634,
+        "md5": "0fb275a1764ee36e06920f138f5b6ae5"
+      },
+      "outcomes": {
+        "count": 10000,
+        "md5": "764b6f360c5fbb3c73d8866607438790"
+      }
+    }
+  }
+}

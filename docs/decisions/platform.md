@@ -1108,3 +1108,61 @@ loadtest-bench-prepare` and `loadtest-bench-compare` (`loadtest/bench.py`,
   and the stack's never share an id (each build's index digest covers its attestations),
   though one build's layers are the same. Rejected: a warning that
   still exits 0 (a script comparing results would not notice).
+
+**Implementation (#791): the API benchmarks.** `make loadtest-bench-api` (`loadtest/run.py`)
+and `make lab-bench-api` (`scripts/lab_bench_api.py`) run the Compose and the lab side of
+one benchmark as controlled runs; `make bench-summary` (`loadtest/summary.py`) summarizes
+the repeated runs into `docs/review/data/` ([README](../review/data/README.md)). These
+details were decided here:
+
+- **The same four CPUs.** The load-test stack runs on cpuset `4-7`
+  (`LOADTEST_SUT_CPUS`); the lab's k3d node containers had no cpuset, so the cluster used
+  all twelve logical CPUs, k6's two among them (against K-16). For a run, `make
+  lab-bench-api` pins every node container to `4-7` with `docker update` and puts each
+  one's cpuset back afterwards (an empty one, every CPU, as the whole range); while the
+  Compose side runs, the lab's nodes are moved off `4-9` the same way. Both platforms get
+  the same four logical CPUs, the lab's control plane, Argo CD and monitoring included:
+  that overhead is part of what Kubernetes costs, reported as the idle cost. Rejected:
+  the lab on all CPUs (k6 and the cluster would compete, and a difference would be the
+  CPU count's); a larger cpuset for the lab only.
+- **Limits are each platform's own.** Within the four CPUs, the containers' and pods'
+  limits are the ones each platform is configured with (the stack's `compose.loadtest.yaml`,
+  the lab's `local` overlay), recorded in the run manifest's `configuration`, which
+  `VARY=platform` lets differ. Rejected: copying the stack's per-container limits onto the
+  pods (the lab would no longer be the overlay K-04 describes).
+- **The usage feed off on both.** The prepares start the stack and the lab without the stub
+  network's feed (the lab has none; `make loadtest` turns it on at the peak), so the API
+  is measured alone, as K-17 requires one variable. The feed's capacity has its own
+  benchmark (#789). k6's `usage-post` group (5/s) still posts usage through the API.
+- **The api at its autoscaler's maximum.** As in the 1x experiments (#790), the lab's api is
+  held at the HPA's maximum (5 pods) for the run, after the first wake-up's review is done
+  and the billing pool idle; the autoscaler's own behaviour is the scaling benchmark's
+  subject.
+- **The idle cost first.** Both runners sample the whole system under test for 120 s
+  before k6 starts (`docker stats` of the lt-* containers summed; of the node containers
+  on the lab) and report it beside the totals under load, with the CPU and memory per
+  component (`kubectl top pods`, grouped into the bss components, the ingress and the
+  platform's namespaces).
+- **One computation for both, over the steady window.** Each run's report keeps k6's
+  whole-run numbers from its summary (`groups_of`; the lab's report takes
+  `loadtest/run.py`'s format). The summary computes a steady run's groups from k6's CSV
+  over the steady window, from 60 s after the first paced request to the last, as the
+  experiments judge their phases (`WARMUP_SECONDS`): the first Compose run answered 120
+  requests with the in-flight bound's 503 in its first minute, the app cold after the
+  prepare's idle minutes, which a 30-minute steady state should not carry. The sign-ins
+  come before the window (on the lab, setup's shared-address sign-ins), so the window
+  starts from the paced groups. A window's verdict is #281's targets per group and the
+  reconciliation; the whole run's verdict, its errors and k6's dropped iterations are
+  reported beside it. Rejected: k6's summary for the verdict (the cold start decides it);
+  a warm-up stage in `main.js` (a change to the load the earlier results were measured
+  with).
+- **Outliers are rerun, and kept.** A run whose spread stands out against the others of
+  its set is rerun (the issue's validation step); the summary uses the undisturbed runs,
+  and the disturbed ones are committed beside it under their own name with the reason.
+- **A run reconciles** when `make reconcile` after it keeps every check that passed at the
+  start and a known finding (#797) does not grow (`bench.reconcile_holds`, the experiments'
+  rule).
+- **The summary.** The median with the minimum and maximum over the runs (`statistics.median`:
+  the mean of the middle two for an even count); scaling efficiency is throughput with N
+  over N times the throughput with the smallest N. The copies under `docs/review/data/`
+  replace the names of the workstation's other containers with their count and CPU.

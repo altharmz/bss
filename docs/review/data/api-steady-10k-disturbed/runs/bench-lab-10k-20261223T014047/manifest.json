@@ -1,0 +1,328 @@
+{
+  "schema": 1,
+  "platform": "lab",
+  "prepared_at": "2026-12-23T01:42:10+00:00",
+  "revision": "f5bd4173c54e0ca685e0ba6e317b54fcd417c832",
+  "images": {
+    "bss": {
+      "reference": "k3d-bss-lab-registry:5000/bss@sha256:b319d9e0f6dbe2e0a08abbe1af23ac3d901a1710d8c71c41b23a0d8877b7f9cb",
+      "digest": "sha256:b319d9e0f6dbe2e0a08abbe1af23ac3d901a1710d8c71c41b23a0d8877b7f9cb",
+      "id": "sha256:b319d9e0f6dbe2e0a08abbe1af23ac3d901a1710d8c71c41b23a0d8877b7f9cb",
+      "content": "a7495b13ea5171a06bff2325608aeead13b8120b3506e68d7bb686fa69bfabb3"
+    },
+    "web": {
+      "reference": "k3d-bss-lab-registry:5000/bss-web@sha256:cd65c14ed41c0f5962601b4b6c26a759c4a6f75506c7d39731d9f70bd30fb411",
+      "digest": "sha256:cd65c14ed41c0f5962601b4b6c26a759c4a6f75506c7d39731d9f70bd30fb411",
+      "id": "sha256:cd65c14ed41c0f5962601b4b6c26a759c4a6f75506c7d39731d9f70bd30fb411",
+      "content": "e5d627f07d4dc7c11391536674541eaa9c8e1f9ec7a9d2fc625863a82b2c2e0e"
+    }
+  },
+  "configuration": {
+    "sha256": "077e79d67fc8ff8260fd51d97a9e2fc6496c67133478ff669c5b38470df97959",
+    "overlay": "local",
+    "components": [
+      "loadtest"
+    ],
+    "kustomizations": [
+      "overlays/local",
+      "monitoring",
+      "autoscaling"
+    ]
+  },
+  "dataset": {
+    "name": "10k",
+    "dump": "seed10k-20261221",
+    "dump_sha256": "b37a56480f374eae90018a59b19df6b46688349f87a5756faa9c41769e8077d5",
+    "template": "bench_10k",
+    "frozen": {
+      "dataset": "10k",
+      "dump": "seed10k-20261221",
+      "dump_sha256": "b37a56480f374eae90018a59b19df6b46688349f87a5756faa9c41769e8077d5",
+      "frozen_at": "2026-12-21T05:14:28+00:00",
+      "restore_seconds": 67.6
+    }
+  },
+  "business_date": {
+    "date": "2026-12-22",
+    "WORKER_FAKE_NOW": "2026-12-22T00:31:00+03:00",
+    "tz": "Europe/Istanbul"
+  },
+  "template_copy": {
+    "seconds": 3.01,
+    "with_drop_seconds": 3.52,
+    "strategy": "FILE_COPY"
+  },
+  "start": {
+    "tables": {
+      "account_audit": 0,
+      "account_presentation_media": 0,
+      "account_review": 227,
+      "account_review_sweep": 1,
+      "alembic_version": 1,
+      "allowance_bucket_key": 87228,
+      "app_session": 1,
+      "app_user": 21,
+      "app_user_audit": 42,
+      "applied_customer_billing_rate": 13678,
+      "balance_action": 7088,
+      "balance_action_reversal": 0,
+      "bill_allocation": 8874,
+      "bill_format": 0,
+      "bill_presentation_media": 0,
+      "billing_account": 10000,
+      "billing_cycle_specification": 0,
+      "billing_run": 7195,
+      "billing_run_account": 155010,
+      "billing_run_queue": 0,
+      "bundle_renewal_quote": 0,
+      "cancel_product_order": 0,
+      "catalog_category": 5,
+      "catalog_job": 0,
+      "category": 3,
+      "customer": 10000,
+      "customer_bill": 9807,
+      "customer_bill_document": 1598,
+      "customer_bill_on_demand": 0,
+      "customer_bill_state_change": 38218,
+      "customer_pin": 0,
+      "dunning_setting": 1,
+      "dunning_step": 0,
+      "event": 0,
+      "event_delivery": 0,
+      "event_subscription": 0,
+      "financial_account": 0,
+      "funded_interval": 8158,
+      "funding_command_hold": 7112,
+      "funding_consumption": 0,
+      "funding_conversion_bill": 8003,
+      "funding_conversion_source": 8286,
+      "funding_hold": 7112,
+      "funding_hold_conversion": 7112,
+      "funding_hold_source": 7240,
+      "funding_source": 0,
+      "idempotency_key": 17912,
+      "inventory_product": 0,
+      "line_lock": 0,
+      "loadtest_config": 1,
+      "loadtest_progress": 31,
+      "log_setting": 1,
+      "log_setting_change": 0,
+      "network_command": 0,
+      "notification_consent": 0,
+      "notification_message": 1417,
+      "number_assignment": 11512,
+      "number_transfer_pin": 0,
+      "offering_category": 4,
+      "party": 10000,
+      "party_account": 0,
+      "party_interaction": 0,
+      "party_interaction_item": 0,
+      "party_interaction_note": 0,
+      "party_role": 0,
+      "party_role_specification": 0,
+      "payment": 7676,
+      "payment_command": 0,
+      "payment_method": 6572,
+      "port_request": 0,
+      "prepaid_bucket": 6957,
+      "prepaid_command": 7277,
+      "prepaid_funding_shortfall": 112,
+      "prepaid_lifecycle_event": 0,
+      "prepaid_lifecycle_setting": 1,
+      "prepaid_topup_schedule": 0,
+      "prepaid_voucher": 0,
+      "price_discount": 0,
+      "product": 11512,
+      "product_catalog": 2,
+      "product_device": 0,
+      "product_offering": 4,
+      "product_offering_change": 164,
+      "product_offering_price": 4,
+      "product_offering_qualification": 0,
+      "product_order": 10236,
+      "product_order_error_message": 0,
+      "product_order_item": 11748,
+      "product_specification": 3,
+      "product_status_change": 0,
+      "product_term": 0,
+      "refund": 0,
+      "refund_source": 0,
+      "review_queue": 0,
+      "sign_in_attempt": 4,
+      "sim_batch": 0,
+      "subscriber_number": 11512,
+      "tax_transaction": 8158,
+      "trouble_ticket": 0,
+      "trouble_ticket_note": 0,
+      "trouble_ticket_related_entity": 0,
+      "trouble_ticket_specification": 0,
+      "trouble_ticket_status_change": 0,
+      "usage_bar": 0,
+      "usage_charge": 0,
+      "usage_consumption_report": 0,
+      "usage_pool_threshold": 0,
+      "usage_record": 679360,
+      "usage_threshold": 0,
+      "wholesale_discrepancy": 0,
+      "wholesale_invoice": 0,
+      "wholesale_invoice_line": 0,
+      "worker_memory": 1,
+      "worker_request": 0
+    },
+    "checks": {
+      "usage_charges": {
+        "status": "pass",
+        "violations": 0
+      },
+      "balance_ledger": {
+        "status": "pass",
+        "violations": 0
+      },
+      "bill_totals": {
+        "status": "pass",
+        "violations": 0
+      },
+      "line_tax": {
+        "status": "pass",
+        "violations": 0
+      },
+      "allocations": {
+        "status": "pass",
+        "violations": 0
+      },
+      "bill_states": {
+        "status": "pass",
+        "violations": 0
+      },
+      "billing_outcomes": {
+        "status": "pass",
+        "violations": 0
+      },
+      "funding_holds": {
+        "status": "pass",
+        "violations": 0
+      },
+      "billing_digest": {
+        "status": "pass",
+        "violations": 0
+      }
+    },
+    "digest": {
+      "date": "2026-12-16",
+      "parts": {
+        "abrs": {
+          "count": 228,
+          "md5": "82b6cb9ccf7b2ca441cac1f0d5363b13"
+        },
+        "bills": {
+          "count": 91,
+          "md5": "652723aa3b12c5399aa977d8c76c85c6"
+        },
+        "outcomes": {
+          "count": 10000,
+          "md5": "764b6f360c5fbb3c73d8866607438790"
+        }
+      }
+    },
+    "sha256": "daaca85069e9c123ed04be313ce425f3c3b86595e7397a8bf3b7ddd771ab2a0f"
+  },
+  "host": {
+    "cpu_model": "AMD Ryzen 5 PRO 4650U with Radeon Graphics",
+    "logical_cpus": 12,
+    "memory_bytes": 20972187648,
+    "kernel": "6.18.33.2-microsoft-standard-WSL2",
+    "docker": {
+      "version": "29.7.2",
+      "cpus": 12,
+      "memory_bytes": 20972187648
+    }
+  },
+  "resources": {
+    "nodes": [
+      {
+        "name": "k3d-bss-lab-agent-0",
+        "kubelet": "v1.37.4+k3s1",
+        "allocatable": {
+          "cpu": "12",
+          "memory": "20480652Ki"
+        }
+      },
+      {
+        "name": "k3d-bss-lab-agent-1",
+        "kubelet": "v1.37.4+k3s1",
+        "allocatable": {
+          "cpu": "12",
+          "memory": "20480652Ki"
+        }
+      },
+      {
+        "name": "k3d-bss-lab-agent-2",
+        "kubelet": "v1.37.4+k3s1",
+        "allocatable": {
+          "cpu": "12",
+          "memory": "20480652Ki"
+        }
+      },
+      {
+        "name": "k3d-bss-lab-server-0",
+        "kubelet": "v1.37.4+k3s1",
+        "allocatable": {
+          "cpu": "12",
+          "memory": "20480652Ki"
+        }
+      }
+    ],
+    "node_containers": {
+      "k3d-bss-lab-serverlb": {
+        "cpuset": "0-11",
+        "nano_cpus": 0,
+        "memory": 0
+      },
+      "k3d-bss-lab-agent-2": {
+        "cpuset": "0-11",
+        "nano_cpus": 0,
+        "memory": 0
+      },
+      "k3d-bss-lab-agent-1": {
+        "cpuset": "0-11",
+        "nano_cpus": 0,
+        "memory": 0
+      },
+      "k3d-bss-lab-agent-0": {
+        "cpuset": "0-11",
+        "nano_cpus": 0,
+        "memory": 0
+      },
+      "k3d-bss-lab-server-0": {
+        "cpuset": "0-11",
+        "nano_cpus": 0,
+        "memory": 0
+      },
+      "k3d-bss-lab-registry": {
+        "cpuset": "",
+        "nano_cpus": 0,
+        "memory": 0
+      }
+    },
+    "k6_cpuset": "8-9"
+  },
+  "tools": {
+    "kubectl": "v1.37.4",
+    "k3d": "v5.9.0",
+    "kustomize": "v5.8.3",
+    "helm": "v4.3.3",
+    "kubeconform": "v0.8.0",
+    "kube-linter": "v0.8.3",
+    "k3s": [
+      "v1.37.4+k3s1"
+    ],
+    "argo-cd": "v3.6.6",
+    "cloudnative-pg": "0.30.0",
+    "kube-prometheus-stack": "96.8.2",
+    "keda": "2.21.2",
+    "cert-manager": "v1.21.4",
+    "cloudnative-pg operator": "ghcr.io/cloudnative-pg/cloudnative-pg:1.31.0",
+    "postgresql": "16.16 (Debian 16.16-1.pgdg13+1)",
+    "k6": "ghcr.io/grafana/k6:1.3.0@sha256:3ddc8b1a33a2c3d8edc6e99b6a762ae36cba08788463458f5e6a7703e14eb77d"
+  }
+}

@@ -544,6 +544,27 @@ def compose_reconcile(directory, day):
     return json.loads(target.read_text())
 
 
+def reconcile_holds(start, after):
+    """make reconcile after a measured run against the run's start state: every check that
+    passed at the start passes after it, and a check that failed at the start (a known
+    finding, #797) has no more violations; the billing digest is the start state's, not a
+    check of the run. Each failed condition as a line; none when it holds."""
+    if not after or not after.get("checks"):
+        return ["make reconcile wrote no checks after the run"]
+    earlier = {c["name"]: c for c in (start or {}).get("checks", [])}
+    failed = []
+    for check in after["checks"]:
+        name, old = check["name"], earlier.get(check["name"])
+        if name == "billing_digest":
+            continue
+        if old is None or old["status"] == "pass":
+            if check["status"] != "pass":
+                failed.append(f"{name}: {check['violations']} violations")
+        elif check["violations"] > old["violations"]:
+            failed.append(f"{name}: {check['violations']} violations, {old['violations']} before")
+    return failed
+
+
 def containers(services):
     ids = {}
     for service in services:

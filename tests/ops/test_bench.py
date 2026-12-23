@@ -398,3 +398,21 @@ def test_the_command_exits_non_zero_and_names_what_differs(tmp_path, capsys):
     assert "usage_record: 680000, 1" in captured.out
     assert "parts that differ: tables" in captured.out
     assert bench.main(["compare", str(a), str(c), "--vary", "nonsense"]) == 2
+
+
+def test_reconcile_holds_against_the_start_state():
+    """A controlled run reconciles (#791) when every check that passed at the start still
+    passes and a known finding (#797) has not grown; the digest is not judged."""
+    start = reconcile_report(violations=2)
+    assert bench.reconcile_holds(start, reconcile_report(violations=2)) == []
+    assert bench.reconcile_holds(start, reconcile_report(violations=1)) == []
+    assert bench.reconcile_holds(start, reconcile_report(violations=3)) == [
+        "line_tax: 3 violations, 2 before"
+    ]
+    broken = reconcile_report()
+    broken["checks"][0].update(status="fail", violations=4)
+    assert bench.reconcile_holds(start, broken) == ["usage_charges: 4 violations"]
+    digest = reconcile_report(violations=2)
+    digest["checks"][2].update(status="fail", violations=1)
+    assert bench.reconcile_holds(start, digest) == []
+    assert bench.reconcile_holds(start, None) == ["make reconcile wrote no checks after the run"]
