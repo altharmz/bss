@@ -5,7 +5,7 @@
 # prometheus_client the dev image already got from the runtime venv. Used as `pip
 # install -r requirements-dev.txt -c constraints-dev.txt`. Regenerate deliberately - see
 # docs/decisions/infra.md, "Dependencies are pinned". reportlab==5.1.0,
-# pillow, charset-normalizer and pypdf==7.1.1 added 2026-11-18 (#202), pip check clean;
+# pillow, charset-normalizer and pypdf==7.2.0 added 2026-11-18 (#202), pip check clean;
 # opentelemetry-api 1.45.2 for CVE-2026-126360 the same day.
 # schemathesis==4.36.5 and its dependencies added 2026-12-23 (#726), installed with -c into
 # the dev image and frozen from its pip freeze, pip check clean.
@@ -67,7 +67,7 @@ pydantic-settings==2.15.0
 pydantic_core==2.46.5
 Pygments==2.21.0
 PyJWT==2.15.1
-pypdf==7.1.1
+pypdf==7.2.0
 pyrate-limiter==4.6.0
 pytest==9.1.1
 pytest-randomly==5.1.0
