@@ -44,7 +44,7 @@ import copy
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, replace
 from datetime import datetime, time, timedelta
-from typing import Any, Literal
+from typing import Any, Final, Literal
 from uuid import UUID
 
 import psycopg
@@ -101,7 +101,8 @@ QUERY = "queryProductOfferingQualification"
 TYPES = {CHECK: "CheckProductOfferingQualification", QUERY: "QueryProductOfferingQualification"}
 KINDS = {CHECK: "check", QUERY: "query"}
 CHECK_ITEMS = "checkProductOfferingQualificationItem"
-NESTED = "CheckProductOfferingQualificationItem"  # an item's own items: TMF679 capitalizes it
+# an item's own items: TMF679 capitalizes it (Final: a literal, which a field alias must be)
+NESTED: Final = "CheckProductOfferingQualificationItem"
 router = APIRouter(prefix=BASE)
 
 # what describes a qualification: stored as sent (details), changeable by PATCH

@@ -161,7 +161,8 @@ class ItemProduct(ProductRef):
     (docs/decisions/tmf-api.md#suspension-2026-10-19)."""
 
     status: Literal["suspended", "active"] | None = None
-    id: UUID | None = None
+    # an add item names no product yet: narrower than Ref's required id on purpose
+    id: UUID | None = None  # type: ignore[assignment]
     realizing_resource: list[dict[str, Any]] | None = None
     # an add item may choose the kind of SIM instead of naming one (docs/decisions/sim.md)
     product_characteristic: list[dict[str, Any]] | None = None
@@ -307,10 +308,10 @@ def _item_requests(items: list[OrderItemIn], sent: list[ItemSent]) -> tuple[Item
     )
 
 
-def _check_characteristics(item: OrderItemIn) -> None:
+def _check_characteristics(item: OrderItemIn, product: ItemProduct) -> None:
     """productCharacteristic on an item: the SIM kind of an add (`simType`) and the device
     (`imei`) of an add or of a modify that changes nothing else."""
-    chosen = item.product.product_characteristic
+    chosen = product.product_characteristic or []
     names = [entry.get("name") for entry in chosen]
     if not chosen or any(name not in ("simType", "imei") for name in names):
         raise unprocessable(
@@ -331,8 +332,8 @@ def _check_characteristics(item: OrderItemIn) -> None:
                 raise unprocessable(f"item {item.id}: invalid imei: {why}")
     if item.action == "modify" and (
         item.product_offering is not None
-        or item.product.status is not None
-        or item.product.realizing_resource is not None
+        or product.status is not None
+        or product.realizing_resource is not None
         or names != ["imei"]
     ):
         raise unprocessable(
@@ -364,12 +365,12 @@ def _is_address_change(item: OrderItemIn) -> bool:
     )
 
 
-def _check_place(item: OrderItemIn, index: str) -> None:
+def _check_place(item: OrderItemIn, places: list[dict[str, Any]], index: str) -> None:
     """product.place on an item: the E911 address (role e911Address) of an add, or of a modify
     that changes nothing else (docs/decisions/network.md#e911-address)."""
     if item.action not in ("add", "modify"):
         raise unprocessable(f"item {item.id}: place is writable only on add or modify items")
-    if (why := e911.role_problem(item.product.place)) is not None:
+    if (why := e911.role_problem(places)) is not None:
         raise bad_request(f"item {item.id}: {why}")
     if item.action == "modify" and not _is_address_change(item):
         raise unprocessable(
@@ -377,7 +378,7 @@ def _check_place(item: OrderItemIn, index: str) -> None:
             " changing nothing else"
         )
     path = f"{index}.product.place.0.place"
-    if problems := e911.address_problems(item.product.place[0].get("place"), path):
+    if problems := e911.address_problems(places[0].get("place"), path):
         raise problems_error([(where, message, False) for where, message in problems])
 
 
@@ -417,7 +418,7 @@ def item_request(
         if item.product.realizing_resource is not None:
             raise unprocessable("realizingResource is writable only on add or modify items")
     elif membership or _is_device_change(item) or _is_address_change(item):
-        if item.product.id is None:
+        if item.product is None or item.product.id is None:
             raise unprocessable(f"item {item.id}: a modify item needs product")
     elif (
         item.product is None
@@ -431,9 +432,9 @@ def item_request(
             " renewal may change productOffering and product.realizingResource together)"
         )
     if item.product and item.product.place is not None:
-        _check_place(item, path)
+        _check_place(item, item.product.place, path)
     if item.product and item.product.product_characteristic is not None:
-        _check_characteristics(item)
+        _check_characteristics(item, item.product)
     if item.product and item.product.product_relationship is not None and item.action != "add":
         raise unprocessable("productRelationship is writable only on add items")
     if item.product and any(

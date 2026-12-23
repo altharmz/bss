@@ -260,7 +260,7 @@ def offerings_on(
 
 def used_many(
     conn: psycopg.Connection, keys: list[tuple[UUID, date, date]]
-) -> dict[tuple[UUID, date, date], dict[str, int]]:
+) -> dict[tuple[UUID, date, date], dict[tuple[str, str], int]]:
     """`used` for every (product, period start, period end): totals per (zone, kind)."""
     rows = fetch_all(
         conn,

@@ -23,7 +23,7 @@ from app.api.tmfjson import TmfJSONResponse
 from app.integrations.network import NetworkTemporary, adapter
 from app.internal.context import no_query
 from app.repository import sims as repo
-from app.repository._sql import Row
+from app.repository._sql import Row, present
 
 BASE = "/internal/v1/sim"
 router = APIRouter(prefix=BASE)
@@ -151,7 +151,7 @@ def stock(conn, name: str, sim_type: str, items: list[dict], source: str, now) -
             for i in items
         ],
     )
-    return repo.batch(conn, name)
+    return present(repo.batch(conn, name), f"batch {name}")
 
 
 @router.get("/batch")

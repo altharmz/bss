@@ -386,7 +386,7 @@ def post_interval(
         future_request = FutureOrder.model_validate(cmd["request"]) if future else None
         order_id = (
             future_request.order_id
-            if future
+            if future_request is not None
             else OrderQuote.model_validate(cmd["request"]).order_id
             if batch
             else None

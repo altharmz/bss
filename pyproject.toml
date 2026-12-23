@@ -22,6 +22,30 @@ extend-immutable-calls = [
 # Dummy credentials in test fixtures aren't hardcoded production secrets.
 "tests/*" = ["S105", "S106", "S107"]
 
+[tool.mypy]
+# make lint runs it on app/ and bss_mcp/ against mypy-baseline.txt, which may only shrink
+# (docs/decisions/infra.md, "Type checking").
+python_version = "3.12"
+files = ["app", "bss_mcp"]
+ignore_missing_imports = true
+warn_unused_ignores = true
+check_untyped_defs = true
+cache_dir = "/tmp/mypy-cache"
+
+[[tool.mypy.overrides]]
+# money and the SQL helpers every repository builds on: strict mode, flag by flag (a
+# `strict = true` here applies to every module, not only these)
+module = ["app.billing.*", "app.repository._sql"]
+disallow_any_generics = true
+disallow_subclassing_any = true
+disallow_untyped_calls = true
+disallow_untyped_defs = true
+disallow_incomplete_defs = true
+disallow_untyped_decorators = true
+warn_return_any = true
+no_implicit_reexport = true
+strict_equality = true
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 # schemathesis (tests/fuzz) is used as a library: its pytest plugin costs every process 2 s

@@ -1,6 +1,7 @@
 """Order-owned effective-dated MSISDN claims. Caller locks products before numbers."""
 
 from dataclasses import replace
+from typing import Any
 from uuid import UUID
 
 from app.config import settings
@@ -9,7 +10,7 @@ from app.repository import catalog, ports
 from app.repository import lifecycle as lifecycle_repo
 from app.repository import numbers as number_stock
 from app.repository import sims as sim_stock
-from app.repository._sql import fetch_all, fetch_one
+from app.repository._sql import Row, fetch_all, fetch_one
 
 KINDS = ["msisdn", "imsi"]
 # stored order rejection codes per kind
@@ -134,7 +135,7 @@ def _uuid(reference):
 
 def validate(conn, request, products, locked, start):
     problems = []
-    seen = set()
+    seen: set[Any] = set()
     for item in request.items:
         product = products.get(item.product_id)
         if item.action == "add":
@@ -169,7 +170,7 @@ def validate(conn, request, products, locked, start):
 
 
 def _item_problems(conn, item, product, needs, refs, locked, start, seen):
-    by_kind = {}
+    by_kind: dict[str, list[Row]] = {}
     unknown = []
     for ref in refs:
         row = locked.get(_uuid(ref))
@@ -439,7 +440,8 @@ def pick_sims(conn, request):
     """Choose the SIM of each add item that names a `simType` instead of an IMSI: the
     oldest unlocked one in stock, added to the item's realizingResource. Returns the
     problems (an offering without an IMSI, or none in stock)."""
-    problems, taken = [], []
+    problems: list[tuple[str, str, str]] = []
+    taken: list[Any] = []
     for item in request.items:
         wanted = sim_type_of(item)
         if wanted is None or item.action != "add":

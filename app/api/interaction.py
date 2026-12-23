@@ -572,7 +572,8 @@ def patch_party_interaction(
             changes |= {"status": data.status, "status_change_date": now}
         changes |= meta_columns(data)
         stored = repo.links_of(conn, KIND, [uid])[uid]
-        relinked, item_notes = False, []
+        relinked = False
+        item_notes: list[Any] = []
         if "interaction_item" in fields_set:
             links, item_notes = _items(
                 conn,

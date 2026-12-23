@@ -20,7 +20,8 @@ targets; do not invent commands** (`make help`).
 | `make -s voucher-issue COUNT= AMOUNT= CURRENCY=` / `make voucher-list [UNREDEEMED=1]` | issue prepaid vouchers (codes once, as CSV on stdout) / count them by amount and currency, never codes ([Prepaid vouchers](#prepaid-issuing-vouchers)) |
 | `make psql` | interactive psql in the local db (the db port is not published) |
 | `make test` | `pytest -n auto` in the app container |
-| `make lint` / `make fmt` | ruff check + format check / auto-format (the writable `tools` service) |
+| `make lint` / `make fmt` | ruff check + format check + mypy against mypy-baseline.txt / auto-format (the writable `tools` service) |
+| `make mypy-baseline` | drop the errors fixed since from mypy-baseline.txt (it never adds one; [infra.md](decisions/infra.md#conventions)) |
 | `make smoke` | `scripts/smoke.sh` against the published app port: `/healthz`, `/`, `/billing-status` |
 | `make progress` | write `.progress/PROGRESS.md` and `.progress/status.json` locally (not committed) from [progress/scope.yaml](progress/scope.yaml) and the code |
 | `make docs` / `make docs-check` | regenerate [api/](api/README.md) and [db/](db/README.md) / fail if the committed ones differ |

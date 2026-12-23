@@ -12,7 +12,7 @@ Handlers are named <verb>_hub_<api> - the operationIds, and so the MCP tool name
 the function names and must be unique.
 """
 
-from typing import Any
+from typing import Any, TypedDict
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Request, Response
@@ -157,8 +157,18 @@ _routers = {
 }
 ROUTERS = list(_routers.values())
 READ_ONLY = ("id", "href")
-HUB = {"response_class": TmfJSONResponse, "status_code": 201}
-GONE = {"response_class": Response, "status_code": 204}
+
+
+class RouteOptions(TypedDict):
+    """Keyword arguments shared by the routes below, typed so that the router's own
+    signature checks them (a plain dict unpacks as `object` into every parameter)."""
+
+    response_class: type[Response]
+    status_code: int
+
+
+HUB: RouteOptions = {"response_class": TmfJSONResponse, "status_code": 201}
+GONE: RouteOptions = {"response_class": Response, "status_code": 204}
 
 
 # --- one handler per API and operation (the function name is the operationId) ---

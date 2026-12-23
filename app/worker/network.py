@@ -159,7 +159,7 @@ def process_network(
     the ids sent (the questions are not counted)."""
     ensure_ownership(conn)
     now = clock.now()
-    attempted = []
+    attempted: list[UUID] = []
     if not poll_accepted(conn, now, checkpoint=checkpoint, heartbeat=heartbeat):
         return attempted
     end_passes(conn, now.astimezone(tz).date(), now)
