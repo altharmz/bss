@@ -1,7 +1,7 @@
-"""The network (T-Mobile) provisioning adapter: the interface and its stub.
+"""The network (T-Mobile) provisioning adapter: the interface, its stub and a TMF641 client.
 
-`BSS_NETWORK_ADAPTER` selects the implementation at startup (`stub`, the default); an
-unknown value fails startup (app/config.py) and `adapter()`.
+`BSS_NETWORK_ADAPTER` selects the implementation at startup (`stub`, the default, or
+`tmf641`, tmf641.py); an unknown value fails startup (app/config.py) and `adapter()`.
 """
 
 from app.config import settings
@@ -73,9 +73,21 @@ def _usage_load():  # noqa: ANN202 - imported lazily, like the stub
 def adapter() -> NetworkAdapter:
     name = settings.network_adapter
     if name not in _ADAPTERS:
-        if name != "stub":
-            raise ValueError(f"unknown BSS_NETWORK_ADAPTER {name!r}")
-        from app.integrations.network.stub import StubNetwork
+        if name == "stub":
+            from app.integrations.network.stub import StubNetwork
 
-        _ADAPTERS[name] = StubNetwork(_usage_load())
+            _ADAPTERS[name] = StubNetwork(_usage_load())
+        elif name == "tmf641":
+            from zoneinfo import ZoneInfo
+
+            from app.integrations.network.tmf641 import Tmf641Network
+
+            _ADAPTERS[name] = Tmf641Network(
+                settings.tmf641_url,
+                token=settings.tmf641_token,
+                timeout=settings.tmf641_timeout,
+                tz=ZoneInfo(settings.billing_tz),
+            )
+        else:
+            raise ValueError(f"unknown BSS_NETWORK_ADAPTER {name!r}")
     return _ADAPTERS[name]

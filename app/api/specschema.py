@@ -48,6 +48,8 @@ SPEC_FILES = {
     "TMF669": "TMF669-Party_Role_Management-v5.0.0.oas.yaml",
     "TMF633": "TMF633-ServiceCatalog-v4.0.0.swagger.json",
     "TMF634": "TMF634-Resource_Catalog_Management-v5.0.0.oas.yaml",
+    # consumed, not served: the network adapter checks the service order it sends (#661)
+    "TMF641": "TMF641-ServiceOrdering-v4.2.0.swagger.json",
 }
 
 Schema = dict[str, Any]
@@ -235,4 +237,12 @@ def check_element(
     reporting problems under `path`."""
     out: list[Problem] = []
     result = _check(api, properties(api, schema_name)[attribute]["items"], value, path, out)
+    return result, out
+
+
+def check_document(api: str, schema_name: str, value: Any) -> tuple[Any, list[Problem]]:
+    """Validate a whole document (required attributes at the top included) against a spec
+    schema, e.g. the TMF641 ServiceOrder_Create the network adapter sends."""
+    out: list[Problem] = []
+    result = _check(api, schemas(api)[schema_name], value, "", out)
     return result, out

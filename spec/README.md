@@ -57,7 +57,9 @@ Additional contracts for mobile services, subscriber numbers and prepaid.
 ## Test oracles (no API served)
 
 Vendored only to check what the BSS sends to other systems; no route serves them and
-`docs/api` does not list them (`tests/contract.py` `ORACLE_SPEC_FILES`).
+`docs/api` does not list them (`tests/contract.py` `ORACLE_SPEC_FILES`). The TMF641 network
+adapter (#661) also checks the service order it sends against TMF641 at run time
+(`app/api/specschema.py`).
 
 | File | API | Version | Source repo | Upstream commit |
 |------|-----|---------|-------------|-----------------|

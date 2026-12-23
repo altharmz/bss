@@ -323,6 +323,26 @@ batch is paid for; each code is spendable money.
 - A failed `issue` (a refused argument, a lost connection before the commit) issued
   nothing and printed no code: run it again.
 
+## Network adapter
+
+`BSS_NETWORK_ADAPTER` selects how network commands reach the partner
+([network.md](decisions/network.md#tmf641-client-adapter-2026-12-23-issue-661)):
+
+- `stub` (the default): the deterministic stand-in; every environment runs it today.
+- `tmf641`: a TMF641 v4.2.0 service ordering client. Each command is a `POST /serviceOrder`
+  (`externalId` = the command id) to `BSS_TMF641_URL`, the partner's `serviceOrdering` API
+  root (https outside dev and test), with `Authorization: Bearer $BSS_TMF641_TOKEN` when set
+  and `BSS_TMF641_TIMEOUT` seconds per request (default 10); the worker then polls
+  `GET /serviceOrder/{id}`. It covers service ordering only: numbers, porting, eSIM
+  profiles and the device check answer "temporarily unavailable" and the usage feed is
+  empty, so it suits a partner (or an MVNE) that speaks TMF641 for orders.
+
+Any other value, or `tmf641` without a valid URL, fails startup. Switching is the human's:
+`compose.prod.yaml` passes none of these variables yet, so enabling `tmf641` means adding
+them (by name, values in `.env.prod`) to the `app` and `worker` services. Commands already
+sent keep their reference and are polled by whichever adapter runs, so switch with no
+command `acknowledged` (`GET /internal/v1/network/command?state=acknowledged` is empty).
+
 ## Backups
 
 **Not part of this repository.** vps-infra dumps every database on the host, this one

@@ -68,9 +68,9 @@ STATE = {
 def line_request(
     conn: psycopg.Connection, cmd: Row, data_pool: dict[str, Any] | None = None
 ) -> dict[str, Any]:
-    """The request as the network gets it: line identifiers, the profile, TMF641-shaped;
-    a pool member's activate or change_profile carries the pool (`dataPoolId`,
-    `dataPoolMb`)."""
+    """The request as the network gets it: line identifiers, the profile, the due date,
+    TMF641-shaped; a pool member's activate or change_profile carries the pool
+    (`dataPoolId`, `dataPoolMb`)."""
     ids: dict[str, dict[str, Any]] = {}
     if cmd["product_id"] is not None:
         rows = fetch_all(
@@ -106,6 +106,8 @@ def line_request(
         "profile": cmd["profile"],
         "serviceOrderItem": service_order_item(cmd["kind"], characteristics),
     }
+    if cmd.get("due_date") is not None:  # TMF641 requestedStartDate (#661); a bar has none
+        request["dueDate"] = cmd["due_date"].isoformat()
     if address is not None:
         request["e911Address"] = address
     if data_pool is not None:

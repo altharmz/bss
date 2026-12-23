@@ -3,8 +3,10 @@
 Every order item that changes a prepaid line sends the matching command to the network
 through an adapter, and the item completes only when the network confirms. The network is
 a placeholder today: `BSS_NETWORK_ADAPTER=stub` (default; an unknown value fails startup,
-`app/config.py`). The interface and the stub are in `app/integrations/network/`; a real
-T-Mobile integration is a later issue and keeps this contract.
+`app/config.py`), or `tmf641`, a TMF641 service ordering client
+([below](#tmf641-client-adapter-2026-12-23-issue-661)). The interface, the stub and the
+client are in `app/integrations/network/`; a real T-Mobile integration is a later issue and
+keeps this contract.
 
 ## What is a line
 
@@ -62,8 +64,9 @@ keep their old shape: they are resent unchanged. The other request fields (`msis
 
 The BSS consumes TMF641 from the network partner and does not serve it (#607,
 [tmf-api.md](tmf-api.md#tmf641-service-ordering-boundary-2026-12-06-607)): asynchronous
-answers are #660 ([below](#asynchronous-answers-2026-12-07-issue-660)), a TMF641 client
-adapter #661.
+answers are #660 ([below](#asynchronous-answers-2026-12-07-issue-660)), the TMF641 client
+adapter #661 ([below](#tmf641-client-adapter-2026-12-23-issue-661)), which also reads the
+vendored spec at run time to check the order it sends.
 
 ## Answers
 
@@ -178,6 +181,55 @@ port-in pattern (`submit_port_in`, `port_in_status`). Migration `0110`.
   counts as sent and a `failed` answer as a refusal.
 - **Read.** The internal API, MCP and the admin UI show `acknowledged`, `providerReference`,
   `providerState` and `acknowledgedAt`; `state=acknowledged` filters the list.
+
+## TMF641 client adapter (2026-12-23, issue #661)
+
+Decided on #607 under the human's delegation
+([tmf-api.md](tmf-api.md#tmf641-service-ordering-boundary-2026-12-06-607)); the details below
+under the same delegation. `app/integrations/network/tmf641.py`, `BSS_NETWORK_ADAPTER=tmf641`
+([operations.md](../operations.md#network-adapter)). No migration.
+
+- **The order sent.** `send` posts a TMF641 v4.2.0 `ServiceOrder_Create`: `externalId` = the
+  command key, `requestedStartDate` = the command's due date at 00:00 in `BILLING_TZ` (sent in
+  UTC), `serviceOrderItem` = the retained item. The item's `serviceCharacteristic` already
+  holds the profile, the E911 address and the pool; the adapter adds the line identifiers the
+  `mobileLine` specification declares (`msisdn`, `imsi`, `iccid`; a `swap_sim` names the SIM
+  the line moves to, as the service will be). The envelope (`msisdn`, `profile`, `simType`,
+  `portedIn`, ...) is not sent, nor `relatedParty`. `simType` and `portedIn` stay out until
+  the partner's documents say it needs them: TMF633 does not declare them.
+- **Due date in the request.** `line_request` adds `dueDate` to the retained request, so the
+  adapter keeps the `send(key, command, request)` contract; a request retained before #661
+  has none and is sent without `requestedStartDate` (optional in TMF641). Usage bars have no
+  due date.
+- **Validated before sending** against the vendored `ServiceOrder_Create` with
+  `app/api/specschema.py` (TMF641 joins its spec list; still no route serves it). A body that
+  does not conform is a BSS bug: nothing is sent and the worker records it as an unknown
+  outcome (retried, then `exhausted` with the problems as `lastError`).
+- **Idempotency.** TMF641 has no key and the adapter cannot tell a first send from a resend
+  after a lost answer (the attempt count is not part of the contract), so **every** send first
+  asks `GET /serviceOrder?externalId=<key>` and adopts an order found; only orders whose
+  `externalId` matches count (a provider may ignore the filter). One extra read per command
+  buys never posting twice.
+- **States.** `completed` confirmed; `failed`, `rejected` and a 400 or 422 answer to the POST
+  refused with the code of the first `errorMessage` (of the `Error` body for the POST), else
+  `networkRefused`; `cancelled` and `partial` refused with the state as the code; the open
+  states stay open. A transport error, a timeout, a 5xx, any other status, an answer that is
+  not JSON or not a service order (no `id`, an unknown state) is `NetworkTemporary`.
+  `command_status` reads `GET /serviceOrder/{id}`; the `ServiceOrderStateChangeEvent`
+  listener comes only if the partner pushes.
+- **Credentials.** `BSS_TMF641_URL` (the API root, https outside dev and test, checked at
+  startup), `BSS_TMF641_TOKEN` (a bearer token, the common TMF Open API scheme; empty sends
+  none) and `BSS_TMF641_TIMEOUT` (seconds, default 10). Set by name only in `.env.example`;
+  compose passes none of them: enabling the adapter is the human's (#203).
+- **Service ordering only.** The other operations of the interface are not TMF641: numbers,
+  porting, eSIM profiles and the device check raise `NetworkTemporary` (the device is then
+  recorded `unknown`), the usage and port-out feeds are empty. A partner that offers them
+  gets an adapter for them when its interface is known.
+- **Tests.** `tests/resources/test_network_tmf641_adapter.py` runs the adapter against a fake
+  TMF641 provider on a local thread (`tests/builders/resources/tmf641_provider.py`) that
+  validates every body it gets and every order it answers against the vendored schema;
+  `tests/resources/test_network_tmf641.py` checks the whole order of every command kind and
+  purpose.
 
 ## Device (issue #194)
 

@@ -13,6 +13,10 @@ pytestmark = pytest.mark.smoke
 
 
 def test_this_run_is_shuffled_with_a_seed(pytestconfig):
+    if pytestconfig.pluginmanager.is_blocked("randomly"):
+        # the testmon targets (test-recorded: the hook's full run) keep the collected order
+        # on purpose with -p no:randomly; installed-but-missing still fails below
+        pytest.skip("-p no:randomly: a collected-order run")
     assert pytestconfig.pluginmanager.hasplugin("randomly")
     assert pytestconfig.getoption("randomly_reorganize")
     assert isinstance(pytestconfig.getoption("randomly_seed"), int)
