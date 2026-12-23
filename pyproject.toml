@@ -24,7 +24,8 @@ extend-immutable-calls = [
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = "-q"
+# schemathesis (tests/fuzz) is used as a library: its pytest plugin costs every process 2 s
+addopts = "-q -p no:schemathesis"
 pythonpath = ["."]
 markers = [
     "smoke: the CI gate on pull requests and master (make test-smoke); the nightly run runs everything",
