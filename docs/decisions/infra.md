@@ -661,6 +661,23 @@ OpenMetrics check) scrapes `GET /metrics` on the app and on mcp; the kit is in
   template was not chosen (hundreds of permanent series for the scraper). The kit's test
   takes the app's family names from `APP_METRICS` too, since a labelled counter has no
   family before its first increment.
+- **A runbook per alert (2026-12-23, issue #723):** every rule had only a one-line summary,
+  and the recovery steps were spread over operations.md, billing-worker.md and the decision
+  files. [runbooks.md](../runbooks.md) has one section per alert, headed by the alert's
+  name (so the anchor is the name in lower case): what it means, the first three checks,
+  the safe actions (reads and the API's own retry, catch-up and resend operations) and
+  when to hand over to the human (anything on the VPS, the database server, the scraper).
+  Each rule in both files gets a `description` and a `runbook_url` to its section on
+  GitHub's `master` (a link that works from a notification, without a checkout);
+  `grafana_rules.py` writes both as annotations, replacing the one README link every
+  imported rule carried, so the next `make grafana-rules-apply` (the human's) shows an
+  annotation change per rule. The lock is `tests/ops/test_monitoring_kit.py`: every rule's
+  URL is the base plus its lower-cased name, that anchor exists, and the runbook's `## Bss*`
+  sections are exactly the current alerts, so a new rule cannot land without its runbook
+  and a removed one takes its section along. Not chosen: a description per rule only
+  (no room for the checks), runbook pages per alert (17 small files to keep in step), and
+  `runbook_url` derived in the script from the title (the Prometheus file would still need
+  its own, and the test reads both files the same way).
 
 ## Rollback on choice (2026-12-04)
 

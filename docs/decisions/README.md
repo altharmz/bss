@@ -32,7 +32,7 @@ changing it, and record a new decision in it.
 | [internal-api.md](internal-api.md) | Internal API (stage 5): endpoints, `X-Remote-User` trust |
 | [mcp.md](mcp.md) | MCP connector: service, SDK, scopes, money as decimal strings, operator `mcp:<name>`, identity check |
 | [frontend.md](frontend.md) | Sidebar grouped by TMF area and global Orders screen (2026-10-21); Frontend (stage 5) decisions; Frontend conventions; render error boundaries (#695) |
-| [infra.md](infra.md) | Environments (image size); Base image; Layout; Conventions (healthchecks, tests, local postgres, pinned dependencies, immutable migrations); Shared infrastructure (vps-infra); Known compose pitfalls; Deploying the UI; Metrics and alerts (overload and statement-timeout alerts, #694); schema version check (#722) |
+| [infra.md](infra.md) | Environments (image size); Base image; Layout; Conventions (healthchecks, tests, local postgres, pinned dependencies, immutable migrations); Shared infrastructure (vps-infra); Known compose pitfalls; Deploying the UI; Metrics and alerts (overload and statement-timeout alerts, #694; a runbook per alert, #723); schema version check (#722) |
 | [users.md](users.md) | UI user management: users, roles (admin, user), sessions, the plan (2026-10-19) |
 | [harness.md](harness.md) | Development cycle and gates (hooks); the guard; CI; Codex |
 | [reporting.md](reporting.md) | Prepaid KPIs by month: lines, net adds, churn, billed revenue by source, ARPU (2026-11-15, issue #198) |

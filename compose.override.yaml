@@ -16,6 +16,8 @@ services:
       - ./ops/staging-data:/app/ops/staging-data:ro
       # read by tests/ops/test_monitoring_kit.py (the kit names only series the registries export)
       - ./ops/monitoring:/app/ops/monitoring:ro
+      # and its runbook anchors (#723)
+      - ./docs/runbooks.md:/app/docs/runbooks.md:ro
       # read by tests/mcp/test_mcp_tools.py: the MCP tools = the API
       # operations minus scope.yaml's api exclusions (drift check)
       - ./docs/progress/scope.yaml:/app/docs/progress/scope.yaml:ro

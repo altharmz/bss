@@ -335,6 +335,8 @@ request log and `bss_http_requests_total` by method, route and status.
 | worker healthcheck | `compose.prod.yaml` | `/tmp/worker-alive` younger than 180 s |
 | logs | `make logs` (local), json-file with rotation on the VPS | JSON lines, one per request; 500s with their traceback; see "Finding a request by its ID" |
 
+Each alert of `ops/monitoring/` links its runbook: [runbooks.md](runbooks.md).
+
 ### Finding a request by its ID
 
 Every response carries `X-Request-Id` (a valid inbound one is echoed). Every log line of that

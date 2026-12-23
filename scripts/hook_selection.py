@@ -85,6 +85,7 @@ DATA = {
         "tests/internal/test_ui_requests.py",
     ),
     "docs/progress/scope.yaml": ("tests/mcp/test_mcp_tools.py",),
+    "docs/runbooks.md": ("tests/ops/test_monitoring_kit.py",),
     "scripts/ui_mcp_parity.py": ("tests/internal/test_ui_mcp_parity.py",),
     "tests/tmf-meta-exempt.txt": ("tests/tmf/test_api_tmf_meta.py",),
 }
