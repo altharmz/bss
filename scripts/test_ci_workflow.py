@@ -7,6 +7,7 @@ push to `master` (`make merge-task` merges only a green pull request that is not
 anything at all: the report of a failed nightly run, which opens an issue.
 """
 
+import os
 import re
 import subprocess
 import unittest
@@ -15,6 +16,9 @@ from pathlib import Path
 import hook_selection
 
 ROOT = Path(__file__).resolve().parent.parent
+# a make that runs this suite (make test SEED=...) passes its command-line variables on to a
+# child make in the environment
+MAKE_ENV = {"MAKEFLAGS", "MFLAGS", "MAKELEVEL", "MAKEOVERRIDES", "SEED", "MARKS"}
 LINES = (ROOT / ".github/workflows/ci.yml").read_text().split("\n")
 
 
@@ -152,6 +156,8 @@ class CiWorkflowTests(unittest.TestCase):
             with self.subTest(full=full):
                 shown = subprocess.run(  # noqa: S603 - fixed program, fixed arguments
                     ["make", "-s", "-n", "-C", str(ROOT), "test", f"FULL={full}"],  # noqa: S607
+                    # not the variables of a make that runs this suite (make test SEED=...)
+                    env={k: v for k, v in os.environ.items() if k not in MAKE_ENV},
                     capture_output=True,
                     text=True,
                     check=True,

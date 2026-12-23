@@ -817,6 +817,40 @@ same worker. Those two tests, run in that order in one process, reproduce the fa
   `fileConfig` inside `kept()`, then checks that the app's handler puts `request_id` on a
   record again. With `kept()` restoring nothing, that test and the reproduction both fail.
 
+## Shuffled test order (2026-12-23, #730)
+
+**pytest-randomly (5.1.0, pinned) shuffles the backend tests in `make test`, `make test-smoke`
+(the PR gate in CI and the hook's smoke run), `make test-files`, `make coverage` and the
+nightly run, with a new seed every run; the testmon targets keep the collected order.** 4 of
+the 5 scheduled runs up to 2026-12-12 failed, two of them (#687, above) on a test that broke
+whichever test xdist happened to put after it in the same worker. A fixed order hides such a
+pair until the nightly run's scheduling brings it together; a shuffled one tries a new
+neighbourhood on every pull request.
+
+- **What is shuffled:** the order of the modules, and of the classes and tests within a module
+  (the plugin never interleaves two modules). Under xdist the controller picks the seed and
+  hands it to every worker, so all of them collect the same order. The plugin also reseeds
+  `random` before each test from the seed and the test's id; no test or fixture relies on the
+  global `random` (the fuzz and the usage generator use their own `random.Random`), and
+  Hypothesis keeps its profile and its own seeding.
+- **Seed on the last lines.** The plugin prints the seed in the report header, which `-q`
+  (addopts) leaves out, so `tests/conftest.py` writes
+  `test order: shuffled with --randomly-seed=<n> (make test SEED=<n> repeats it)` in the
+  terminal summary, next to the failures. `SEED=<n>` passes `--randomly-seed=<n>` to
+  `make test`, `test-smoke` and `test-files` ([operations.md](../operations.md#tests)).
+- **testmon in collected order** (`-p no:randomly` on `test-changed`, `test-recorded` and
+  `test-marked`): testmon also orders what it selects, and its xdist collection was the
+  fragile part before (#666, above); a record is attributed to whichever test first ran a
+  lazily imported line, so a shuffled recording would move dependencies between tests from
+  run to run. The hook's smoke run and CI's runs are shuffled, which is where an order
+  dependency is meant to show.
+- **Proved before merging:** the smoke and the default full suite passed under five seeds
+  each (listed in the PR). `tests/harness/test_test_order.py` (smoke) fails when the plugin
+  is not active; `scripts/test_test_order.py` checks the Makefile's `SEED=` and the
+  testmon targets' `-p no:randomly`. `make test SEED=<n>` hands `SEED` (and its other
+  command-line variables) on to the `make -n` that `scripts/test_ci_workflow.py` and
+  `scripts/test_test_order.py` run inside runtime-check; both now run it without them.
+
 ## Redundant tests: removed on data, not on reading (2026-11-23, #425)
 
 A test is removed only when two checks agree, and the PR lists what each removed test

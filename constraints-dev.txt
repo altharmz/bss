@@ -11,6 +11,8 @@
 # the dev image and frozen from its pip freeze, pip check clean.
 # mypy==2.5.0 and its dependencies added 2026-12-23 (#724), installed with -c into the
 # dev image and frozen from its pip freeze, pip check clean.
+# pytest-randomly==5.1.0 added 2026-12-23 (#730; needs only pytest>=8), installed with -c
+# into the dev image and frozen from its pip freeze, pip check clean.
 alembic==1.20.0
 annotated-doc==0.0.5
 annotated-types==0.8.0
@@ -68,6 +70,7 @@ PyJWT==2.15.1
 pypdf==7.1.1
 pyrate-limiter==4.6.0
 pytest==9.1.1
+pytest-randomly==5.1.0
 pytest-testmon==2.4.1
 pytest-xdist==3.8.0
 python-dotenv==1.2.4
