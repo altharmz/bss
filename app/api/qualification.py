@@ -55,6 +55,7 @@ from app.api import listing
 from app.api.account import account_ref, check_rated
 from app.api.catalog import CategoryRef, category_ref, offering_ref
 from app.api.common import (
+    IndexedText,
     ProductOfferingRef,
     RatedBillingAccountRef,
     TmfModel,
@@ -80,7 +81,7 @@ from app.api.common import (
     without_nulls,
 )
 from app.api.deps import ClockDep, JsonBody, MergePatchBody, Tx
-from app.api.errors import not_found, unprocessable
+from app.api.errors import bad_request, not_found, unprocessable
 from app.api.inventory import product_href
 from app.api.ordering import ItemProduct, OrderItemIn, item_request
 from app.api.tmfjson import TmfJSONResponse
@@ -199,7 +200,7 @@ class TerminationErrorIn(TmfModel):
 
 
 class CheckItemIn(TmfModel):
-    id: str | None = Field(default=None, min_length=1)
+    id: IndexedText | None = None  # the order item's id, product_order_item.item_id
     action: Literal["add", "modify", "delete", "noChange"] = "add"
     product_offering: ProductOfferingRef | None = None
     product: QualificationProduct | None = None
@@ -254,6 +255,8 @@ def _flatten(
         number = str(index + 1)
         item_id = item.id or (number if parent is None else f"{parent}.{number}")
         where = f"{path}.{index}"
+        if len(item_id) > 255:  # numbered below a long parent id (#726)
+            raise bad_request(f"{where}: the numbered id {item_id[:20]}... is over 255 characters")
         yield FlatItem(item, item_id, parent, where)
         yield from _flatten(
             item.check_product_offering_qualification_item or [], item_id, f"{where}.{NESTED}"

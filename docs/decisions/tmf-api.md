@@ -1190,6 +1190,15 @@ offset is 2,147,483,647. Either overflow returns 400. If PostgreSQL still raises
 `ProgramLimitExceeded` or `NumericValueOutOfRange`, the API returns a generic 400
 and logs the exception class and route at WARNING without the submitted value.
 
+A JSON body with a NUL character (`\u0000`) in any string or attribute name is malformed
+JSON, 400 (2026-12-23, #726): Postgres text cannot hold one, so it failed as a 500 at the
+first insert. The check is in the body parser (`app/api/tmfjson.py`), so it covers every
+operation; the no-5xx fuzz found it ([harness.md](harness.md#the-no-5xx-fuzz-2026-12-23-726)).
+The fuzz also found a TMF679 check item id past 255 characters answering 500: a check
+places a trial order, so its item ids are `product_order_item.item_id` and hit that column's
+check. A sent id is bounded like an order item's, and a numbered one (`<parent>.1` below a
+long parent id) past 255 characters is a 400 too.
+
 ## List paging and filters (2026-11-09, #286)
 
 - **Superseded by #312 (2026-11-10): no counts.** ~~`X-Total-Count` stays exact~~ (TMF630; the UI requires it). It is kept cheap by indexes,

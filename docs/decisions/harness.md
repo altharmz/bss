@@ -652,7 +652,8 @@ ordinary run. `make test` and `make test-recorded` leave them out (`-m "not
 - **`slow`**: the six slowest tests (`test_seed`, the two `test_loadtest_seed` runs,
   `test_tmf_gaps[nested]`, two `test_usage_load` generator tests). Their time is the
   application's own work (#373), and they depend only on the seed, load-test, gap-probe and
-  usage-generator code.
+  usage-generator code. Since #726 also the no-5xx fuzz ([below](#the-no-5xx-fuzz-2026-12-23-726)),
+  which populates through the gap probe's seed.
 
 They still run:
 
@@ -694,6 +695,62 @@ over the run, summed is the sum of the per-test `--durations=0` phases):
 moves less and not every time: twelve workers keep the host saturated either way, and
 the tail is set by whichever long test is left last (`test_seed`'s production-gates run
 and the bill PDF timing test now, 70 to 80 s under load), so pair 1 ended level.
+
+## The no-5xx fuzz (2026-12-23, #726)
+
+`tests/fuzz/test_no_server_error.py` (marked `slow`: in the nightly run, `make test-all`, and by
+hand `make test-marked MARKS=slow`) sends generated requests to every operation of the app's own
+OpenAPI document on a populated database and fails on any status of 500 or more, except a
+503 that a route answers on purpose (`/billing-status`, `/healthz`). It exists because the
+2026-12-13 deep analysis ran schemathesis over that document (6,385 cases, zero 5xx) and
+still missed every 500 that targeted probes then found (#715, #716): the document declares
+no request bodies (the handlers read the TMF body themselves) and no `maxLength`, so a
+generator that follows it never sends a body or a long string, and it cannot know the ids of
+real rows.
+
+- **Schemathesis as a library** (`schemathesis==4.36.5` in `requirements-dev.txt`, its
+  dependencies frozen in `constraints-dev.txt`): it generates the path, query and header
+  parameters the document declares. Its pytest plugin is turned off in `pyproject.toml`
+  (`-p no:schemathesis`): importing it cost every pytest process about 2 s, and the test
+  does not use it.
+- **In process, on the `api` fixture**: the same app, session and clock as every API test.
+  `tests/tmf_gaps.py` `populate` (the demo seed over 30 days plus one of each resource it
+  does not create) fills the database, and every 2xx request it sends is recorded.
+- **Bodies are mutated from that corpus**, so most of them reach the database before a value
+  goes wrong; a random body would stop at the first unknown attribute. A PATCH or PUT the seed
+  never sent takes its collection's POST bodies and each attribute of its row; a POST, a
+  listed row without its server-set attributes; the rest (mostly internal operations) a small
+  object of common attribute names.
+- **Path parameters are pinned** to ids the seed used, the first rows of the parent list,
+  or an id of the same resource under another base path, with one case in ten generated.
+- **Boundary values** replace leaves of bodies, queries and path parameters: strings of 255,
+  256, 2,705 and 4,096 characters and 1,400 two-byte characters (generated so Postgres
+  cannot compress them: a repeated character fits a B-tree entry at any length), NUL,
+  integers past int4, bigint and 2**64, numbers past double precision, values nested 2 to
+  200 arrays deep, and a dropped or renamed attribute. A fixed sweep per operation sends what
+  a generated value cannot: a body nested 100,000 levels deep, a body over the 1 MB limit,
+  list offsets and limits past bigint, and the operation's first corpus body once for each
+  of its strings (up to 12), that string made 4,096 characters long. Random mutation alone
+  reached a long name too rarely: with #716 reverted, two runs without this sweep found
+  only the offsets.
+- **The seed is the date** (`YYYYMMDD`, UTC), printed in the failure message; `BSS_FUZZ_SEED`
+  replays a run. Each night covers other cases, and a failure reproduces the same day. The
+  failure names every failing operation, with its count and first failing request, not a
+  shrunk example: shrinking would replay against a database the earlier cases changed.
+- **Order**: reads, then writes, then deletes, the session operations last, so a deleted row
+  or a sign-out does not hide the rest. A 401 signs in again; the sign-in throttle, which
+  the cases use up on a clock that never moves, is emptied when it refuses.
+- **Budget** (the issue's: under 5 minutes): 12 generated cases per operation and the sweep,
+  about 5,200 requests; measured 2026-12-23 on the workstation alone, one process: 161 s
+  (populate 26 s). With 16 cases it took 242 s.
+
+Proved against the fixes it guards: with #716's code reverted (and migration 0113's checks
+left out) it fails with 500s from list offsets past bigint and from names past a B-tree
+entry; with #715's body limit and depth check reverted it fails on the 100,000-level body.
+Its first runs found two 500s of their own, fixed with it ([tmf-api.md](tmf-api.md#request-values-beyond-storage-limits-2026-12-13-716)):
+a NUL character (`\u0000`) in a JSON string, which Postgres text cannot hold (refused by
+`app/api/tmfjson.py` `loads`, the parser of every JSON body), and a TMF679 check item id
+past 255 characters, which reached `product_order_item.item_id` through the trial order.
 
 ## Test layout (2026-11-22, #423; 2026-11-24, #440)
 

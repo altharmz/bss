@@ -25,11 +25,32 @@ def _reject_constant(name: str) -> Any:
     raise InvalidJSON(f"{name} is not valid JSON")
 
 
-def loads(body: bytes) -> Any:
+def loads(body: bytes | str) -> Any:
+    """Refuses a NUL character in any string or key: a Postgres text value cannot hold one,
+    so it would fail as a server error at the first insert (#726)."""
     try:
-        return json.loads(body, parse_float=Decimal, parse_constant=_reject_constant)
+        text = (
+            body.decode(json.detect_encoding(body), "surrogatepass")
+            if isinstance(body, bytes)
+            else body
+        )
+        value = json.loads(text, parse_float=Decimal, parse_constant=_reject_constant)
     except (json.JSONDecodeError, UnicodeDecodeError) as exc:
         raise InvalidJSON(str(exc)) from exc
+    # a NUL can only arrive escaped (json.loads refuses raw control characters)
+    if "\\u0000" in text and _has_nul(value):
+        raise InvalidJSON("a string contains the NUL character (\\u0000)")
+    return value
+
+
+def _has_nul(value: Any) -> bool:
+    if isinstance(value, str):
+        return "\x00" in value
+    if isinstance(value, dict):
+        return any("\x00" in key or _has_nul(item) for key, item in value.items())
+    if isinstance(value, list):
+        return any(_has_nul(item) for item in value)
+    return False
 
 
 def _encode(value: Any, out: list[str]) -> None:
