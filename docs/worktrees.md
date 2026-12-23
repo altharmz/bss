@@ -20,7 +20,7 @@ does not know and lists the ones it accepts.
 |---|---|---|
 | Start and claim a task | `make start-task BSS_TASK_OWNER=<client>` | primary |
 | Start a specific Ready issue, with explicit human approval | `make start-task BSS_TASK_OWNER=<client> ISSUE=<n> HUMAN_APPROVAL=<n>` | primary |
-| Board work (show, add, move, priority, order, P0 issue) | `make board`, `make add-task`, `make move-task`, `make set-priority`, `make reorder-task`, `make new-priority-task`: [board.md](board.md) | any |
+| Board work (show, add, move, priority, order, P0 issue) | `make board`, `make add-task`, `make move-task`, `make set-priority`, `make reorder-task`, `make reorder-tasks`, `make new-priority-task`: [board.md](board.md) | any |
 | Resume / hand off a session | `make telemetry-collect` | task |
 | Finish usage after `finish-task` by hand (its `telemetry_next_command`) | `make telemetry-watch TASK=<task-id>` | primary |
 | Install UI dependencies (first time) | `make web-install` | task |
