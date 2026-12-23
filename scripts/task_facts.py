@@ -7,8 +7,7 @@ row (unlike usage samples, which are immutable measurements).
 """
 
 # SQL values are validated integers, label slugs and ISO timestamps, quoted literally.
-# gh is resolved from the local development toolchain's PATH, like task_pr.py.
-# ruff: noqa: S607, S608
+# ruff: noqa: S608
 
 import argparse
 import json
@@ -16,6 +15,7 @@ import re
 import subprocess
 import sys
 
+import task_pr
 from task_board import PRIORITIES, PROJECT
 from task_telemetry import literal, sql
 
@@ -36,10 +36,8 @@ REFERENCES = """query($number: Int!) { repository(owner: "altharmz", name: "bss"
 
 
 def gh(*args):
-    result = subprocess.run(  # noqa: S603, S607 - fixed executable and argv, no shell
-        ["gh", *args], capture_output=True, text=True, check=True, timeout=60
-    )
-    return json.loads(result.stdout)
+    """A JSON read through task_pr.gh: the same errors, and one retry on a transient failure."""
+    return task_pr.gh(None, *args)
 
 
 def labels(nodes):

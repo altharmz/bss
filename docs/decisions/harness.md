@@ -303,6 +303,16 @@ and `task_repo.run`. They differ in error type and return value, every caller de
 those, and one helper with flags for each difference would be harder to read than four
 short functions.
 
+The hook-side runners stay apart for the same reason (#735): `hook_selection.git` inherits
+the commit hook's Git environment, because it reads the staged index (`GIT_INDEX_FILE`),
+which `task_runtime.git` and `task_repo.run` strip on purpose; it also keeps the raw
+`-z` output, which their `strip()` would alter. `full_suite.git` runs `git -C root` with
+`check=False` and returns the completed process (callers test `returncode`), with every
+`GIT_*` removed and an optional throwaway index for `content_tree`. What was a duplicate
+went: `full_suite.staged` reads the hook's HEAD and tree through `hook_selection.git`, and
+`task_facts` reads GitHub through `task_pr.gh` (same errors, plus its one retry).
+`task_summary.py` became the `summary` action of `task_usage.py`, the one reporting module.
+
 ## One entry point for lifecycle targets
 
 The lifecycle targets (start, commit, PR, merge, finish, quality and board targets, #309) all

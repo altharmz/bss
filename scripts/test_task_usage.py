@@ -35,33 +35,35 @@ def sample(**changes):
     }
 
 
+def make_argv(*args):
+    """The arguments a Make target passes to python3, from a stand-in that prints them."""
+    with tempfile.TemporaryDirectory() as directory:
+        executable = Path(directory) / "python3"
+        executable.write_text(
+            f"#!{sys.executable}\nimport json, sys\nprint(json.dumps(sys.argv[1:]))\n"
+        )
+        executable.chmod(0o700)
+        env = {
+            k: v
+            for k, v in os.environ.items()
+            if k not in {"MAKEFLAGS", "MFLAGS", "MAKELEVEL", "MAKEOVERRIDES", "JSON"}
+        }
+        env["PATH"] = directory + os.pathsep + env["PATH"]
+        root = Path(__file__).resolve().parent.parent
+        result = subprocess.run(  # noqa: S603 - fixed Make target in a disposable fixture
+            ["make", "--no-print-directory", *args],  # noqa: S607
+            cwd=root,
+            env=env,
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        return json.loads(result.stdout.splitlines()[-1])
+
+
 class UsageTests(unittest.TestCase):
     def test_report_make_target_runs_the_report_action(self):
-        with tempfile.TemporaryDirectory() as directory:
-            executable = Path(directory) / "python3"
-            executable.write_text(
-                f"#!{sys.executable}\nimport json, sys\nprint(json.dumps(sys.argv[1:]))\n"
-            )
-            executable.chmod(0o700)
-            env = {
-                k: v
-                for k, v in os.environ.items()
-                if k not in {"MAKEFLAGS", "MFLAGS", "MAKELEVEL", "MAKEOVERRIDES"}
-            }
-            env["PATH"] = directory + os.pathsep + env["PATH"]
-            root = Path(__file__).resolve().parent.parent
-            result = subprocess.run(  # noqa: S603 - fixed Make target in a disposable fixture
-                ["make", "--no-print-directory", "telemetry-report"],  # noqa: S607
-                cwd=root,
-                env=env,
-                capture_output=True,
-                text=True,
-                check=True,
-            )
-            self.assertEqual(
-                json.loads(result.stdout.splitlines()[-1]),
-                ["-B", "scripts/task_usage.py", "report"],
-            )
+        self.assertEqual(make_argv("telemetry-report"), ["-B", "scripts/task_usage.py", "report"])
 
     def test_complete_usage_preserves_counts(self):
         self.assertEqual(usage.validate(sample())["total_tokens"], 1050)
@@ -343,6 +345,100 @@ class UsageTests(unittest.TestCase):
         self.assertIsNone(t["human_prompts"])  # unknown, never zero
         self.assertIsNone(t["agent_active_seconds"])
         self.assertIsNone(t["facts"])
+
+
+def summary_task(
+    issue, tokens, cost, complete=True, priced=True, model="claude-opus-5-5", labels=()
+):
+    return {
+        "task_id": f"issue-{issue}-x",
+        "usage_identities": [{"provider": "anthropic", "client": "claude", "model": model}],
+        "tokens": {"total_tokens": tokens},
+        "known_cost_by_currency": {"USD": cost} if cost else {},
+        "cost_complete": priced,
+        "collection_complete": complete,
+        "agent_active_seconds": 3600,
+        "time_to_merge_seconds": 7200,
+        "human_prompts": 2,
+        "friction": {"commit": 1, "create-pr": 2},
+        "facts": {
+            "labels": ["P1", "agent:claude", *labels],
+            "priority": "P2",
+            "epic": 182,
+            "additions": 90,
+            "deletions": 10,
+            "changed_files": 3,
+            "followups": [{"number": 5, "kind": "issue", "labels": ["bug"]}],
+            "reverted": False,
+        },
+        "sample_count": 1,
+    }
+
+
+class SummaryTests(unittest.TestCase):
+    def test_row_keeps_area_labels_and_counts_friction_and_bugs(self):
+        r = usage.row(summary_task(185, 1000, "2.00", labels=("mvno",)))
+        self.assertEqual(r["labels"], ["mvno"])
+        self.assertEqual(r["priority"], "P2")
+        self.assertEqual(r["failed_attempts"], 3)
+        self.assertEqual(r["followup_bugs"], 1)
+
+    def test_rollups_add_only_complete_rows(self):
+        rows = [
+            usage.row(summary_task(1, 1000, "2.00")),
+            usage.row(summary_task(2, 3000, "4.00")),
+            usage.row(summary_task(3, 999999, "9.00", complete=False)),
+            usage.row(summary_task(4, 500, None, priced=False)),
+        ]
+        (group,) = usage.rollup(rows, "models")
+        self.assertEqual(
+            (group["issues"], group["covered_issues"], group["priced_issues"]), (4, 3, 2)
+        )
+        self.assertEqual(group["tokens"], 4500)
+        self.assertEqual(group["cost_usd"], "6.00")
+        self.assertEqual(group["cost_per_issue_usd"], "3.00")
+        self.assertEqual(group["tokens_per_changed_line"], 15)  # 4500 / 300 lines
+
+    def test_table_marks_partial_rows(self):
+        summary = {
+            "issues": [usage.row(summary_task(3, 1000, "1.00", complete=False))],
+            "by_model": [],
+            "by_label": [],
+            "by_epic": [],
+        }
+        text = usage.table(summary)
+        self.assertIn("~0.0M", text)
+        self.assertIn("partial", text)
+        self.assertIn("#3     P2", text)
+
+    def test_summary_make_target_runs_the_summary_action(self):
+        self.assertEqual(make_argv("telemetry-summary"), ["-B", "scripts/task_usage.py", "summary"])
+        self.assertEqual(
+            make_argv("telemetry-summary", "JSON=1"),
+            ["-B", "scripts/task_usage.py", "summary", "--json"],
+        )
+
+    def test_summary_cli_table_json_and_failure(self):
+        empty = '{"tasks":[],"events":[],"usage":[]}'
+        for argv, check in (
+            (["summary"], lambda out: self.assertIn("by models", out)),
+            (["summary", "--json"], lambda out: self.assertEqual(json.loads(out)["issues"], [])),
+        ):
+            with (
+                self.subTest(argv=argv),
+                patch("sys.argv", ["task_usage.py", *argv]),
+                patch.object(usage, "sql", return_value=empty),
+                contextlib.redirect_stdout(io.StringIO()) as output,
+            ):
+                self.assertEqual(usage.main(), 0)
+                check(output.getvalue())
+        with (
+            patch("sys.argv", ["task_usage.py", "summary"]),
+            patch.object(usage, "sql", side_effect=RuntimeError("sensitive database output")),
+            contextlib.redirect_stderr(io.StringIO()) as stderr,
+        ):
+            self.assertEqual(usage.main(), 1)
+            self.assertEqual(stderr.getvalue(), "telemetry: summary failed; check storage\n")
 
 
 if __name__ == "__main__":

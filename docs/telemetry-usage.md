@@ -126,7 +126,7 @@ Effectiveness, per task:
   issues in its body), and later issues or PRs that reference the issue (`followups`, with
   labels) and whether one is a revert. Numbers and labels only.
 
-`make telemetry-summary` (`JSON=1` for JSON, `scripts/task_summary.py`) prints one row per
+`make telemetry-summary` (`JSON=1` for JSON, `scripts/task_usage.py summary`) prints one row per
 issue (with its priority, `pri`) and rollups by model, client, label and epic. A `~` marks a row with incomplete
 coverage or pricing; rollups add tokens only from fully covered rows and cost only from
 fully priced ones, and show how many issues each sum covers.

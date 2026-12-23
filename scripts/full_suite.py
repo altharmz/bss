@@ -118,19 +118,11 @@ def record(root, now=None):
     print(f"full suite: passed, recorded for tree {taken['tree']} on {taken['head']}")
 
 
-def hook_git(*args):
-    """git as the commit hook sees it: its own index (GIT_INDEX_FILE) and repository."""
-    return subprocess.run(  # noqa: S603 - fixed program, argv
-        ["git", *args],  # noqa: S607
-        capture_output=True,
-        text=True,
-        check=True,
-    ).stdout.strip()
-
-
 def staged():
     """{head, tree} of the commit being made: HEAD and the staged tree."""
-    return {"head": hook_git("rev-parse", "HEAD"), "tree": hook_git("write-tree")}
+    # hook_selection.git is git as the commit hook sees it: its own index and repository.
+    head = hook_selection.git("rev-parse", "HEAD").strip()
+    return {"head": head, "tree": hook_selection.git("write-tree").strip()}
 
 
 def covers(root):
