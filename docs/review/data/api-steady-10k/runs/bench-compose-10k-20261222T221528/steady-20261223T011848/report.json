@@ -1,0 +1,179 @@
+{
+ "scenario": "steady",
+ "mult": "1",
+ "started": "2026-12-22T22:28:58+00:00",
+ "ended": "2026-12-22T22:59:23+00:00",
+ "seconds": 1825,
+ "worker_settle_seconds": 401,
+ "feed_rate": 0.0,
+ "feed_hour": -1,
+ "mcp_tokens": 3,
+ "k6_exit": 0,
+ "context": {
+  "lscpu": "CPU NODE SOCKET CORE L1d:L1i:L2:L3 ONLINE\n  0    0      0    0 0:0:0:0          yes\n  1    0      0    0 0:0:0:0          yes\n  2    0      0    1 1:1:1:0          yes\n  3    0      0    1 1:1:1:0          yes\n  4    0      0    2 2:2:2:0          yes\n  5    0      0    2 2:2:2:0          yes\n  6    0      0    3 3:3:3:0          yes\n  7    0      0    3 3:3:3:0          yes\n  8    0      0    4 4:4:4:0          yes\n  9    0      0    4 4:4:4:0          yes\n 10    0      0    5 5:5:5:0          yes\n 11    0      0    5 5:5:5:0          yes\n",
+  "sut": {
+   "lt-db": {
+    "cpuset": "4-7",
+    "cpus": null,
+    "memory_mb": 3072
+   },
+   "lt-app": {
+    "cpuset": "4-7",
+    "cpus": 3.0,
+    "memory_mb": 1536
+   },
+   "lt-worker": {
+    "cpuset": "4-7",
+    "cpus": 3.0,
+    "memory_mb": 1024
+   },
+   "lt-mcp": {
+    "cpuset": "4-7",
+    "cpus": 0.5,
+    "memory_mb": 256
+   }
+  },
+  "k6_cpuset": "8-9",
+  "sut_cpuset": "4-7",
+  "other_containers": {
+   "count": 12,
+   "cpu_percent": 138.1
+  },
+  "host": "laptop CPU (Ryzen 5 PRO 4650U) in WSL2, the SUT on a 4-CPU cpuset; not a server"
+ },
+ "groups": {
+  "read": {
+   "count": 45001,
+   "rps": 24.66,
+   "p50": 19.1,
+   "p95": 54.6,
+   "p99": 102.2,
+   "max": 705.5,
+   "error_rate": 2e-05,
+   "pass": true
+  },
+  "list": {
+   "count": 9001,
+   "rps": 4.93,
+   "p50": 37.4,
+   "p95": 89.2,
+   "p99": 138.1,
+   "max": 649.1,
+   "error_rate": 0,
+   "pass": true
+  },
+  "write": {
+   "count": 16036,
+   "rps": 8.79,
+   "p50": 42.2,
+   "p95": 107.4,
+   "p99": 178.4,
+   "max": 766.5,
+   "error_rate": 0,
+   "pass": true
+  },
+  "auth": {
+   "count": 40,
+   "rps": 0.02,
+   "p50": 80.6,
+   "p95": 146.0,
+   "p99": 156.9,
+   "max": 162.6,
+   "error_rate": 0,
+   "pass": true
+  },
+  "ui": {
+   "count": 17460,
+   "rps": 9.57,
+   "p50": 36.1,
+   "p95": 88.0,
+   "p99": 140.4,
+   "max": 504.3,
+   "error_rate": 0,
+   "pass": true
+  },
+  "mcp": {
+   "count": 3601,
+   "rps": 1.97,
+   "p50": 23.6,
+   "p95": 53.7,
+   "p99": 85.5,
+   "max": 354.2,
+   "error_rate": 0,
+   "pass": true
+  },
+  "usage-post": {
+   "count": 9001,
+   "rps": 4.93,
+   "p50": 33.4,
+   "p95": 74.9,
+   "p99": 123.5,
+   "max": 519.3,
+   "error_rate": 0.00011,
+   "pass": true
+  }
+ },
+ "containers": {
+  "lt-db": {
+   "cpu_avg": 53.1,
+   "cpu_max": 157.2,
+   "mem_avg_mb": 2168.1,
+   "mem_max_mb": 2254.8,
+   "mem_growth": 0.201
+  },
+  "lt-app": {
+   "cpu_avg": 86.5,
+   "cpu_max": 173.1,
+   "mem_avg_mb": 639.3,
+   "mem_max_mb": 647.2,
+   "mem_growth": 0.096
+  },
+  "lt-worker": {
+   "cpu_avg": 2.4,
+   "cpu_max": 46.8,
+   "mem_avg_mb": 92.7,
+   "mem_max_mb": 93.5,
+   "mem_growth": 0.004
+  },
+  "lt-mcp": {
+   "cpu_avg": 1.6,
+   "cpu_max": 4.1,
+   "mem_avg_mb": 147.2,
+   "mem_max_mb": 147.8,
+   "mem_growth": -0.0
+  }
+ },
+ "platform_total": {
+  "cpu_avg": 143.7,
+  "cpu_max": 310.2,
+  "mem_avg_mb": 3047.2,
+  "mem_max_mb": 3141.3
+ },
+ "idle": {
+  "cpu_avg": 21.2,
+  "cpu_max": 98.8,
+  "mem_avg_mb": 2182.3,
+  "mem_max_mb": 2186.3
+ },
+ "feed": {
+  "samples": 0,
+  "max_lag_seconds": null,
+  "last_lag_seconds": null,
+  "max_queued": null,
+  "records_made": null
+ },
+ "pool_timeouts": 0,
+ "pg_stats": "1773|14842.4|8.37|37233|SELECT *, (SELECT octet_length(d.pdf) FROM customer_bill_document d WHERE d.customer_bill_id = customer_bill.id) AS pdf_size, (SELECT d.rendered_at FROM custome\n5898|14811.9|2.51|5898|SELECT balance_ledger_check(acct)\n9000|12514.4|1.39|9000|INSERT INTO usage_record (id, network_record_id, kind, quantity, roaming, throttled, msisdn, imsi, event_at, event_date, product_id, billing_account_id, status,\n96499|12297.6|0.13|96499|SELECT u.*, s.token_hash FROM app_session s JOIN app_user u USING (username) WHERE s.token_hash = $1 AND NOT u.disabled AND u.role <> $4 AND s.expires_at > $2 A\n16810|6492.6|0.39|71967|SELECT a.id, ( (SELECT coalesce(sum(amount), $2) FROM payment WHERE billing_account_id = a.id AND status = $3) - (SELECT coalesce(sum(amount + tax_amount), $4) \n5818|6456.7|1.11|5818|UPDATE product_order_item SET state = $1 WHERE id = $2 RETURNING *\n3584|5910.0|1.65|3584|INSERT INTO balance_action (kind, status, billing_account_id, currency, bucket_id, request, amount, reason, description, failure_reason, operator, requested_at,\n7779|5767.0|0.74|7779|SELECT product_offering_on($1, $2) AS id\n5898|5592.8|0.95|5898|INSERT INTO payment (billing_account_id, currency, amount, received_at, payment_method, status, payment_method_name, payment_method_type) VALUES ($1, $2, $3, $4\n9000|5204.7|0.58|9000|INSERT INTO idempotency_key (operator, method, route, key, request_hash, status_code, response, location, created_at, retained) VALUES ($1, $2, $3, $4, $5, $6, \n2455|5043.4|2.05|2790|SELECT p.*, o.id AS offering_id, o.name AS offering_name, o.code AS offering_code, o.details AS offering_details, s.id AS specification_id, s.name AS specificat\n32144|4720.4|0.15|94753|SELECT * FROM \"billing_account\" WHERE id = ANY($1)\n39954|4044.4|0.10|157720|SELECT * FROM \"customer\" WHERE id = ANY($1)\n11359|3844.4|0.34|11359|SELECT a.id, ( (SELECT coalesce(sum(amount), $2) FROM payment WHERE billing_account_id = a.id AND status = $3) - (SELECT coalesce(sum(amount + tax_amount), $4) \n27980|3536.8|0.13|27980|SELECT * FROM \"billing_account\" WHERE id = $1\n2903|3314.7|1.14|60963|SELECT * FROM \"billing_account\" ORDER BY created_at, id OFFSET $1 LIMIT $2\n20224|3149.7|0.16|20224|SELECT * FROM funded_interval WHERE product_id = $1 ORDER BY lower(period) DESC, authorized_at DESC, supersedes_interval_id IS NULL, id DESC LIMIT 1\n1809|3144.2|1.74|37989|WITH page AS (SELECT id, created_at, $3 AS inventory FROM product UNION ALL SELECT id, created_at, $4 FROM inventory_product ORDER BY created_at, id OFFSET $1 L\n22173|3064.3|0.14|22173|SELECT * FROM billing_account WHERE id = $1 FOR UPDATE\n96499|2846.9|0.03|1110|UPDATE app_session SET last_seen_at = $1 WHERE token_hash = $2 AND last_seen_at < $3\n",
+ "reconcile_failures": [],
+ "manifest": "bench-compose-10k-20261222T221528",
+ "checks": {
+  "thresholds (k6 exit 0)": true,
+  "k6 summary collected": true,
+  "requests": 100143,
+  "error_rate": 2e-05,
+  "all endpoint groups measured": true,
+  "no dropped iterations": true,
+  "reconciles": true
+ },
+ "pass": true
+}

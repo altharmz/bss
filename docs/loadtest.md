@@ -165,6 +165,58 @@ the same dataset, business date and start state, only the configuration differin
 platforms' PostgreSQL differs in its patch release (16.15 in `postgres:16-alpine`, 16.16
 in CloudNativePG's image), recorded under `tools`.
 
+## API benchmark (#791)
+
+The benchmarks of the Architecture and Performance Review compare Compose with the lab on
+identical terms ([decisions/platform.md](decisions/platform.md#k-17-controlled-measurements),
+#791). The API benchmark runs a k6 scenario as repeated controlled runs on each platform:
+
+```sh
+make loadtest-up                                                  # the images of this checkout
+make loadtest-bench-api SCENARIO=steady DATASET=10k DATE=2026-12-22 RUNS=3   # the stack
+make lab-bench-api SCENARIO=steady DATASET=10k DATE=2026-12-22 RUNS=3 REVISION=<commit>  # the lab
+make bench-summary NAME=api-steady-10k RUNS="loadtest/out/bench-*-10k-*/steady-*"
+```
+
+**`make loadtest-bench-api SCENARIO=steady|stress|smoke DATASET= DATE= [RUNS=3]
+[DURATION=]`** (`loadtest/run.py --bench-dataset`) runs, RUNS times:
+
+1. `make loadtest-bench-prepare` ([controlled runs](#controlled-runs)): a fresh copy of
+   the dataset's template, the start state measured, lt-app, lt-worker and lt-mcp started
+   on the business date with the usage feed off;
+2. the wait for the worker's first wake-up (on `10k` and DATE=2026-12-22 the daily run of
+   all 10,000 accounts, the full review and the day's prepaid commands: about 8 minutes);
+3. 120 s of `docker stats` with no load: the stack's idle cost;
+4. the scenario as `make loadtest` runs it (nothing recreated), with the samplers;
+5. `make reconcile`, which must hold against the start state: every check that passed at
+   the start passes, a known finding (#797) does not grow (`reconcile-after.json`, the
+   check `reconciles`);
+6. the report (`report.json`, `report.md`) in `<manifest dir>/<scenario>-<time>/`, with the
+   whole stack's CPU and memory (`platform_total`) and the idle cost beside the groups and
+   the containers.
+
+Run nothing else on the machine meanwhile, and keep the lab's node containers off the
+stack's and k6's CPUs (`docker update --cpuset-cpus 0-3 <node>` for each `k3d-bss-lab-*`
+container but the registry, and back to `0-11` afterwards), or stop the lab
+(`make lab-stop`). The checkout must stay clean: the manifest records `-dirty` otherwise.
+The lab's side, `make lab-bench-api`, is in [lab.md](lab.md#api-benchmark).
+
+**`make bench-summary NAME=<benchmark> RUNS="<run dir> ..." [BY=<field>]`**
+(`loadtest/summary.py`) reads each run's `report.json` and the `manifest.json` beside it
+(a run without one is refused) and writes `docs/review/data/<NAME>/summary.json` and
+`summary.md`: per platform and dataset, the median with the minimum and maximum over the
+runs of p50, p95 and p99 per request group, the requests a second, the errors, and the CPU
+and memory per component, the whole system and its idle cost. With `BY=` (a number each
+run's report records under `scale`, such as the api's replicas) it adds the scaling
+efficiency: the throughput with N divided by N times the throughput with the smallest N.
+A steady run's groups are computed from k6's CSV over the steady window, from 60 s after
+the first paced request to the last (the cold start and the sign-ins left out, on both
+platforms alike); its verdict is the window's targets and the reconciliation, with the
+whole run's verdict and errors beside it. It copies each run's manifest, report, k6
+summary (without setup's session cookies) and reconciliations under
+`docs/review/data/<NAME>/runs/`; the names of the workstation's other containers become
+their count. What is there: [review/data/README.md](review/data/README.md).
+
 ## Usage ingestion
 
 `make loadtest-ingest RATE=<records/s> [MINUTES=60] [BACKLOG=<seconds>] [DATASET=100k]

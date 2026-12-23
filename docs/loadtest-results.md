@@ -4,7 +4,8 @@ How the runs are made: [loadtest.md](loadtest.md#the-k6-scenarios-281). Each sce
 full report is `loadtest/out/<scenario>-<time>/report.md` on the workstation (not
 committed); this page keeps the numbers. Run dates: 13 and 14 November 2026; the
 midnight retry on 19 November; the request bound (#341) on 20 November; the midnight full
-review (#404) on 24 November; the usage ingestion (#789) on 22 December.
+review (#404) on 24 November; the usage ingestion (#789) on 22 December; Compose against Kubernetes (#791) on 22 and
+23 December.
 
 ## Summary
 
@@ -20,6 +21,7 @@ review (#404) on 24 November; the usage ingestion (#789) on 22 December.
 | worker memory (#683, 20 December) | levels off | the worker alone for 9 h with the feed at the peak, four allocator variants side by side: RSS flat at 241 to 252 MiB after the first hour in every variant, peaks 276 to 288 MiB; `malloc_trim(0)` after each wake-up kept it flattest (0.4 MiB an hour over the last 3 h, against 3.6 without) at no cost to the wake-ups; production's 256m is too small |
 | feed insert (#684, 21 December) | cause found | the feed's batch `INSERT INTO usage_record` spends its time on random index-page reads, about two a record (784 ms and 1,081 reads per 500 on the idle stack): three quarters in the three line-keyed indexes, the rest in the primary key's random `uuid4` ids; time-ordered ids cut 28 % of the reads (#818); the rest grows with the month's partition (#789) |
 | usage ingestion (#789, 22 December) | no broker needed at 100k | the worker alone on controlled runs: 70/s and 700/s for an hour stored as offered with the lag at most 3.1 min (one wake-up); at 2,100/s one worker stored 988/s (1,017 falling to 837 as the month's partition grew to 3.4M rows); an hour's backlog at the peak (252,000 records) drained in 110 s; every record stored once and `make reconcile` as at the start after each run |
+| Compose against Kubernetes (#791, 23 December) | both pass | `steady` at 1x on `10k`, three runs each on the same four CPUs: every target met on both (slowest p99 143 ms on Compose, 171 ms on the lab); the lab adds 2 to 8 ms at p50 and needs 0.75 CPU and 6.7 GiB more for the same load, the platform's own cost ([below](#compose-against-kubernetes-791)) |
 | `prod-shaped` | fails, as expected | at today's production limits the app serves about 16 requests/s of the 47 offered and is killed for memory after 103 s |
 | `prod-shaped` with the request bound (#341, 20 November) | thresholds fail; the app stays up | refuses the excess with 503 at once: memory flat at 228 MiB of 384, about 26 requests/s answered, read p95 499 ms; without the bound the same dump OOM-kills it after 85 s |
 
@@ -744,6 +746,81 @@ same at 3x and 5x.
 
 A first attempt at 20x proved nothing: k6 itself was killed at its 2g limit after 63 s
 and wrote no summary (the runner reports such a run as failed, with its groups missing).
+
+## Compose against Kubernetes (#791)
+
+The first benchmark of the Architecture and Performance Review: k6's `steady` mix at 1x
+for 30 minutes on the load-test stack and on the k3d lab, three controlled runs each (K-17),
+22 and 23 December 2026. Both from the same start: revision `f5bd417`, one bss image
+content, the `10k` dataset (`seed10k-20261221`, start state `daaca850`, every reconciliation
+check passing), business date 22 December, the system under test on logical CPUs `4-7`
+(the lab's node containers pinned there with `docker update`, the stack on its own cpuset)
+and k6 on `8-9`, the usage feed off. The lab's api was held at its autoscaler's maximum, 5
+pods. How: [loadtest.md](loadtest.md#api-benchmark-791); the decisions:
+[decisions/platform.md](decisions/platform.md#k-17-controlled-measurements); the data, per
+run: [review/data/api-steady-10k](review/data/api-steady-10k/summary.md).
+
+Medians of three runs over the steady window (the first 60 s of load left out), min-max
+in brackets:
+
+| | Compose | Kubernetes (lab) |
+|---|---|---|
+| Requests a second (offered: 56) | 55.83 (55.77-55.97) | 56.03 (55.99-56.05) |
+| Errors | 0.000 % (at most 2 of about 97,000 requests in a run) | 0.000 % (none) |
+| `read` p50 / p95 / p99 ms | 18.8 / 48.3 / 79.2 | 22.4 / 59.0 / 108.9 |
+| `write` p50 / p95 / p99 ms | 40.9 / 98.1 / 142.9 | 43.2 / 105.9 / 163.0 |
+| `ui` p95 / p99 ms | 86.8 / 126.8 | 109.0 / 170.7 |
+| Slowest group's p99 ms | 142.9 (`write`) | 170.7 (`ui`) |
+| CPU under load, whole system | 1.39 CPUs (1.34-1.44) | 2.15 CPUs (2.10-2.28) |
+| of which bss (app or api, database, worker, mcp, web, ingress) | 1.39 | 1.52 (api 0.83, db 0.53, ingress 0.09, worker 0.05) |
+| CPU idle, whole system | 0.16 | 0.53 |
+| Memory under load, whole system | 2.8 GiB | 9.6 GiB |
+| Memory idle, whole system | 2.1 GiB | 8.6 GiB |
+| Verdict over the window, `make reconcile` after | 3 of 3 pass, 3 of 3 reconcile | 3 of 3 pass, 3 of 3 reconcile |
+
+- **Both meet every target with room to spare** (p95 < 1 s, p99 < 1.5 s, errors < 0.1 %
+  per group): the slowest p99 is a tenth of the limit on either platform.
+- **The lab is slower by a few milliseconds a request**: p50 +2 to +8 ms, p95 +8 to +25 ms
+  per group, the extra hop through Traefik and the Service, and five api pods of two
+  processes each (10 processes, pool 10 each) against the stack's one app of four
+  (pool 15), on the same four CPUs.
+- **Kubernetes costs about 0.75 CPU and 6.7 GiB more** for the same load on the same CPUs.
+  The bss components themselves use about as much on both (1.39 against 1.52 CPUs, the
+  ingress included); the difference is the platform: k3s itself (server, kubelets,
+  containerd: about 0.5 CPU, in the node containers' totals but in no pod's `kubectl top`), Prometheus and
+  Grafana (0.08 CPU, 1.2 GiB), Argo CD (0.03 CPU, 0.7 GiB), KEDA, cert-manager,
+  CloudNativePG's operator and CoreDNS. Idle, the lab uses half a CPU and 8.6 GiB before
+  any request; the stack 0.16 CPU and 2.1 GiB.
+- **Memory per component** is not comparable one to one: the stack's database container
+  counts its page cache (2.1 GiB with a cache warmed by the prepare; 1.0 GiB in the run
+  whose container had just started), and the lab's api is five pods (1.4 GiB together)
+  against the stack's one app container (0.6 GiB).
+- **k6's whole run** (its own summary, the first minute included) passed on all three
+  Compose runs; on the lab two of three crossed k6's `dropped_iterations` threshold with
+  one dropped iteration each, of about 80,000 (no failed request). The per-run reports
+  keep both.
+
+**Two disturbed runs, rerun.** One run of each platform stood out and was rerun from a
+fresh prepare; both are kept in
+[review/data/api-steady-10k-disturbed](review/data/api-steady-10k-disturbed/summary.md):
+
+- Compose `steady-20261223T003129`: twice the latency of the other runs throughout (read
+  p95 131 ms against 40 to 54) and 60 % more CPU for the same requests (the app 137 %
+  against 76 to 87 %), with 120 requests answered 503 by the in-flight bound in the first
+  minute and 37 at 22:00 UTC: 0.15 % errors over the whole run, 0.04 % over the window. The
+  host was slower for the whole run; the cause was not found.
+- Lab `steady-20261223T044212`: a slow first minute (p99 1.9 s) and two stalls, at 02:01
+  and 02:12 UTC (p99 of the minute 4.4 s and 2.0 s): 45 failed requests and 44 dropped
+  iterations, the rest like the other runs. The lab's Prometheus compacts its blocks at
+  odd UTC hours, not then; the source was not identified.
+
+The lab kept running, idle, with its node containers on CPUs `0-3` while the stack was
+measured. During the first lab run
+`make lab-monitoring-check` found every Prometheus target up and 72 of 75 dashboard
+queries with data (the three without: OOM kills, 5xx responses and MCP OAuth events,
+none of which occurred); it flagged the monitoring stack at 1.28 GB against its 1.25 GB
+budget, and the business date pinned in the past fired `BssBillingRunStale` and
+`BssQueueStuck`, as measurement mode does.
 
 ## Reconciliation (#773)
 

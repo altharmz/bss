@@ -2,6 +2,7 @@
 median with the minimum and maximum, the scaling efficiency, runs keyed by platform and
 dataset, and the copies committed under docs/review/data/."""
 
+import gzip
 import json
 
 import pytest
@@ -137,3 +138,65 @@ def test_the_copies_hold_no_names_of_the_hosts_other_containers(tmp_path):
     assert (copied.parent / "reconcile-start.json").is_file()
     assert json.loads((out / "summary.json").read_text())["benchmark"] == "api-steady-10k"
     assert (out / "summary.md").read_text().startswith("# api-steady-10k")
+
+
+def test_the_copied_k6_summary_holds_no_session(tmp_path):
+    """k6's summary keeps setup()'s data, the operators' session cookies: not copied."""
+    run = write_run(tmp_path, "compose", "1", report(100.0, 25.0, 150.0))
+    (run / "k6-summary.json").write_text(
+        json.dumps({"metrics": {}, "setup_data": {"sessions": ["bss_session=abc"]}})
+    )
+    out = tmp_path / "out"
+    assert summary.main(["--name", "x", "--out", str(out), str(run)]) == 0
+    copied = (out / "runs" / "bench-compose-10k-1" / "steady-1" / "k6-summary.json").read_text()
+    assert "bss_session" not in copied
+    assert json.loads(copied) == {"metrics": {}}
+
+
+def k6_csv(path, rows, milli=False):
+    """k6's CSV output with one http_req_duration and http_req_failed row per request."""
+    lines = ["metric_name,timestamp,metric_value,extra_tags"]
+    for at, grp, ms, failed in rows:
+        stamp = int(at * 1000) if milli else int(at)
+        lines.append(f"http_req_duration,{stamp},{ms},grp={grp}")
+        lines.append(f"http_req_failed,{stamp},{1 if failed else 0},grp={grp}")
+    with gzip.open(path, "wt") as stream:
+        stream.write("\n".join(lines) + "\n")
+
+
+@pytest.mark.parametrize("milli", [False, True])
+def test_steady_runs_are_measured_after_the_warm_up(tmp_path, milli):
+    """The first 60 s of load (cold start, the sign-ins) are left out of a steady run's
+    groups, on either platform's CSV timestamps; the whole run stays in its report."""
+    t0 = 1_800_000_000
+    rows = [(t0 + 1, "setup", 5.0, False)]  # setup's own requests: never measured
+    rows += [(t0 + 2, "auth", 100.0, False)]
+    rows += [(t0 + 10 + i * 0.1, "read", 3000.0, True) for i in range(50)]  # the cold start
+    rows += [(t0 + 70 + i, "read", 10.0 + i, False) for i in range(100)]
+    rows += [(t0 + 70 + i, "write", 50.0, i == 0) for i in range(100)]
+    run = write_run(tmp_path, "lab", "1", report(5000.0, 1.0, 100.0, passed=False))
+    k6_csv(run / "k6.csv.gz", rows, milli)
+    loaded = summary.load_run(run)
+    read, write = loaded["groups"]["read"], loaded["groups"]["write"]
+    assert loaded["window"] == {
+        "warmup_seconds": 60, "seconds": 99, "requests": 200, "failed": 1, "error_rate": 0.005
+    }  # fmt: skip
+    assert read["count"] == 100  # from t0 + 70 on: none of the cold start
+    assert (read["p50"], read["p95"], read["p99"]) == (59.0, 104.0, 108.0)
+    assert read["error_rate"] == 0.0 and read["pass"]
+    assert write["error_rate"] == 0.01 and not write["pass"]
+    assert "auth" not in loaded["groups"]
+    assert loaded["pass"] is False  # the write group's 1 % errors
+    assert loaded["whole_run"]["pass"] is False
+
+
+def test_a_steady_run_passes_without_its_sign_ins_in_the_window(tmp_path):
+    t0 = 1_800_000_000
+    groups = ("read", "list", "write", "ui", "mcp", "usage-post")
+    rows = [(t0, "auth", 100.0, False)]
+    rows += [(t0 + 1 + i, g, 20.0, False) for i in range(100) for g in groups]
+    run = write_run(tmp_path, "compose", "1", report(100.0, 1.0, 100.0))
+    k6_csv(run / "k6.csv.gz", rows)
+    loaded = summary.load_run(run)
+    assert set(loaded["groups"]) == set(groups)
+    assert loaded["pass"] is True

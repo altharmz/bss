@@ -1,0 +1,179 @@
+{
+ "scenario": "steady",
+ "mult": "1",
+ "started": "2026-12-23T02:40:22+00:00",
+ "ended": "2026-12-23T03:10:45+00:00",
+ "seconds": 1822,
+ "worker_settle_seconds": 304,
+ "feed_rate": 0.0,
+ "feed_hour": -1,
+ "mcp_tokens": 3,
+ "k6_exit": 0,
+ "context": {
+  "lscpu": "CPU NODE SOCKET CORE L1d:L1i:L2:L3 ONLINE\n  0    0      0    0 0:0:0:0          yes\n  1    0      0    0 0:0:0:0          yes\n  2    0      0    1 1:1:1:0          yes\n  3    0      0    1 1:1:1:0          yes\n  4    0      0    2 2:2:2:0          yes\n  5    0      0    2 2:2:2:0          yes\n  6    0      0    3 3:3:3:0          yes\n  7    0      0    3 3:3:3:0          yes\n  8    0      0    4 4:4:4:0          yes\n  9    0      0    4 4:4:4:0          yes\n 10    0      0    5 5:5:5:0          yes\n 11    0      0    5 5:5:5:0          yes\n",
+  "sut": {
+   "lt-db": {
+    "cpuset": "4-7",
+    "cpus": null,
+    "memory_mb": 3072
+   },
+   "lt-app": {
+    "cpuset": "4-7",
+    "cpus": 3.0,
+    "memory_mb": 1536
+   },
+   "lt-worker": {
+    "cpuset": "4-7",
+    "cpus": 3.0,
+    "memory_mb": 1024
+   },
+   "lt-mcp": {
+    "cpuset": "4-7",
+    "cpus": 0.5,
+    "memory_mb": 256
+   }
+  },
+  "k6_cpuset": "8-9",
+  "sut_cpuset": "4-7",
+  "other_containers": {
+   "count": 12,
+   "cpu_percent": 60.2
+  },
+  "host": "laptop CPU (Ryzen 5 PRO 4650U) in WSL2, the SUT on a 4-CPU cpuset; not a server"
+ },
+ "groups": {
+  "read": {
+   "count": 45001,
+   "rps": 24.7,
+   "p50": 16.5,
+   "p95": 40.7,
+   "p99": 69.0,
+   "max": 291.0,
+   "error_rate": 0,
+   "pass": true
+  },
+  "list": {
+   "count": 9001,
+   "rps": 4.94,
+   "p50": 32.9,
+   "p95": 71.6,
+   "p99": 108.5,
+   "max": 363.5,
+   "error_rate": 0,
+   "pass": true
+  },
+  "write": {
+   "count": 16077,
+   "rps": 8.82,
+   "p50": 37.0,
+   "p95": 85.1,
+   "p99": 125.3,
+   "max": 585.5,
+   "error_rate": 0,
+   "pass": true
+  },
+  "auth": {
+   "count": 40,
+   "rps": 0.02,
+   "p50": 70.3,
+   "p95": 120.1,
+   "p99": 232.9,
+   "max": 263.0,
+   "error_rate": 0,
+   "pass": true
+  },
+  "ui": {
+   "count": 17712,
+   "rps": 9.72,
+   "p50": 31.7,
+   "p95": 73.6,
+   "p99": 107.2,
+   "max": 296.9,
+   "error_rate": 0,
+   "pass": true
+  },
+  "mcp": {
+   "count": 3601,
+   "rps": 1.98,
+   "p50": 21.7,
+   "p95": 46.1,
+   "p99": 68.2,
+   "max": 131.3,
+   "error_rate": 0,
+   "pass": true
+  },
+  "usage-post": {
+   "count": 9001,
+   "rps": 4.94,
+   "p50": 28.2,
+   "p95": 57.7,
+   "p99": 84.4,
+   "max": 352.8,
+   "error_rate": 0,
+   "pass": true
+  }
+ },
+ "containers": {
+  "lt-db": {
+   "cpu_avg": 51.0,
+   "cpu_max": 104.9,
+   "mem_avg_mb": 1003.0,
+   "mem_max_mb": 1158.1,
+   "mem_growth": 0.561
+  },
+  "lt-app": {
+   "cpu_avg": 76.2,
+   "cpu_max": 133.8,
+   "mem_avg_mb": 592.6,
+   "mem_max_mb": 598.2,
+   "mem_growth": 0.053
+  },
+  "lt-worker": {
+   "cpu_avg": 5.5,
+   "cpu_max": 43.2,
+   "mem_avg_mb": 93.5,
+   "mem_max_mb": 94.7,
+   "mem_growth": 0.014
+  },
+  "lt-mcp": {
+   "cpu_avg": 1.5,
+   "cpu_max": 2.4,
+   "mem_avg_mb": 141.6,
+   "mem_max_mb": 142.2,
+   "mem_growth": 0.0
+  }
+ },
+ "platform_total": {
+  "cpu_avg": 134.2,
+  "cpu_max": 246.1,
+  "mem_avg_mb": 1830.7,
+  "mem_max_mb": 1991.5
+ },
+ "idle": {
+  "cpu_avg": 16.1,
+  "cpu_max": 89.9,
+  "mem_avg_mb": 1087.5,
+  "mem_max_mb": 1092.7
+ },
+ "feed": {
+  "samples": 0,
+  "max_lag_seconds": null,
+  "last_lag_seconds": null,
+  "max_queued": null,
+  "records_made": null
+ },
+ "pool_timeouts": 0,
+ "pg_stats": "1825|13116.3|7.19|38325|SELECT *, (SELECT octet_length(d.pdf) FROM customer_bill_document d WHERE d.customer_bill_id = customer_bill.id) AS pdf_size, (SELECT d.rendered_at FROM custome\n96794|11450.7|0.12|96794|SELECT u.*, s.token_hash FROM app_session s JOIN app_user u USING (username) WHERE s.token_hash = $1 AND NOT u.disabled AND u.role <> $4 AND s.expires_at > $2 A\n9001|11280.5|1.25|9001|INSERT INTO usage_record (id, network_record_id, kind, quantity, roaming, throttled, msisdn, imsi, event_at, event_date, product_id, billing_account_id, status,\n5860|10375.1|1.77|5860|SELECT balance_ledger_check(acct)\n48737|6697.6|0.14|48737|SELECT * FROM funded_interval WHERE product_id = $1 ORDER BY lower(period) DESC, authorized_at DESC, supersedes_interval_id IS NULL, id DESC LIMIT 1\n46950|5657.7|0.12|46950|SELECT * FROM billing_account WHERE id = $1 FOR UPDATE\n16938|5367.5|0.32|71373|SELECT a.id, ( (SELECT coalesce(sum(amount), $2) FROM payment WHERE billing_account_id = a.id AND status = $3) - (SELECT coalesce(sum(amount + tax_amount), $4) \n5896|5246.9|0.89|5896|UPDATE product_order_item SET state = $1 WHERE id = $2 RETURNING *\n7730|5131.1|0.66|7730|SELECT product_offering_on($1, $2) AS id\n3653|4806.5|1.32|3653|INSERT INTO balance_action (kind, status, billing_account_id, currency, bucket_id, request, amount, reason, description, failure_reason, operator, requested_at,\n36514|4521.0|0.12|42035|SELECT * FROM product WHERE billing_account_id = $1 AND parent_product_id IS NULL AND bundle_product_id IS NULL AND status NOT IN ($2, $3, $4) AND termination_d\n5860|4490.3|0.77|5860|INSERT INTO payment (billing_account_id, currency, amount, received_at, payment_method, status, payment_method_name, payment_method_type) VALUES ($1, $2, $3, $4\n9001|4418.0|0.49|9001|INSERT INTO idempotency_key (operator, method, route, key, request_hash, status_code, response, location, created_at, retained) VALUES ($1, $2, $3, $4, $5, $6, \n31866|4142.4|0.13|95103|SELECT * FROM \"billing_account\" WHERE id = ANY($1)\n2483|4007.2|1.61|2797|SELECT p.*, o.id AS offering_id, o.name AS offering_name, o.code AS offering_code, o.details AS offering_details, s.id AS specification_id, s.name AS specificat\n39803|3391.8|0.09|157475|SELECT * FROM \"customer\" WHERE id = ANY($1)\n11447|3286.2|0.29|11447|SELECT a.id, ( (SELECT coalesce(sum(amount), $2) FROM payment WHERE billing_account_id = a.id AND status = $3) - (SELECT coalesce(sum(amount + tax_amount), $4) \n28351|3156.2|0.11|28351|SELECT * FROM \"billing_account\" WHERE id = $1\n2865|2940.1|1.03|60165|SELECT * FROM \"billing_account\" ORDER BY created_at, id OFFSET $1 LIMIT $2\n1795|2881.3|1.61|37695|WITH page AS (SELECT id, created_at, $3 AS inventory FROM product UNION ALL SELECT id, created_at, $4 FROM inventory_product ORDER BY created_at, id OFFSET $1 L\n",
+ "reconcile_failures": [],
+ "manifest": "bench-compose-10k-20261223T022913",
+ "checks": {
+  "thresholds (k6 exit 0)": true,
+  "k6 summary collected": true,
+  "requests": 100436,
+  "error_rate": 0,
+  "all endpoint groups measured": true,
+  "no dropped iterations": true,
+  "reconciles": true
+ },
+ "pass": true
+}
