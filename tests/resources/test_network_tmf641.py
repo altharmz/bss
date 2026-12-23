@@ -12,10 +12,13 @@ docs/decisions/network.md.
 import json
 import re
 import uuid
+from datetime import date
 from typing import Any
+from zoneinfo import ZoneInfo
 
 import pytest
 
+from app.integrations.network import tmf641
 from app.repository import products
 from app.worker import network
 from tests import contract
@@ -40,6 +43,7 @@ ADDRESS = {
 }
 WIFI = PROFILE | {"wifiCalling": 1, "roaming": 1, "roamingDataMb": 500}
 POOL = {"id": "pool-account", "mb": 20000}
+ISTANBUL = ZoneInfo("Europe/Istanbul")
 
 # (kind, purpose) -> (profile, data pool): every command the worker can build
 CASES: dict[tuple[str, str], tuple[dict[str, int], dict[str, Any] | None]] = {
@@ -118,6 +122,7 @@ def _command(conn, product_id: str, kind: str, purpose: str, profile: dict[str, 
         "product_id": uuid.UUID(product_id),
         "product_order_item_id": None if purpose == "dataPool" else item_id,
         "profile": profile,
+        "due_date": date(2026, 12, 23),
     }
 
 
@@ -148,6 +153,14 @@ def test_the_service_order_item_conforms_to_tmf641(api, db_conn, world, kind, pu
         assert "e911Address" in names
     if pool is not None:
         assert {"dataPoolId", "dataPoolMb"} <= names
+
+    # the whole service order the tmf641 adapter sends from it (#661)
+    order = tmf641.checked(tmf641.service_order(str(uuid.uuid4()), kind, request, ISTANBUL))
+    assert contract.errors("TMF641", "ServiceOrder_Create", order) == []
+    assert undeclared("ServiceOrder_Create", order) == []
+    sent = {c["name"] for c in order["serviceOrderItem"][0]["service"]["serviceCharacteristic"]}
+    assert "msisdn" in sent
+    assert order["requestedStartDate"].endswith("Z")
 
 
 def test_the_oracle_refuses_what_tmf641_does_not_allow():

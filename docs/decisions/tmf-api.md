@@ -1598,3 +1598,8 @@ TMF641 v4.2.0 (the latest release, no v5) is vendored as a test oracle since #59
   today once a command is confirmed), `partial` (one item per service order), milestone,
   jeopardy and information-required events (recorded provider states only), and
   `serviceOrderSpecification`. Revisit when the partner's documents arrive.
+
+**Delivered (#661).** `BSS_NETWORK_ADAPTER=tmf641` (`app/integrations/network/tmf641.py`)
+posts the order, looks it up by `externalId` before every send and polls it; TMFC003's
+dependent TMF641 reads "consumed (network adapter)". Details and the choices made under the
+delegation: [network.md](network.md#tmf641-client-adapter-2026-12-23-issue-661).

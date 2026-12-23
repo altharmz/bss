@@ -58,8 +58,8 @@ SPEC_FILES = {
     "BSS_EXTENSIONS": "extensions/bss-extensions.oas.yaml",
 }
 # Vendored as a test oracle only, no API served (not in SPEC_FILES, so not in docs/api):
-# TMF641 checks the serviceOrderItem of every outbound network command
-# (docs/decisions/network.md).
+# TMF641 checks the serviceOrderItem of every outbound network command, and the tmf641
+# network adapter the whole order it sends (docs/decisions/network.md).
 ORACLE_SPEC_FILES = {
     "TMF641": "TMF641-ServiceOrdering-v4.2.0.swagger.json",
 }

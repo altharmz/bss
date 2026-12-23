@@ -1,10 +1,11 @@
 from decimal import Decimal
 from typing import Literal
+from urllib.parse import urlsplit
 
 from pydantic import AliasChoices, Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-from app.secret_rules import check_secret_lengths
+from app.secret_rules import LOCAL_ENVS, check_secret_lengths
 
 
 class Settings(BaseSettings):
@@ -63,11 +64,27 @@ class Settings(BaseSettings):
     # Behind Caddy (prod): the sign-in throttle keys on the last X-Forwarded-For entry,
     # which Caddy sets and a client cannot choose. Off: the peer address only.
     app_trust_forwarded: bool = False
-    # Network provisioning (docs/decisions/network.md). Only the stub exists; an unknown
-    # value fails startup. Temporary errors: attempts before an operator must retry, and the
-    # waits between them (minutes: 1, 5, 15, 60 ...).
-    network_adapter: Literal["stub"] = Field(
+    # Network provisioning (docs/decisions/network.md): `stub` (the default) or `tmf641`, a
+    # TMF641 service ordering client (#661); an unknown value fails startup. Temporary errors:
+    # attempts before an operator must retry, and the waits between them (minutes: 1, 5, 15,
+    # 60 ...).
+    network_adapter: Literal["stub", "tmf641"] = Field(
         default="stub", validation_alias=AliasChoices("BSS_NETWORK_ADAPTER", "network_adapter")
+    )
+    # The TMF641 adapter only (#661): the partner's serviceOrdering API root (https outside
+    # dev and test; required with BSS_NETWORK_ADAPTER=tmf641), the bearer token it gives us
+    # (empty: no Authorization header) and the seconds one request may take.
+    tmf641_url: str = Field(
+        default="", validation_alias=AliasChoices("BSS_TMF641_URL", "tmf641_url")
+    )
+    tmf641_token: str = Field(
+        default="", validation_alias=AliasChoices("BSS_TMF641_TOKEN", "tmf641_token")
+    )
+    tmf641_timeout: float = Field(
+        default=10.0,
+        gt=0,
+        le=120,
+        validation_alias=AliasChoices("BSS_TMF641_TIMEOUT", "tmf641_timeout"),
     )
     network_max_attempts: int = Field(default=5, ge=1)
     # An accepted network command without a final answer after this long is exhausted (#660).
@@ -203,7 +220,21 @@ class Settings(BaseSettings):
         )
         if self.bss_max_in_flight is None:
             self.bss_max_in_flight = self.db_pool_size
+        if self.network_adapter == "tmf641":
+            check_tmf641_url(self.app_env, self.tmf641_url)
         return self
+
+
+def check_tmf641_url(app_env: str, url: str) -> None:
+    """BSS_TMF641_URL must be an absolute http(s) URL with a host, and https outside dev and
+    test: the token and the lines' identifiers travel on it."""
+    parts = urlsplit(url)
+    if not url or parts.scheme not in ("http", "https") or not parts.hostname:
+        raise ValueError("BSS_NETWORK_ADAPTER=tmf641 needs BSS_TMF641_URL, an http(s) URL")
+    if parts.scheme != "https" and app_env not in LOCAL_ENVS:
+        raise ValueError(f"BSS_TMF641_URL must be https with APP_ENV={app_env!r}")
+    if parts.query or parts.fragment:
+        raise ValueError("BSS_TMF641_URL is the API root: no query or fragment")
 
 
 settings = Settings()
