@@ -14,6 +14,44 @@ work adds the measurements at 10k and 100k subscribers. The decisions behind it 
 [decisions/platform.md](decisions/platform.md) (K-03 for k3d). The lab is additive:
 Docker Compose (`make up`), the load tests and production are unchanged (K-01).
 
+The short path from a fresh clone is the README's
+[Quick Start](../README.md#kubernetes-lab); the story and the results are the
+[case study](case-study/README.md). This page is the runbook: what every target does,
+the parts it installs, [Troubleshooting](#troubleshooting) and [Clean-up](#clean-up).
+
+## Every target
+
+`make help GROUP=lab` prints the same list with each target's variables. The lab-only
+targets need no task worktree but `make lab-e2e`, and the ones that run `make reconcile`
+(the experiments and the controlled runs), which use a task worktree's Compose project
+today (#829).
+
+| Target | Use it to | Section |
+|---|---|---|
+| `make lab-tools` | install the pinned tools and schemas (once, and after a pin changes) | [Tools](#tools) |
+| `make lab-check` | check the manifests offline; the commit hook runs it | [Checks](#checks) |
+| `make lab-up` | create the cluster, or start it | [Lifecycle targets](#lifecycle-targets) |
+| `make lab-stop`, `make lab-start` | free the CPU and memory, and resume | [Lifecycle targets](#lifecycle-targets) |
+| `make lab-status` | see the nodes, the registry and the `KUBECONFIG` | [Lifecycle targets](#lifecycle-targets) |
+| `make lab-down` | delete the cluster | [Clean-up](#clean-up) |
+| `make lab-build` | build the bss and web images of the clone and push them to the lab registry | [Install](#install) |
+| `make lab-secrets` | create the lab's Secrets in the cluster | [Secrets](#secrets) |
+| `make lab-gitops` | install everything through Argo CD from git (the usual way) | [GitOps](#gitops) |
+| `make lab-apply` | install bss without Argo CD (the imperative way) | [Install](#install) |
+| `make lab-monitoring`, `make lab-autoscaling`, `make lab-tls` | add Prometheus and Grafana, KEDA, cert-manager to an imperative lab | [Monitoring](#monitoring), [Autoscaling](#autoscaling), [TLS](#tls) |
+| `make lab-ca` | export the in-cluster CA's certificate to trust it | [TLS](#tls) |
+| `make lab-smoke` | run the API, certificate, web and MCP smokes through the ingress | [Smoke tests](#smoke-tests) |
+| `make lab-e2e` | run the Playwright CSP smoke over every screen (task worktree) | [Playwright smoke](#playwright-smoke) |
+| `make lab-netcheck` | prove the NetworkPolicies with real connections | [Proving it](#proving-it) |
+| `make lab-monitoring-check` | check the Prometheus targets, the alert rules and the stack's memory | [Monitoring](#monitoring) |
+| `make lab-monitoring-generate` | regenerate the rules and dashboards after a change to `ops/monitoring` | [Monitoring](#monitoring) |
+| `make lab-logs-on`, `make lab-logs-off`, `make lab-logs-check` | turn the optional Loki and Alloy profile on, off, and check it | [Logs (optional)](#logs-optional) |
+| `make lab-restore`, `make lab-dump` | load a dataset's dump into the lab, or save the lab's database | [Restore a dataset](#restore-a-dataset) |
+| `make lab-experiment` | run one failure, scaling or memory experiment | [Experiments](#experiments) |
+| `make lab-experiments` | run the experiment suite unattended, each from a controlled state | [Experiments](#experiments) |
+| `make lab-bench-prepare`, `make lab-bench-release` | enter and leave measurement mode | [Measurement mode](#measurement-mode) |
+| `make lab-bench-api` | run the API benchmark against the load-test stack's figures | [API benchmark](#api-benchmark) |
+
 ## Prerequisites
 
 - **Linux on amd64**, natively or in WSL2. `make lab-tools` refuses other platforms.
@@ -144,16 +182,23 @@ secret. The hook names the commit, the file and the reason.
 ## From a clean clone
 
 ```sh
-make lab-tools   # once; about 2 minutes on a slow connection, seconds when cached
-make lab-check   # the manifests, offline (the commit hook runs it too)
-make lab-up      # 4 Ready nodes
+make lab-tools     # once; about 2 minutes on a slow connection, seconds when cached
+make lab-check     # the manifests, offline (the commit hook runs it too)
+make lab-up        # 4 Ready nodes
 make lab-status
-make lab-stop    # at the end of the day; make lab-start the next
-make lab-down    # remove it all
+make lab-secrets   # then bss itself, through Argo CD:
+make lab-build
+make lab-gitops
+make lab-smoke
+make lab-stop      # at the end of the day; make lab-start the next
+make lab-down      # remove it all
 ```
 
 The first `make lab-up` pulls about 0.5 GB of images, so its time depends mostly on the
-network. Measured times are recorded in the pull request that introduced the lab (#774).
+network. Measured times are recorded in the pull request that introduced the lab (#774);
+the whole path to a healthy GitOps lab took 433 s on a fresh cluster (#785,
+[GitOps](#gitops)). From a fresh anonymous clone on 23 December 2026 (#792), `make
+lab-tools` took 16 s from its cache and `make lab-check` 14 s.
 
 ## Running bss on the lab
 
@@ -303,7 +348,10 @@ make lab-restore NAME=seed100k
 ```
 
 This replaces the lab database with `~/.local/share/bss/loadtest/<NAME>.dump`, a dump
-written by `make loadtest-dump` (see [loadtest.md](loadtest.md)). It stops api and the
+written by `make loadtest-dump` (see [loadtest.md](loadtest.md)). The measured datasets'
+dumps are not published; `make loadtest-seed` builds a dataset of any size on the
+load-test stack (the commands are in the README's
+[Kubernetes lab](../README.md#kubernetes-lab) section, "Datasets"). It stops api and the
 worker, copies the dump into the database pod's volume, recreates the database `bss`
 empty, creates the dump's extensions as the superuser, restores everything else as
 `bss` (the owner of every table, as under Docker Compose), runs `ANALYZE` and deletes the
@@ -1328,3 +1376,50 @@ kubectl -n bss exec bss-db-1 -c postgres -- psql -d bss -c \
   "SELECT a.application_name, a.client_addr FROM pg_locks l JOIN pg_stat_activity a USING (pid)
    WHERE l.locktype = 'advisory' AND l.objid = 1651733249 AND l.objsubid = 1 AND l.granted"
 ```
+
+## Troubleshooting
+
+Start with `make lab-status`, then look at the namespace in question
+(`export KUBECONFIG=~/.local/share/bss/lab/kubeconfig`; `kubectl -n bss get pods`,
+`kubectl -n argocd get applications`). The usual cases:
+
+| Symptom | Cause | What to do |
+|---|---|---|
+| `make lab-up` warns that Docker has less memory than the target | the WSL2 allocation is below 20 GB | set `memory=20GB` in `%UserProfile%\.wslconfig` and run `wsl --shutdown` ([Prerequisites](#prerequisites)); the lab may start below it, but the monitoring stack, Argo CD and a 100k dataset will not all fit |
+| `make lab-up` fails on a port | 5050, 8480 or 8443 is taken on 127.0.0.1 | `ss -ltnp` names the process; free the port and run `make lab-up` again |
+| `make lab-up` stops on an image pull | a flaky connection to a registry (it retries first) | run it again: the pulled images are kept |
+| `make lab-check` says "run make lab-tools" | the schemas are missing or older than the pins | `make lab-tools` |
+| `make lab-gitops` refuses the lab | the lab was installed with `make lab-apply` (and its siblings) | a lab is either imperative or GitOps: `make lab-down`, `make lab-up`, then the Quick Start |
+| `make lab-apply`, `lab-monitoring`, `lab-autoscaling` or `lab-tls` refuses the lab | Argo CD manages it | use `make lab-gitops`; Argo CD installs the same parts |
+| An Application stays `Progressing` or `Degraded` | a workload is not Ready: often the migration (the PreSync hook of `bss`) or a pod that does not fit | `kubectl -n bss get pods`, `kubectl -n bss logs job/bss-migrate`, `kubectl -n bss describe pod <pod>` (`Insufficient memory` means the Docker allocation); a failed sync is retried 5 times, then `make lab-gitops` starts it again ([GitOps](#gitops)) |
+| Applications `OutOfSync` and nothing heals them | automated sync is paused: an experiment or a controlled run stopped half-way | `make lab-bench-release` after measurement mode; otherwise `make lab-gitops`, which gives the root its automated sync back |
+| A bss pod in `CreateContainerConfigError` | the loadtest component is on and the ConfigMap `bss-loadtest` is gone | `make lab-bench-release` ([Measurement mode](#measurement-mode)) |
+| The browser warns about the certificate | the in-cluster CA is not trusted | `make lab-ca`, then import the file, or pass `--cacert` to curl ([TLS](#tls)) |
+| The browser cannot open `http://bss.lab.localhost:8480` | it saw the HTTPS site and keeps to it (HSTS) | use `https://bss.lab.localhost:8443` |
+| `make lab-smoke`: `WEB SMOKE FAILED: GET / does not carry build <tag>` | the lab serves other images than the last `make lab-build` recorded, for example after `make lab-bench-api`, whose release puts the root's earlier digests back (#830), or after a `make lab-build` without a new install | `make lab-gitops` (or `make lab-apply`) deploys the recorded build; on a lab you share, check first what it should serve |
+| `make lab-e2e`, `make lab-experiment` or `make lab-bench-prepare` says it needs a task worktree, or `task-compose: primary checkout is administration-only` | the target uses a task worktree's packages or Compose project (`make reconcile`) | run it in a task worktree (`make start-task`); a plain clone cannot yet (#829) |
+| The worker is busy for hours after `make lab-restore` | its first wake-up renews every prepaid period since the dump's last day | expected (about 3 hours for `seed100k` from 4 November); dump the settled database with `make lab-dump` and restore that one next time ([Restore a dataset](#restore-a-dataset)) |
+| Grafana shows no data for a panel | the series has not occurred (no 5xx, no MCP calls), or the time range is outside Prometheus's 3 days | `make lab-monitoring-check` lists the queries without data and fails only on a target that is down |
+
+## Clean-up
+
+| What | How | What stays |
+|---|---|---|
+| End of the day | `make lab-stop`; `make lab-start` resumes | everything |
+| The logs profile | `make lab-logs-off` | nothing of it: Loki's volume and namespace go too |
+| Measurement mode | `make lab-bench-release` (`DROP_TEMPLATES=1` also drops the frozen templates) | the last copy of the database, which the worker carries on from |
+| The whole lab | `make lab-down` | see below |
+
+`make lab-down` deletes the cluster with its volumes (the database, Prometheus, mcp's
+tokens), the registry and the lab's kubeconfig. It keeps what lives outside the cluster;
+remove these by hand if you want everything gone:
+
+| Path or object | What it is |
+|---|---|
+| `~/.local/bin/{kubectl,k3d,kustomize,helm,kubeconform,kube-linter}` | the tools of `make lab-tools` (`LAB_BIN` if you set it) |
+| `~/.cache/bss/lab-tools/` | the verified downloads: tools, charts, manifests |
+| `~/.local/share/bss/lab/` | the schemas, the recorded image digests (`image.json`) and the exported CA (`ca.crt`) |
+| `~/.local/share/bss/loadtest/` | the datasets' dumps (`make loadtest-dump`, `make lab-dump`) |
+| `loadtest/out/` in the clone | the experiments' and benchmarks' reports (ignored by git) |
+| Docker's images | the pinned k3s, registry and platform images, and the `bss` and `bss-web` builds of `make lab-build` |
+| The lab CA in a browser or system store | if you imported it: remove it, since a rebuilt lab has a new CA ([TLS](#tls)) |

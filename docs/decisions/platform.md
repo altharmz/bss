@@ -68,6 +68,32 @@ be readable and reproducible by anyone:
 - **No git write-back.** No tool in the lab writes to the repository (no image updater
   commits, no bot pushes). Adding one needs its own approval.
 
+**The public documentation (#792).** A reviewer meets the lab in three places, each with
+one job: the README's "Kubernetes lab" section is the Quick Start (prerequisites, the
+commands from a fresh clone to a healthy GitOps lab, expected times, how to regenerate a
+dataset); [lab.md](../lab.md) is the runbook (every target, troubleshooting, clean-up);
+[case-study/](../case-study/README.md) is the narrative (the architecture diagram, these
+decisions in one line each, and the results). Decided with it:
+
+- **Every case-study figure names its evidence and its make target.** A figure without a
+  committed source (a results page or `docs/review/data/`) is not quoted; the make target
+  is the one that measured it, with the variables used. `make docs-links` checks that
+  every target named there exists, fenced blocks included
+  ([harness.md](harness.md#development-cycle-and-gates)).
+- **The Quick Start uses GitOps, not the imperative targets.** `make lab-gitops` is how the
+  measured lab was built and needs no more commands than `make lab-apply` with its three
+  siblings; the imperative path stays in the runbook.
+- **Datasets are regenerated, not published.** The dumps are hundreds of megabytes and
+  stay on the workstation; `make loadtest-seed` is deterministic per subscriber, so the
+  README gives the commands that built the measured datasets instead.
+- **The diagram is Mermaid in Markdown**, rendered by GitHub and diffable, not an image
+  that goes stale. The screenshots (Argo CD, Grafana's API and billing pool dashboards)
+  are captures of the measured runs' windows, kept beside the page.
+- **What a plain clone cannot do yet is said plainly.** The lab needs no account, but the
+  dataset generator, the experiments and the benchmarks run in a task worktree, which
+  needs the project's board today; the README names the gap and its issue (#829) rather
+  than a hand-made workaround.
+
 ## K-01: the lab is additive
 
 **Context.** Production runs on a VPS with 1 vCPU and 2 GB of memory beside a production

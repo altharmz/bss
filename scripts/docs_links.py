@@ -4,8 +4,11 @@ Everywhere: every relative link must point to an existing file, and a #anchor mu
 heading of that file (GitHub's slug rules). In the agent-facing files (CLAUDE.md, AGENTS.md,
 .claude/commands/, docs/worktrees.md, docs/board.md, docs/telemetry-usage.md,
 docs/decisions/harness.md): a `scripts/<file>` named in code must exist, and a
-`make <target>` named in code must be a target of the Makefile. docs/archive/ is history and
-is skipped; generated docs/api and docs/db are not read.
+`make <target>` named in code must be a target of the Makefile. The public runbooks
+(README.md, docs/lab.md, docs/case-study/) are held to the same rule, and their fenced shell
+blocks too: every target of a `make` command line there must exist, so a reader following
+them never meets a missing target. docs/archive/ is history and is skipped; generated
+docs/api and docs/db are not read.
 
 With --issues (`make docs-links ISSUES=1`, online, needs `gh`): an issue reference `#N` in
 an agent-facing file must not name a closed issue as current or planned work. The rule is
@@ -35,6 +38,11 @@ COMMAND_DOCS = (
     "docs/telemetry-usage.md",
     "docs/decisions/harness.md",
 )
+# Public runbooks a reader follows command by command (#792): their commands are checked
+# as the agent docs' are, fenced blocks included, but they are not agent docs for --issues.
+RUNBOOK_DOCS = ("README.md", "docs/lab.md", "docs/case-study/")
+MAKE_LINE = re.compile(r"^\s*(?:\$\s+)?make\s+(.*)$")
+SHELL_SEPARATORS = {"&&", "||", "|", ";", "&"}
 FENCE = re.compile(r"^\s*(```|~~~)")
 LINK = re.compile(r"(?<!\!)\[[^\]]*\]\(([^)\s]+)(?:\s+\"[^\"]*\")?\)")
 CODE = re.compile(r"`([^`\n]+)`")
@@ -64,6 +72,25 @@ def prose_lines(path):
             fenced = not fenced
         elif not fenced:
             yield number, line
+
+
+def fenced_make_targets(path):
+    """(line number, target) of each target a `make` command line in a fenced block names."""
+    fenced = False
+    for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+        if FENCE.match(line):
+            fenced = not fenced
+            continue
+        match = MAKE_LINE.match(line) if fenced else None
+        if not match:
+            continue
+        # placeholders (<commit or branch>) and optional parts ([RUNS=3]) are no targets
+        words = re.sub(r"<[^>]*>|\[[^\]]*\]", " ", match.group(1).split("#", 1)[0])
+        for word in words.split():
+            if word in SHELL_SEPARATORS:
+                break
+            if re.fullmatch(r"[a-z][a-z0-9-]*", word):
+                yield number, word
 
 
 def slug(heading):
@@ -144,7 +171,12 @@ def check(root=ROOT):
     targets = make_targets(root)
     for path in markdown_files(root):
         rel = str(path.relative_to(root))
-        commands = rel.startswith(COMMAND_DOCS)
+        runbook = rel.startswith(RUNBOOK_DOCS)
+        commands = runbook or rel.startswith(COMMAND_DOCS)
+        if runbook:
+            for number, target in fenced_make_targets(path):
+                if target not in targets:
+                    problems.append(f"{rel}:{number}: make {target} is not a Makefile target")
         for number, line in prose_lines(path):
             for target in LINK.findall(line):
                 if re.match(r"[a-z][a-z0-9+.-]*:", target):

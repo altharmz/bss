@@ -48,7 +48,10 @@ online charging; extending postpaid (dunning, external bill delivery)
 ## Quick start (WSL2)
 
 Everything runs in containers; Node never runs on the host. Keep the repository in the
-Linux filesystem (not under `/mnt/c`), or hot reload breaks.
+Linux filesystem (not under `/mnt/c`), or hot reload breaks. These targets run in a task
+worktree, which `make start-task` creates ([docs/worktrees.md](docs/worktrees.md)); a plain
+clone without access to the project's board cannot run them yet (#829). The Kubernetes
+lab below runs from a plain clone.
 
 ```bash
 make up            # app + local postgres, migrated, hot reload on http://localhost:8081 (APP_PORT)
@@ -58,7 +61,83 @@ make web-install   # once: npm ci into the node_modules volume
 make web-dev       # admin UI on http://localhost:5173
 ```
 
-`.env` comes from `.env.example`. Never read or commit `.env*`.
+The task's development secrets are generated outside the worktree; a worktree that holds
+a `.env` file is refused. Never read or commit `.env*`.
+
+## Kubernetes lab
+
+The same image also runs on a local multi-node Kubernetes cluster (k3s in Docker, through
+k3d): PostgreSQL through CloudNativePG, the api with an autoscaler, the billing worker with
+a KEDA-scaled pool, the MCP connector and the admin UI behind one HTTPS ingress, with
+Prometheus and Grafana, all deployed by Argo CD from this public repository. Failure
+experiments and controlled benchmarks against Docker Compose run on it at 10k and 100k
+subscribers. The story and the results: [docs/case-study/](docs/case-study/README.md);
+the runbook: [docs/lab.md](docs/lab.md); the decisions:
+[docs/decisions/platform.md](docs/decisions/platform.md). Docker Compose and production
+are unchanged by it.
+
+**Prerequisites.** Linux on amd64, natively or in WSL2; Docker running for your user;
+**20 GB of memory for Docker** (on WSL2, `memory=20GB` in the `[wsl2]` section of
+`%UserProfile%\.wslconfig`, then `wsl --shutdown`; `make lab-up` warns below the target and
+never changes it); the local ports 5050, 8480 and 8443 free (bound to 127.0.0.1 only);
+network access to GitHub and the public image and chart registries. No `sudo`, no
+account, token or key is needed.
+
+**Quick Start**, from a fresh clone:
+
+```sh
+git clone https://github.com/altharmz/bss.git && cd bss
+make lab-tools     # the pinned, SHA-256-verified kubectl, k3d, kustomize, helm, kubeconform, kube-linter in ~/.local/bin
+make lab-check     # the manifests, offline (about 15 s)
+make lab-up        # the cluster: 1 server, 3 agents, a local registry; waits for 4 Ready nodes
+make lab-secrets   # random Secrets, created in the cluster only
+make lab-build     # the bss and web images of this clone, pushed to the lab registry
+make lab-gitops    # Argo CD installs everything else from this repository; waits until every Application is Synced and Healthy
+make lab-smoke     # the API, the certificate, the web and the MCP smokes through the ingress
+```
+
+Expected times: `make lab-tools` downloads about 2 minutes' worth on a slow connection
+(seconds from its cache); the first `make lab-up` pulls about 0.5 GB of images; the first
+`make lab-build` spends about 2 minutes on the UI's npm packages. On a fresh cluster,
+`make lab-up lab-secrets lab-build lab-gitops` took 433 s with the images in Docker's
+cache, of which `make lab-gitops` 324 s (#785). The lab then uses about half a CPU and
+8.6 GiB idle ([measured](docs/loadtest-results.md#compose-against-kubernetes-791)).
+
+**Open it.** Hosts under `.localhost` resolve to this machine without a `hosts` entry:
+
+| URL | What | Sign in |
+|---|---|---|
+| `https://bss.lab.localhost:8443` | the admin UI, the TMF API (`/tmf-api/...`) and the MCP connector (`/mcp`) | create a user: `kubectl -n bss exec -i deploy/api -- python -m app.users create <name> --role admin` (password from stdin) |
+| `https://grafana.lab.localhost:8443` | Grafana: the bss, API, billing pool, ingestion, memory and PostgreSQL dashboards | `admin`; password in the Secret `monitoring/grafana-admin` |
+| `https://argocd.lab.localhost:8443` | Argo CD | `admin`; password in the Secret `argocd/argocd-initial-admin-secret` |
+
+Use the lab's kubeconfig (`export KUBECONFIG=~/.local/share/bss/lab/kubeconfig`); your own
+`~/.kube/config` is not touched. The certificates come from a CA created inside the
+cluster: `make lab-ca` exports it to `~/.local/share/bss/lab/ca.crt` for a browser or
+`curl --cacert` ([docs/lab.md](docs/lab.md#tls)).
+
+**Datasets.** The lab starts with an empty database. The datasets of the measurements
+are not published (the dumps stay on the author's workstation); the generator rebuilds
+them from a fixed seed, so the same command gives the same mix. On the load-test stack,
+which needs a task worktree today (#829):
+
+```sh
+make loadtest-up                                                   # the load-test stack
+make loadtest-secret                                               # once: the load-test operators' password, outside the repository
+make loadtest-seed N=10000 DAYS=35 USAGE_DAYS=7 PROCESSES=4 SEED_ARGS="--stop-after 31"   # the 10k dataset
+make loadtest-dump NAME=seed10k                                    # to ~/.local/share/bss/loadtest/seed10k.dump
+make lab-restore NAME=seed10k                                      # into the lab; migrated, workloads started again
+```
+
+The measured datasets were built this way and stopped after 31 simulated days; `N=100000`
+builds the 100k dataset, which took about 19 hours on the workstation
+([docs/loadtest.md](docs/loadtest.md#the-100k-dataset-293-finished-2026-11-10)). The
+controlled runs take a regenerated dump with `DUMP=seed10k`. Experiments and benchmarks:
+[docs/lab.md](docs/lab.md#experiments).
+
+**Stop and clean up.** `make lab-stop` frees the CPU and memory and keeps everything;
+`make lab-start` resumes. `make lab-down` deletes the cluster, its registry and the lab's
+kubeconfig ([what stays](docs/lab.md#clean-up)).
 
 ## Checks and deploy
 
@@ -82,6 +161,8 @@ rules: [CLAUDE.md](CLAUDE.md).
 | `alembic/versions/` | migrations; those on `master` are immutable |
 | `bss_mcp/` | MCP connector service |
 | `frontend/` | admin UI |
+| `deploy/` | the Kubernetes lab: the k3d cluster, the Kustomize base and `local` overlay, monitoring, autoscaling, TLS and the Argo CD app-of-apps ([docs/lab.md](docs/lab.md)) |
+| `loadtest/` | the dataset generator, the k6 scenarios and the benchmark and reconciliation tools ([docs/loadtest.md](docs/loadtest.md)) |
 | `ops/staging-data/` | dry-run-first data-quality scripts for the deployed stand, run by the human |
 | `tests/` | pytest suite, contract client, seed, doc and progress collectors |
 | `spec/` | vendored TMF specs (pinned) and our internal API spec |
@@ -95,6 +176,8 @@ rules: [CLAUDE.md](CLAUDE.md).
   [billing-worker.md](docs/billing-worker.md), [ui.md](docs/ui.md).
 - [docs/api/](docs/api/README.md), [docs/db/](docs/db/README.md): generated reference
   (`make docs`).
+- [docs/case-study/](docs/case-study/README.md): the Kubernetes lab as a case study, and
+  [docs/lab.md](docs/lab.md), its runbook.
 - [docs/decisions/](docs/decisions/README.md): decision records by area. They bind as much
   as [CLAUDE.md](CLAUDE.md), which holds the working rules for humans and the coding agent
   (workflow, commands, rules, next steps).
