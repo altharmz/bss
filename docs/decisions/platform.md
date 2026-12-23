@@ -520,6 +520,19 @@ NetworkPolicy allows.
   without policies for the internet. `scripts/test_lab_manifests.py` evaluates the same
   table against the rendered policies, so the table, the manifests and the cluster cannot
   drift apart.
+- **The billing-worker pool during a run (#816).** KEDA keeps the pool at 0 on an idle
+  lab (K-15), and the billing worker's paths need a pod to connect from. The run pauses
+  the ScaledObject at the pool's current count, at least 1 (`paused-replicas`, the
+  mechanism `make lab-restore` uses), and removes the pause afterwards in a `finally`,
+  with SIGTERM and SIGHUP turned into an exception so the `finally` also runs then. An
+  existing pause is respected: at 1 or more it is left alone, at 0 it is restored. Without
+  KEDA an empty pool is scaled to 1 and back. Argo CD is not paused: it tracks the
+  ScaledObject by its last applied configuration, which has no such annotation, so the
+  pause is no drift (seen Synced throughout on the GitOps lab). Rejected: skipping the
+  billing worker's paths on an idle lab (the policy would go unproven) and a probe pod
+  with its labels (it would not prove the Deployment's own pod spec and account). A
+  missing pod's hint names `make lab-gitops` on a lab Argo CD manages, where
+  `make lab-apply` refuses.
 - **kube-linter** cannot see the database pods (the operator creates them), so the
   policies that select them or name them as a peer carry a
   `ignore-check.kube-linter.io/dangling-*` annotation with the reason.

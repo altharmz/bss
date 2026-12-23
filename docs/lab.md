@@ -513,7 +513,13 @@ make lab-netcheck
 ```
 
 This tries every path in the table above, and the denied ones, with a real connection.
-It runs on a lab installed with `make lab-apply` and takes about 30 seconds:
+It runs on a lab installed with `make lab-apply` or `make lab-gitops` and takes about a
+minute. An idle lab's billing-worker pool is at 0 under KEDA (#784), so the run holds it at
+one worker (KEDA's `autoscaling.keda.sh/paused-replicas`, as `make lab-restore` does) and
+gives it back to KEDA afterwards, also when a check fails, on Ctrl-C, SIGTERM or SIGHUP. A
+pool that is already busy is held at its count; a hold already in place at 1 or more is
+left alone, and one at 0 is put back. Without KEDA an empty pool is scaled to 1 and back
+to 0 (#816):
 
 - **From a running workload** (api, worker, billing-worker, mcp, web, the database), it runs
   `kubectl exec` in a Ready pod of that workload. The connection then has that pod's own

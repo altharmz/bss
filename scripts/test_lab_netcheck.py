@@ -1,13 +1,18 @@
 """make lab-netcheck's result handling (#778): how an attempt's exit code and output become an
 outcome, how outcomes become verdicts (a denial needs an allowed path to the same port), the
-ServiceAccount token findings, the admission result, the probe pods and the table.
+ServiceAccount token findings, the admission result, the probe pods and the table; the
+billing-worker pool held for a run on an idle lab and given back afterwards (#816).
 
 No cluster: the cluster side is proven by running make lab-netcheck on the lab.
 """
 
+import os
+import signal
 import sys
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
 
 SCRIPTS = Path(__file__).resolve().parent
 sys.path.insert(0, str(SCRIPTS))
@@ -260,6 +265,112 @@ class PodTests(unittest.TestCase):
         )
         with self.assertRaises(netcheck.lab.LabError):
             netcheck.sources(pods[:2], "bss-db-1")
+
+    def test_a_missing_pod_names_the_step_of_the_lab_s_mode(self):
+        with self.assertRaisesRegex(netcheck.lab.LabError, "billing-worker.*make lab-gitops$"):
+            netcheck.sources([], "bss-db-1", "make lab-gitops")
+        for managed, step in ((True, "make lab-gitops"), (False, "make lab-apply")):
+            with patch("lab_gitops.managed", return_value=managed):
+                self.assertEqual(netcheck.install_step(), step)
+
+
+class PoolTests(unittest.TestCase):
+    """An idle lab's KEDA holds the billing-worker pool at 0 (#784): the run holds it at one
+    worker or more and gives it back afterwards, even when the run fails (#816)."""
+
+    def test_the_plan(self):
+        keda = netcheck.keda
+        unpaused = {"metadata": {}}
+        paused = lambda n: {"metadata": {"annotations": {keda.PAUSED: str(n)}}}  # noqa: E731
+        cases = [
+            # KEDA idle at 0: one worker, then back to KEDA
+            (unpaused, 0, ("pause", 1), ("resume",)),
+            # KEDA busy at 3: kept at 3 for the run, then back to KEDA
+            (unpaused, 3, ("pause", 3), ("resume",)),
+            # a restore's or a hand's hold at 0: one worker, then the hold at 0 again
+            (paused(0), 0, ("pause", 1), ("pause", 0)),
+            # an experiment's hold at 2: left alone
+            (paused(2), 2, None, None),
+            # no KEDA: an empty pool gets one worker and its count back; a running one is kept
+            (None, 0, ("scale", 1), ("scale", 0)),
+            (None, 2, None, None),
+        ]
+        for scaled, replicas, hold, give_back in cases:
+            with self.subTest(scaled=scaled, replicas=replicas):
+                self.assertEqual(netcheck.pool_plan(scaled, replicas), (hold, give_back))
+
+    def run_pool(self, scaled, replicas, body):
+        calls = []
+
+        def kubectl(*args, **_):
+            calls.append(args)
+            return SimpleNamespace(returncode=0, stdout=str(replicas), stderr="")
+
+        with (
+            patch.object(netcheck.keda, "scaled_object", return_value=scaled),
+            patch.object(netcheck.keda, "pause", side_effect=lambda n: calls.append(("pause", n))),
+            patch.object(netcheck.keda, "resume", side_effect=lambda: calls.append(("resume",))),
+            patch.object(netcheck.workloads, "kubectl", side_effect=kubectl),
+            patch.object(netcheck, "pool_ready", side_effect=lambda: calls.append(("ready",))),
+            patch("builtins.print"),
+        ):
+            try:
+                with netcheck.billing_pool():
+                    calls.append(("run",))
+                    body()
+            except Exception as error:  # noqa: BLE001 - the test looks at it
+                return calls, error
+        return calls, None
+
+    def test_keda_gets_the_pool_back_after_a_run_and_after_a_failure(self):
+        def fail():
+            raise netcheck.lab.LabError("a check broke")
+
+        for body in (lambda: None, fail):
+            calls, error = self.run_pool({"metadata": {}}, 0, body)
+            actions = [c for c in calls if c[0] in ("pause", "resume", "ready", "run")]
+            self.assertEqual(actions, [("pause", 1), ("ready",), ("run",), ("resume",)])
+            self.assertEqual(error is None, body is not fail)
+
+    def test_without_keda_the_count_is_restored(self):
+        def fail():
+            raise netcheck.lab.LabError("a check broke")
+
+        calls, error = self.run_pool(None, 0, fail)
+        scales = [c for c in calls if "scale" in c]
+        self.assertEqual(
+            scales,
+            [
+                ("-n", "bss", "scale", "deployment/billing-worker", "--replicas=1"),
+                ("-n", "bss", "scale", "deployment/billing-worker", "--replicas=0"),
+            ],
+        )
+        self.assertIsInstance(error, netcheck.lab.LabError)
+
+    def test_a_pool_that_never_gets_ready_is_still_given_back(self):
+        calls = []
+        with (
+            patch.object(netcheck.keda, "scaled_object", return_value={"metadata": {}}),
+            patch.object(netcheck, "pool_replicas", return_value=0),
+            patch.object(netcheck.keda, "pause", side_effect=lambda n: calls.append(("pause", n))),
+            patch.object(netcheck.keda, "resume", side_effect=lambda: calls.append(("resume",))),
+            patch.object(netcheck, "pool_ready", side_effect=netcheck.lab.LabError("not Ready")),
+            patch("builtins.print"),
+            self.assertRaises(netcheck.lab.LabError),
+            netcheck.billing_pool(),
+        ):
+            calls.append(("run",))
+        self.assertEqual(calls, [("pause", 1), ("resume",)])
+
+    def test_sigterm_ends_the_run_so_the_pool_is_given_back(self):
+        def terminated():
+            os.kill(os.getpid(), signal.SIGTERM)
+
+        with netcheck.interruptible():
+            calls, error = self.run_pool({"metadata": {}}, 0, terminated)
+        self.assertIsInstance(error, netcheck.Interrupted)
+        self.assertEqual(calls[-1], ("resume",))
+        self.assertEqual(signal.getsignal(signal.SIGTERM), signal.SIG_DFL)
 
 
 if __name__ == "__main__":
