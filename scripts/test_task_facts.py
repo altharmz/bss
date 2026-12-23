@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """GitHub facts per task: content-free projection, follow-ups and SQL validation."""
 
+import os
+import subprocess
 import unittest
 from unittest.mock import patch
 
@@ -43,6 +45,23 @@ PR = {
 
 
 class FactsTests(unittest.TestCase):
+    def test_github_reads_retry_a_transient_failure_once(self):
+        # task_facts reads through task_pr.gh: one transient gh failure does not lose the facts.
+        answer = subprocess.CompletedProcess(["gh"], 0, stdout="[]", stderr="")
+        transient = subprocess.CalledProcessError(1, ["gh"], stderr="HTTP 502")
+        with (
+            patch.dict(os.environ, {"BSS_GH_RETRY_PAUSE": "0"}),
+            patch("subprocess.run", side_effect=[transient, answer]) as run,
+        ):
+            self.assertIsNone(task_facts.facts(TASK))
+        self.assertEqual(run.call_count, 2)
+        with (
+            patch.dict(os.environ, {"BSS_GH_RETRY_PAUSE": "0"}),
+            patch("subprocess.run", side_effect=[transient, transient]),
+            self.assertRaises(subprocess.CalledProcessError),
+        ):
+            task_facts.facts(TASK)
+
     def test_merged_pr_size_labels_epic_and_followups(self):
         references = [
             # Planning reference before the merge: not a follow-up.

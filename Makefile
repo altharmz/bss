@@ -658,7 +658,7 @@ telemetry-report: ## [telemetry] Report task usage, priced subtotals and observe
 	python3 -B scripts/task_usage.py report
 
 telemetry-summary: ## [telemetry] One row per issue (tokens, cost, active/wall time, prompts, friction, PR size) and rollups (JSON=1 for JSON)
-	python3 -B scripts/task_summary.py $(if $(filter 1,$(JSON)),--json,)
+	python3 -B scripts/task_usage.py summary $(if $(filter 1,$(JSON)),--json,)
 
 telemetry-facts: export BSS_FACTS_TASK = $(TASK)
 telemetry-facts: ## [telemetry] Capture or refresh GitHub facts (PR size, labels, epic, follow-ups) for merged tasks (optional TASK=)
