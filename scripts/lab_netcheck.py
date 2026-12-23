@@ -22,6 +22,9 @@ themselves: no bss pod mounts a ServiceAccount token and each runs under its own
 and a privileged pod is rejected by Pod Security Admission (a server-side dry run, so
 nothing is created).
 
+An idle lab's KEDA keeps the billing-worker pool at 0 (#784): the run holds it at one
+worker or more and gives it back afterwards, also on a failure or a signal (#816).
+
 scripts/test_lab_manifests.py evaluates the same PATHS against the rendered policies, so
 the table, the manifests and the cluster agree. Decisions: docs/decisions/platform.md
 (K-11). Guide: docs/lab.md, "Security".
@@ -29,13 +32,16 @@ the table, the manifests and the cluster agree. Decisions: docs/decisions/platfo
 
 import json
 import re
+import signal
 import time
 import urllib.error
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 
 import lab
+import lab_autoscaling as keda
 import lab_manifests as manifests
 import lab_workloads as workloads
 
@@ -552,12 +558,20 @@ class Cluster:
             workloads.kubectl("delete", "namespace", namespace, "--wait=false", check=False)
 
 
-def database_pod():
+def install_step():
+    """The step that installs bss in the lab's current mode: make lab-apply refuses on a lab
+    Argo CD manages (#785)."""
+    import lab_gitops  # noqa: PLC0415 - it imports lab_workloads
+
+    return "make lab-gitops" if lab_gitops.managed() else "make lab-apply"
+
+
+def database_pod(step="make lab-apply"):
     primary = workloads.kubectl(
         "-n", NAMESPACE, "get", "cluster", "bss-db", "-o", "jsonpath={.status.currentPrimary}"
     ).stdout.strip()
     if not primary:
-        raise lab.LabError("the database has no primary: make lab-apply")
+        raise lab.LabError(f"the database has no primary: {step}")
     ip = workloads.kubectl(
         "-n", NAMESPACE, "get", "pod", primary, "-o", "jsonpath={.status.podIP}"
     ).stdout.strip()
@@ -573,9 +587,9 @@ def ready(pod):
     )
 
 
-def sources(pods, primary):
+def sources(pods, primary, step="make lab-apply"):
     """{exec source: pod name}: a Ready pod of each workload (not one being replaced), and
-    the database's primary."""
+    the database's primary. `step` is the hint when one is missing."""
     found = {"db-pod": primary}
     for pod in pods:
         component = pod["metadata"].get("labels", {}).get(COMPONENT)
@@ -584,8 +598,104 @@ def sources(pods, primary):
     missing = [p.run[1] for p in PEERS.values() if p.run[:1] == ("exec",)]
     missing = [name for name in missing if name not in found]
     if missing:
-        raise lab.LabError(f"no Ready pod of {', '.join(missing)}: make lab-apply")
+        raise lab.LabError(f"no Ready pod of {', '.join(missing)}: {step}")
     return found
+
+
+# --- the billing-worker pool ---------------------------------------------------------------
+
+POOL = keda.POOL
+POOL_WAIT = 300  # seconds for a held pool's first billing worker to be Ready
+
+
+def pool_replicas():
+    """The pool Deployment's replica count (0 when it has none)."""
+    current = workloads.kubectl(
+        "-n", NAMESPACE, "get", "deployment", POOL, "-o", "jsonpath={.spec.replicas}"
+    ).stdout.strip()
+    return int(current or 0)
+
+
+def pool_plan(scaled, replicas):
+    """(hold, give back) for the pool during a run: KEDA scales it to 0 when nothing is due
+    (#784), the normal state of an idle lab, and the check needs one Ready billing worker.
+
+    With KEDA (`scaled` is its ScaledObject) the pool is paused at its current count, at
+    least 1, so KEDA neither stops nor adds a worker mid-run; an existing pause at 1 or more
+    is left alone. Without KEDA an empty pool is scaled to 1. Each is an action tuple:
+    ("pause", n), ("resume",), ("scale", n), or None for nothing to do."""
+    if scaled is not None:
+        before = keda.paused_at(scaled)
+        if before is not None and before >= 1:
+            return None, None
+        hold = ("pause", max(1, replicas))
+        return hold, ("resume",) if before is None else ("pause", before)
+    if replicas >= 1:
+        return None, None
+    return ("scale", 1), ("scale", replicas)
+
+
+def pool_action(action):
+    if action is None:
+        return
+    if action[0] == "pause":
+        keda.pause(action[1])
+    elif action[0] == "resume":
+        keda.resume()
+    else:
+        workloads.kubectl("-n", NAMESPACE, "scale", f"deployment/{POOL}", f"--replicas={action[1]}")
+
+
+def pool_ready(limit=POOL_WAIT):
+    """Wait for a Ready billing worker; KEDA applies a pause within a few seconds."""
+    deadline = time.monotonic() + limit
+    while True:
+        if any(
+            ready(p) and p["metadata"].get("labels", {}).get(COMPONENT) == POOL for p in bss_pods()
+        ):
+            return
+        if time.monotonic() > deadline:
+            raise lab.LabError(f"no billing worker became Ready within {limit} s")
+        time.sleep(3)
+
+
+class Interrupted(lab.LabError):
+    """SIGTERM or SIGHUP during a run: raised so that the pool is given back."""
+
+
+@contextmanager
+def interruptible():
+    """SIGTERM and SIGHUP end the block with Interrupted (Ctrl-C already raises
+    KeyboardInterrupt), so its `finally` runs."""
+
+    def stop(number, _frame):
+        raise Interrupted(f"interrupted by signal {number}")
+
+    previous = {s: signal.signal(s, stop) for s in (signal.SIGTERM, signal.SIGHUP)}
+    try:
+        yield
+    finally:
+        for number, handler in previous.items():
+            signal.signal(number, handler)
+
+
+@contextmanager
+def billing_pool():
+    """At least one Ready billing worker while the block runs, and the pool's previous
+    state afterwards (KEDA's, or its count without KEDA), even when the block fails or is
+    interrupted. lab-restore holds the pool the same way (#784, #816)."""
+    hold, give_back = pool_plan(keda.scaled_object(), pool_replicas())
+    try:
+        pool_action(hold)
+        if hold is not None:
+            print(f"lab-netcheck: {POOL} held at {hold[-1]} for the run", flush=True)
+        pool_ready()
+        yield
+    finally:
+        pool_action(give_back)
+        if give_back is not None:
+            given = "given back to KEDA" if give_back[0] != "scale" else "scaled back"
+            print(f"lab-netcheck: {POOL} {given}", flush=True)
 
 
 def attempt(path, database, pods):
@@ -696,17 +806,19 @@ def cmd_netcheck():
     started = time.monotonic()
     workloads.require_cluster()
     image = workloads.built_images()[workloads.LOCAL_IMAGE]
-    database = database_pod()
+    step = install_step()
+    database = database_pod(step)
     cluster = Cluster(image)
-    try:
-        cluster.start_probes()
-        pods = bss_pods()
-        execs = sources(pods, database[0])
-        with ThreadPoolExecutor(max_workers=8) as pool:
-            results = list(pool.map(lambda p: attempt(p, database, execs), PATHS))
-        rows = judge([Row(p, *r) for p, r in zip(PATHS, results, strict=True)])
-    finally:
-        cluster.cleanup()
+    with interruptible(), billing_pool():
+        try:
+            cluster.start_probes()
+            pods = bss_pods()
+            execs = sources(pods, database[0], step)
+            with ThreadPoolExecutor(max_workers=8) as pool:
+                results = list(pool.map(lambda p: attempt(p, database, execs), PATHS))
+            rows = judge([Row(p, *r) for p, r in zip(PATHS, results, strict=True)])
+        finally:
+            cluster.cleanup()
     security = [*token_rows(pods), admission()]
     print(paths_table(rows))
     print()
