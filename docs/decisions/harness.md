@@ -77,7 +77,11 @@ in the invoking worktree):
 - `make docs-links` when any Markdown file is staged: every relative link and `#anchor`
   must resolve, and the `make` targets and `scripts/` files named in code in the
   agent-facing docs must exist (`scripts/docs_links.py`; it runs before the Markdown-only
-  exit, so documentation-only commits are checked too);
+  exit, so documentation-only commits are checked too). The public runbooks a reader
+  follows command by command, `README.md`, `docs/lab.md` and `docs/case-study/`, are held
+  to the same rule, and there every target of a `make` line in a fenced shell block is
+  checked as well, placeholders (`<...>`) and optional parts (`[...]`) aside (#792): a
+  renamed target cannot leave the Quick Start or a case-study figure pointing at nothing;
 - `make runtime-check` (the harness script tests: every `scripts/test_*.py` except
   `test_telemetry_database.py`, which needs the running telemetry database, and the deploy
   suite), only when `scripts/`, `Makefile`, `.claude/` or `.codex/` change. The guard cases

@@ -74,6 +74,26 @@ class DocsLinksTests(unittest.TestCase):
             ],
         )
 
+    def test_public_runbooks_name_existing_make_targets_in_shell_blocks_too(self):
+        self.write("README.md", "`make gone`\n\n```sh\nmake test build   # ok\nmake nothing\n```\n")
+        self.write(
+            "docs/lab.md",
+            "```sh\nmake a REVISION=<commit or branch> [RUNS=3] && make missing\n"
+            "$ make b lost X=1 | tee out\n# make comment\n```\n",
+        )
+        self.write("docs/case-study/README.md", "```\nmake removed\n```\n`scripts/gone.py`\n")
+        self.write("docs/other.md", "```sh\nmake removed\n```\n")
+        self.assertEqual(
+            sorted(self.problems()),
+            [
+                "README.md:1: make gone is not a Makefile target",
+                "README.md:5: make nothing is not a Makefile target",
+                "docs/case-study/README.md:2: make removed is not a Makefile target",
+                "docs/case-study/README.md:4: scripts/gone.py does not exist",
+                "docs/lab.md:3: make lost is not a Makefile target",
+            ],
+        )
+
     def test_other_docs_and_archive_may_mention_removed_commands(self):
         self.write("docs/other.md", "`make removed` `scripts/removed.py`\n")
         self.write("docs/archive/old.md", "[x](gone.md) `make removed`\n")
