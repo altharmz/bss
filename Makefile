@@ -176,13 +176,20 @@ MARK_LIST = $(subst $(comma), ,$(MARKS))
 DESELECTED = $(if $(filter all,$(MARK_LIST)),,$(filter-out $(MARK_LIST),$(LEFT_OUT)))
 MARK_ARGS = $(if $(DESELECTED),-m "not ($(subst $(space), or ,$(strip $(DESELECTED))))")
 
+# Test order (#730, docs/decisions/harness.md, "Shuffled test order"): pytest-randomly
+# shuffles modules and tests with a fresh seed on every run and prints it in the header
+# ("Using --randomly-seed=<n>"); SEED=<n> repeats that order (make test, test-smoke,
+# test-files). The testmon targets keep the collected order: -p no:randomly.
+ORDER_ARGS = $(if $(SEED),--randomly-seed=$(SEED))
+FIXED_ORDER := -p no:randomly
+
 # A pass is recorded for the content on disk, committed or not (scripts/full_suite.py,
 # .testmon/full-suite-passed.json): make check-pr reports it as full_suite, so a resumed
 # session need not run the suite again, and the commit hook runs no suite again for a
 # commit of exactly that content (#476).
 .PHONY: full-suite-snapshot
 test: full-suite-snapshot runtime-check deploy-check hook-cases ## [test] The FULL suite in the container (parallel; HYPOTHESIS_PROFILE=dev|ci) without the tests marked migration_history or slow (make test-all), plus the harness and deploy script tests (runtime-check, deploy-check, hook-cases): by hand before a PR or a commit (a pass is recorded for the content on disk: make check-pr accepts it, and the hook runs no suite again on it)
-	$(LOCKED) ./scripts/task-compose run --rm -e HYPOTHESIS_PROFILE=$(HYPOTHESIS_PROFILE) $(if $(PLAN_CAPTURE_DIR),-e BSS_PLAN_CAPTURE_DIR=$(PLAN_CAPTURE_DIR)) oneoff pytest -n auto $(MARK_ARGS)
+	$(LOCKED) ./scripts/task-compose run --rm -e HYPOTHESIS_PROFILE=$(HYPOTHESIS_PROFILE) $(if $(PLAN_CAPTURE_DIR),-e BSS_PLAN_CAPTURE_DIR=$(PLAN_CAPTURE_DIR)) oneoff pytest -n auto $(ORDER_ARGS) $(MARK_ARGS)
 	@python3 -B scripts/full_suite.py record
 
 .PHONY: test-all test-marked
@@ -191,19 +198,19 @@ test-all: ## [test] make test with every test, the ones marked migration_history
 
 test-marked: ## [test] Only the tests marked MARKS=a,b (migration_history, slow), recorded for testmon: the hook runs them when a path they depend on changes
 	@test -n "$(MARKS)" || { echo "MARKS=migration_history,slow is required" >&2; exit 2; }
-	$(LOCKED) ./scripts/task-compose run --rm -e HYPOTHESIS_PROFILE=$(HYPOTHESIS_PROFILE) oneoff pytest -n auto --testmon-noselect -m "$(subst $(space), or ,$(strip $(MARK_LIST)))"
+	$(LOCKED) ./scripts/task-compose run --rm -e HYPOTHESIS_PROFILE=$(HYPOTHESIS_PROFILE) oneoff pytest -n auto $(FIXED_ORDER) --testmon-noselect -m "$(subst $(space), or ,$(strip $(MARK_LIST)))"
 
 full-suite-snapshot: | testmon-dir
 	@python3 -B scripts/full_suite.py snapshot
 
-test-smoke: ## [test] The smoke subset (pytest -m smoke): what CI runs on pull requests that can affect it
-	$(LOCKED) ./scripts/task-compose run --rm -e HYPOTHESIS_PROFILE=$(HYPOTHESIS_PROFILE) oneoff pytest -n auto -m smoke
+test-smoke: ## [test] The smoke subset (pytest -m smoke): what CI runs on pull requests that can affect it (shuffled; SEED=<n> repeats a run's order)
+	$(LOCKED) ./scripts/task-compose run --rm -e HYPOTHESIS_PROFILE=$(HYPOTHESIS_PROFILE) oneoff pytest -n auto $(ORDER_ARGS) -m smoke
 
 # pytest-testmon runs the tests whose code changed since their last recorded run, plus new and
 # previously failed ones (selection is off under -m or -k, so this never filters). The first
 # run on a fresh checkout is the whole suite; it records into .testmon/.testmondata.
-test-changed: ## [test] Only the tests affected by the change since their last run (pytest-testmon); the pre-commit hook runs it after test-smoke
-	$(LOCKED) ./scripts/task-compose run --rm -e HYPOTHESIS_PROFILE=$(HYPOTHESIS_PROFILE) oneoff pytest -n auto --testmon
+test-changed: ## [test] Only the tests affected by the change since their last run (pytest-testmon, in collected order); the pre-commit hook runs it after test-smoke
+	$(LOCKED) ./scripts/task-compose run --rm -e HYPOTHESIS_PROFILE=$(HYPOTHESIS_PROFILE) oneoff pytest -n auto $(FIXED_ORDER) --testmon
 
 # The whole backend suite for the commit hook (scripts/hook_selection.py), recorded by
 # testmon (--testmon-noselect: every test runs), so a failure is followed by a short retry.
@@ -214,11 +221,11 @@ test-changed: ## [test] Only the tests affected by the change since their last r
 .PHONY: test-recorded test-files
 test-recorded: ## [test] The hook's full backend suite, recorded for testmon (no harness or deploy suites, and the marks MARKS does not bring back left out; by hand use make test)
 	@: >.testmon/full-suite
-	$(LOCKED) ./scripts/task-compose run --rm -e HYPOTHESIS_PROFILE=$(HYPOTHESIS_PROFILE) -e FULL_SUITE_DIGEST="$$(python3 -B scripts/hook_selection.py digest)" oneoff sh -c 'pytest -n auto --testmon-noselect $(MARK_ARGS); status=$$?; if [ $$status -le 1 ]; then echo "$$FULL_SUITE_DIGEST" >/testmon/full-suite; fi; exit $$status'
+	$(LOCKED) ./scripts/task-compose run --rm -e HYPOTHESIS_PROFILE=$(HYPOTHESIS_PROFILE) -e FULL_SUITE_DIGEST="$$(python3 -B scripts/hook_selection.py digest)" oneoff sh -c 'pytest -n auto $(FIXED_ORDER) --testmon-noselect $(MARK_ARGS); status=$$?; if [ $$status -le 1 ]; then echo "$$FULL_SUITE_DIGEST" >/testmon/full-suite; fi; exit $$status'
 
 test-files: ## [test] The listed test files (TESTS=tests/a.py,tests/b.py): the hook runs the readers of a staged data file
 	@test -n "$(TESTS)" || { echo "TESTS=tests/a.py,tests/b.py is required" >&2; exit 2; }
-	$(LOCKED) ./scripts/task-compose run --rm -e HYPOTHESIS_PROFILE=$(HYPOTHESIS_PROFILE) oneoff pytest -n auto $(subst $(comma), ,$(TESTS))
+	$(LOCKED) ./scripts/task-compose run --rm -e HYPOTHESIS_PROFILE=$(HYPOTHESIS_PROFILE) oneoff pytest -n auto $(ORDER_ARGS) $(subst $(comma), ,$(TESTS))
 
 # Line coverage of app/, bss_mcp/ and frontend/src/ from one checkout (#480,
 # docs/coverage.md): the whole backend suite (every mark) under coverage.py, then the

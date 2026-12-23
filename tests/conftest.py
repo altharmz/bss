@@ -215,6 +215,25 @@ def pytest_collection_modifyitems(config, items) -> None:
         raise pytest.UsageError("\n".join(errors))
 
 
+# --- shuffled test order (#730, docs/decisions/harness.md, "Shuffled test order") ---
+# pytest-randomly prints its seed in the report header, which -q (addopts) leaves out; the
+# line goes to the end of the run instead, next to the failures it explains.
+def order_line(config) -> str | None:
+    """The run's order: its seed and how to repeat it, or None in collected order."""
+    if not config.pluginmanager.hasplugin("randomly"):
+        return None
+    if not config.getoption("randomly_reorganize"):
+        return None
+    seed = config.getoption("randomly_seed")
+    return f"test order: shuffled with --randomly-seed={seed} (make test SEED={seed} repeats it)"
+
+
+def pytest_terminal_summary(terminalreporter, exitstatus, config) -> None:
+    line = order_line(config)
+    if line:
+        terminalreporter.write_line(line)
+
+
 def pytest_sessionstart(session) -> None:
     """Drops the databases earlier runs left behind (tests/scratch_db.py). Once per run:
     not in the xdist workers, which start while their controller's session is open."""

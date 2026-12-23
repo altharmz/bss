@@ -49,6 +49,15 @@ for test speed - not crash-safe; recover with `make clean && make up` ([decision
 | UI end-to-end | `make web-e2e` | Playwright on the built UI against the seeded local stack, read-only |
 | Generated docs | `make docs-check` | docs/api and docs/db match the code |
 
+**Test order.** `make test`, `make test-smoke` and `make test-files` run the backend tests in
+a shuffled order (pytest-randomly, #730): modules, and the tests within each module, in a new
+order on every run. The last lines of a run name its seed:
+`test order: shuffled with --randomly-seed=<n> (make test SEED=<n> repeats it)`. A failure
+that does not happen alone is order-dependent: repeat the run with `SEED=<n>` (any of the
+three targets; plain pytest takes `--randomly-seed=<n>`), then narrow it to the failing test's
+module and the modules before it in the same worker. `-p no:randomly` runs in collected order,
+as `make test-changed`, `make test-recorded` and `make test-marked` do (testmon).
+
 ## Hooks
 
 - **Pre-commit** (`scripts/pre-commit.sh`, installed by `make hooks`): refuses the commit
