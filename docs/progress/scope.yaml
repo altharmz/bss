@@ -904,6 +904,7 @@ items:
   - {id: worker.networkAsyncAnswers, area: worker, stage: 5, title: "A network command the network accepts (acknowledged) is polled, never resent, until completed or failed; no final answer in time exhausts it (issue 660)"}
   - {id: worker.e911Address, area: worker, stage: 5, title: "A Wi-Fi calling line has a validated E911 address (sent, else the service address), sent to the network; a change is an order, sent as update_e911 and taken on confirmation"}
   - {id: worker.taxEngine, area: worker, stage: 5, title: "Prepaid charges are taxed by the tax engine for the account's service address; an unavailable engine retries and books nothing"}
+  - {id: worker.voucherIssue, area: worker, stage: 5, title: "Prepaid vouchers are issued by python -m app.vouchers: random 100-bit codes in one transaction, printed once as CSV and never logged; refused on a deployed instance without --confirm (#727)"}
   - {id: worker.paymentGateway, area: worker, stage: 5, title: "Card charges go to the payment gateway and the balance rises only when it confirms; automatic top-up below a threshold"}
   - {id: worker.roamingPasses, area: worker, stage: 5, title: "Roaming and international passes: pass profiles, passDays with one end-of-pass change_profile, usage counted per zone with zone thresholds, pay-as-you-go zone prices (#200)"}
   - {id: worker.dataPool, area: worker, stage: 5, title: "Pooled data per account: dataPool lines share one domestic data allowance per billing month, pool thresholds and notifications, pool size sent to every member (#379)"}
