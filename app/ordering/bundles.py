@@ -181,7 +181,7 @@ def _catalog_tree(conn, offering, prepaid, ancestors, definitions):
 
 def _validate_counts(item_id, members, groups, counts):
     problems = []
-    totals = Counter()
+    totals: Counter[Any] = Counter()
     for member in members:
         count = counts[member.offering["id"]]
         if not member.lower <= count <= member.upper:
@@ -249,7 +249,7 @@ def expand(
         used.add(f"{parent}.{n}")
         return f"{parent}.{n}"
 
-    definitions = {}
+    definitions: dict[Any, Any] = {}
 
     def cascade(item, members, action):
         kids = children[item.item_id]
@@ -365,7 +365,7 @@ def expand(
         limits = {b.offering["id"]: b for b in members}
         kids = children[item.item_id]
         kept = {m["id"]: m for m in existing}
-        sent = Counter()
+        sent: Counter[Any] = Counter()
         for index, kid in enumerate(kids):
             if kid.action == "add" and kid.product_offering_id in limits:
                 sent[kid.product_offering_id] += 1

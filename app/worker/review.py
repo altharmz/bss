@@ -62,7 +62,8 @@ class ReviewDrain:
     ) -> None:
         self.conn, self.review_pass, self.clock, self.tz = conn, review_pass, clock, tz
         self.on_account = on_account
-        self.generation, self.settings = known if known is not None else (None, None)
+        self.generation: int | None = known[0] if known is not None else None
+        self.settings: Any = known[1] if known is not None else None
         self.last: UUID | None = None  # the previous claim: the keyset of the next one
         self.acted: list[UUID] = []
         self.processed = 0

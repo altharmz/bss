@@ -235,11 +235,11 @@ def parse_documented[M: BaseModel](
     for name in SERVER_MANAGED:
         if name in body:
             raise bad_request(f"{name} is read-only")
-    data, documents, invalid, problems = check_documented(model, body, documents, api, schema)
+    data, sent, invalid, problems = check_documented(model, body, documents, api, schema)
     problems = [*invalid, *(found or ()), *problems]
     if problems or data is None:
         raise problems_error(problems)
-    return data, documents
+    return data, sent
 
 
 def check_documented[M: BaseModel](

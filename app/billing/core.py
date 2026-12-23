@@ -458,15 +458,15 @@ def _period_diff(
             seg = DateRange(start, start)
         else:
             seg = DateRange(start, min(end, rng.end))
-        charge = charges.get(start)
+        billed = charges.get(start)
         abr = _segment_diff(
             state,
             product,
             period,
             start,
             seg,
-            charge,
-            refunds.get(charge.id, []) if charge else [],
+            billed,
+            refunds.get(billed.id, []) if billed else [],
             as_of,
             tz,
         )
@@ -502,7 +502,7 @@ def _segment_diff(
         net, off = discounted(prorate(price.amount, rng.days, period), discount)
         taxes = charge_taxes(net, price, account, rng.start, tz)
         abr = _new_abr(product, "recurring", net, account, rng, offering_id, taxes=taxes)
-        if off == 0:
+        if off == 0 or discount is None:
             return abr
         return replace(abr, discount_id=discount.id, discount_amount=off)
 

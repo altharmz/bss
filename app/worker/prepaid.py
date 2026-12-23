@@ -8,6 +8,7 @@ diagnostics commit with the pass after that savepoint has rolled back.
 import logging
 from datetime import timedelta
 from decimal import Decimal
+from typing import Any
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
@@ -72,7 +73,7 @@ def produce_renewals(
     """
     ensure_ownership(conn)
     today = clock.now().astimezone(tz).date()
-    accounts = {}
+    accounts: dict[UUID, list[Row]] = {}
     for row in fetch_all(conn, _DUE_RENEWALS, {"today": today, "account": None}):
         accounts.setdefault(row["billing_account_id"], []).append(row)
     produced = []
@@ -195,7 +196,7 @@ def process_commands(
     usage.process_usage(conn, clock=clock, tz=tz, checkpoint=checkpoint, heartbeat=heartbeat)
     rating.process_rating(conn, clock=clock, tz=tz, checkpoint=checkpoint, heartbeat=heartbeat)
     balance_actions.release_all_expired(conn, now)
-    scan = {"now": now, "today": now.astimezone(tz).date(), "tz": tz.key}
+    scan: dict[str, Any] = {"now": now, "today": now.astimezone(tz).date(), "tz": tz.key}
     attempted = _record_date_only_shortfalls(conn, clock=clock, scan=scan)
     accounts: dict[UUID, list[Row]] = {}
     for cmd in commands.candidates(conn, **scan):

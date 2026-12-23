@@ -26,7 +26,7 @@ from app.api.tmfjson import TmfJSONResponse
 from app.integrations.network import wholesale as invoice_format
 from app.internal.context import no_query
 from app.repository import wholesale as repo
-from app.repository._sql import Row
+from app.repository._sql import Row, present
 
 BASE = "/internal/v1/wholesale"
 # the Wholesale screen only, admin-only like it (#467)
@@ -162,8 +162,7 @@ def import_wholesale_invoice(request: Request, body: CsvBody, tx: Tx, clock: Clo
             )
             repo.insert_lines(conn, row["id"], lines)
             repo.reconcile(conn, row["id"])
-            row = repo.get(conn, row["id"])
-            assert row is not None
+            row = present(repo.get(conn, row["id"]))
             return TmfJSONResponse(invoice_body(conn, row), status_code=201)
     except psycopg.errors.UniqueViolation as error:
         raise conflict(

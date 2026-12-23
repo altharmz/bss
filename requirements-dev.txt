@@ -19,3 +19,6 @@ pypdf==7.1.1
 # The no-server-error fuzz (tests/fuzz/test_no_server_error.py, #726) uses it as a library;
 # exact pin, the generated cases change between versions.
 schemathesis==4.36.5
+# make lint type-checks app/ and bss_mcp/ against mypy-baseline.txt (#724); exact pin: a new
+# version finds other errors, and the baseline would move with it.
+mypy==2.5.0

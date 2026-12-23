@@ -97,7 +97,14 @@ from app.billing.engine_tax import service_address_of
 from app.config import settings
 from app.events import emit
 from app.repository import accounts, billing, cycles, parties, presentation
-from app.repository._sql import Row, count_references, is_referenced, jsonb, rows_by_id
+from app.repository._sql import (
+    Row,
+    count_references,
+    is_referenced,
+    jsonb,
+    present,
+    rows_by_id,
+)
 
 API = "TMF666"
 BASE = "/tmf-api/accountManagement/v5"
@@ -708,7 +715,7 @@ def create_account(body: JsonBody, request: Request, tx: Tx, clock: ClockDep) ->
         )
         if data.bill_structure is not None:
             presentation.set_preferences(conn, row["id"], data.bill_structure)
-            row = parties.get_billing_account(conn, row["id"])
+            row = present(parties.get_billing_account(conn, row["id"]))
         new = account_body(conn, row)
         check_server_set(server_set, new)
         emit.created(conn, API, "billingAccount", new, at=clock.now())
@@ -806,7 +813,7 @@ def patch_account(
             parties.create_bucket(conn, uid, clock.now())
         if data.bill_structure is not None:
             presentation.set_preferences(conn, uid, data.bill_structure)
-            row = parties.get_billing_account(conn, uid)
+            row = present(parties.get_billing_account(conn, uid))
         patched = account_body(conn, row)
         emit.changed(conn, API, "billingAccount", old, patched, at=clock.now(), state="state")
         if ticket is not None:

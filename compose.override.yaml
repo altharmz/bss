@@ -28,6 +28,8 @@ services:
       # read by tests/conftest.py: which test files may read which data files (#344)
       - ./scripts/hook_selection.py:/app/scripts/hook_selection.py:ro
       - ./pyproject.toml:/app/pyproject.toml:ro
+      # read by make lint's type check (tests/ops/test_mypy_baseline.py, #724)
+      - ./mypy-baseline.txt:/app/mypy-baseline.txt:ro
       - ./alembic:/app/alembic
       - ./alembic.ini:/app/alembic.ini:ro
       # TMF specs: read by the app (app/api/specschema.py; the runtime image copies them)

@@ -69,7 +69,7 @@ from app.ordering import numbers as number_orders
 from app.ordering.network import offering_profile
 from app.ordering.process import ItemRequest, OrderRefused, OrderRequest, place_order
 from app.repository import billing, catalog, orders, parties, products, services
-from app.repository._sql import Row, fetch_all, rows_by_id, rows_grouped_by
+from app.repository._sql import Row, fetch_all, present, rows_by_id, rows_grouped_by
 
 API = "TMF637"
 BASE = "/tmf-api/productInventory/v5"
@@ -1127,8 +1127,7 @@ def patch_product(
                 now=now,
                 today=today,
             )
-        row = products.get_product(conn, uid)
-        assert row is not None
+        row = present(products.get_product(conn, uid))
         patched = product_body(conn, row, today)
     return TmfJSONResponse(listing.select_fields(patched, fields))
 

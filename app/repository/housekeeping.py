@@ -228,4 +228,4 @@ def default_rows(conn: psycopg.Connection) -> int:
 
 
 def _count(conn: psycopg.Connection, query: str, params: dict) -> int:
-    return conn.execute(query, params).rowcount  # type: ignore[arg-type]
+    return conn.execute(query, params).rowcount

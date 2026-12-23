@@ -7,8 +7,9 @@ from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
 Row = dict[str, Any]
-# Text, or a statement composed with psycopg.sql (quoted identifiers)
-Query = str | sql.Composable
+# Text, or a statement composed with psycopg.sql (quoted identifiers): the types
+# Cursor.execute accepts (a bare sql.Composable, such as an Identifier, is not a statement)
+Query = str | sql.SQL | sql.Composed
 
 
 def jsonb(value: dict[str, Any]) -> Jsonb:
@@ -38,6 +39,15 @@ def fetch_all(conn: psycopg.Connection, query: Query, params: Any = None) -> lis
     with conn.cursor(row_factory=dict_row) as cur:
         cur.execute(query, params)
         return cur.fetchall()
+
+
+def present(row: Row | None, what: str = "row") -> Row:
+    """`row`, which the caller knows exists (it was just written, or locked earlier in the
+    transaction): a None is a broken invariant, raised here rather than as a TypeError at
+    the first subscript."""
+    if row is None:
+        raise LookupError(f"{what} not found")
+    return row
 
 
 def returning(conn: psycopg.Connection, query: Query, params: Any = None) -> Row:
@@ -137,7 +147,8 @@ def conditions(
     column of `table` that is neither text nor an enum keeps the `column::text` match; a
     column `table` does not have (a derived one) is compared as text.
     """
-    conds, params = [], []
+    conds: list[sql.Composable] = []
+    params: list[Any] = []
     types = None
     for column, value in where.items():
         ident = sql.Identifier(column)

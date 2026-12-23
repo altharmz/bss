@@ -23,7 +23,7 @@ from app.api.tmfjson import TmfJSONResponse
 from app.internal.context import no_query
 from app.repository import prepaid_command_views as views
 from app.repository import prepaid_commands as commands
-from app.repository._sql import Row
+from app.repository._sql import Row, present
 
 BASE = "/internal/v1/prepaid/command"
 router = APIRouter(prefix=BASE)
@@ -123,6 +123,6 @@ def retry_prepaid_command(
             commands.retry(conn, row["id"], now=clock.now())
         except ValueError as refused:  # changed concurrently, or a clock before its history
             raise conflict(str(refused)) from None
-        row = views.get(conn, row["id"])
+        row = present(views.get(conn, row["id"]))
         link = views.links(conn, [row])[row["id"]]
     return TmfJSONResponse(command_body(row, link), status_code=202)

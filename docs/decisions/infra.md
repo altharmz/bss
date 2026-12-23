@@ -99,6 +99,37 @@ would attach the prod container to both `lab` and `shared`).
   identifiers from its caller and cannot show they are fixed, it builds the statement with
   `psycopg.sql.Identifier` instead (`payment_methods.update`), so a key that is SQL names
   no column.
+- **Type checking** (2026-12-23, #724): `make lint` runs mypy (pinned in
+  requirements-dev.txt, configured in pyproject.toml: `check_untyped_defs`,
+  `warn_unused_ignores`, `ignore_missing_imports`) on app/ and bss_mcp/, through
+  tests/ops/test_mypy_baseline.py. Annotations had drifted: `X | None` passed where `X` is
+  required, return types that no longer said what was returned. None was a live crash
+  (a validator rejected the null first), but nothing kept it so.
+  - **Baseline, only shrinking.** The errors of the first run are in mypy-baseline.txt,
+    one line per error: file, message and code, no line number (lines move with every
+    edit), as often as it occurs. An error beyond it fails the lint, and so does an entry
+    that no longer occurs, so a fix is recorded in the same commit: `make mypy-baseline`
+    writes only entries that are in both, never a new one. A new error is fixed, or
+    suppressed at the line with `# type: ignore[code]  # reason`. On 2026-12-23 it held
+    569 entries: about 240 a repository row read as `Row | None` where the caller knows it
+    exists, about 85 a base class made by `documents_model` (mypy cannot follow
+    `create_model`), about 160 in app/billing/ under the strict flags (missing
+    annotations); `make mypy-baseline` prints the current count. Shrinking it is board
+    work.
+  - **Fixed, not baselined**: the real mismatches the first run named (the order item
+    checks on an optional product, a discount read on a `None` path, the prepaid batch
+    order id, `used_many` and `parse_documented` returning other than they said, six
+    handlers re-reading a row they had just written). `_sql.present(row)` raises
+    LookupError for a row the caller knows exists, instead of a TypeError at the first
+    subscript. Framework noise is typed away, not ignored line by line: the hub routes'
+    shared keyword arguments are a TypedDict, and `_sql.Query` is the union
+    `Cursor.execute` accepts (`str | sql.SQL | sql.Composed`).
+  - **Strict modules**: app/billing/ and app/repository/_sql.py get the strict flags one
+    by one in `[[tool.mypy.overrides]]` (a `strict = true` there applies to every module).
+    _sql.py is clean; billing's gaps are in the baseline.
+  - **Cost**: about 15 s of the lint (`-n auto`; 30 s on one process), no cache between
+    runs (the container is removed). mypy is not a test: it runs outside pytest and the
+    test lock, like the S608 scan; the comparison itself has unit tests.
 - **Healthchecks** (1 vCPU on the VPS: no interpreter start per probe). **Informational
   only here**: nothing restarts or replaces an `unhealthy` container (no autoheal;
   `restart: unless-stopped` reacts to exits, not to health), and `deploy.sh` only reads
@@ -141,7 +172,8 @@ would attach the prod container to both `lab` and `shared`).
 - Config comes from environment variables only (see `app/config.py`). No config files.
 - `/healthz` must stay cheap and must verify the DB connection — Docker's HEALTHCHECK
   and the deploy script both depend on it.
-- Python 3.12, `ruff` for lint and format, `pytest` for tests.
+- Python 3.12, `ruff` for lint and format, `mypy` for types (Type checking above), `pytest`
+  for tests.
 - `make test` runs the suite in parallel (`pytest -n auto`, pytest-xdist). Tests share
   nothing: every test gets its own clone of a template database at migration head,
   dropped afterwards. The template is built once for a set of migrations and kept

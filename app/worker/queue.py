@@ -53,7 +53,7 @@ def process_requests(
     (Stopped): that request is not marked done, the next worker picks it again. The
     `heartbeat` is called after every account, retries included."""
     ensure_ownership(conn)
-    done = []
+    done: list[UUID] = []
     while True:
         if checkpoint is not None and checkpoint():
             return done

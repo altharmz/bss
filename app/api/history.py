@@ -8,6 +8,7 @@ only a transfer has; the other kinds omit it rather than invent a number (docs/d
 the single schema exception). Actions that an order or a renewal owns are listed too.
 """
 
+from typing import Any
 from uuid import UUID
 
 from fastapi import APIRouter, Request
@@ -90,7 +91,7 @@ def _number_key(reference, account_id, requested_at):
 
 
 def _history_references(conn, rows, accounts, bodies) -> None:
-    resources = {}
+    resources: dict[UUID, dict[str, Any]] = {}
     keys = set()
     for row in rows:
         request = row["request"]

@@ -82,7 +82,7 @@ def oauth_routes(provider: Provider, login: Login) -> list[Route]:
     def resource_metadata(url: str) -> Route:
         [route] = create_protected_resource_routes(
             resource_url=AnyHttpUrl(url),
-            authorization_servers=[provider.issuer],  # type: ignore[list-item] - as above
+            authorization_servers=[provider.issuer],  # type: ignore[list-item]  # as above
             scopes_supported=SCOPES,
             resource_name="bss (demo)",
         )
