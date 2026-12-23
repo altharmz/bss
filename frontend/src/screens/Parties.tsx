@@ -47,7 +47,8 @@ import { ErrorBlock, ListState, SkeletonRows } from '../ui/states';
 import { TableHead, TableRow, type Column } from '../ui/Table';
 import { PageFooter, usePageOffset, useSettled } from '../ui/paging';
 import { AddBillingAccountModal, CUSTOMER_STATUSES, Field } from './SubscriberForms';
-import { AccountPinField, AuditLog } from './SecurityTab';
+import { AccountPinField } from './AccountPinField';
+import { AuditLog } from './subscriber/AuditLog';
 import { uncertain } from './submissionKey';
 import './screens.css';
 

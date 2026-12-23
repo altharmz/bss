@@ -19,7 +19,7 @@ import {
 } from '../ui/kit';
 import { Note } from '../ui/Note';
 import { Footer, useWrite } from './FinancialForms';
-import { AccountPinField } from './SecurityTab';
+import { AccountPinField } from './AccountPinField';
 
 // The billing account's service address on the subscriber card (#207,
 // docs/decisions/taxes.md): shown on the Account tab, set or changed in its own dialog,

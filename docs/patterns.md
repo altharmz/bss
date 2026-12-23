@@ -332,7 +332,7 @@ The latest-run band and selected compact history share the existing loaded run l
 ### Account PIN on sensitive writes (issue 226)
 
 A dialog whose request the server may verify (`docs/decisions/accounts.md`) renders
-`AccountPinField` (`screens/SecurityTab.tsx`, marker `ui.security.accountPin`) and passes the
+`AccountPinField` (`screens/AccountPinField.tsx`, marker `ui.security.accountPin`) and passes the
 value to its API function. That function adds `accountPinHeader(pin)`, which is `{}` when the
 field is empty, to `postJson`/`patchJson`/`request`. The PIN never goes in a body, a URL or a
 toast, and the field is cleared after a successful write. Refusal copy comes from

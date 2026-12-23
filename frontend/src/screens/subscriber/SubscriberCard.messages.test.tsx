@@ -1,8 +1,8 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
-import { json, tmfError, type Handler } from '../test/fetch';
-import { expectUi } from '../test/expectUi';
-import { C, backend, open } from '../test/subscriberCardKit';
+import { json, tmfError, type Handler } from '../../test/fetch';
+import { expectUi } from '../../test/expectUi';
+import { C, backend, open } from '../../test/subscriberCardKit';
 
 // The Messages tab (issue 192b): TMF681 message log, detail, Resend, Cancel, New message,
 // and the customer's marketing consent. Write bodies are replayed against the real API in
@@ -73,11 +73,9 @@ const entry = (id: string, channel: string, optedIn: boolean, at: string) => ({
   ],
 });
 const OPTED_IN = entry('k0000001-0000-4000-8000-000000000001', 'sms', true, '2026-10-01T07:00:00Z');
-
 function tab(routes: Record<string, Handler>) {
   return backend({ [CONSENT]: () => json([]), ...routes });
 }
-
 function bodyOf(
   fetchMock: ReturnType<typeof backend>['fetchMock'],
   method: string,

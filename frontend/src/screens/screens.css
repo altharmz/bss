@@ -1836,7 +1836,7 @@
   gap: var(--space-sm);
 }
 
-/* Security tab (SecurityTab.tsx) */
+/* Security tab (subscriber/SecurityTab.tsx) */
 .security-negative {
   color: var(--color-negative);
 }
@@ -1846,7 +1846,7 @@
   gap: var(--space-md);
 }
 
-/* Messages tab (MessagesTab.tsx) */
+/* Messages tab (subscriber/MessagesTab.tsx) */
 .consent-row {
   display: grid;
   grid-template-columns: 80px 1fr auto;

@@ -1,8 +1,8 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
-import { json, tmfCodeError, tmfError, type Handler } from '../test/fetch';
-import { expectUi } from '../test/expectUi';
-import { accountBody } from '../test/fixtures';
+import { json, tmfCodeError, tmfError, type Handler } from '../../test/fetch';
+import { expectUi } from '../../test/expectUi';
+import { accountBody } from '../../test/fixtures';
 import {
   A,
   BUCKET,
@@ -15,7 +15,7 @@ import {
   open,
   selectTab,
   usd,
-} from '../test/subscriberCardKit';
+} from '../../test/subscriberCardKit';
 
 // The service address of the billing account (#207, docs/decisions/taxes.md): set, change and
 // remove send the account's whole contact array; a 422 shows at the input; the PIN header is
@@ -65,11 +65,9 @@ const bucket = () =>
     ],
     { total: 1 },
   );
-
 function card(contact: object[], routes: Record<string, Handler> = {}) {
   return backend({ [BUCKETS]: bucket, ...routes }, prepaid(contact));
 }
-
 function patches(fetchMock: ReturnType<typeof backend>['fetchMock']) {
   return fetchMock.mock.calls
     .filter(([, init]) => init?.method === 'PATCH')
@@ -78,7 +76,6 @@ function patches(fetchMock: ReturnType<typeof backend>['fetchMock']) {
       pin: (init?.headers as Record<string, string>)['X-Account-Pin'],
     }));
 }
-
 const type = (dialog: HTMLElement, label: string, value: string) =>
   fireEvent.change(within(dialog).getByLabelText(label), { target: { value } });
 

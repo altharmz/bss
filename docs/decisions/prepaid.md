@@ -427,7 +427,7 @@ downgrade to a shorter plan ends before the grant it supersedes.
 and `balanceAfter` is ledger minus the held amount plus the credit. The product's Change
 offering dialog on a prepaid product offers a date from today to paid-through (default
 paid-through) and shows the credit, the amount held now and the balance after. The write
-body is unchanged and pinned in `tests/internal/test_ui_requests.py` and `SubscriberCard.test.tsx`.
+body is unchanged and pinned in `tests/internal/test_ui_requests.py` and `subscriber/SubscriberCard.changeOffering.prepaid.test.tsx`.
 
 ## Slice 8: dated prepaid status changes and number-only changes (2026-10-25)
 
@@ -456,7 +456,7 @@ today-only rule).
 - **Tests:** `tests/prepaid/test_prepaid_dated_status.py` (dated suspend and resume after expiry, cancel
   before and on/after the date, ordering rules, both revalidation failures, number-only today and
   dated, mixed refused), `test_ui_requests.py::test_prepaid_dated_suspend_as_the_ui_sends_it`, the
-  component test in `SubscriberCard.test.tsx`. TEST-CHANGE: `test_order_states.py` allows
+  component test in `subscriber/SubscriberCard.productActions.test.tsx`. TEST-CHANGE: `test_order_states.py` allows
   `inProgress -> failed`; the prepaid status test no longer expects a dated change to be refused;
   the Resume dialog date is no longer read-only.
 

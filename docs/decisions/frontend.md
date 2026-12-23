@@ -233,7 +233,7 @@ after (start today only). A shortfall with a start today shows a warning and **T
 which closes Add product and opens the card's Top-up form with the amount typed in
 (`PrepaidMoneyModal` gains `initialAmount`; `SubscriberCard` holds it). A future start shows
 the hint only. Markers `ui.addProduct.prepaidPreview`, `ui.addProduct.topUpShortfall`.
-Tests (`SubscriberCard.test.tsx`, both timezones): figures today and future, the handoff with
+Tests (`subscriber/SubscriberCard.addProduct.prepaid.test.tsx`, both timezones): figures today and future, the handoff with
 the amount prefilled and the top-up body pinned (the POST itself is already replayed in
 `tests/internal/test_ui_requests.py`), no shortfall when covered, one preview request.
 Deviation: the first product of a new subscriber (`SubscriberForms.tsx`) has no card behind
@@ -249,7 +249,7 @@ half is in [prepaid.md](prepaid.md#slice-2-transactions-include-balance-actions-
 by id and sorts by `requestedDate` descending; a row opens **Balance action**
 (`ui.subscriber.prepaid.historyDetail`), fetched fresh. The panel reloads with the card's
 `version`; a postpaid card makes no TMF654 request. `TYPE_LABEL` gained the four new types.
-Tests: `SubscriberCard.test.tsx` (request pair, order, signs and labels, detail fetch and links,
+Tests: `subscriber/SubscriberCard.balance.test.tsx` (request pair, order, signs and labels, detail fetch and links,
 payment method and expiry, empty, error, reload after a top-up, postpaid, transaction labels) and
 `tests/internal/test_ui_requests.py::test_balance_action_history_reads_as_the_ui_makes_them` (the reads replayed).
 Deviations (the code differs from the design's facts):
@@ -313,7 +313,7 @@ description/category/priority, null for a cleared one), and for drafts Submit, E
 fresh Idempotency-Key) and an edit mode (`DraftToEdit`, button Save draft) that PATCHes
 `productOrderItem` and `requestedStartDate`. `ToastProvider` now takes any node, for the toast link.
 Tests: `Orders.test.tsx` (actions per state, every body, 409/rejected/unsure messages, edit round
-trip, in-progress follow), `SubscriberCard.test.tsx` (save as draft body, header, toast), and
+trip, in-progress follow), `subscriber/SubscriberCard.addProduct.test.tsx` (save as draft body, header, toast), and
 `tests/internal/test_ui_requests.py::test_order_writes_replay_as_the_ui_sends_them`.
 Deviations:
 - The toast after Save as draft links to `/orders?account=<id>`, not to the order: the Orders screen has
@@ -375,7 +375,7 @@ preview (`Preview` of `AddProduct.tsx`, now exported) labelled "New offering fro
 "Renewal on {D}". Postpaid D defaults to `nextChargeDate` and may be any day from today; prepaid D
 is read-only `max(paidThrough, today)`. Body: one `modify` item, `product: {id}` and
 `productOffering: {id, href, @type}`, never a `status`. The pending change then shows through
-slice 4's line and Undo. Tests: `SubscriberCard.test.tsx` ("change offering": menu rules, both
+slice 4's line and Undo. Tests: `subscriber/SubscriberCard.changeOffering.test.tsx` and `.changeOffering.prepaid.test.tsx` ("change offering": menu rules, both
 bodies, offering list, fixed prepaid date, rejection and 422 shown) and the replays
 `tests/internal/test_ui_requests.py::test_postpaid_offering_change_as_the_ui_sends_it` and
 `::test_prepaid_offering_change_as_the_ui_sends_it`.
@@ -395,7 +395,7 @@ item with `product.status` or a `delete` item, with `requestedStartDate`. Pendin
 lines with **Undo** (`ui.subscriber.undoChange`, `cancelProductOrder` with the order ref). A
 funding-suspended prepaid product shows "Waiting for funds" and a **Top up** button that opens
 the Top-up form with the shortfall. Backend: `pendingChanges` on the internal account products
-(see [prepaid.md](prepaid.md)), no migration. Tests: `SubscriberCard.test.tsx` ("product actions":
+(see [prepaid.md](prepaid.md)), no migration. Tests: `subscriber/SubscriberCard.productActions.test.tsx` and `.productOrders.test.tsx` ("product actions":
 menu items per status and cause, every body, the rejected reasons, pending lines, Undo and its
 409), `tests/internal/test_internal_pending_changes.py`, and the replays
 `tests/internal/test_ui_requests.py::test_postpaid_product_actions_as_the_ui_sends_them` and
@@ -419,7 +419,7 @@ top-up, Cancel adjustment, Release hold, Remove and Edit note (markers
 `ui.subscriber.prepaid.cancelTopup|cancelAdjustment|releaseHold|removeFailed|editNote`), each
 cancel/remove behind an inline Yes/No with the design's texts, one request, a toast and a card
 reload. A 409 shows the server's message in the dialog, which stays open; a 5xx says "Unsure
-whether it was saved" with Refresh. Tests: `SubscriberCard.test.tsx` ("writes on a balance
+whether it was saved" with Refresh. Tests: `subscriber/SubscriberCard.balance.writes.test.tsx` ("writes on a balance
 action": every body, buttons per kind and status, the 409, the 5xx) and
 `tests/internal/test_ui_requests.py::test_balance_action_writes_as_the_ui_sends_them` (replay: reversed
 top-up, released hold, 409 for a held top-up, DELETE of a refused action).
@@ -523,7 +523,7 @@ error like any other attribute).
 No backend change. A prepaid card header offers **Top up**, **Adjust** and **Hold funds**
 (disabled until the bucket has loaded; the bucket's `id` is now read with the figures).
 `PrepaidMoney.tsx` is one modal for the three; the requests are built in one place
-(`balanceActionRequest` in `api/prepaid.ts`) and pinned in `SubscriberCard.test.tsx` (both time
+(`balanceActionRequest` in `api/prepaid.ts`) and pinned in `subscriber/SubscriberCard.prepaid.test.tsx` (both time
 zones) and replayed against the real API in `tests/internal/test_ui_requests.py`.
 
 - **Bodies.** Top-up: `TopupBalance` with `partyAccount`, `paymentMethod {id, name}` (TMF654's
@@ -564,7 +564,7 @@ orders and the technical retry are P6c2. No backend change. A prepaid card heade
 - **Body.** `TransferBalance` with `channel` `admin-ui`, `logicalResource`,
   `receiverLogicalResource`, both buckets and `receiverBucketUsageType`; no `transferCost`
   (absent means 0.00 paid by the originator, so the UI never posts a fee). Pinned in
-  `SubscriberCard.test.tsx` (both time zones) and replayed in `test_ui_requests.py`.
+  `subscriber/SubscriberCard.transfer.test.tsx` (both time zones) and replayed in `test_ui_requests.py`.
 - **Idempotency-Key.** The same discipline as P6b; its key bookkeeping now lives in
   `submissionKey.ts`, shared by both forms.
 - **Refusal text.** A refused transfer is a stored 201 `failed`: its explanation is in
@@ -601,7 +601,7 @@ The three outcomes stay apart:
   only while there are some.
 
 A completed command settles the watch with the outcome (`funded` is "completed", `terminated`
-"ended"). Pinned in `SubscriberCard.test.tsx` and replayed in `test_ui_requests.py` (an order's
+"ended"). Pinned in `subscriber/SubscriberCard.commands.test.tsx` and replayed in `test_ui_requests.py` (an order's
 id is its command's id; the list query; the retry and its 409).
 
 ## N5: subscriber-number UI (2026-10-21)
@@ -761,8 +761,8 @@ The UI half of #184 ([taxes.md](taxes.md)).
 - **Refusal:** `serviceAddressRequired` reads "The billing account needs a service address
   before a prepaid line can be activated."; Add product then offers **Set service
   address…**, which closes it and opens the card's dialog.
-- Tests: `SubscriberCard.serviceAddress.test.tsx`, `Subscribers.test.tsx`,
-  `GlobalBills.test.tsx` (rate detail), `SubscriberCard.balance.test.tsx` (renewal history);
+- Tests: `subscriber/SubscriberCard.serviceAddress.test.tsx`, `Subscribers.test.tsx`,
+  `GlobalBills.test.tsx` (rate detail), `subscriber/SubscriberCard.plans.test.tsx` (renewal history);
   `tests/internal/test_ui_requests.py::test_service_address_writes_as_the_ui_sends_them`,
   `tests/internal/test_subscriber_search.py`, `tests/billing/test_tax_engine.py`.
 
@@ -779,7 +779,8 @@ The UI half of #184 ([taxes.md](taxes.md)).
   `HistoryTabs.tsx` (Charges and Transactions), `PrepaidTabs.tsx` (Usage, Balance actions,
   Commands), `AccountTab.tsx`. Messages, Security and Usage were already their own files
   (`screens/MessagesTab.tsx`, `SecurityTab.tsx`, `UsageTab.tsx`) and stay there: other
-  screens import from them (`AccountPinField`, `ProductUsage`).
+  screens import from them (`AccountPinField`, `ProductUsage`). #767 moved Messages and
+  Security into the folder (below).
 - `Dialogs.tsx` holds `useCardDialogs` (which dialog is open, still the card's state, as G3
   requires) and `CardDialogs`, which renders them in the old order. An accepted order's
   toast, follow and reload are one `ordered` helper there.
@@ -790,6 +791,31 @@ The UI half of #184 ([taxes.md](taxes.md)).
   and `make web-shots` before and after: 124 of 165 PNGs are pixel-identical outside the
   sidebar; the rest differ in run noise that untouched screens show too (the e2e user's
   random name in the sidebar, clocks, focus rings and loading states caught mid-way).
+
+## Subscriber card tests and tabs per tab (2026-12-24, #767)
+
+#707's split continued to the card's tests and its two remaining large tab files, with no
+behaviour, markup or test change:
+
+- The eleven `screens/SubscriberCard*.test.tsx` files (10,447 lines) moved to
+  `screens/subscriber/` as 27 files `SubscriberCard.<area>.test.tsx`, by tab and dialog:
+  `overview`, `overviewOrders`, `header`, `account`, `products`, `productActions`,
+  `productOrders`, `changeOffering`, `changeOffering.prepaid`, `addProduct`,
+  `addProduct.outcomes`, `addProduct.prepaid`, `e911`, `e911.addProduct`, `serviceAddress`,
+  `prepaid` (card and money forms), `balance`, `balance.writes`, `plans`, `resume`,
+  `transfer`, `commands`, `usage`, `messages`, `security`, `dialogs` and `overload`. A
+  `describe` too long for one file is split into two files under the same title, each with
+  the constants and helpers its tests use; shared fixtures stay in
+  `src/test/subscriberCardKit.ts`. Every test title is kept (the same 271 `it`/`it.each`
+  calls), so the UI test count is unchanged.
+- `MessagesTab.tsx` became `subscriber/MessagesTab.tsx`, `ConsentPanel.tsx`,
+  `MessageDialogs.tsx` and `messageParts.tsx` (what they share); `SecurityTab.tsx` became
+  `subscriber/SecurityTab.tsx`, `PinPanel.tsx`, `LocksPanel.tsx`, `AuditLog.tsx` (also on the
+  Parties customer dialog) and `securityParts.tsx`. `AccountPinField`, which five screens
+  outside the card use, is `screens/AccountPinField.tsx`.
+- `subscriber/fileSize.test.ts` keeps every file of the folder, tests included, at 500
+  lines or fewer and the card's tests and tabs inside it: a file that grows past the limit is
+  split along its tab.
 
 ## Frontend conventions
 
@@ -1082,7 +1108,7 @@ what #194 built.
 - **Warning.** An accepted order whose item echoes `deviceCompatibility: unknown` adds the
   network's reasons to the toast (`OrderOutcome.deviceWarning`); `deviceIncompatible` keeps the
   dialog open with the server's reason.
-- Tests: `ProductDevice.test.tsx`, `SubscriberCard.prepaid.test.tsx`, `Products.test.tsx`;
+- Tests: `ProductDevice.test.tsx`, `subscriber/SubscriberCard.addProduct.prepaid.test.tsx`, `Products.test.tsx`;
   `tests/resources/test_device.py::test_device_requests_as_the_ui_sends_them` replays the bodies.
   `list_devices` and `check_device` left `tests/ui-mcp-allowlist.txt`.
 
@@ -1095,7 +1121,7 @@ This is the UI half of #193 ([accounts.md](accounts.md#account-security-pin-veri
 - **PIN field.** `AccountPinField` appears on the dialogs whose request the server may verify: number change and SIM swap (one dialog), Number Transfer PIN, the party edit when the contact media change, and clearing a lock. It is always offered there, not only for prepaid lines, because the server alone knows whether the customer is protected. The value travels only in `X-Account-Pin`, sent when typed (`accountPinHeader`), and is cleared after a successful write.
 - **Codes.** `ApiError` keeps the TMF Error's `code` when it is not a bare status. `explain` maps the six account security codes to operator sentences, so every 403 path (party edit, Transfer PIN, lock clearing) shows them without its own mapping. `ORDER_ERRORS` includes them for rejected orders. `tests/orders/test_order_error_codes.py` now also reads `guard.MESSAGES`, so the exported code list follows the guard.
 - **Not here.** Submitting a draft order that swaps a SIM (`PATCH state acknowledged`) sends no PIN. The order detail has no PIN field, so such a draft is rejected with `pinRequired` and the operator places the swap from the Subscriber number dialog instead. There is no MCP parity work: the security operations are operator-only (`EXCLUDED`).
-- Tests: `SubscriberCard.security.test.tsx`, `Numbers.test.tsx` (header and refusal), `Parties.test.tsx` (contact PIN, customer audit), `client.test.ts` (code, `explain`) and the replay `tests/care/test_account_security.py::test_security_requests_as_the_ui_sends_them`.
+- Tests: `subscriber/SubscriberCard.security.test.tsx`, `Numbers.test.tsx` (header and refusal), `Parties.test.tsx` (contact PIN, customer audit), `client.test.ts` (code, `explain`) and the replay `tests/care/test_account_security.py::test_security_requests_as_the_ui_sends_them`.
 
 ## Screens page on the server (2026-11-10, issue #314)
 
@@ -1160,7 +1186,7 @@ refused, and the card showed both as final panel errors.
   uncertain-outcome rules (same Idempotency-Key, Refresh) stay as they were.
 - **Tests:** `client.test.ts` ("reads under the request bound"): slots, the abort while
   waiting, the backoff, giving up, the abort in backoff, a non-overload 503, writes.
-  `SubscriberCard.overload.test.tsx`: the prepaid card against a simulated process
+  `subscriber/SubscriberCard.overload.test.tsx`: the prepaid card against a simulated process
   with a limit of 10 (more than 10 distinct reads, at most 4 in flight, none refused),
   recovery with no click, persistent overload with Retry and the unchanged service-address
   warning, and leaving during backoff. The fetch stub now rejects on abort as `fetch`
@@ -1542,7 +1568,7 @@ The UI of TMF620 percentage discounts (#532, rules in
   description already names the discount.
 - **Tests:** `Catalog.percentageDiscounts.test.tsx` (list from either side of the link, one
   read, create with the exact POST and PATCH, a later start, validation, the price dialog with
-  its 409), `Orders.test.tsx`, `ProductPage.test.tsx`, `SubscriberCard.prepaid.test.tsx`, and
+  its 409), `Orders.test.tsx`, `ProductPage.test.tsx`, `subscriber/SubscriberCard.addProduct.prepaid.test.tsx`, and
   `test_ui_requests.py::test_percentage_discount_as_the_ui_sends_it`.
 
 ## Render error boundaries (2026-12-13, issue #695)

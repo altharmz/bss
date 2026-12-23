@@ -1,7 +1,7 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
-import { json, pending, type Handler } from '../test/fetch';
-import { accountBody, billBody, billsUrl } from '../test/fixtures';
+import { json, pending, type Handler } from '../../test/fetch';
+import { accountBody, billBody, billsUrl } from '../../test/fixtures';
 import {
   A,
   BUCKET,
@@ -15,7 +15,7 @@ import {
   productRow,
   selectTab,
   usd,
-} from '../test/subscriberCardKit';
+} from '../../test/subscriberCardKit';
 
 // Every dialog the billing account card opens closes again without a write and leaves the
 // card as it was (#487): Escape, the dialog's own close path, from each place that opens it.
@@ -57,10 +57,8 @@ const bucket = () =>
   );
 const LINE = product(P1, { paidThrough: '2026-10-20', needs_topup: null });
 const BILL = billBody('b0000001-0000-4000-8000-000000000001', '2026-09-28', 100, 100, 'new');
-
 // what a dialog loads once open stays in flight: closing it must not wait for an answer
 const LOADS: Record<string, Handler> = { 'GET /*': pending };
-
 type Mock = ReturnType<typeof backend>['fetchMock'];
 const writes = (fetchMock: Mock) =>
   fetchMock.mock.calls.filter(([, init]) => init?.method !== undefined && init.method !== 'GET');
@@ -78,7 +76,6 @@ async function enabled(name: string) {
   press(name);
 }
 const strip = () => document.querySelector('[data-ui="ui.subscriber.moneyStrip"]') as HTMLElement;
-
 const postpaid = () => backend({ [billsUrl(A)]: () => json([BILL], { total: 1 }), ...LOADS });
 const empty = () =>
   backend({
@@ -96,7 +93,6 @@ const prepaid = () =>
     },
     PREPAID,
   );
-
 const CASES: [string, () => ReturnType<typeof backend>, () => Promise<void>, RegExp | string][] = [
   [
     'Record payment from the money strip (postpaid)',

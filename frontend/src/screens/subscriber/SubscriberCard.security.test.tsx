@@ -1,8 +1,8 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
-import { json, tmfCodeError, type Handler } from '../test/fetch';
-import { expectUi } from '../test/expectUi';
-import { C, P1, P2, P3, backend, open } from '../test/subscriberCardKit';
+import { json, tmfCodeError, type Handler } from '../../test/fetch';
+import { expectUi } from '../../test/expectUi';
+import { C, P1, P2, P3, backend, open } from '../../test/subscriberCardKit';
 
 // The Security tab (issue 226): the account PIN status with Set/Reset, the line locks with
 // the PIN asked for clearing one, and the read-only audit log. Write requests are replayed
@@ -63,7 +63,6 @@ const E2 = entry('a0000002-0000-4000-8000-000000000002', {
   verification: 'none',
   product: { id: P1, href: '' },
 });
-
 function tab(routes: Record<string, Handler> = {}) {
   return backend({
     [PIN]: () => json(PIN_SET),
@@ -74,14 +73,12 @@ function tab(routes: Record<string, Handler> = {}) {
     ...routes,
   });
 }
-
 /** The n-th line's Change locks button (rows in product order). */
 function changeLocks(locks: HTMLElement, n: number): HTMLElement {
   const button = within(locks).getAllByRole('button', { name: 'Change locks' })[n];
   if (button === undefined) throw new Error(`no line ${n}`);
   return button;
 }
-
 function puts(fetchMock: ReturnType<typeof backend>['fetchMock']) {
   return fetchMock.mock.calls
     .filter(([, init]) => init?.method === 'PUT')

@@ -21,7 +21,7 @@ import { ErrorBlock } from '../ui/states';
 import { NumberPicker } from './Numbers';
 import { SimActivationCode } from './SimActivationCode';
 import { simState, simType } from '../api/sims';
-import { AccountPinField } from './SecurityTab';
+import { AccountPinField } from './AccountPinField';
 
 export function ProductNumber({
   accountId,

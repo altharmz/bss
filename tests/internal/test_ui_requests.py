@@ -984,8 +984,8 @@ def test_add_and_delete_orders_as_the_ui_sends_them(api):
 
 
 def test_an_add_order_with_a_commitment_term_as_the_ui_sends_it(api):
-    """orderAdd() with a term chosen (AddProduct, SubscriberCard.test.tsx 'asks for one of
-    several commitment terms'): the add item's itemTerm names it (#430)."""
+    """orderAdd() with a term chosen (AddProduct, SubscriberCard.addProduct.outcomes.test.tsx 'asks
+    for one of several commitment terms'): the add item's itemTerm names it (#430)."""
     offering = apidata.sellable_offering(api)
     terms = [
         {"@type": "ProductOfferingTerm", "name": n, "duration": {"amount": a, "units": "months"}}
@@ -1016,9 +1016,9 @@ def test_an_add_order_with_a_commitment_term_as_the_ui_sends_it(api):
 
 
 def test_a_bundle_add_order_as_the_ui_sends_it(api):
-    """orderAdd() with a bundle's members (AddProduct, SubscriberCard.test.tsx 'shows a bundle
-    offering with its members'): each member an add item nested under the bundle's, ids
-    1.1, 1.2, ... (#531); the internal products view links each member to its bundle."""
+    """orderAdd() with a bundle's members (AddProduct, SubscriberCard.addProduct.outcomes.test.tsx
+    'shows a bundle offering with its members'): each member an add item nested under the bundle's,
+    ids 1.1, 1.2, ... (#531); the internal products view links each member to its bundle."""
     member = apidata.sellable_offering(api, name="Mobile L")
     bundle = apidata.sellable_offering(api, name="Fiber 100")
     option = {
@@ -1329,7 +1329,7 @@ def test_product_page_reads_as_the_ui_makes_them(api, db_conn):
     assert usage.status_code == 200 and usage.json() == []
 
 
-# --- subscribers (frontend/src/screens/Subscribers.test.tsx, SubscriberCard.test.tsx) ---
+# --- subscribers (screens/Subscribers.test.tsx, screens/subscriber/SubscriberCard.*.test.tsx) ---
 
 PARTY = "/tmf-api/partyManagement/v5"
 CUSTOMERS = "/tmf-api/customer/v5/customer"
@@ -1379,7 +1379,7 @@ def test_new_subscriber_as_the_ui_creates_it(api):
 
 def test_add_billing_account_as_the_ui_sends_it(api):
     """createBillingAccount() (Add billing account on the customer dialog and in the subscriber
-    card's More actions, pinned in Parties.test.tsx and SubscriberCard.test.tsx): the account
+    card's More actions, pinned in Parties.test.tsx and SubscriberCard.header.test.tsx): the account
     step of New subscriber against an existing customer, postpaid with a limit and prepaid."""
     made = create_subscriber_as_the_ui_does(api)
     customer = made["customer"]["id"]
@@ -1449,9 +1449,10 @@ def test_new_prepaid_subscriber_as_the_ui_creates_it(api):
 
 
 def test_prepaid_money_forms_as_the_ui_sends_them(api):
-    """balanceActionRequest() (PrepaidMoney.tsx): the bodies pinned in SubscriberCard.test.tsx,
-    each under an Idempotency-Key. A retry of the same submission replays; a debit above the
-    spendable funds is a stored refusal (201, failed) the form shows as the reason."""
+    """balanceActionRequest() (PrepaidMoney.tsx): the bodies pinned in
+    SubscriberCard.prepaid.test.tsx, each under an Idempotency-Key. A retry of the same submission
+    replays; a debit above the spendable funds is a stored refusal (201, failed) the form shows as
+    the reason."""
     prepay = "/tmf-api/prepayBalanceManagement/v4"
     account = apidata.account(api, ratingType="prepaid")
     found = api.get(f"{prepay}/bucket?partyAccount.id={account['id']}&offset=0&limit=100")
@@ -1553,9 +1554,9 @@ def test_money_dialog_optional_fields_as_the_ui_sends_them(api, db_conn):
 
 def test_balance_action_writes_as_the_ui_sends_them(api):
     """cancelAction() / editNote() / removeAction() (api/history.ts), pinned in
-    SubscriberCard.test.tsx: merge patches `{"status":"cancelled"}` and the note fields, and a
-    DELETE without a body. A cancelled top-up reverses, a released hold frees funds, a refused
-    action is deleted, and a top-up with held funds is a 409 with a message."""
+    SubscriberCard.balance.writes.test.tsx: merge patches `{"status":"cancelled"}` and the note
+    fields, and a DELETE without a body. A cancelled top-up reverses, a released hold frees funds, a
+    refused action is deleted, and a top-up with held funds is a 409 with a message."""
     prepay = "/tmf-api/prepayBalanceManagement/v4"
     account = apidata.account(api, ratingType="prepaid")
     bucket = api.get(f"{prepay}/bucket?partyAccount.id={account['id']}&offset=0&limit=100").json()[
@@ -1662,10 +1663,10 @@ def test_balance_action_writes_as_the_ui_sends_them(api):
 
 
 def test_prepaid_transfer_as_the_ui_sends_it(api, db_conn):
-    """transferRequest() and findReceiver() (api/transfer.ts), pinned in SubscriberCard.test.tsx:
-    the receiver is found by number (inventory value filter, the product's account, that
-    account's bucket); the exact body is accepted under an Idempotency-Key and a retry
-    replays; the card then polls until the worker completes it. A refusal is stored with
+    """transferRequest() and findReceiver() (api/transfer.ts), pinned in
+    SubscriberCard.transfer.test.tsx: the receiver is found by number (inventory value filter, the
+    product's account, that account's bucket); the exact body is accepted under an Idempotency-Key
+    and a retry replays; the card then polls until the worker completes it. A refusal is stored with
     its explanation in `description`, while `reason` keeps the operator's own words."""
     tx, rx = pair(api, db_conn)
     prepay = "/tmf-api/prepayBalanceManagement/v4"
@@ -1719,7 +1720,7 @@ def test_prepaid_transfer_as_the_ui_sends_it(api, db_conn):
 
 def test_balance_action_history_reads_as_the_ui_makes_them(api, db_conn):
     """loadBalanceActions() / loadBalanceAction() (api/history.ts), pinned in
-    SubscriberCard.test.tsx:
+    SubscriberCard.balance.test.tsx:
     the sender's card asks by partyAccount.id, the receiver's also by receiverBucket.id (the
     transfer it received), the receiving account is named through its bucket, and one action
     is fetched by id for the detail dialog."""
@@ -2438,7 +2439,7 @@ def test_orders_screen_reads_as_the_ui_makes_them(api):
 
 
 def test_ui_add_product_qualification(api, db_conn):
-    """The TMF679 POST pinned in SubscriberCard.e911.test.tsx."""
+    """The TMF679 POST pinned in SubscriberCard.e911.addProduct.test.tsx."""
     offering, account = shop(api, db_conn, funds="100")
     spec = api.patch(
         offering["productSpecification"]["href"],
@@ -2518,8 +2519,8 @@ def test_ui_add_product_qualification(api, db_conn):
 
 def test_order_writes_replay_as_the_ui_sends_them(api):
     """The order dialog's writes (api/orders.ts, pinned in Orders.test.tsx and
-    SubscriberCard.test.tsx): save as a draft under an Idempotency-Key, replace its item and
-    start date, change only some details (null removes one), submit with state acknowledged,
+    SubscriberCard.addProduct.test.tsx): save as a draft under an Idempotency-Key, replace its item
+    and start date, change only some details (null removes one), submit with state acknowledged,
     DELETE a draft, cancel an order with and without a reason."""
     offering = apidata.sellable_offering(api)
     account = apidata.account(api)
@@ -2697,7 +2698,8 @@ def test_g10_party_customer_and_subscriber_writes_as_the_ui_sends_them(api):
 
 def test_financial_account_writes_and_links_as_the_ui_sends_them(api):
     """createBody(), patchBody() of api/financial.ts, the link in updateSubscriber() and the
-    deletes: bodies pinned in FinancialAccounts.test.tsx and SubscriberCard.test.tsx."""
+    deletes: bodies pinned in FinancialAccounts.test.tsx and SubscriberCard.account.test.tsx and
+    SubscriberCard.header.test.tsx."""
     fin = "/tmf-api/accountManagement/v5/financialAccount"
     org = apidata.organization(api, "Romashka LLC")
     person = apidata.individual(api, "Olga", "Kuznetsova")
@@ -2867,7 +2869,8 @@ def test_party_and_settlement_account_writes_as_the_ui_sends_them(api):
 
 def test_billing_settings_writes_and_bill_structure_as_the_ui_sends_them(api):
     """api/billing.ts createBody/patchBody, the deletes, and billStructurePatch() of
-    api/accounts.ts: bodies pinned in BillingSettings.test.tsx and SubscriberCard.test.tsx."""
+    api/accounts.ts: bodies pinned in BillingSettings.test.tsx and
+    SubscriberCard.account.test.tsx."""
     acc = "/tmf-api/accountManagement/v5"
     for url in (
         f"{acc}/billingCycleSpecification?offset=0&limit=100",
