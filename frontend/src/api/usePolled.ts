@@ -9,6 +9,9 @@ import type { Resource } from './useResource';
 // refresh keeps the data, stops the polling and is reported as `refreshError` until the
 // next refresh. With `until` (epoch ms) it also stops once that time has passed and reports
 // `capped`: a bounded wait (a transfer the worker completes within minutes). retry() reloads from scratch; refresh() reloads in the background now.
+// While the tab is hidden (`document.hidden`) no timer is armed: a background tab sends no
+// polls. When it becomes visible again and polling still applies (not capped, no failed
+// refresh, `active` holds), it refreshes at once and then polls on as before (#729).
 
 export type Polled<T> = Resource<T> & {
   lastCheckedAt: string | null;
@@ -50,6 +53,7 @@ export function usePolled<T>(
   const [cappedAt, setCappedAt] = useState<number | undefined>(undefined);
   const capped = until !== undefined && cappedAt === until;
   const run = useEffectEvent((signal: AbortSignal) => load(signal));
+  const [hidden, setHidden] = useState(() => document.hidden);
 
   // the first load of a key (or a retry): from scratch
   useEffect(() => {
@@ -128,10 +132,23 @@ export function usePolled<T>(
     active(current.value.data);
 
   useEffect(() => {
-    if (!polling || locked) return;
+    if (!polling || locked || hidden) return;
     const timer = setTimeout(() => setTick((n) => n + 1), intervalMs);
     return () => clearTimeout(timer);
-  }, [polling, current.version, intervalMs, locked]);
+  }, [polling, current.version, intervalMs, locked, hidden]);
+
+  // a hidden tab pauses the timer; visible again, one refresh at once if still polling
+  const resume = useEffectEvent(() => {
+    if (polling && !locked) setTick((n) => n + 1);
+  });
+  useEffect(() => {
+    const onChange = () => {
+      setHidden(document.hidden);
+      if (!document.hidden) resume();
+    };
+    document.addEventListener('visibilitychange', onChange);
+    return () => document.removeEventListener('visibilitychange', onChange);
+  }, []);
 
   useEffect(() => {
     if (until === undefined) return;

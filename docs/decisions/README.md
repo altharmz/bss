@@ -31,7 +31,7 @@ changing it, and record a new decision in it.
 | [dunning.md](dunning.md) | Postpaid dunning: reminders, suspension and restoration through internal orders from the first overdue date, exemption (2026-11-23, issue #385) |
 | [internal-api.md](internal-api.md) | Internal API (stage 5): endpoints, `X-Remote-User` trust |
 | [mcp.md](mcp.md) | MCP connector: service, SDK, scopes, money as decimal strings, operator `mcp:<name>`, identity check |
-| [frontend.md](frontend.md) | Sidebar grouped by TMF area and global Orders screen (2026-10-21); Frontend (stage 5) decisions; Frontend conventions; render error boundaries (#695) |
+| [frontend.md](frontend.md) | Sidebar grouped by TMF area and global Orders screen (2026-10-21); Frontend (stage 5) decisions; Frontend conventions; render error boundaries (#695); polling paused in hidden tabs, Billing runs 30-minute cap (#729) |
 | [infra.md](infra.md) | Environments (image size); Base image; Layout; Conventions (healthchecks, tests, local postgres, pinned dependencies, immutable migrations); Shared infrastructure (vps-infra); Known compose pitfalls; Deploying the UI; Metrics and alerts (overload and statement-timeout alerts, #694; a runbook per alert, #723); schema version check (#722) |
 | [users.md](users.md) | UI user management: users, roles (admin, user), sessions, the plan (2026-10-19) |
 | [harness.md](harness.md) | Development cycle and gates (hooks); the guard; CI; Codex |

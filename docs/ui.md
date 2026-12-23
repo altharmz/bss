@@ -1016,7 +1016,11 @@ bills; this screen reads runs and queues requests** for it.
   worker has not picked the request up (locally nothing runs the worker on its own: `make
   worker-once`). A failed refresh keeps the data, stops polling and offers Retry. While
   waiting, Catch up and Retry are disabled; a refusal (409 a retry already queued, 422 a
-  date not due yet) shows the server's message.
+  date not due yet) shows the server's message. Polling stops for good 30 minutes after the
+  screen opened or last queued a request (a 100k daily run takes about 22 minutes); the
+  screen then says "Stopped checking after 30 minutes; the list may be out of date" with
+  **Refresh**, which reads the list and watches for another 30 minutes. A hidden tab sends
+  no polls and refreshes once when shown again (all polled screens, `api/usePolled.ts`).
 
 API: `GET /internal/v1/billingRun?offset=0&limit=20`, `GET .../billingRun/{id}`,
 `GET .../billingRun/{id}/accounts?status=&limit=100`, `POST .../billingRun/catchUp`

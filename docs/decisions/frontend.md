@@ -1648,3 +1648,26 @@ its open dialog: a half-filled order, refund, adjustment, price or ticket was go
 - Tests: `app/session.renew.test.tsx` (an open dialog with typed values, the write 401s, sign
   in again, values and the note stay, the write sent once; a GET resent once; another
   operator navigates away), `api/client.test.ts` ("session renewal").
+
+## Polling pauses in hidden tabs; Billing runs polls for at most 30 minutes (2026-12-23, issue #729)
+
+`usePolled` refreshed every 5 s while its `active` predicate held, also in hidden tabs, and
+Billing runs passed no cap: a 22-minute daily run at 100k (docs/loadtest-results.md) cost
+about 264 requests per open tab, each holding a `BSS_MAX_IN_FLIGHT` slot (#618).
+
+- **A hidden tab arms no timer** (`document.hidden`, `visibilitychange`), for every caller
+  (transfer and prepaid-order watches, Billing runs, Logging settings). When the tab is
+  shown again and polling still applies (not capped, no failed refresh, `active` holds, no
+  write lock), one refresh goes out at once and the timer resumes after its answer. The
+  first load of a key is not deferred: a screen opened in a background tab still loads.
+- **The cap keeps wall-clock time**: hidden time counts toward `until`, so a tab shown
+  after the cap stays quiet and shows its capped affordance.
+- **Billing runs caps polling at 30 minutes** (`POLL_CAP_MS`) from opening the screen or
+  queuing a retry/catch-up, longer than the 22-minute 100k run and ten times the watches'
+  3 minutes, which follow single commands. Once capped while something was still being
+  watched, a status note "Stopped checking after 30 minutes; the list may be out of date"
+  offers **Refresh**: it reads the list once and starts a new 30-minute window. The existing
+  3-minute give-up on a queued request (`PENDING_MAX_MS`) is unchanged.
+- Tests: `api/usePolled.test.tsx` (no request while hidden, one at once when visible, none
+  after the cap) and `screens/BillingRuns.test.tsx` (hidden for most of a run, then polls
+  until the cap, the note, Refresh watches again).
