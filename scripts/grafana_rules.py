@@ -28,7 +28,6 @@ import yaml
 
 ROOT = Path(__file__).resolve().parent.parent
 SPEC = ROOT / "ops" / "monitoring" / "grafana-cloud-rules.yaml"
-RUNBOOK = "https://github.com/altharmz/bss/blob/master/ops/monitoring/README.md"
 EXPR_DATASOURCE = {"type": "__expr__", "uid": "__expr__"}
 NO_DATA = {"KeepLast", "OK"}
 # instant query evaluated one minute back, as the imported rules did
@@ -98,7 +97,13 @@ def managed(rule: dict, spec: dict) -> dict:
         "noDataState": rule["no_data"],
         "execErrState": "Error",
         "for": rule["for"],
-        "annotations": {"runbook_url": RUNBOOK, "summary": rule["summary"]},
+        # the rule's section of docs/runbooks.md (#723); tests/ops/test_monitoring_kit.py
+        # checks every anchor exists
+        "annotations": {
+            "description": rule["description"],
+            "runbook_url": rule["runbook_url"],
+            "summary": rule["summary"],
+        },
         "labels": {"severity": rule["severity"]},
     }
 

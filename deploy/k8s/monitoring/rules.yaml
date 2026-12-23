@@ -15,6 +15,9 @@ spec:
         severity: critical
       annotations:
         summary: The bss app has not answered a scrape for 5 minutes.
+        description: 'The app''s /metrics did not answer: the app is down or restarting, or the scrape
+          path (Caddy, token) is broken. Check /healthz first.'
+        runbook_url: https://github.com/altharmz/bss/blob/master/docs/runbooks.md#bssappdown
     - alert: BssDbDown
       expr: bss_db_up == 0
       for: 2m
@@ -22,6 +25,9 @@ spec:
         severity: critical
       annotations:
         summary: The bss app cannot read its database.
+        description: 'The app''s scrape could not read the database: it is down or unreachable, or the
+          scrape''s query timed out. Every database series is withheld meanwhile.'
+        runbook_url: https://github.com/altharmz/bss/blob/master/docs/runbooks.md#bssdbdown
     - alert: BssHigh5xxRate
       expr: "sum(rate(bss_http_requests_total{status=~\"5..\"}[10m]))\n  / sum(rate(bss_http_requests_total[10m]))\
         \ > 0.05\nand sum(increase(bss_http_requests_total[10m])) >= 20\n"
@@ -30,6 +36,9 @@ spec:
         severity: warning
       annotations:
         summary: More than 5% of HTTP requests answered 5xx over 10 minutes.
+        description: Usually one route failing after a deploy, or the database failing many requests.
+          Find the route and a request ID in the app log.
+        runbook_url: https://github.com/altharmz/bss/blob/master/docs/runbooks.md#bsshigh5xxrate
     - alert: BssSlowRequests
       expr: "histogram_quantile(0.95,\n  sum by (le) (rate(bss_http_request_duration_seconds_bucket[10m])))\
         \ > 2\nand sum(increase(bss_http_request_duration_seconds_count[10m])) >= 20\n"
@@ -38,6 +47,9 @@ spec:
         severity: warning
       annotations:
         summary: The 95th percentile request latency is above 2 s over 10 minutes.
+        description: One slow route (a query) or everything slow (database or host saturated). The billing
+          run at 00:30 competes for the database.
+        runbook_url: https://github.com/altharmz/bss/blob/master/docs/runbooks.md#bssslowrequests
     - alert: BssBillingRunStale
       expr: bss_billing_last_run_age_seconds > 26 * 3600
       for: 5m
@@ -45,6 +57,9 @@ spec:
         severity: critical
       annotations:
         summary: The latest billing run finished more than 26 hours ago.
+        description: 'A daily billing run is missing, failed or still running: bills and renewals are
+          late. Check /billing-status and the latest runs; retry or catch up.'
+        runbook_url: https://github.com/altharmz/bss/blob/master/docs/runbooks.md#bssbillingrunstale
     - alert: BssQueueStuck
       expr: bss_queue_oldest_pending_age_seconds > 3600
       for: 5m
@@ -52,6 +67,9 @@ spec:
         severity: warning
       annotations:
         summary: The queue {{ $labels.queue }} has had a pending row for over an hour.
+        description: Work the worker owes and has not done. Check the worker is alive, then the queue's
+          oldest pending rows and their last error.
+        runbook_url: https://github.com/altharmz/bss/blob/master/docs/runbooks.md#bssqueuestuck
     - alert: BssQueueFailed
       expr: bss_queue_failed > 0
       for: 5m
@@ -59,6 +77,9 @@ spec:
         severity: warning
       annotations:
         summary: The queue {{ $labels.queue }} has rows that need an operator.
+        description: Rows whose automatic attempts are used up wait for an operator. Fix the cause, then
+          retry or resend them.
+        runbook_url: https://github.com/altharmz/bss/blob/master/docs/runbooks.md#bssqueuefailed
     - alert: BssUsageDefaultPartition
       expr: bss_usage_record_default_rows > 0
       for: 5m
@@ -66,6 +87,9 @@ spec:
         severity: warning
       annotations:
         summary: Usage records reached the DEFAULT partition; a monthly usage_record partition is missing.
+        description: 'The monthly usage_record partition for these records is missing: the housekeeping
+          did not run, or the feed sends dates far outside the window.'
+        runbook_url: https://github.com/altharmz/bss/blob/master/docs/runbooks.md#bssusagedefaultpartition
     - alert: BssUsageFeedStalled
       expr: bss_usage_last_record_age_seconds > 10800 and on() sum(bss_products{status="active"}) > 0
       for: 5m
@@ -73,6 +97,9 @@ spec:
         severity: warning
       annotations:
         summary: No usage record has arrived from the network feed for 3 hours while lines are active.
+        description: The worker only logs an unreachable feed, so usage stops being rated and pay-as-you-go
+          lines are not barred. Check the worker log for feed errors.
+        runbook_url: https://github.com/altharmz/bss/blob/master/docs/runbooks.md#bssusagefeedstalled
     - alert: BssWorkerDown
       expr: bss_worker_connected == 0
       for: 10m
@@ -80,6 +107,9 @@ spec:
         severity: critical
       annotations:
         summary: No billing worker has held the ownership lock for 10 minutes.
+        description: Nothing is billed and no queue moves. The worker resumes from the database once back;
+          starting it is the human's step.
+        runbook_url: https://github.com/altharmz/bss/blob/master/docs/runbooks.md#bssworkerdown
     - alert: BssWorkerStalled
       expr: bss_worker_active_statement_seconds > 1800
       for: 5m
@@ -87,6 +117,9 @@ spec:
         severity: critical
       annotations:
         summary: A statement of the billing worker has been running for over 30 minutes.
+        description: The worker has no statement timeout and waits on this statement. Find it in pg_stat_activity
+          and what blocks it.
+        runbook_url: https://github.com/altharmz/bss/blob/master/docs/runbooks.md#bssworkerstalled
     - alert: BssWorkerMemoryHigh
       expr: bss_worker_memory_rss_bytes / bss_worker_memory_limit_bytes > 0.8
       for: 5m
@@ -95,6 +128,9 @@ spec:
       annotations:
         summary: The {{ $labels.role }} worker {{ $labels.host }} has used over 80% of its memory limit
           for 5 minutes.
+        description: At the limit the kernel kills the worker (it resumes from the database). A steady
+          climb is a leak; production needs WORKER_MEM=512m.
+        runbook_url: https://github.com/altharmz/bss/blob/master/docs/runbooks.md#bssworkermemoryhigh
     - alert: BssOverloadRejections
       expr: sum(increase(bss_http_rejected_overload_total[10m])) > 0
       for: 10m
@@ -102,6 +138,9 @@ spec:
         severity: warning
       annotations:
         summary: The app refused requests at its in-flight bound (503 overloaded) for 10 minutes.
+        description: Requests are refused with 503 overloaded at BSS_MAX_IN_FLIGHT. Look for a burst from
+          one client or slow requests holding their slots.
+        runbook_url: https://github.com/altharmz/bss/blob/master/docs/runbooks.md#bssoverloadrejections
     - alert: BssStatementTimeouts
       expr: sum by (route) (increase(bss_http_statement_timeout_total[15m])) > 0
       for: 5m
@@ -109,6 +148,9 @@ spec:
         severity: warning
       annotations:
         summary: Requests to {{ $labels.route }} ran past the statement timeout (503 statementTimeout).
+        description: 'Requests to one route answer 503 statementTimeout: usually a heavy query or a missing
+          index. The log names the route and request IDs.'
+        runbook_url: https://github.com/altharmz/bss/blob/master/docs/runbooks.md#bssstatementtimeouts
     - alert: BssMcpErrors
       expr: 'sum(rate(bss_mcp_tool_calls_total{outcome=~"server_error|timeout"}[15m])) > 0
 
@@ -118,6 +160,9 @@ spec:
         severity: warning
       annotations:
         summary: MCP tool calls are ending in server errors or timeouts.
+        description: Most MCP errors are the app's 5xx or the app down; follow the request ID from the
+          MCP log into the app log.
+        runbook_url: https://github.com/altharmz/bss/blob/master/docs/runbooks.md#bssmcperrors
     - alert: BssAppTelemetryMissing
       expr: absent_over_time(up{job="bss-app"}[15m])
       for: 5m
@@ -125,6 +170,9 @@ spec:
         severity: warning
       annotations:
         summary: BSS App scrape telemetry is missing. Check the scraper.
+        description: 'No scrape result at all for the app: every app rule is blind. The scraper (Grafana
+          Metrics Endpoint), its token or Caddy''s route is at fault.'
+        runbook_url: https://github.com/altharmz/bss/blob/master/docs/runbooks.md#bssapptelemetrymissing
     - alert: BssMcpTelemetryMissing
       expr: absent_over_time(up{job="bss-mcp"}[15m])
       for: 5m
@@ -132,3 +180,6 @@ spec:
         severity: warning
       annotations:
         summary: BSS Mcp scrape telemetry is missing. Check the scraper.
+        description: 'No scrape result at all for MCP: every MCP rule is blind. The scraper (Grafana Metrics
+          Endpoint), its token or Caddy''s route is at fault.'
+        runbook_url: https://github.com/altharmz/bss/blob/master/docs/runbooks.md#bssmcptelemetrymissing

@@ -163,3 +163,35 @@ def test_worker_memory_alerts_in_both_files_at_80_percent_of_the_limit():
     assert (rule["threshold"], rule["for"], rule["severity"]) == ({"gt": 0.8}, "5m", "warning")
     dashboard = (KIT / "grafana-dashboard.json").read_text()
     assert '"expr": "bss_worker_memory_rss_bytes"' in dashboard
+
+
+RUNBOOKS = KIT.parents[1] / "docs" / "runbooks.md"
+RUNBOOK_BASE = "https://github.com/altharmz/bss/blob/master/docs/runbooks.md#"
+
+
+def runbook_anchors() -> set[str]:
+    """The anchors GitHub gives the runbook's headings (code spans and punctuation dropped)."""
+    found = set()
+    for line in RUNBOOKS.read_text().splitlines():
+        match = re.match(r"^#{1,6}\s+(.*?)\s*$", line)
+        if match:
+            text = re.sub(r"`([^`]*)`", r"\1", match[1]).lower()
+            found.add(re.sub(r"[^\w\- ]", "", text).replace(" ", "-"))
+    return found
+
+
+def test_every_alert_has_a_runbook_section_and_a_description_in_both_files():
+    """Issue #723: each rule's runbook_url points at the section named after the alert in
+    docs/runbooks.md, and each section names a current alert, so a new rule needs its
+    runbook and a removed one takes its section along."""
+    prometheus = yaml.safe_load((KIT / "alerts.yml").read_text())["groups"][0]["rules"]
+    anchors = runbook_anchors()
+    for name, url, description in [
+        (r["alert"], r["annotations"].get("runbook_url"), r["annotations"].get("description"))
+        for r in prometheus
+    ] + [(r["title"], r.get("runbook_url"), r.get("description")) for r in grafana_rules()]:
+        assert url == RUNBOOK_BASE + name.lower(), (name, url)
+        assert name.lower() in anchors, name
+        assert description and description.strip(), name
+    sections = {m[1].lower() for m in re.finditer(r"^## (Bss\w+)\s*$", RUNBOOKS.read_text(), re.M)}
+    assert sections == {r["alert"].lower() for r in prometheus}

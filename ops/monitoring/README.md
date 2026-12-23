@@ -13,6 +13,11 @@ no registry exports.
 | `grafana-cloud-rules.yaml` | the live Grafana Cloud rules: the same set with Grafana's no-data and error handling; `make grafana-rules-check` / `grafana-rules-apply` |
 | `grafana-dashboard.json` | importable dashboard; the data source is an import input |
 
+Every rule carries a `description` (what to look at first) and a `runbook_url` to its
+section of [docs/runbooks.md](../../docs/runbooks.md): what the alert means, the first three
+checks, the safe actions and when to hand over to the human. A new rule needs its section:
+the monitoring kit test fails without it (#723).
+
 ## The token
 
 `/metrics` is off (404) until `BSS_METRICS_TOKEN` is set, on the app and on mcp with the same

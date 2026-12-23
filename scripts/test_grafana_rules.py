@@ -8,6 +8,8 @@ from contextlib import redirect_stdout
 import grafana_rules as rules
 
 NEW_UID = "bss-usage-default-partition"
+# the one runbook link every imported rule carried before #723
+IMPORTED_RUNBOOK = "https://github.com/altharmz/bss/blob/master/ops/monitoring/README.md"
 
 
 def imported_rule(number: int, rule: dict) -> dict:
@@ -35,7 +37,7 @@ def imported_rule(number: int, rule: dict) -> dict:
         "noDataState": "OK",
         "execErrState": "OK",
         "for": rule["for"],
-        "annotations": {"runbook_url": rules.RUNBOOK, "summary": rule["summary"]},
+        "annotations": {"runbook_url": IMPORTED_RUNBOOK, "summary": rule["summary"]},
         "labels": {"__converted_prometheus_rule__": "true", "severity": rule["severity"]},
         "isPaused": False,
         "missingSeriesEvalsToResolve": 1,
@@ -97,6 +99,19 @@ class BuildGroupTests(unittest.TestCase):
             down["data"][0]["model"]["expr"],
             'up{job="integrations/metrics_endpoint/3748204-metrics-endpoint-bss-app"}',
         )
+
+    def test_each_rule_links_its_own_runbook_section_with_a_description(self):
+        """#723: the imported rules all linked the monitoring README; each now links its
+        section of docs/runbooks.md and carries the file's description."""
+        body = rules.build_group(self.live, self.spec)
+        stuck = self.rule(body, "BssQueueStuck")
+        self.assertEqual(
+            stuck["annotations"]["runbook_url"],
+            "https://github.com/altharmz/bss/blob/master/docs/runbooks.md#bssqueuestuck",
+        )
+        self.assertTrue(stuck["annotations"]["description"])
+        changed = rules.differences(self.live, body)
+        self.assertTrue(any(line.startswith("BssQueueStuck: annotations:") for line in changed))
 
     def test_unmanaged_fields_and_routing_labels_survive(self):
         stuck = self.rule(rules.build_group(self.live, self.spec), "BssQueueStuck")

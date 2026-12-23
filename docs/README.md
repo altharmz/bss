@@ -35,6 +35,7 @@ agent - stay in [CLAUDE.md](../CLAUDE.md), the decisions and their rationale by 
 | [archive/stage4-design.md](archive/stage4-design.md) | the billing worker's design and decisions (Q1-Q14, D-W*) |
 | [worktrees.md](worktrees.md), [decisions/harness.md](decisions/harness.md), [instruction-audit.md](instruction-audit.md) | the agent workflow (Make targets, worktrees, slots), the hooks, and which agent rules are checks |
 | [loadtest.md](loadtest.md) | the local load-test stack (`make loadtest-*`) and the 100k-subscriber dataset generator |
+| [runbooks.md](runbooks.md) | one section per alert of `ops/monitoring/`: what it means, the first checks, the safe actions, when to hand over to the human |
 | [lab.md](lab.md) | the local Kubernetes lab's runbook: every `make lab-*` target, the parts it installs, troubleshooting and clean-up |
 | [case-study/](case-study/README.md) | the Kubernetes lab as a case study: the architecture, the decisions in one line each, and every measured figure with its evidence and the make target that reproduces it |
 | [lab-experiments.md](lab-experiments.md) | the lab's failure experiments and autoscaling run on `seed100k`, with their reports (`make lab-experiment`) |
