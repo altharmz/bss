@@ -5,11 +5,18 @@ tests can pin time with FixedClock.
 """
 
 from datetime import UTC, date, datetime, timedelta
-from time import monotonic
+from time import monotonic, time_ns
 from typing import Protocol
 from zoneinfo import ZoneInfo
 
 from app.config import settings
+
+
+def wall_ms() -> int:
+    """The wall clock in Unix milliseconds, for time-ordered ids only (app/ids.py, #818): an
+    id orders rows by when they were made, not by the business time, so it never follows an
+    injected clock."""
+    return time_ns() // 1_000_000
 
 
 class Clock(Protocol):

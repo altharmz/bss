@@ -2,6 +2,7 @@
 # ruff: noqa: F811
 
 from datetime import UTC, datetime, time, timedelta
+from uuid import UUID
 
 import psycopg
 import pytest
@@ -784,3 +785,31 @@ def test_a_record_the_feed_stores_first_is_answered_as_the_stored_usage(
     assert db_conn.execute("SELECT network_record_id, quantity FROM usage_record").fetchall() == [
         ("mediation-race", 999)
     ]
+
+
+@pytest.mark.capability("worker.usageFeed")
+def test_new_usage_records_get_time_ordered_ids(api, db_conn, world, stub):
+    """#818: the feed and TMF635 POST make UUIDv7 ids, so new records append to the primary
+    key's right edge instead of landing on a random leaf page; a client's id stays as sent."""
+    product = line_on(api, db_conn, world.off, world.acc)
+    at = when(api)
+    batch = [Incoming(f"v7-{n:03}", "sms", 1, at, msisdn=MSISDN) for n in range(50)]
+    assert ingest_batch(db_conn, batch, now=api.clock.now(), tz=timeline.TZ) == 50
+    db_conn.commit()
+    fed = [
+        row[0]
+        for row in db_conn.execute(
+            "SELECT id FROM usage_record WHERE network_record_id LIKE 'v7-%'"
+            " ORDER BY network_record_id"
+        )
+    ]
+    assert {uid.version for uid in fed} == {7}
+    assert sorted(fed) == fed  # made in the batch's order, sorted in it
+    posted = api.post(USAGE, create_body(product, "mediation-v7"))
+    assert posted.status_code == 201, posted.text
+    posted_id = UUID(posted.json()["id"])
+    assert posted_id.version == 7 and posted_id > fed[-1]
+    chosen = "0b3c0e1e-5d4b-4c1a-9f0e-2a6a5b8e7d10"
+    kept = api.post(USAGE, create_body(product, "mediation-own-id") | {"id": chosen})
+    assert kept.status_code == 201, kept.text
+    assert kept.json()["id"] == chosen

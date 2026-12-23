@@ -9,12 +9,13 @@ usage against what the network was told and notes the 80% and 100% marks.
 from dataclasses import dataclass
 from datetime import date, datetime
 from typing import Any
-from uuid import UUID, uuid4
+from uuid import UUID
 from zoneinfo import ZoneInfo
 
 import psycopg
 
 from app.billing import data_pool
+from app.ids import uuid7
 from app.ordering import network as network_orders
 from app.repository import data_pool as pool_repo
 from app.repository import products
@@ -150,7 +151,7 @@ def ingest_batch(
         conn,
         [
             {
-                "id": uuid4(),
+                "id": uuid7(),
                 "network_record_id": incoming.network_record_id,
                 "kind": incoming.kind,
                 "quantity": incoming.quantity,

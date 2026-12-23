@@ -2,11 +2,12 @@
 
 from datetime import date, datetime
 from typing import Any
-from uuid import UUID, uuid4
+from uuid import UUID
 
 import psycopg
 from psycopg import sql
 
+from app.ids import uuid7
 from app.repository._sql import Row, fetch_all, fetch_one
 
 KINDS = ("data", "voice", "sms")
@@ -105,7 +106,7 @@ def insert(
         " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)"
         " ON CONFLICT (network_record_id, event_date) DO NOTHING RETURNING *",
         (
-            uid or uuid4(),
+            uid or uuid7(),
             network_record_id,
             kind,
             quantity,
