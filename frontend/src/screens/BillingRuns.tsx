@@ -45,10 +45,13 @@ import './screens.css';
 // the list is polled every POLL_MS. A queued request counts as carried out once a run
 // started at or after the moment it was queued (server times) and none is running; the
 // screen stops waiting after PENDING_MAX_MS and says so (locally no worker runs on its
-// own: `make worker-once`).
+// own: `make worker-once`). Polling stops for good POLL_CAP_MS after the screen opened or
+// last queued a request (a daily run at 100k takes about 22 minutes); the screen then says
+// the list may be out of date and offers Refresh, which reads it and watches again (#729).
 
 export const POLL_MS = 5_000;
 export const PENDING_MAX_MS = 180_000;
+export const POLL_CAP_MS = 30 * 60_000;
 
 interface Pending {
   what: string; // for the note: "catch-up to 2026-10-01", "retry of 2026-10-01"
@@ -142,6 +145,7 @@ export function BillingRunsScreen() {
   const [open, setOpen] = useState<BillingRun | null>(null);
   const [latest, setLatest] = useState<BillingRun | null>(null);
   const cols = columns(context.currency);
+  const [until, setUntil] = useState(() => Date.now() + POLL_CAP_MS); // the poll cap, epoch ms
 
   const waitingOn = (data: Page<BillingRun>) =>
     queued !== null && !carriedOut(queued, data) && timedOut !== queued ? queued : null;
@@ -156,6 +160,7 @@ export function BillingRunsScreen() {
       }),
     (data) => waitingOn(data) !== null || data.items.some(isRunning),
     POLL_MS,
+    until,
   );
   const page = runs.status === 'ok' ? runs.data : null;
   const anyRunning = page?.items.some(isRunning) ?? false;
@@ -188,6 +193,7 @@ export function BillingRunsScreen() {
       const result = await call();
       if (result !== null) {
         setQueued({ what, queuedAt: Date.parse(result.requestedAt) });
+        setUntil(Date.now() + POLL_CAP_MS);
         if (offset === 0) {
           runs.refresh();
         } else {
@@ -221,6 +227,11 @@ export function BillingRunsScreen() {
       return result;
     });
   const waiting = pending !== null || anyRunning;
+  const capped = runs.capped && runs.refreshError === null && waiting;
+  const watchAgain = () => {
+    setUntil(Date.now() + POLL_CAP_MS);
+    runs.refresh();
+  };
   const disabled = waiting || busy;
 
   const validUpTo = /^\d{4}-\d{2}-\d{2}$/.test(upTo) && upTo <= due;
@@ -281,6 +292,14 @@ export function BillingRunsScreen() {
         <div className="bss-run-note" role="status">
           Queued: {pending.what}. The worker takes requests within a minute; this page updates on
           its own.
+        </div>
+      )}
+      {capped && (
+        <div className="bss-run-note" role="status">
+          Stopped checking after {POLL_CAP_MS / 60_000} minutes; the list may be out of date.{' '}
+          <Button small onClick={watchAgain}>
+            Refresh
+          </Button>
         </div>
       )}
       {stale !== null && (

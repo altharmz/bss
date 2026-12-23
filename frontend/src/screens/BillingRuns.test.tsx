@@ -1,10 +1,10 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { App } from '../app/App';
 import { expectUi } from '../test/expectUi';
 import { CONTEXT, json, NAV_RUNS, stubFetch, tmfError, type Handler } from '../test/fetch';
 import { RUN } from '../test/fixtures';
-import { nextRunText, PENDING_MAX_MS, POLL_MS } from './BillingRuns';
+import { nextRunText, PENDING_MAX_MS, POLL_CAP_MS, POLL_MS } from './BillingRuns';
 
 const RUNS = '/internal/v1/billingRun';
 const LIST = `GET ${RUNS}?offset=0&limit=20`;
@@ -695,6 +695,48 @@ describe('billing runs: polling', () => {
     // #499: Reload reads the runs once more
     fireEvent.click(screen.getByRole('button', { name: 'Reload' }));
     await until(() => expect(count(calls, LIST)).toBe(polls + 1));
+  });
+
+  it('stops polling a run after the cap, says the list may be out of date, and watches again on Refresh (#729)', async () => {
+    let hidden = false;
+    const visibility = vi.spyOn(document, 'hidden', 'get').mockImplementation(() => hidden);
+    onTestFinished(() => visibility.mockRestore());
+    const show = (value: boolean) =>
+      act(() => {
+        hidden = !value;
+        document.dispatchEvent(new Event('visibilitychange'));
+      });
+    let running = true;
+    const { calls } = backend(() => page([running ? RUNNING : LATEST]));
+    await openWithFakeTimers();
+    await until(latestPanel);
+    expect(count(calls, LIST)).toBe(1);
+
+    // a hidden tab sends nothing, however long the run takes
+    show(false);
+    await advance(POLL_CAP_MS - 3 * POLL_MS);
+    expect(count(calls, LIST)).toBe(1);
+    // visible again: one poll at once, then every POLL_MS until the cap
+    show(true);
+    await until(() => expect(count(calls, LIST)).toBe(2));
+    await advance(POLL_MS);
+    await until(() => expect(count(calls, LIST)).toBe(3));
+    await advance(POLL_MS);
+    await until(() => expect(count(calls, LIST)).toBe(4));
+    await advance(POLL_MS);
+    await until(() =>
+      screen.getByText(/Stopped checking after 30 minutes; the list may be out of date/),
+    );
+    const polls = count(calls, LIST);
+    await advance(POLL_MS * 10);
+    expect(count(calls, LIST)).toBe(polls); // capped: no more polls
+    expect(within(latestPanel()).getByText('Running')).toBeTruthy(); // the last data stays
+
+    running = false;
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    await until(() => expect(count(calls, LIST)).toBe(polls + 1));
+    await until(() => within(latestPanel()).getByText('Completed'));
+    expect(screen.queryByText(/Stopped checking/)).toBeNull();
   });
 
   it('keeps the data when a refresh fails, and says so with Retry', async () => {
