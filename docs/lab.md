@@ -385,8 +385,9 @@ P="$(kubectl -n bss get secret bss-db-credentials -o jsonpath='{.data.password}'
 make reconcile STACK=dev RECONCILE_URL="postgresql://bss:${P}@172.17.0.1:15432/bss"
 ```
 
-On `seed100k` it gives the result Docker Compose gives: every check passes but
-`line_tax`, with the 526 legacy refund lines of #797.
+On `seed100k` it gives the result Docker Compose gives. Before migration 0121 every check
+passed but `line_tax`, with the 526 legacy refund lines of #797; a restore migrates to head,
+which repairs them.
 
 ### Smoke tests
 

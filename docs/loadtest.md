@@ -354,7 +354,8 @@ fail.
 
 **Results.** On the `make seed` dataset every check passes in 0.1 s. On the restored
 100k dataset the suite takes about 100 s (the ledger check 95 s) and every check but
-`line_tax` passes: 526 legacy refund lines (#797). Details in
+`line_tax` passed: 526 legacy refund lines (#797), which migration 0121 repairs; on
+`seed100k-lab-settled-20261219` restored at 0121 every check passes. Details in
 [loadtest-results.md](loadtest-results.md#reconciliation-773).
 
 ## The dataset
