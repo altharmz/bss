@@ -50,8 +50,8 @@ new-priority-task: ## [task] Create an approved Priority P0 issue first in Ready
 release-slot: ## [task] Release a slot after its task worktree was safely removed (SLOT=worker1)
 	@python3 -B scripts/task.py $@
 
-.PHONY: board add-task move-task set-priority reorder-task
-board add-task move-task set-priority reorder-task: export BSS_BOARD_JSON := $(JSON)
+.PHONY: board add-task move-task set-priority reorder-task reorder-tasks
+board add-task move-task set-priority reorder-task reorder-tasks: export BSS_BOARD_JSON := $(JSON)
 add-task move-task set-priority reorder-task: export BSS_BOARD_ISSUE := $(ISSUE)
 add-task: export BSS_BOARD_TITLE := $(TITLE)
 add-task: export BSS_BOARD_BODY := $(BODY)
@@ -61,8 +61,9 @@ add-task set-priority: export BSS_BOARD_PRIORITY := $(PRIORITY)
 add-task move-task: export BSS_BOARD_STATUS := $(STATUS)
 move-task: export BSS_BOARD_WAITING_ON := $(WAITING_ON)
 move-task: export BSS_BOARD_UNBLOCKS_WHEN := $(UNBLOCKS_WHEN)
-set-priority reorder-task: export BSS_BOARD_APPROVAL := $(HUMAN_APPROVAL)
-reorder-task: export BSS_BOARD_AFTER := $(AFTER)
+set-priority reorder-task reorder-tasks: export BSS_BOARD_APPROVAL := $(HUMAN_APPROVAL)
+reorder-task reorder-tasks: export BSS_BOARD_AFTER := $(AFTER)
+reorder-tasks: export BSS_BOARD_ISSUES := $(ISSUES)
 
 board: ## [task] Show the open board items by status, in board order (JSON=1 for JSON)
 	@python3 -B scripts/task.py $@
@@ -73,6 +74,8 @@ move-task: ## [task] Move an issue to Inbox, Ready or Waiting (ISSUE= STATUS=; W
 set-priority: ## [task] Change an issue's Priority board field with human approval (ISSUE= PRIORITY=P0..P3 HUMAN_APPROVAL=<same issue>)
 	@python3 -B scripts/task.py $@
 reorder-task: ## [task] Move an issue first on the board, or after AFTER=<issue>, with human approval (ISSUE= HUMAN_APPROVAL=<same issue>)
+	@python3 -B scripts/task.py $@
+reorder-tasks: ## [task] Place several issues consecutively, first on the board or after AFTER=<issue>, with one board read before and at most two after (ISSUES=<n1,n2,...> HUMAN_APPROVAL=<same issues>)
 	@python3 -B scripts/task.py $@
 
 up: ## [stack] Start the local stack (app + postgres, hot reload), migrated: on an older schema the app answers 503 (#722)

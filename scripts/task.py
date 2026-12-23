@@ -67,6 +67,11 @@ TARGETS = {
         ["reorder-task"],
         {"ISSUE", "AFTER", "HUMAN_APPROVAL", "JSON"},
     ),
+    "reorder-tasks": (
+        "board_admin",
+        ["reorder-tasks"],
+        {"ISSUES", "AFTER", "HUMAN_APPROVAL", "JSON"},
+    ),
 }
 
 # Allowed for every target, besides any BSS_* name (internal knobs, BSS_TELEMETRY_AGENT).

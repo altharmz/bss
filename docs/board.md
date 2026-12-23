@@ -66,7 +66,11 @@ Changing an issue's Priority field or its board order needs the human's explicit
 in the conversation for that issue and change; a request to implement work does not approve
 it. Then: `make set-priority ISSUE=<n> PRIORITY=<P0..P3> HUMAN_APPROVAL=<n>` or
 `make reorder-task ISSUE=<n> [AFTER=<m>] HUMAN_APPROVAL=<n>` (first on the board, or right
-after `<m>`); both confirm the result on the board. The marker records the agent's
+after `<m>`); both confirm the result on the board. To place several issues use
+`make reorder-tasks ISSUES=<n1,n2,...> [AFTER=<m>] HUMAN_APPROVAL=<n1,n2,...>`: it puts them
+consecutively in the listed order (the first one first on the board or right after `<m>`),
+needs the approval to list the same issues, reads the board once before and at most twice
+after (not three times per issue), and names the issues it found out of place. The marker records the agent's
 assertion that the human approved; the script cannot verify the conversation. The same
 holds for `make start-task ... ISSUE=<n> HUMAN_APPROVAL=<n>`, which only bypasses the
 selection order.

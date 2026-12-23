@@ -370,6 +370,94 @@ class BoardAdminTests(unittest.TestCase):
         )
         self.assertEqual(self.writes(), [])
 
+    # make reorder-tasks
+
+    def board_reads(self):
+        """Whole-board reads: the first page of each (later pages carry a cursor)."""
+        return [
+            args
+            for args in self.logged()
+            if any(a.startswith("query=") and "items(first:" in a for a in args)
+            and not any(a.startswith("cursor=") for a in args)
+        ]
+
+    def positions(self):
+        return [
+            args
+            for args in self.logged()
+            if any(a.startswith("query=") and "updateProjectV2ItemPosition" in a for a in args)
+        ]
+
+    def test_reorder_tasks_requires_the_same_issues_approved(self):
+        self.f.board([item(81), item(82), item(83)])
+        for args in (
+            ["ISSUES=82,83"],
+            ["ISSUES=82,83", "HUMAN_APPROVAL=82"],
+            ["ISSUES=82,83", "HUMAN_APPROVAL=82,83,81"],
+            ["ISSUES=82,83", "HUMAN_APPROVAL=82,81"],
+        ):
+            with self.subTest(args=args):
+                self.refused(
+                    "reorder-tasks", "reorder-tasks needs HUMAN_APPROVAL=<the same issues", *args
+                )
+        self.assertEqual(self.logged(), [])
+        # the approval lists the same issues; its order does not matter
+        self.ok("reorder-tasks", "ISSUES=82,83", "HUMAN_APPROVAL=83,82")
+        self.assertEqual(self.order(), [82, 83, 81])
+
+    def test_reorder_tasks_places_them_in_order_with_two_board_reads(self):
+        rows = [item(n) for n in range(81, 87)]
+        self.f.board(rows, split=3)
+        self.assertEqual(
+            self.ok("reorder-tasks", "ISSUES=85,83,81", "HUMAN_APPROVAL=85,83,81"),
+            "#85, #83, #81: now first on the board, in this order",
+        )
+        self.assertEqual(self.order(), [85, 83, 81, 82, 84, 86])
+        self.assertEqual(len(self.board_reads()), 2)
+        moves = [
+            (next(a[5:] for a in m if a.startswith("item=")),
+             next((a[6:] for a in m if a.startswith("after=")), None))
+            for m in self.positions()
+        ]
+        self.assertEqual(
+            moves, [("item-85", None), ("item-83", "item-85"), ("item-81", "item-83")]
+        )
+        self.calls.write_text("")
+        result = self.json("reorder-tasks", "ISSUES=81,86", "AFTER=82", "HUMAN_APPROVAL=81,86")
+        self.assertEqual(result, {"issues": [81, 86], "after": 82})
+        self.assertEqual(self.order(), [85, 83, 82, 81, 86, 84])
+        self.assertEqual(len(self.board_reads()), 2)
+        self.assertEqual(len(self.positions()), 2)
+
+    def test_reorder_tasks_names_the_items_out_of_place(self):
+        self.f.board([item(n) for n in range(81, 85)])
+        self.f.env.update(BSS_TEST_STUCK="item-83", BSS_GH_RETRY_PAUSE="0")
+        result = self.refused(
+            "reorder-tasks",
+            "the order was not confirmed on the board; out of place: #83",
+            "ISSUES=84,83,82",
+            "HUMAN_APPROVAL=84,83,82",
+        )
+        self.assertNotIn("#84", result.stderr)
+        self.assertNotIn("#82", result.stderr)
+        # one read before, two settled reads after, and no blind retry of the moves
+        self.assertEqual(len(self.board_reads()), 3)
+        self.assertEqual(len(self.positions()), 3)
+
+    def test_reorder_tasks_refuses_bad_lists(self):
+        self.f.board([item(81), item(82)])
+        cases = (
+            (["ISSUES=81,99", "HUMAN_APPROVAL=81,99"], "#99 not on the BSS board"),
+            (["ISSUES=81", "AFTER=98", "HUMAN_APPROVAL=81"], "#98 not on the BSS board"),
+            (["ISSUES=81,82", "AFTER=82", "HUMAN_APPROVAL=81,82"], "AFTER must not be one of"),
+            (["ISSUES=81,81", "HUMAN_APPROVAL=81,81"], "ISSUES names an issue twice"),
+            (["ISSUES=81,x", "HUMAN_APPROVAL=81"], "ISSUES must be an issue number"),
+        )
+        for args, text in cases:
+            with self.subTest(args=args):
+                self.refused("reorder-tasks", text, *args)
+        self.assertEqual(self.writes(), [])
+
 
 if __name__ == "__main__":
     unittest.main()

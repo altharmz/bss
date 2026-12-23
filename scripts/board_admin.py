@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Board administration: show the board, add an issue, move, reprioritize or reorder one.
+"""Board administration: show the board, add an issue, move, reprioritize or reorder issues.
 
 Doing and Done stay owned by start-task and finish-task; priority and order changes need
-HUMAN_APPROVAL=<issue>, which records the agent's assertion that the human approved and
+HUMAN_APPROVAL=<issue> (reorder-tasks: the same issue list), which records the agent's assertion that the human approved and
 cannot be verified here. No telemetry: these operations belong to no task.
 """
 
@@ -10,12 +10,14 @@ import json
 import os
 import re
 import sys
+import time
 
 from task_board import (
     DOING,
     INBOX,
     PRIORITIES,
     PROJECT,
+    PaginationChanged,
     READY,
     WAITING,
     add_to_board,
@@ -34,7 +36,7 @@ from task_repo import StartupError, body_from_file, run
 from task_runtime import diagnostic
 
 REPOSITORY = "altharmz/bss"
-OPERATIONS = ("board", "add-task", "move-task", "set-priority", "reorder-task")
+OPERATIONS = ("board", "add-task", "move-task", "set-priority", "reorder-task", "reorder-tasks")
 STATUS_ORDER = ("Inbox", "Ready", "Doing", "Waiting")
 OPTIONS = {"Inbox": INBOX, "Ready": READY, "Waiting": WAITING, "Doing": DOING}
 
@@ -304,6 +306,96 @@ def reorder_task():
     return {"issue": number, "after": after}, line
 
 
+def issue_list(value, name):
+    numbers = [issue_number(part.strip(), name) for part in value.split(",") if part.strip()]
+    if not numbers:
+        raise StartupError(f"{name} must list issue numbers, separated by commas")
+    if len(set(numbers)) != len(numbers):
+        raise StartupError(f"{name} names an issue twice")
+    return numbers
+
+
+def misplaced(items, ids, anchor_id):
+    """The issues in `ids` (issue number -> item id, in the wanted order) that are not where
+    they should be: the first right after the anchor (first on the board without one), each
+    next one right after the one before it."""
+    order = [row["id"] for row in items]
+    out, previous = [], anchor_id
+    for number, item_id in ids.items():
+        index = order.index(item_id) if item_id in order else None
+        if previous is None:
+            placed = index == 0
+        else:
+            placed = index is not None and index > 0 and order[index - 1] == previous
+        if not placed:
+            out.append(number)
+        previous = item_id
+    return out
+
+
+def reorder_tasks():
+    """Place several issues consecutively with one board read before and at most two after
+    (#794): reorder-task costs three reads per issue."""
+    numbers = issue_list(env("ISSUES"), "ISSUES")
+    if not env("APPROVAL") or sorted(issue_list(env("APPROVAL"), "HUMAN_APPROVAL")) != sorted(
+        numbers
+    ):
+        raise StartupError(
+            "reorder-tasks needs HUMAN_APPROVAL=<the same issues as ISSUES>: "
+            "the human must approve this change in the conversation"
+        )
+    after = issue_number(env("AFTER"), "AFTER") if env("AFTER") else None
+    if after in numbers:
+        raise StartupError("AFTER must not be one of ISSUES")
+    by_number = {}
+    for row in snapshot():
+        number = (row.get("content") or {}).get("number")
+        if number in (*numbers, after):
+            if number in by_number:
+                raise StartupError(f"#{number} has ambiguous project items")
+            by_number[number] = row["id"]
+    missing = [n for n in (*numbers, after) if n is not None and n not in by_number]
+    if missing:
+        raise StartupError(
+            ", ".join(f"#{n}" for n in missing)
+            + " not on the BSS board (make reorder-task ISSUE=<n> adds a missing issue)"
+        )
+    ids = {number: by_number[number] for number in numbers}
+    anchor_id = by_number[after] if after is not None else None
+    previous = anchor_id
+    for item_id in ids.values():
+        query(
+            """mutation($project: ID!, $item: ID!, $after: ID) {
+              updateProjectV2ItemPosition(input: {projectId: $project, itemId: $item,
+                afterId: $after}) { clientMutationId }
+            }""",
+            project=PROJECT,
+            item=item_id,
+            after=previous,
+        )
+        previous = item_id
+    # One settled read; a second only when the first did not show the order yet (or the
+    # board changed while it was read), then report instead of retrying blindly.
+    wrong = list(numbers)
+    for attempt in range(2):
+        if attempt:
+            time.sleep(float(os.environ.get("BSS_GH_RETRY_PAUSE", "2")))
+        try:
+            wrong = misplaced(snapshot(), ids, anchor_id)
+        except PaginationChanged:
+            continue
+        if not wrong:
+            break
+    if wrong:
+        raise StartupError(
+            "the order was not confirmed on the board; out of place: "
+            + ", ".join(f"#{n}" for n in wrong)
+        )
+    listed = ", ".join(f"#{n}" for n in numbers)
+    where = "first on the board" if after is None else f"after #{after}"
+    return {"issues": numbers, "after": after}, f"{listed}: now {where}, in this order"
+
+
 def main():
     operation = sys.argv[1] if len(sys.argv) == 2 else None
     if operation not in OPERATIONS:
@@ -318,6 +410,7 @@ def main():
             "move-task": move_task,
             "set-priority": set_priority,
             "reorder-task": reorder_task,
+            "reorder-tasks": reorder_tasks,
         }[operation]
         result, line = handler()
     except StartupError as error:

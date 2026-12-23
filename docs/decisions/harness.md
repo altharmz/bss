@@ -209,6 +209,16 @@ telemetry: they belong to no task. The entry point is `scripts/board_admin.py`; 
 `task_repo.py` (where `body_from_file` moved from `start_task.py`), keeping those two
 libraries free of command-line code.
 
+`make reorder-tasks ISSUES=<n1,n2,...> [AFTER=<m>] HUMAN_APPROVAL=<n1,n2,...>` (#794) places
+several issues consecutively in the listed order. Placing 25 issues with `make reorder-task`
+took about 17 minutes, because each call reads the whole board three times (find the item,
+find the anchor, confirm) and the board keeps every closed issue. The bulk target reads the
+board once to resolve every item id, sends one `updateProjectV2ItemPosition` per issue (each
+after the previous one), and confirms with one settled read, a second one only when the
+first does not show the order yet; then it names the issues out of place rather than
+retrying the moves. HUMAN_APPROVAL must list the same issues (in any order). Unlike
+`reorder-task` it does not add a missing issue to the board: it refuses and names it.
+
 ## Lifecycle output and waiting
 
 Lifecycle targets print one result (a line or the JSON) with `next_command`/`Next:` as the
