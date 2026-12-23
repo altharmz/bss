@@ -1,0 +1,7 @@
+# Columns that break a schema convention, each with the reason it may.
+# Locked by tests/schema/test_conventions.py: a new break fails the test, and so does a line
+# that no longer matches one. Format:
+#   table.column  # reason
+# The conventions: every table has a primary key; no `timestamp without time zone`, `real`
+# or `double precision` column; every `numeric` column has a scale.
+# docs/decisions/data-model.md, "Schema conventions" (#725).

@@ -12,8 +12,8 @@ Retained needs-top-up observations; current only while the command is pending. N
 |---|---|---|---|---|
 | `command_id` | `uuid` | no |  | Owning retained prepaid command. |
 | `observed_at` | `timestamp with time zone` | no |  | Injected-clock funding decision instant. |
-| `required` | `numeric` | no |  | Exact tax-inclusive amount required in account currency. |
-| `available` | `numeric` | no |  | Exact spendable amount observed under the account lock. |
+| `required` | `numeric(12,2)` | no |  | Exact tax-inclusive amount required in account currency. |
+| `available` | `numeric(12,2)` | no |  | Exact spendable amount observed under the account lock. |
 
 ## Foreign keys
 
