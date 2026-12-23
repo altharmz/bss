@@ -261,3 +261,7 @@
   flex-direction: column;
   gap: var(--space-xs);
 }
+/* Sign in again (issue 728) sits above any open screen dialog. */
+.bss-session-overlay {
+  z-index: 20;
+}

@@ -1615,3 +1615,36 @@ rendered page as a whole. Now two checks do, one in the browser and one in every
   per-worker admin session of #655, so a run with many failures signs in more than 20 times a
   minute and later tests (any spec) get 429. That only happens with many failures at once; a
   green run signs in once per worker.
+
+## An expired session signs in again over the screen (2026-12-23, issue #728)
+
+Sessions end after 8 h idle or 7 days (`SESSION_IDLE_SECONDS`, `SESSION_ABSOLUTE_SECONDS`).
+Before, any 401 signed out and navigated to the sign-in page, which unmounted the screen and
+its open dialog: a half-filled order, refund, adjustment, price or ticket was gone.
+
+- **The gate registers a renewal while a screen is shown** (`setSessionRenewal` in
+  `api/client.ts`; `SessionGate` in `app/session.tsx`): with a session, outside the password
+  form. A 401 from any call but `/internal/v1/session` then opens **Sign in again**
+  (`ui.session.renew`) over the mounted route instead of raising `bss:unauthorized`. Without
+  a renewal (no session, the password form), on a 401 of `DELETE /internal/v1/session`, and
+  for an explicit Sign out or the operator's own user change (`Users`), the event and the
+  full sign-out work as before.
+- **Reads wait, writes fail at once.** A failed GET waits for the renewal outside its read
+  slot and is sent once more when the same operator signed in again (a second 401 is
+  returned to the caller; a read whose signal aborted meanwhile ends with its AbortError).
+  A write is never resent: it fails at once as a 401 `ApiError` with code `sessionExpired`
+  whose `explain()` is "Your session expired; your changes were not saved - submit again.",
+  so the dialog that sent it shows the note under the typed values. Concurrent 401s share
+  one dialog: every waiting read settles together.
+- **Only the same operator keeps the screen.** The username is prefilled and read-only;
+  **Sign in as another user** (and, defensively, a sign-in that answers for another
+  username) settles the waiting reads as failed and signs out to
+  `/sign-in?next=<current path>` as before, so another operator never inherits a screen.
+- **The dialog is portalled to `body` above screen dialogs** (`.bss-session-overlay`,
+  z-index 20 over the overlays' 10) and holds Escape in a window capture listener registered
+  in a layout effect (a passive effect ran a frame late, so an Escape right after it opened
+  still closed the dialog underneath, which closes on a window keydown). Its own sign-in
+  form is the sign-in page's `CredentialForm` (`kind="renew"`), not a second form.
+- Tests: `app/session.renew.test.tsx` (an open dialog with typed values, the write 401s, sign
+  in again, values and the note stay, the write sent once; a GET resent once; another
+  operator navigates away), `api/client.test.ts` ("session renewal").

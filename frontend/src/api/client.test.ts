@@ -12,6 +12,8 @@ import {
   OVERLOAD_RETRIES,
   postJson,
   READ_SLOTS,
+  SESSION_EXPIRED,
+  setSessionRenewal,
 } from './client';
 
 const PATH = '/tmf-api/accountManagement/v5/billingAccount';
@@ -217,5 +219,41 @@ describe('reads under the request bound', () => {
     const error = (await postJson(PATH, {}).catch((e: unknown) => e)) as ApiError;
     expect([error.status, error.code]).toEqual([503, 'overloaded']);
     expect(calls.filter((call) => call.startsWith('POST'))).toEqual([`POST ${PATH}`]);
+  });
+});
+
+describe('session renewal (#728)', () => {
+  afterEach(() => setSessionRenewal(null));
+
+  it('fails a read with its 401 when the session ended instead of renewing', async () => {
+    setSessionRenewal(() => Promise.resolve(false));
+    const { calls } = stubFetch({ [`GET ${PATH}`]: () => tmfError(401, 'Unauthorized') });
+    await expect(getJson(PATH)).rejects.toThrow(`GET ${PATH} → 401 Unauthorized`);
+    expect(calls).toHaveLength(1);
+  });
+
+  it('stops a read waiting for the renewal when its signal aborted meanwhile', async () => {
+    const controller = new AbortController();
+    setSessionRenewal(() => {
+      controller.abort();
+      return Promise.resolve(true);
+    });
+    const { calls } = stubFetch({ [`GET ${PATH}`]: () => tmfError(401, 'Unauthorized') });
+    const error = await getJson(PATH, controller.signal).catch((e: unknown) => e);
+    expect((error as DOMException).name).toBe('AbortError');
+    expect(calls).toHaveLength(1);
+  });
+
+  it('fails a write at once with the not-saved note and still opens the renewal', async () => {
+    const renew = vi.fn(() => new Promise<boolean>(() => {}));
+    setSessionRenewal(renew);
+    stubFetch({ [`POST ${PATH}`]: () => tmfError(401, 'Unauthorized') });
+    const error = (await postJson(PATH, {}).catch((e: unknown) => e)) as ApiError;
+    expect(error.status).toBe(401);
+    expect(error.code).toBe(SESSION_EXPIRED);
+    expect(explain(error)).toBe(
+      'Your session expired; your changes were not saved - submit again.',
+    );
+    expect(renew).toHaveBeenCalledOnce();
   });
 });

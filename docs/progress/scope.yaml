@@ -515,6 +515,7 @@ items:
   # ---------------- ui: screens and major actions ----------------
   - {id: ui.session.signIn, area: ui, stage: 5, title: "Sign in and return to the requested page"}
   - {id: ui.session.password, area: ui, stage: 5, title: "Change own password, including required first change"}
+  - {id: ui.session.renew, area: ui, stage: 5, title: "Sign in again over the open screen when the session expired, keeping its dialog"}
   - {id: ui.session.menu, area: ui, stage: 5, title: "Operator menu: role, password, users and sign out"}
   - {id: ui.users.list, area: ui, stage: 5, title: "Administrator users list"}
   - {id: ui.users.manage, area: ui, stage: 5, title: "Create, edit, disable and reset users"}

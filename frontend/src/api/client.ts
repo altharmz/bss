@@ -198,12 +198,43 @@ function overloadDelay(retryAfter: number | undefined, retry: number): number {
   return base + Math.random() * base * 0.5;
 }
 
+// An expired session (issue #728; docs/decisions/frontend.md, "An expired session signs in
+// again over the screen"). While a session is open the session gate registers a renewal:
+// a 401 then opens its Sign in again dialog over the screen instead of navigating away. A
+// read waits for the renewal and is sent once more if the same operator signed in again; a
+// write is never resent: it fails at once with SESSION_EXPIRED_NOTE, which the dialog that
+// sent it shows, its typed values kept. Without a renewal (signed out, the password form)
+// a 401 still raises `bss:unauthorized`, the full sign-out.
+type Renewal = () => Promise<boolean>;
+let renewal: Renewal | null = null;
+const renewals = new WeakMap<ApiError, Promise<boolean>>();
+export const SESSION_EXPIRED = 'sessionExpired';
+export const SESSION_EXPIRED_NOTE =
+  'Your session expired; your changes were not saved - submit again.';
+
+/** The session gate's renewal: resolves true when the same operator signed in again,
+ * false when the session ended instead. `null` unregisters it. */
+export function setSessionRenewal(handler: Renewal | null): void {
+  renewal = handler;
+}
+
 export async function request(
   method: string,
   path: string,
   init: RequestInit = {},
 ): Promise<Response> {
   if (!['GET', 'HEAD'].includes(method)) return send(method, path, init);
+  try {
+    return await read(method, path, init);
+  } catch (error) {
+    const renewed = error instanceof ApiError ? renewals.get(error) : undefined;
+    if (!renewed || !(await renewed)) throw error;
+    if (init.signal?.aborted) throw abortError(init.signal);
+    return read(method, path, init);
+  }
+}
+
+async function read(method: string, path: string, init: RequestInit): Promise<Response> {
   for (let retry = 0; ; retry++) {
     if (init.signal?.aborted) throw abortError(init.signal);
     const release = readGate.take() ?? (await readGate.wait(init.signal));
@@ -244,10 +275,23 @@ async function send(method: string, path: string, init: RequestInit): Promise<Re
       throw new ApiError(method, path, 0, 'Network error');
     }
     if (!response.ok) {
+      const error = await failure(method, path, response);
       if (response.status === 401 && (path !== '/internal/v1/session' || method === 'DELETE')) {
-        window.dispatchEvent(new Event('bss:unauthorized'));
+        if (!renewal || path === '/internal/v1/session')
+          window.dispatchEvent(new Event('bss:unauthorized'));
+        else if (writing) {
+          void renewal();
+          throw new ApiError(
+            method,
+            path,
+            401,
+            error.reason,
+            SESSION_EXPIRED_NOTE,
+            SESSION_EXPIRED,
+          );
+        } else renewals.set(error, renewal());
       }
-      throw await failure(method, path, response);
+      throw error;
     }
     if (
       response.ok &&
