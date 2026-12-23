@@ -684,6 +684,37 @@ trigger is on 22 tables but not this one.
   migration. The line-keyed indexes serve the usage lists, the rating and the period
   totals, so they stay; their reads are left to #789.
 
+### time-ordered usage ids (#818)
+
+The change of #684's follow-up: new usage records get a UUIDv7 id from `app/ids.py`
+([decisions/usage.md](decisions/usage.md#time-ordered-record-ids-2026-12-23-818)). 23
+December, `seed100k-lab-settled-20261219` (the frozen `bench_100k` copy) on the idle
+load-test stack. The A/B runs the feed's own `repo.insert_many` from the new image, ids
+from `uuid4()` (before) or `uuid7()` (after) in one process, each batch `EXPLAIN (ANALYZE,
+BUFFERS)` and rolled back: 500 records on 22 November into the 6.8M-row November
+partition, for lines drawn from 49,638 (as #684's `run-wide.sql`), the variants interleaved
+and alternating which goes first, eight rounds each. A first pass of eight rounds, right
+after the ingestion run below, was still warming the cache (uuid4 1,125 ms and 1,468
+reads, uuid7 826 ms and 998 reads, medians); the table is the second pass. Script and
+output: `~/projects/bss-agents/worker2/state/issue818-plans/` on the workstation
+(`ab_ids.py`, `ab-ids-2.txt`).
+
+| Ids (rolled back) | Median ms per batch | Mean ms | Median buffer reads | Mean reads |
+|---|---|---|---|---|
+| `uuid4()` (before) | 831 | 864 | 1,114 | 1,106 |
+| `uuid7()` (after) | 556 | 577 | 681 | 682 |
+
+- **About 40 % fewer reads and a third less time a batch**, more than #684's SQL-built
+  layout (28 % and 15 %): the uuid4 side matches #684's "as it is" (784 ms, 1,081 reads), and
+  every uuid7 batch read less than every uuid4 batch of the pass. What is left are the
+  three line-keyed indexes' reads, #789's.
+- **End to end:** `make loadtest-ingest RATE=70 MINUTES=10` with the new image stored
+  42,184 records in 10 min (the stub made 42,674: each stored once, numbered without a
+  gap; 490 still queued at the end) into the December partition, the batch insert 116 ms
+  on average. `make reconcile` before and after: every usage check passes, the only failure
+  is `line_tax`'s 526 legacy refund lines of the dataset (#797), the same at the start.
+  Report: `bench-compose-100k-20261223T061436/` in the same directory.
+
 ### usage ingestion (#789)
 
 How much of the network's usage feed the worker stores, to decide K-10

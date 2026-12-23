@@ -270,6 +270,34 @@ Approved by the human on 2026-11-09 for the load-test programme: at 2M records a
   keys and indexes (built once per partition after the copy), the drop of the old table.
   Measured on the 100k dataset (6.8M records, `lt-db` on cpuset `4-7`): upgrade 493 s,
   downgrade 921 s. Production holds far fewer records today.
+## Time-ordered record ids (2026-12-23, #818)
+
+New usage records get a **UUIDv7** id (RFC 9562), made by `app/ids.py` `uuid7()` (Python
+3.12 has no `uuid.uuid7`): the feed's `ingest_batch` and a TMF635 POST without an `id`. A
+client's `id` is stored as sent. Why (#684, [loadtest-results.md](../loadtest-results.md#feed-insert-684)):
+the feed's batch insert spends its time on random index-page reads, and the primary key
+`(id, event_date)` took about a quarter of them, because a random `uuid4()` puts every record
+on another leaf page of the month's whole index (6.8M entries on the 100k dataset, near 60M
+at 2M records a day). A time-ordered id appends to the index's right edge, which stays in
+memory.
+
+- **Layout:** 48 bits of Unix milliseconds, version 7, a 12-bit counter (RFC 9562 method 1,
+  seeded at random each millisecond), the variant, 62 random bits. Ids one process makes sort
+  in the order it made them, also within a millisecond; several processes stay unique
+  through the random bits. A clock that steps back, or a full counter, continues from the
+  last id's millisecond, so the ids never go back.
+- **The wall clock, not the injected one:** the time comes from `app.clock.wall_ms()`. An id
+  orders rows by when they were made; a pinned or running business clock (tests, load
+  tests) would put them out of order. `app/clock.py` stays the only reader of the wall clock.
+- **No migration, no type change:** the column stays `uuid`, so the TMF635 `id`, the
+  `usage_charge` and `usage_threshold` references and every client keep their type. The
+  existing uuid4 rows stay; both kinds sort and compare as UUIDs.
+- **Accepted:** the id reveals its creation time to the millisecond. `created_at` already
+  says the same and the TMF635 body carries the event's time, so nothing new is disclosed.
+- **Only usage records.** Other tables are written at a far lower rate; their ids stay
+  `uuid4()` until a measurement shows the same cost.
+- **Measured** (the before/after): [loadtest-results.md](../loadtest-results.md#time-ordered-usage-ids-818).
+
 ## Allowance buckets and consumption reports
 
 A funded line exposes one bucket per zone and usage kind with a positive included allowance.
