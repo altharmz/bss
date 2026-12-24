@@ -18,7 +18,7 @@ pytest-randomly==5.1.0
 # file is .testmon/.testmondata, see docs/decisions/harness.md (2.4+ for xdist, #666).
 pytest-testmon==2.4.1
 # Reads the bill PDFs back in tests (tests/billing/test_bill_pdf.py, #202).
-pypdf==7.1.1
+pypdf==7.2.0
 # The no-server-error fuzz (tests/fuzz/test_no_server_error.py, #726) uses it as a library;
 # exact pin, the generated cases change between versions.
 schemathesis==4.36.5

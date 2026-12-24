@@ -5,5 +5,4 @@
 # review-by date has passed, on a review-by more than 60 days ahead, and on a malformed
 # line. Renew an entry only after reviewing it again.
 # Decision: docs/decisions/harness.md, "Supply-chain scanning".
-CVE-2026-137940 2027-01-22 pillow 13.0.0, no fixed release yet; runtime via reportlab for our own bill PDF fonts and images, never client input; tracked in #839
-CVE-2026-150312 2027-01-22 pypdf 7.1.1, dev-only (tests read bill PDFs back), fix 7.2.0 to be pinned in #839
+CVE-2026-137940 2027-02-22 pillow 13.0.0 (GHSA-rr9w-vmjp-9cg9, ImageMath integer division/modulo), no fixed release yet (re-checked 2026-12-24); runtime via reportlab for our own bill PDF fonts and images, never client input, ImageMath unused; tracked in #857
