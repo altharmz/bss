@@ -275,7 +275,7 @@ class SmokeTests(unittest.TestCase):
         encoded = SimpleNamespace(stdout=base64.b64encode(secret.encode()).decode())
         with (
             patch.object(workloads, "require_cluster"),
-            patch.object(workloads, "built_state", return_value={"build": "abc-dirty"}),
+            patch.object(workloads, "expected_build", return_value="abc-dirty"),
             patch.object(workloads, "port_forward", port_forward),
             patch.object(workloads, "script", side_effect=script),
             patch.object(workloads, "kubectl", return_value=encoded) as kubectl,
@@ -308,6 +308,67 @@ class SmokeTests(unittest.TestCase):
         self.assertFalse([a for a in kubectl.call_args.args if secret in a])
         prepaid.assert_called_once_with(mcp, trust)
         oauth.assert_called_once_with(mcp, trust)
+
+
+WEB = workloads.LOCAL_WEB_IMAGE
+APP = workloads.LOCAL_IMAGE
+NEW = "sha256:" + "f" * 64  # the last lab-build's web image (image.json)
+OLD = "sha256:" + "e" * 64  # the web image the root's earlier values deploy
+
+
+class FakeRegistry:
+    """The lab registry's v2 API: tags of bss-web and their manifest digests."""
+
+    def __init__(self, tags):
+        self.tags, self.calls = tags, []
+
+    def __call__(self, path, method="GET"):
+        self.calls.append((method, path))
+        if path == "bss-web/tags/list":
+            return {}, json.dumps({"name": "bss-web", "tags": list(self.tags)}).encode()
+        tag = path.rsplit("/", 1)[1]
+        return {"Docker-Content-Digest": self.tags[tag]}, b""
+
+
+class ExpectedBuildTests(unittest.TestCase):
+    """make lab-smoke checks the build the lab deploys, not the last lab-build's (#830)."""
+
+    built = {"images": {APP: f"{APP}@sha256:{'a' * 64}", WEB: f"{WEB}@{NEW}"}, "build": "f5bd4173c54e"}
+
+    def expected(self, deployed, registry, built=built):
+        def state():
+            if built is None:
+                raise lab.LabError("no lab images recorded: run make lab-build")
+            return built
+
+        with (
+            patch.object(workloads, "deployed_images", return_value=deployed),
+            patch.object(workloads, "built_state", side_effect=state),
+        ):
+            return workloads.expected_build(call=registry)
+
+    def test_the_recorded_build_when_the_lab_deploys_it(self):
+        registry = FakeRegistry({})
+        deployed = dict(self.built["images"])
+        self.assertEqual(self.expected(deployed, registry), "f5bd4173c54e")
+        self.assertEqual(registry.calls, [])  # no registry call needed
+
+    def test_a_root_back_on_earlier_digests_expects_their_build(self):
+        # after make lab-bench-api / lab-bench-release: image.json names the benchmark's
+        # build, the root Application the earlier one; GET / carries the earlier one
+        registry = FakeRegistry({"e2c46b5314ca": OLD, "f5bd4173c54e": NEW})
+        deployed = {APP: f"{APP}@sha256:{'b' * 64}", WEB: f"{WEB}@{OLD}"}
+        self.assertEqual(self.expected(deployed, registry), "e2c46b5314ca")
+        # without image.json (another workstation's lab-build) the registry still names it
+        self.assertEqual(self.expected(deployed, registry, built=None), "e2c46b5314ca")
+
+    def test_an_unknown_deployed_build_fails_and_never_skips(self):
+        deployed = {APP: f"{APP}@sha256:{'b' * 64}", WEB: f"{WEB}@{OLD}"}
+        for tags in ({"f5bd4173c54e": NEW}, {"x": OLD, "y": OLD}):
+            with self.subTest(tags=tags), self.assertRaisesRegex(lab.LabError, "unknown"):
+                self.expected(deployed, FakeRegistry(tags))
+        with self.assertRaisesRegex(lab.LabError, "not a make lab-build image"):
+            self.expected({APP: "a", WEB: "nginx:latest"}, FakeRegistry({}))
 
 
 class E2ETests(unittest.TestCase):

@@ -292,6 +292,12 @@ uncommitted changes), pushes it to `localhost:5050` and records the digest in
 `local` overlay and replaces the image of every workload with that digest before applying;
 nothing is written to git. Since #785, `make lab-gitops` sets the same digests as the image override of
 the Argo CD Application `bss`, through the root Application's Helm values (K-14).
+`make lab-smoke` (#830) expects the `bss-build` marker of the web image the lab deploys,
+not of the last `make lab-build`: the root Application's web digest on a GitOps lab
+(`make lab-bench-release` puts earlier digests back without rewriting `image.json`), the
+recorded one on an imperative lab. A digest that is not the recorded one is mapped to its
+build through the lab registry's tags (the tag is the build); none or several fail the
+smoke, which never skips the marker check.
 
 **Implementation (#776): the web image.** The admin UI is a second image, `bss-web`
 (`docker/web/Dockerfile`): the UI built on the compose `web` service's Node image and
