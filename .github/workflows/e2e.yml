@@ -1,0 +1,102 @@
+# The Playwright e2e smoke (make web-e2e: the stack, the seed, the built UI and the specs in
+# frontend/e2e/), weekly and on demand (#711): it runs only by hand otherwise, and #402 found
+# four specs that had drifted from the UI unnoticed. Weekly, not nightly: a run takes
+# several minutes of the Free plan's budget (#366). A pull request runs it only when it
+# changes this file, so a change here is measured before it merges. A failed run uploads
+# the Playwright report (with the error context of each failed test); a failed scheduled
+# run opens an issue. Decision: docs/decisions/harness.md, "CI".
+name: E2E
+
+on:
+  pull_request:
+    branches: [master]
+    paths: [.github/workflows/e2e.yml]
+  schedule:
+    # Sunday 03:00 UTC = 06:00 Istanbul. Scheduled runs use master.
+    - cron: "0 3 * * 0"
+  workflow_dispatch:
+
+concurrency:
+  group: e2e-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: ../bss-task
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # The disposable task worktree of ci.yml's jobs (the targets run through
+      # scripts/task-compose), with a disposable database password. The web and Playwright
+      # containers run as uid 1000, which writes frontend/dist and the report.
+      - name: Prepare isolated CI worktree
+        working-directory: ${{ github.workspace }}
+        run: |
+          task="issue-${GITHUB_RUN_ID}-e2e-${GITHUB_RUN_ATTEMPT}"
+          git worktree add -b "$task" ../bss-task HEAD
+          mkdir -p ../bss-task/.task "$HOME/.config/bss/tasks/$task" ../bss-task/e2e-report
+          printf '{"version":1,"task_id":"%s","app_port":21000,"mcp_port":21001,"web_port":21002}\n' "$task" > ../bss-task/.task/runtime.json
+          password="$(openssl rand -hex 16)"
+          echo "::add-mask::${password}"
+          (umask 077; printf 'POSTGRES_PASSWORD=%s\n' "$password" > "$HOME/.config/bss/tasks/$task/.env")
+          sudo chown -R 1000:1000 ../bss-task/frontend ../bss-task/e2e-report
+          echo "BSS_CI_TASK=$task" >> "$GITHUB_ENV"
+
+      # The dev image the app, the worker and the seed run in, with ci.yml's layer cache
+      # (read only: the nightly run writes it).
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: ${{ github.workspace }}/../bss-task
+          target: dev
+          tags: bss-${{ env.BSS_CI_TASK }}-app:dev
+          load: true
+          cache-from: type=gha
+
+      - run: make web-install
+      - run: make web-e2e E2E_REPORT=e2e-report
+
+      - name: Upload the Playwright report
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: playwright-report
+          path: ${{ github.workspace }}/../bss-task/e2e-report
+          retention-days: 14
+          if-no-files-found: ignore
+
+  # A failed scheduled run opens an issue, or comments on the one still open, like ci.yml's
+  # nightly-report. The only job that may write, and only issues; it checks out nothing.
+  weekly-report:
+    if: github.event_name == 'schedule' && failure()
+    needs: [e2e]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+    steps:
+      - name: Open or update the weekly e2e failure issue
+        run: |
+          set -euo pipefail
+          body="$(printf 'The weekly e2e smoke (make web-e2e) failed on `%s`: %s\n\nThe Playwright report is the run'"'"'s artifact `playwright-report`.\n' \
+            "${GITHUB_SHA:0:7}" "$RUN_URL")"
+          existing="$(gh issue list --state open --search 'in:title "Weekly e2e failed:"' \
+            --json number,title \
+            --jq '[.[] | select(.title | startswith("Weekly e2e failed:"))][0].number // empty')"
+          if [[ -n "$existing" ]]; then
+            gh issue comment "$existing" --body "$body"
+          else
+            gh issue create --title "Weekly e2e failed: $(date -u +%F)" --label bug \
+              --body "$body"
+          fi

@@ -1045,8 +1045,8 @@ Docker, 15 minutes at most), runs `make docs-links` on every run and
 `scripts/`, `.claude/`, `.codex/`, `.github/workflows/`, the `Makefile` or `compose.prod.yaml`
 (a changed-files step); it is the backstop for the local commit
 hook, and the nightly full run covers the harness tests through `make test`. A third job,
-`ui`, runs nightly and on demand only (below). `web-e2e` is not in CI. Branch protection is
-the human's.
+`ui`, runs nightly and on demand only (below). `web-e2e` runs weekly in its own workflow
+(below). Branch protection is the human's.
 
 **No run on a push to `master`** (2026-11-15, #366). `make merge-task` merges only a green
 pull request that is not behind `master` (`base-behind`, `scripts/test_task_finish.py`), and
@@ -1092,6 +1092,22 @@ after a good install, so one red check does not hide the others. `nightly-report
 so a red `ui` opens or comments on the `Nightly CI failed:` issue. The web container runs
 as the image's `node` user (uid 1000), so the job hands it `frontend/` (`chown`) before the
 generated types and `frontend/dist` are written there.
+
+**The e2e smoke runs weekly** (2026-12-24, #711). `make web-e2e` ran only by hand, and #402
+found four specs that had drifted from the UI while the seed was broken. The `E2E` workflow
+(`.github/workflows/e2e.yml`) runs it on Sunday 03:00 UTC and on `workflow_dispatch`: the
+disposable task worktree of `ci.yml`, the dev image from the nightly run's layer cache (read
+only), `make web-install`, then `make web-e2e E2E_REPORT=e2e-report` (migrate, seed, build,
+the specs). A failed run uploads that Playwright HTML report, with each failed test's error
+context, as the artifact `playwright-report` (14 days); it records no traces, which slowed
+a local run enough for `csp.spec.ts` to time out. A failed scheduled run opens or comments
+on `Weekly e2e failed: <date>` (label `bug`), the workflow's only write, like
+`nightly-report`. A pull request runs it only when it changes `e2e.yml`, so a change to the
+workflow is measured before it merges. Weekly, not nightly: locally the 77 specs take 4
+minutes and the whole target 7; on Actions a run is about 15 minutes with the image build,
+roughly 65 minutes a month weekly against thirty runs a month nightly; never on every pull
+request (#366). If one run takes more than 20 minutes, it is cut down to `smoke.spec.ts`.
+`scripts/test_e2e_workflow.py` holds the triggers, the permissions and the report.
 
 The supply-chain scan (`.github/workflows/security.yml`, the `Security` workflow) is an
 infrastructure decision: [infra.md](infra.md#supply-chain-scanning-2026-11-08), including
