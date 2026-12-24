@@ -349,6 +349,28 @@ class CommandTests(unittest.TestCase):
         self.assertIn("lab-bench-prepare: ## [lab]", text)
         self.assertIn("lab-bench-release: ## [lab]", text)
 
+    def test_release_gives_the_pool_back_to_keda_before_waiting_for_argo_cd(self):
+        """#824: a settle stopped by a signal left KEDA paused; Argo CD reported the
+        ScaledObject Suspended and the release waited for Healthy forever."""
+        order = []
+        with (
+            patch.object(lab_bench.workloads, "require_cluster"),
+            patch.object(lab_bench.gitops, "application", return_value={"spec": {}}),
+            patch.object(lab_bench, "saved_state", return_value={"previous": "master"}),
+            patch.object(lab_bench, "patch_root"),
+            patch.object(
+                lab_bench.lab_autoscaling, "resume", side_effect=lambda: order.append("resume")
+            ),
+            patch.object(
+                lab_bench.gitops, "wait_settled", side_effect=lambda: order.append("settled")
+            ),
+            patch.object(lab_bench, "kubectl"),
+            patch.object(lab_bench, "STATE", Path(tempfile.mkdtemp()) / "bench.json"),
+            patch("builtins.print"),
+        ):
+            self.assertEqual(lab_bench.cmd_release(), 0)
+        self.assertEqual(order, ["resume", "settled"])
+
     def test_prepare_refuses_a_lab_argo_cd_does_not_manage(self):
         environ = {"DATASET": "10k", "DATE": "2026-12-21"}
         with (

@@ -721,6 +721,10 @@ def cmd_release():
     previous = state.get("previous") or gitops.DEFAULT_REVISION
     patch_root(pin_patch(previous, loadtest=False))
     print(f"lab-bench-release: Argo CD back at {previous}, the loadtest component off, sync on")
+    if lab_autoscaling.resume():
+        # a prepare that failed or was stopped after stopping the workloads leaves KEDA
+        # paused, and Argo CD reports the paused ScaledObject Suspended, never Healthy (#824)
+        print("lab-bench-release: the billing-worker pool given back to KEDA")
     gitops.wait_settled()
     kubectl("-n", NAMESPACE, "delete", "configmap", CONFIGMAP, "--ignore-not-found")
     if (os.environ.get("DROP_TEMPLATES") or "").strip():

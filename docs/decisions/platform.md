@@ -1236,11 +1236,20 @@ here:
   wake-up of a copy on the day after the dump attempts the date's renewal of every prepaid
   account in one go (about 100,000 commands, one account per transaction, almost two hours
   at 100k), where on the system clock it would stop after a minute and leave the rest to
-  the next wake-ups, each of which takes the queued requests first. The second wake-up then
-  reviews the accounts the first one changed (the review marks, #292: the lifecycle, the
-  entitlements and the notifications of each), 1,459 accounts and 36 to 43 s at 10k; a catch-up
-  requested while it runs waits for its end, and the 600 s wait ended first. The third
-  wake-up reviews almost nothing and takes about a second.
+  the next wake-ups. Then, at 100k, the date's full review reaches the notification pass,
+  which queued its events for minutes without a heartbeat: the liveness probe (the file
+  touched by the heartbeat, older than 3 minutes three times) killed the lock holder
+  there, found when the first settle at 100k looped (killed at 19:44 and 20:02 UTC on
+  24 December, exit 137). Its restart takes the review again from the start (the date's
+  review is finished only by a whole wake-up): lifecycle about 300 s, entitlements about
+  360 s, then killed in the notifications again, about every 18 minutes, for ever. A
+  catch-up requested meanwhile is taken only by a restart's wake-up, so #790's 600 s wait
+  ended first, and the lock holder's log went with each killed container. The
+  notification pass now beats after each event and each message
+  sent ([notifications.md](notifications.md)), as every other per-account pass does; the
+  lab's image is rebuilt with it (`make lab-build lab-gitops`). At 10k the second wake-up
+  reviews the 1,459 accounts the first one changed (#292's marks) in 36 to 43 s and the
+  third about a second.
 - **A template per business date, settled once.** The prepare copies the dataset's
   template into `bss`, starts the workloads on the date (the pool with KEDA), waits until
   the worker that holds the billing lock logs a *quiet* wake-up (no date billed, no request,
@@ -1260,6 +1269,10 @@ here:
   mode from a restore on the system clock, as #780 did (no pinned revision, no shared
   start state, a 9-minute restore per experiment, against K-17); a longer wait for the
   catch-up (each copy would still spend two hours first).
+- **A release gives the pool back to KEDA.** A prepare that fails or is stopped after it
+  stopped the workloads leaves the ScaledObject paused; Argo CD reports it Suspended, and
+  the release waited for Healthy until it was killed. `make lab-bench-release` now resumes
+  KEDA before it waits.
 - **The cost.** A settle per date and image, as long as the date's work (about two hours at
   100k), and a third copy of the dataset in the database volume (the template, the settled
   template and the run database: about 12.5 GB at 100k in the 20 GiB volume). `FRESH=1`

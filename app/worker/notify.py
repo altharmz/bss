@@ -63,6 +63,8 @@ def process_notifications(
                     acted += [row["id"] for row in service.notify(conn, event, now=now, tz=tz)]
             except Exception:  # noqa: BLE001 - one bad event must not stop the others
                 log.exception("notification for %s", event.key)
+            if heartbeat is not None:  # a full review's events can outlast the probe (#824)
+                heartbeat()
     for message in repo.due(conn, now):
         if checkpoint is not None and checkpoint():
             return acted
@@ -72,6 +74,8 @@ def process_notifications(
                 continue
             send(conn, row, now, tz)
         acted.append(message["id"])
+        if heartbeat is not None:
+            heartbeat()
     return acted
 
 
