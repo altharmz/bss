@@ -515,7 +515,12 @@ web-fmt: ## [ui] Format the UI sources (prettier --write)
 # the file whether the tests passed or not.
 E2E_USERS = ./scripts/task-compose run --rm -v $(CURDIR)/frontend/.e2e:/e2e app python -m tests.e2e_users
 
-web-e2e: ## [ui] e2e smoke (Playwright) on the built UI and the seeded local stack; billing data read-only
+# E2E_REPORT=<dir>: web-e2e also writes Playwright's HTML report there, with each failure's
+# error context (the weekly E2E workflow uploads it when the run fails, #711). No traces:
+# recording them slowed the run enough for csp.spec.ts to time out.
+E2E_RUN = $(if $(E2E_REPORT),-v $(abspath $(E2E_REPORT)):/report -e PLAYWRIGHT_HTML_OUTPUT_DIR=/report -e PLAYWRIGHT_HTML_OPEN=never e2e npx playwright test --reporter=list$(comma)html,e2e)
+
+web-e2e: ## [ui] e2e smoke (Playwright) on the built UI and the seeded local stack; billing data read-only (E2E_REPORT=<dir> keeps the HTML report)
 	@$(MAKE) --no-print-directory migrate
 	@$(MAKE) --no-print-directory seed
 	@$(MAKE) --no-print-directory web-build
@@ -523,7 +528,7 @@ web-e2e: ## [ui] e2e smoke (Playwright) on the built UI and the seeded local sta
 	$(E2E_USERS) cleanup
 	$(E2E_USERS) prepare --numbered-offering --overflow-rows
 	./scripts/task-compose up -d e2e-worker
-	$(LOCKED) ./scripts/task-compose run --rm e2e; rc=$$?; $(E2E_USERS) cleanup || rc=1; ./scripts/task-compose rm -sf web-preview e2e-worker >/dev/null 2>&1; exit $$rc
+	$(LOCKED) ./scripts/task-compose run --rm $(E2E_RUN); rc=$$?; $(E2E_USERS) cleanup || rc=1; ./scripts/task-compose rm -sf web-preview e2e-worker >/dev/null 2>&1; exit $$rc
 
 web-shots: ## [ui] Capture Tidewell UI reference PNGs at 1280 and 1600 px
 	rm -rf frontend/.shots
