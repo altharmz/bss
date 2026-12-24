@@ -1,4 +1,5 @@
-// Shared fixtures of the SubscriberCard.*.test.tsx files: one screen, several files, so vitest runs them side by side (#319).
+// Shared fixtures of the screens/subscriber/SubscriberCard.*.test.tsx files: one screen, several
+// files, so vitest runs them side by side (#319, #767).
 import { createElement } from 'react';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { App } from '../app/App';

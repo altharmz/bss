@@ -487,7 +487,8 @@ def test_the_audit_log_is_read_only_filterable_and_paged(api, db_conn, line):
 
 
 def test_security_requests_as_the_ui_sends_them(api, db_conn, line):
-    """The request strings pinned in frontend/src/screens/SubscriberCard.security.test.tsx."""
+    """The request strings pinned in
+    frontend/src/screens/subscriber/SubscriberCard.security.test.tsx."""
     json_type = {"Content-Type": "application/json"}
 
     def put(url, text, pin=None):

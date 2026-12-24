@@ -380,10 +380,11 @@ def test_an_unconfirmed_change_is_a_pending_change_of_the_line(api, db_conn, wif
 
 
 def test_e911_address_orders_as_the_ui_sends_them(api, db_conn, wifi, stub):
-    """The UI's order bodies (frontend/src/api/e911.ts, pinned in SubscriberCard.e911.test.tsx):
-    Add product's typed address as product.place of the add item, with a sub-address, and Edit
-    E911 address's modify item carrying only the place, without a PIN header when none is
-    typed. Here (not tests/internal/test_ui_requests.py) for the network fixtures."""
+    """The UI's order bodies (frontend/src/api/e911.ts, pinned in
+    SubscriberCard.e911.addProduct.test.tsx and .e911.test.tsx): Add product's typed address as
+    product.place of the add item, with a sub-address, and Edit E911 address's modify item carrying
+    only the place, without a PIN header when none is typed. Here (not
+    tests/internal/test_ui_requests.py) for the network fixtures."""
 
     def ui_place(address):
         return [{"@type": "RelatedPlaceRefOrValue", "role": "e911Address", "place": address}]

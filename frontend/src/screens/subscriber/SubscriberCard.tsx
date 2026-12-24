@@ -18,10 +18,10 @@ import { Badge, Button, Icon, Panel, TabPanel, Tabs, useToast } from '../../ui/k
 import { ErrorBlock, SkeletonRows } from '../../ui/states';
 import type { Column } from '../../ui/Table';
 import { useBills } from '../Bills';
-import { MessagesTab } from '../MessagesTab';
+import { MessagesTab } from './MessagesTab';
 import { OrderWatch } from '../PrepaidOrderWatch';
 import { TransferWatch } from '../PrepaidTransfer';
-import { SecurityTab } from '../SecurityTab';
+import { SecurityTab } from './SecurityTab';
 import type { Watched } from '../watched';
 import { AccountTab } from './AccountTab';
 import { BillsTab, PaymentsTab } from './BillsTab';

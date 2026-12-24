@@ -5,7 +5,7 @@ import { businessDate } from '../format/dates';
 import { useResource } from '../api/useResource';
 import { useSystemContext } from '../app/context';
 import { Button, Dialog, submitDialogPrimary, useToast } from '../ui/kit';
-import { AccountPinField } from './SecurityTab';
+import { AccountPinField } from './AccountPinField';
 import { Note } from '../ui/Note';
 import { ErrorBlock } from '../ui/states';
 

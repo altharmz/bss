@@ -16,7 +16,7 @@ import { accountBody } from '../test/fixtures';
 
 // The product page (#458). The read query strings asserted here are replayed against the
 // real API by tests/internal/test_ui_requests.py; the suspend body is the card's own
-// (SubscriberCard.products.test.tsx) - change them together.
+// (subscriber/SubscriberCard.productActions.test.tsx) - change them together.
 
 const PRODUCTS = '/tmf-api/productInventory/v5/product';
 const NUMBERS = '/tmf-api/resourceInventory/v5/resource';

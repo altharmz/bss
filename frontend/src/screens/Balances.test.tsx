@@ -6,8 +6,9 @@ import { expectUi } from '../test/expectUi';
 import { CONTEXT, json, NAV_RUNS, noRuns, pending, stubFetch, type Handler } from '../test/fetch';
 
 // The global Balances screen (slice 22). Reads only, plus the Balance action dialog's writes
-// (pinned in SubscriberCard.test.tsx). The query strings asserted here are replayed against the
-// real API by tests/internal/test_ui_requests.py - change both together.
+// (pinned in subscriber/SubscriberCard.balance.writes.test.tsx). The query strings asserted
+// here are replayed against the real API by tests/internal/test_ui_requests.py - change both
+// together.
 
 const PREPAY = '/tmf-api/prepayBalanceManagement/v4';
 const BUCKETS = `${PREPAY}/bucket`;

@@ -16,7 +16,7 @@ import { orderRefusal } from '../api/orderErrors';
 import { US_STATES } from '../api/serviceAddress';
 import { Button, Dialog, Field, SelectField, TextInput, submitDialogPrimary } from '../ui/kit';
 import { Footer } from './FinancialForms';
-import { AccountPinField } from './SecurityTab';
+import { AccountPinField } from './AccountPinField';
 
 // The E911 address of a Wi-Fi calling line (#384, docs/decisions/network.md#e911-address-issue-201):
 // the fields Add product and Edit E911 address share, the dialog that places the change order

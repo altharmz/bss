@@ -3,12 +3,12 @@
 // once; the client sends READ_SLOTS at a time and resends a read refused as overloaded.
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
-import { READ_SLOTS } from '../api/client';
-import { App } from '../app/App';
-import { expectUi } from '../test/expectUi';
-import { json, overloadedError, pending, type Handler } from '../test/fetch';
-import { accountBody } from '../test/fixtures';
-import { A, BUCKET, C, INTERNAL, backend, open, product, usd } from '../test/subscriberCardKit';
+import { READ_SLOTS } from '../../api/client';
+import { App } from '../../app/App';
+import { expectUi } from '../../test/expectUi';
+import { json, overloadedError, pending, type Handler } from '../../test/fetch';
+import { accountBody } from '../../test/fixtures';
+import { A, BUCKET, C, INTERNAL, backend, open, product, usd } from '../../test/subscriberCardKit';
 
 const LIMIT = 10; // the VPS's effective BSS_MAX_IN_FLIGHT when the issue was filed
 const BUCKETS = `GET /tmf-api/prepayBalanceManagement/v4/bucket?partyAccount.id=${A}&offset=0&limit=100`;
@@ -70,7 +70,6 @@ const busy = (times: number, answer: Handler): Handler & { calls: number } => {
   );
   return handler;
 };
-
 const settle = () => act(() => new Promise((resolve) => setImmediate(resolve)));
 async function until<T>(get: () => T): Promise<T> {
   for (let i = 0; ; i++) {

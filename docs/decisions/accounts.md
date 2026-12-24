@@ -221,7 +221,7 @@ it replaces "UI: read-only" above. `api/financial.ts`, `screens/FinancialForms.t
   postpaid account when the products, charges, transactions and bills the card loaded are all
   empty. DELETE with no body, then the Subscribers list. A 409 shows "... - close it instead".
 - Tests: `FinancialAccounts.test.tsx` (create, edit, owner refusal, delete availability and
-  body), `SubscriberCard.test.tsx` (link, unlink, 422, delete offered/hidden per resource, prepaid,
+  body), `subscriber/SubscriberCard.account.test.tsx` (link, unlink, 422), `subscriber/SubscriberCard.header.test.tsx` (delete offered/hidden per resource, prepaid,
   409) and `tests/internal/test_ui_requests.py::test_financial_account_writes_and_links_as_the_ui_sends_them`.
 - Deviations: Delete is a header button, not a menu item (the header has no menu); the card now
   loads charges and transactions itself and passes them to the history panels (same requests).
@@ -256,7 +256,7 @@ screen loaded name the setting. The subscriber Edit form gets a Billing group; `
 `billStructurePatch` sends only what changed (`format: null` clears, `presentationMedia` is the whole
 list, the built-in cycle is `{id: monthly}`).
 - Tests: `BillingSettings.test.tsx` (lists, read-only built-in, delete hidden when used, bodies for the
-  three resources, the server's 409), `SubscriberCard.test.tsx` (billStructure selection, clear, 422)
+  three resources, the server's 409), `subscriber/SubscriberCard.account.test.tsx` (billStructure selection, clear, 422)
   and `tests/internal/test_ui_requests.py::test_billing_settings_writes_and_bill_structure_as_the_ui_sends_them`.
 - Deviations: a bill format's name is a select of the two values the API accepts
   (`FormatCreate`), not free text. The existing `editBackend` helper stubs the three new lists

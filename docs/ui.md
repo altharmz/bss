@@ -224,7 +224,7 @@ Decision: [frontend.md](decisions/frontend.md#service-address-and-tax-lines-2026
 
 Prepaid-only tab, before Balance actions, on the subscriber card (`#usage`). It is mounted only while shown, so the card makes no usage request until it is opened. Lines are the account's plan and pay-as-you-go products (a select when there are several). Allowance panel from `GET /internal/v1/usage/summary?product.id=`: the period (end excluded), one bar per kind (data, voice, SMS) with used / included / remaining and the server's percent, a tick at 80%, the `80% reached` and `100% reached` badges from `thresholds`, a Throttled badge, and for a pay-as-you-go line the balance, unrated records and a Barred badge; a kind with nothing included shows only used. Nothing is computed in the UI. Records panel from TMF635 `GET /productUsage?product.id=` (newest first, 25 per page, Previous/Next; Next while the app sends `Link: rel="next"`, #312): time in the business zone, kind, quantity, rating status (`Not rated`, `Rated` or `Rejected`; `ui.subscriber.usage.status`), the first `usageProductPrice` as amount/currency, name and rounding unit when rated (`ui.subscriber.usage.appliedPrice`), and Roaming and Throttled tags. Rated charges and their ledger transactions use the applied usage-price name. The summary and the records fail and retry independently. Read-only: no write request.
 
-### Messages tab (`ui.subscriber.messages`, `ui.subscriber.consent`) - `screens/MessagesTab.tsx`
+### Messages tab (`ui.subscriber.messages`, `ui.subscriber.consent`) - `screens/subscriber/MessagesTab.tsx`
 
 Tab on every subscriber card (`#messages`, before Account), mounted only while shown, so the card makes no message or consent request until it is opened. It is about the account's **customer**: a customer with two accounts sees the same messages and consent on both. Decision: [notifications.md](decisions/notifications.md), [frontend.md](decisions/frontend.md#messages-tab-and-consent-2026-11-14-issue-222).
 
@@ -232,9 +232,9 @@ Tab on every subscriber card (`#messages`, before Account), mounted only while s
 - **Messages** from TMF681 `GET /communicationMessage?receiver.party.id=` (25 per page, newest first, Previous/Next by `Link: rel="next"`): time (sent; else "tried" for the last attempt; else "due" for a scheduled one), channel, event (or "Operator message") with a Marketing tag, the address, the state pill (Queued, Retrying, Sent, Cancelled, Failed) with the reason (no marketing consent, no address, cancelled by an operator) and the last error.
 - **Detail** (row click, `ui.subscriber.messages.detail`): `GET /communicationMessage/{id}` with the subject, content, receiver, sender, attempts, error and the original of a resend. An unsent message (Queued, Retrying) offers **Cancel message** (`PATCH` `{"@type": "CommunicationMessage", "state": "cancelled"}`); any other offers **Resend** (`POST /internal/v1/notification/message/{id}/resend` with `{}`), disabled without an address.
 - **New message** (`ui.subscriber.messages.new`): SMS or Email, Transactional or Marketing, subject (Email only, required) and text; TMF681 `POST` with the customer as `receiver[0].party` (the server takes the address from the customer's contact media), `characteristic` `category`, and the sender `bss admin`. A marketing message without an opt-in comes back `cancelled` / `noConsent` and the toast says "Not sent: no marketing consent".
-- Writes: a 4xx shows the server's reason and the action stays available; any other failure asks to check the list first and disables the action. Bodies are pinned in `SubscriberCard.messages.test.tsx` and replayed by `tests/internal/test_ui_requests.py::test_messages_and_consent_as_the_ui_sends_them`.
+- Writes: a 4xx shows the server's reason and the action stays available; any other failure asks to check the list first and disables the action. Bodies are pinned in `subscriber/SubscriberCard.messages.test.tsx` and replayed by `tests/internal/test_ui_requests.py::test_messages_and_consent_as_the_ui_sends_them`.
 
-### Security tab (`ui.subscriber.security`) - `screens/SecurityTab.tsx`
+### Security tab (`ui.subscriber.security`) - `screens/subscriber/SecurityTab.tsx`
 
 Tab on every subscriber card (`#security`, after Messages), mounted only while shown, so the card makes no PIN, lock or audit request until it is opened. Like Messages it is about the account's **customer**. Decision: [accounts.md](decisions/accounts.md#account-security-pin-verification-locks-and-audit-issue-193-epic-182), [frontend.md](decisions/frontend.md#account-security-ui-2026-11-14-issue-226).
 
@@ -242,7 +242,7 @@ Tab on every subscriber card (`#security`, after Messages), mounted only while s
 - **Line locks** (`ui.subscriber.security.locks`): one row per live product of the account (not terminated), each from `GET /internal/v1/security/lock/{productId}` (SIM swap and port-out lock, last change, by whom, reason). **Change locks** (`ui.subscriber.security.changeLocks`) opens `ui.subscriber.security.lockDialog`: two checkboxes and a reason, `PUT` `{"simSwap", "portOut", "reason"}` with both flags. The Account PIN field appears only when a set lock is being cleared, and its value goes in the `X-Account-Pin` header.
 - **Audit log** (`ui.security.audit`) from `GET /internal/v1/security/audit?customer.id=` (newest first, 25 per page, Previous/Next): when, who, action, outcome (a refusal shows its code), reason (the agent's words for a PIN or lock change), verification and the line. Action and outcome filters (`ui.security.audit.action|outcome`) go to the server. Read only. The same component is in the Parties customer dialog behind **Audit log** (`ui.parties.customerAudit`), which loads it on request.
 - **Account PIN field** (`ui.security.accountPin`, `AccountPinField`) on the sensitive dialogs: Subscriber number (number change and Change SIM), Number Transfer PIN (already there), the Parties party edit when the contact media change (email, phone, postal address), and clearing a lock. It is sent only when typed, as `X-Account-Pin`, never in a body or URL, and is cleared after a successful write.
-- Refusals: `pinRequired`, `pinInvalid`, `pinNotSet`, `pinLocked`, `simSwapLocked` and `portOutLocked` get operator sentences (`ACCOUNT_SECURITY_ERRORS` in `api/orderErrors.ts`). A rejected order shows them through `orderRefusal`; a 403 shows them through `explain`, because `ApiError` now carries the TMF Error's business `code`. Bodies and the header are pinned in `SubscriberCard.security.test.tsx`, `Numbers.test.tsx` and `Parties.test.tsx`, and replayed by `tests/care/test_account_security.py::test_security_requests_as_the_ui_sends_them`.
+- Refusals: `pinRequired`, `pinInvalid`, `pinNotSet`, `pinLocked`, `simSwapLocked` and `portOutLocked` get operator sentences (`ACCOUNT_SECURITY_ERRORS` in `api/orderErrors.ts`). A rejected order shows them through `orderRefusal`; a 403 shows them through `explain`, because `ApiError` now carries the TMF Error's business `code`. Bodies and the header are pinned in `subscriber/SubscriberCard.security.test.tsx`, `Numbers.test.tsx` and `Parties.test.tsx`, and replayed by `tests/care/test_account_security.py::test_security_requests_as_the_ui_sends_them`.
 
 ### Balance actions (`ui.subscriber.prepaid.history`, `ui.subscriber.prepaid.historyDetail`) - `screens/PrepaidHistory.tsx`
 
@@ -648,7 +648,7 @@ Issue #384, the UI of the E911 address of Wi-Fi calling lines (#201). Decision:
   address changes to … when the network confirms", with **Undo** (cancels the order), from
   `pendingChanges` kind `e911`.
 - No new MCP tool: the order tools already carry `product.place`. Bodies are pinned in
-  `SubscriberCard.e911.test.tsx` and `Catalog.specifications.test.tsx` and replayed by
+  `subscriber/SubscriberCard.e911.addProduct.test.tsx`, `.e911.test.tsx` and `Catalog.specifications.test.tsx` and replayed by
   `tests/resources/test_e911.py::test_e911_address_orders_as_the_ui_sends_them` and
   `tests/internal/test_ui_requests.py::test_network_profile_and_narrowing_as_the_ui_sends_them`.
 
@@ -844,7 +844,7 @@ Save sends only changed integer durations in a JSON PUT to the same endpoint. Ze
 The page explains that policy changes apply to transitions not yet taken and number aging
 is fixed at deactivation. Refusals retain values; uncertain writes require Refresh before
 another attempt. Successful saves reload the settings. Read failures offer Retry.
-Tests: `LifecycleSettings.test.tsx`, `SubscriberCard.test.tsx`, and the lifecycle settings
+Tests: `LifecycleSettings.test.tsx`, `subscriber/SubscriberCard.overview.test.tsx`, and the lifecycle settings
 request replay in `tests/internal/test_ui_requests.py`.
 
 ### Billing settings (`ui.billingSettings.cycles|formats|media`) - `screens/BillingSettings.tsx`
@@ -1069,7 +1069,7 @@ the optional Account PIN field goes out as the `X-Account-Pin` header only, and 
 for an offering that needs a number, offers **Port in the subscriber's number**: it creates the port
 request (`POST /internal/v1/port/in`), then orders with the number it made; a retried order reuses
 that request. A port-in cannot be saved as a draft (the request is created when the order is
-placed). Requests are pinned in `PortRequests.test.tsx` and `SubscriberCard.test.tsx` and replayed
+placed). Requests are pinned in `PortRequests.test.tsx` and `subscriber/SubscriberCard.addProduct.test.tsx` and replayed
 in `tests/resources/test_number_porting.py`.
 
 SIMs (issue #209, [sim.md](decisions/sim.md)): `/sims` lists the IMSI resources through TMF639
@@ -1096,7 +1096,7 @@ Add product, for a prepaid line with a SIM, has an optional **Device IMEI** fiel
 `imei` characteristic, kept in a draft); the same warning follows the order. Both inputs check
 15 digits and the Luhn digit before enabling the buttons; the server checks again
 (`invalidImei`). The product page shows the current device from the TMF637 characteristics.
-Requests are pinned in `ProductDevice.test.tsx` and `SubscriberCard.prepaid.test.tsx` and
+Requests are pinned in `ProductDevice.test.tsx` and `subscriber/SubscriberCard.addProduct.prepaid.test.tsx` and
 replayed in `tests/resources/test_device.py`.
 
 `make web-test`: vitest, run twice - in UTC and with `TZ=America/New_York` - so every
