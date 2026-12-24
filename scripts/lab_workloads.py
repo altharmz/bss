@@ -15,7 +15,8 @@ lab-restore, lab-smoke, lab-e2e):
   then migrates it and starts the workloads again.
 - smoke: scripts/smoke.sh against the api (a port-forward), then over HTTPS through the
   ingress (its certificate verified against the in-cluster CA, #787) the web smoke of a
-  deploy (UI, API routes, security headers) and the MCP smoke (as make mcp-smoke runs it,
+  deploy (UI, API routes, security headers; the UI's bss-build marker is the build of the
+  web image the lab deploys, #830) and the MCP smoke (as make mcp-smoke runs it,
   with the routing checks of the Caddy mode).
 - e2e: the Playwright CSP smoke (frontend/e2e/csp.spec.ts) in the official image against
   the ingress host over plain HTTP, signed in as a throwaway admin disabled afterwards.
@@ -229,6 +230,68 @@ def built_state():
 
 def built_images():
     return built_state()["images"]
+
+
+# Every manifest type a push may store, so the registry answers a HEAD with its digest.
+MANIFEST_TYPES = ", ".join(
+    (
+        "application/vnd.oci.image.index.v1+json",
+        "application/vnd.oci.image.manifest.v1+json",
+        "application/vnd.docker.distribution.manifest.list.v2+json",
+        "application/vnd.docker.distribution.manifest.v2+json",
+    )
+)
+
+
+def registry_call(path, method="GET"):
+    """One call to the lab registry's v2 API from the workstation: (headers, body)."""
+    url = f"http://{PUSH_REGISTRY}/v2/{path}"
+    headers = {"User-Agent": lab.USER_AGENT, "Accept": MANIFEST_TYPES}
+    request = urllib.request.Request(url, headers=headers, method=method)  # noqa: S310 - fixed http host
+    try:
+        with urllib.request.urlopen(request, timeout=30) as response:  # noqa: S310
+            return response.headers, response.read()
+    except OSError as error:
+        raise lab.LabError(f"the lab registry at {PUSH_REGISTRY}: {path}: {error}") from None
+
+
+def registry_tags(name, digest, call=registry_call):
+    """The tags of `name` in the lab registry whose manifest is `digest`."""
+    _, body = call(f"{name}/tags/list")
+    tags = json.loads(body).get("tags") or []
+    found = []
+    for tag in sorted(tags):
+        headers, _ = call(f"{name}/manifests/{tag}", method="HEAD")
+        if headers.get("Docker-Content-Digest") == digest:
+            found.append(tag)
+    return found
+
+
+def expected_build(call=registry_call):
+    """The bss-build marker the web image the lab deploys carries (#830): its make
+    lab-build tag. The deployed web image is the root Application's on a lab Argo CD
+    manages, else the one make lab-build recorded (what make lab-apply applies). When it is
+    the recorded one, the recorded build; otherwise the registry's tag of that digest (a
+    root put back on earlier digests, as make lab-bench-release does). Never guessed."""
+    web = deployed_images()[LOCAL_WEB_IMAGE]
+    try:
+        built = built_state()
+    except lab.LabError:
+        built = None
+    if built is not None and built["images"][LOCAL_WEB_IMAGE] == web:
+        return built["build"]
+    repository, _, digest = web.partition("@")
+    if repository != LOCAL_WEB_IMAGE or not digest:
+        raise lab.LabError(f"the lab deploys {web}, not a make lab-build image by digest")
+    tags = registry_tags("bss-web", digest, call)
+    if len(tags) != 1:
+        named = ", ".join(tags) if tags else "no tag"
+        raise lab.LabError(
+            f"the lab deploys {web}; the lab registry has {named} for it, so the build "
+            "GET / should carry is unknown: make lab-build and make lab-gitops (or "
+            "make lab-apply) deploy a known one"
+        )
+    return tags[0]
 
 
 # --- secrets ---------------------------------------------------------------------------
@@ -689,7 +752,8 @@ def cluster_secret(name, key):
 
 def cmd_smoke():
     require_cluster()
-    build = built_state()["build"]
+    build = expected_build()  # resolved first: an unknown build fails before any smoke
+    print(f"lab-smoke: the lab deploys web build {build}")
     with port_forward("api", API_PORT) as api:
         script("scripts/smoke.sh", api)  # the API contract: / is the app's own root here
     # Over HTTPS: the certificate must verify against the in-cluster CA alone, for the host

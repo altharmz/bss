@@ -407,7 +407,10 @@ This runs the smoke tests of Docker Compose and of a deploy against the lab:
    other (`CURL_CA_BUNDLE`, `SSL_CERT_FILE`), so a certificate of any other issuer fails
    them.
 3. Through the ingress, `scripts/web-smoke.sh`, the web smoke of `make deploy`:
-   `index.html` of this build (the `bss-build` marker is the `make lab-build` tag), a deep
+   `index.html` of the build the lab deploys (the `bss-build` marker is the `make lab-build`
+   tag of the web image the root Application's values name on a GitOps lab, or of the
+   recorded build `make lab-apply` applies; a digest other than the recorded one is looked
+   up among the lab registry's tags, and an unknown one fails the smoke, #830), a deep
    link and a hashed asset, `/internal` and `/tmf-api` answered by the app, the smoke
    secret read-only, `/healthz` open, and the served security headers of `/` and
    `/internal/v1/context` compared with `frontend/security-headers.json`, value for value.
@@ -1404,7 +1407,8 @@ Start with `make lab-status`, then look at the namespace in question
 | A bss pod in `CreateContainerConfigError` | the loadtest component is on and the ConfigMap `bss-loadtest` is gone | `make lab-bench-release` ([Measurement mode](#measurement-mode)) |
 | The browser warns about the certificate | the in-cluster CA is not trusted | `make lab-ca`, then import the file, or pass `--cacert` to curl ([TLS](#tls)) |
 | The browser cannot open `http://bss.lab.localhost:8480` | it saw the HTTPS site and keeps to it (HSTS) | use `https://bss.lab.localhost:8443` |
-| `make lab-smoke`: `WEB SMOKE FAILED: GET / does not carry build <tag>` | the lab serves other images than the last `make lab-build` recorded, for example after `make lab-bench-api`, whose release puts the root's earlier digests back (#830), or after a `make lab-build` without a new install | `make lab-gitops` (or `make lab-apply`) deploys the recorded build; on a lab you share, check first what it should serve |
+| `make lab-smoke`: `WEB SMOKE FAILED: GET / does not carry build <tag>` | the lab serves another `index.html` than the web image it deploys: a rollout still in progress, or a web pod on an older image (the smoke expects the build of the deployed web image, not the last `make lab-build`, so a root Application put back on earlier digests by `make lab-bench-release` passes, #830) | `kubectl -n bss get pods -l app.kubernetes.io/component=web -o wide` and `kubectl -n argocd get applications`; once the rollout is done, run it again |
+| `make lab-smoke`: `the lab deploys ...bss-web@sha256:...; the lab registry has no tag for it` | the deployed web digest is neither the recorded build nor a tag in the lab registry (a tag pushed again, or a recreated registry) | `make lab-build`, then `make lab-gitops` (or `make lab-apply`); on a lab you share, check first what it should serve |
 | `make lab-e2e`, `make lab-experiment` or `make lab-bench-prepare` says it needs a workspace, or `task-compose: primary checkout is administration-only` | the target uses a workspace's packages or Compose project (`make reconcile`) | run it in a workspace: `make local-workspace NAME=<name>` in a plain clone, then `cd` to the printed path |
 | The worker is busy for hours after `make lab-restore` | its first wake-up renews every prepaid period since the dump's last day | expected (about 3 hours for `seed100k` from 4 November); dump the settled database with `make lab-dump` and restore that one next time ([Restore a dataset](#restore-a-dataset)) |
 | Grafana shows no data for a panel | the series has not occurred (no 5xx, no MCP calls), or the time range is outside Prometheus's 3 days | `make lab-monitoring-check` lists the queries without data and fails only on a target that is down |

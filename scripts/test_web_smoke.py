@@ -1,4 +1,5 @@
-"""scripts/web-smoke.sh: the security header checks (#587). Stdlib only.
+"""scripts/web-smoke.sh: the security header checks (#587) and the build marker (#830).
+Stdlib only.
 
 The real smoke runs against a local fake of the public site (Caddy + app as a browser sees
 them), which sends the headers of frontend/security-headers.json or leaves some out. The
@@ -74,7 +75,7 @@ def fake_site(security):
 
 
 class WebSmokeSecurityHeaders(unittest.TestCase):
-    def smoke(self, security):
+    def smoke(self, security, build=BUILD):
         server = ThreadingHTTPServer(("127.0.0.1", 0), fake_site(security))
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
@@ -92,7 +93,7 @@ class WebSmokeSecurityHeaders(unittest.TestCase):
         }
         base = f"http://127.0.0.1:{server.server_address[1]}"
         return subprocess.run(  # noqa: S603 - bash running the repository's own smoke
-            [shutil.which("bash"), str(SMOKE), base, BUILD],
+            [shutil.which("bash"), str(SMOKE), base, build],
             env=env,
             capture_output=True,
             text=True,
@@ -105,6 +106,12 @@ class WebSmokeSecurityHeaders(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn("GET / sends the security headers", result.stdout)
         self.assertIn("GET /internal/v1/context sends the security headers", result.stdout)
+
+    def test_the_smoke_fails_when_an_old_index_html_is_live(self):
+        # make lab-smoke passes the build the lab deploys (#830); another marker fails
+        result = self.smoke(lambda path: HEADERS, build="e2c46b5314ca")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("GET / does not carry build e2c46b5314ca", result.stderr)
 
     def test_the_smoke_fails_without_the_headers(self):
         result = self.smoke(lambda path: {})

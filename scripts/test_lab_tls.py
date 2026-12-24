@@ -336,7 +336,7 @@ class SmokeTests(unittest.TestCase):
         events = []
         with (
             patch.object(workloads, "require_cluster"),
-            patch.object(workloads, "built_state", return_value={"build": "b"}),
+            patch.object(workloads, "expected_build", return_value="b"),
             patch.object(workloads, "port_forward") as forward,
             patch.object(
                 workloads, "script", side_effect=lambda *a, env=None: events.append((a[0], env))
