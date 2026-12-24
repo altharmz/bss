@@ -5,6 +5,7 @@ stopped and started at their counts. No cluster: kubectl and git are replaced.
 The run manifest's format and the comparison are tests/ops/test_bench.py's.
 """
 
+import contextlib
 import io
 import json
 import sys
@@ -370,6 +371,46 @@ class CommandTests(unittest.TestCase):
         ):
             self.assertEqual(lab_bench.cmd_release(), 0)
         self.assertEqual(order, ["resume", "settled"])
+
+    def test_a_prepare_stopped_after_stopping_the_workloads_starts_them_again(self):
+        """#824: a settle stopped by a signal left the api at 0 replicas, and mcp, which
+        checks its identity against the api, in a crash loop after the release."""
+        out = Path(tempfile.mkdtemp())
+        root = {"spec": {"source": {"targetRevision": "master"}}}
+        environ = {"DATASET": "100k", "DATE": "2026-12-20", "SETTLED": "1"}
+        replaced = {
+            (lab_bench.workloads, "dump_path"): Path("/x.dump"),
+            (lab_bench.workloads, "require_cluster"): None,
+            (lab_bench.gitops, "application"): root,
+            (lab_bench, "pinned_revision"): SHA,
+            (lab_bench, "ensure_commit"): None,
+            (lab_bench.gitops, "deployed_images"): IMAGES,
+            (lab_bench.bench, "file_sha256"): "d" * 64,
+            (lab_bench.workloads, "apply"): None,
+            (lab_bench, "patch_root"): None,
+            (lab_bench.gitops, "wait_settled"): {},
+            (lab_bench, "pin_findings"): [],
+            (lab_bench.gitops, "pause"): None,
+            (lab_bench, "pinned_docs"): [],
+            (lab_bench.workloads, "phases"): ([], [], []),
+            (lab_bench, "manifests_sha256"): "h",
+            (lab_bench, "primary"): "db-1",
+            (lab_bench, "stop_database_users"): ({"api": 2}, True),
+        }
+        with contextlib.ExitStack() as stack:
+            stack.enter_context(patch.dict(lab_bench.os.environ, environ))
+            stack.enter_context(patch.object(lab_bench.bench, "OUT", out))
+            stack.enter_context(patch.object(lab_bench, "STATE", out / "bench.json"))
+            stack.enter_context(patch("builtins.print"))
+            for (owner, name), value in replaced.items():
+                stack.enter_context(patch.object(owner, name, return_value=value))
+            stack.enter_context(
+                patch.object(lab_bench, "copy_run_database", side_effect=KeyboardInterrupt)
+            )
+            start = stack.enter_context(patch.object(lab_bench, "start_database_users"))
+            with self.assertRaises(KeyboardInterrupt):
+                lab_bench.cmd_prepare()
+        start.assert_called_once_with({"api": 2}, True)
 
     def test_prepare_refuses_a_lab_argo_cd_does_not_manage(self):
         environ = {"DATASET": "10k", "DATE": "2026-12-21"}

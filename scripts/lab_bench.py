@@ -581,6 +581,39 @@ def lab_tools(pod, nodes):
     }
 
 
+def copy_run_database(
+    pod, dataset, day, dump, dump_path, dump_sha, images, revision, jobs, fresh, settled, users,
+    directory,
+):  # fmt: skip
+    """With the workloads stopped: the template (settled with `settled`), the run database
+    copied from it and migrated, the start state measured. The template's identity and
+    name, the copy's seconds (alone and with the drop), the rows per table, the start."""
+    identity = ensure_template(pod, dataset, dump, dump_path, dump_sha, jobs, fresh)
+    template = bench.template_name(dataset)
+    if settled:
+        identity, template = ensure_settled(
+            pod, dataset, day, identity, images[workloads.LOCAL_IMAGE], revision, jobs, fresh,
+            users, directory,
+        )  # fmt: skip
+    copy_started = time.monotonic()
+    seconds = bench.copy_seconds(psql(pod, bench.copy_sql(DATABASE, template, OWNER)))
+    total = round(time.monotonic() - copy_started, 2)
+    print(
+        f"lab-bench-prepare: {DATABASE} copied from {template} in {seconds} s"
+        f" ({total} s with the drop)"
+    )
+    workloads.migrate(jobs)
+    tables = bench.table_rows(psql(pod, bench.STATE_SQL.read_text(), database=DATABASE))
+    import lab_experiment  # noqa: PLC0415 - heavy, and only for its reconciliation
+
+    day_of_digest = bench.digest_day(psql(pod, bench.DIGEST_DAY_SQL, database=DATABASE))
+    reconcile = lab_experiment.reconcile(Recorder(directory), "start", day_of_digest)
+    if reconcile is None:
+        raise lab.LabError(f"make reconcile wrote no report (see {directory})")
+    start = bench.start_state(tables, reconcile)
+    return identity, template, seconds, total, tables, start
+
+
 # --- the commands --------------------------------------------------------------------------------
 
 
@@ -643,29 +676,16 @@ def cmd_prepare():
     pod = primary()
     counts, keda = stop_database_users()
     print(f"lab-bench-prepare: {', '.join(f'{n} {c}' for n, c in sorted(counts.items()))} stopped")
-    identity = ensure_template(pod, dataset, dump, dump_path, dump_sha, jobs, fresh)
-    template = bench.template_name(dataset)
-    if settled:
-        identity, template = ensure_settled(
-            pod, dataset, day, identity, images[workloads.LOCAL_IMAGE], revision, jobs, fresh,
+    try:
+        identity, template, seconds, total, tables, start = copy_run_database(
+            pod, dataset, day, dump, dump_path, dump_sha, images, revision, jobs, fresh, settled,
             (counts, keda), directory,
         )  # fmt: skip
-    copy_started = time.monotonic()
-    seconds = bench.copy_seconds(psql(pod, bench.copy_sql(DATABASE, template, OWNER)))
-    total = round(time.monotonic() - copy_started, 2)
-    print(
-        f"lab-bench-prepare: {DATABASE} copied from {template} in {seconds} s"
-        f" ({total} s with the drop)"
-    )
-    workloads.migrate(jobs)
-    tables = bench.table_rows(psql(pod, bench.STATE_SQL.read_text(), database=DATABASE))
-    import lab_experiment  # noqa: PLC0415 - heavy, and only for its reconciliation
-
-    day_of_digest = bench.digest_day(psql(pod, bench.DIGEST_DAY_SQL, database=DATABASE))
-    reconcile = lab_experiment.reconcile(Recorder(directory), "start", day_of_digest)
-    if reconcile is None:
-        raise lab.LabError(f"make reconcile wrote no report (see {directory})")
-    start = bench.start_state(tables, reconcile)
+    except BaseException:
+        # a failed or stopped prepare must not leave the api and the workers at 0 (#824)
+        print("lab-bench-prepare: stopped; the workloads started again at their counts")
+        start_database_users(counts, keda)
+        raise
     start_database_users(counts, keda)
     shown = workloads.in_pod("worker", "printenv", bench.CLOCK, check=False).stdout.strip()
     if shown != clock[bench.CLOCK]:

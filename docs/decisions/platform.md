@@ -1272,7 +1272,10 @@ here:
 - **A release gives the pool back to KEDA.** A prepare that fails or is stopped after it
   stopped the workloads leaves the ScaledObject paused; Argo CD reports it Suspended, and
   the release waited for Healthy until it was killed. `make lab-bench-release` now resumes
-  KEDA before it waits.
+  KEDA before it waits, and a prepare that fails or is stopped while the workloads are
+  stopped starts them again at their counts first: the stopped settle had left the api at
+  0 replicas (Argo CD leaves `replicas` to the autoscaler, which does not scale from 0),
+  and mcp, which checks its identity against the api at start, in a crash loop.
 - **The cost.** A settle per date and image, as long as the date's work (about two hours at
   100k), and a third copy of the dataset in the database volume (the template, the settled
   template and the run database: about 12.5 GB at 100k in the 20 GiB volume). `FRESH=1`
