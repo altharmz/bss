@@ -19,7 +19,7 @@ altharmz` if they change):
 | Project number / owner | `1` / `altharmz` |
 | Project id | `PVT_kwHOEpM-b84BpHA0` |
 | Status field id | `PVTSSF_lAHOEpM-b84BpHA0zhnkE7M` |
-| Status option ids | Inbox `f75ad846` · Ready `abe5d139` · Doing `47fc9ee4` · Waiting `98f1210e` · Done `98236657` |
+| Status option ids | Inbox `f75ad846` · Ready `abe5d139` · Blocked `98f1210e` · Doing `47fc9ee4` · Done `98236657` |
 | Priority field id (2026-11-24) | `PVTSSF_lAHOEpM-b84BpHA0zhrP5BI` |
 | Priority option ids | P0 `0c8ba284` · P1 `08fef3c3` · P2 `fd42a13c` · P3 `1df9b3bf` |
 
@@ -39,8 +39,11 @@ high, `P2` normal, `P3` low; an empty field counts as P3
   then by board position.
 - **Doing**: actively worked on, with an `agent:<client>` owner label (or `needs-human`)
   and, for code work, a branch `issue-<n>-<slug>`. An agent may own several, one per slot.
-- **Waiting**: blocked by something outside the agent's control (another issue, a VPS step,
-  the human's decision), with a comment `Waiting on: <what> — unblocks when: <condition>`.
+- **Blocked** (named Waiting until December 2026; `STATUS=Waiting` still works): blocked by
+  something outside the agent's control (another issue, a VPS step, the human's decision),
+  with a comment `Waiting on: <what> — unblocks when: <condition>`. The scripts check a
+  status by its option id, so renaming an option on the board does not break them
+  ([tracking.md](decisions/tracking.md#blocked-status)).
 - **Done**: finished and verified. Set by the board workflows when a PR with `Fixes #N` is
   merged or the issue is closed (item added → Inbox, PR linked → Doing, merged or closed →
   Done, reopened → Inbox). The workflows are best-effort; the Make helpers add an item or
@@ -56,7 +59,7 @@ high, `P2` normal, `P3` low; an empty field counts as P3
   and wants it soon (say where you placed it).
 - **Plan** ("plan / prepare X"): refine goal, scope, acceptance criteria, dependencies and
   labels; split into sub-issues if it is more than one session of work. With an open
-  dependency `make move-task ISSUE=<n> STATUS=Waiting WAITING_ON="..." UNBLOCKS_WHEN="..."`
+  dependency `make move-task ISSUE=<n> STATUS=Blocked WAITING_ON="..." UNBLOCKS_WHEN="..."`
   (it posts the comment), otherwise `make move-task ISSUE=<n> STATUS=Ready` and ask where it
   sits in priority. Do not start implementing unless told to.
 
@@ -88,7 +91,7 @@ is done, close it. Leave other agents' owned work untouched.
 All work goes on a branch and a PR. An agent merges its own PR with `make merge-task` and
 closes an issue (`gh issue close`) only when it is verified against the acceptance criteria
 and the board did not already close it. CI red: fix it on the same branch; if you cannot,
-move the item to Waiting and leave the PR open.
+move the item to Blocked and leave the PR open.
 
 **Never self-merge without explicit approval** of the concrete PR at its exact current head
 in the current conversation (an earlier approval or the allow list does not count; new

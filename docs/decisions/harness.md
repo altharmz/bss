@@ -196,8 +196,8 @@ closing) and the fallbacks were not needed afterwards; they stay for incidents.
 Board administration has Make targets (#308), so the docs name no raw `gh project` or
 `gh api graphql` commands: `make board` (the open items by status in board order),
 `make add-task` (a new issue in Inbox or Ready, never P0: that stays
-`make new-priority-task`), `make move-task` (to Inbox, Ready or Waiting, Waiting with its
-`Waiting on:` comment; Waiting to Doing only for an owned issue), `make set-priority` and
+`make new-priority-task`), `make move-task` (to Inbox, Ready or Blocked, Blocked with its
+`Waiting on:` comment; Blocked to Doing only for an owned issue), `make set-priority` and
 `make reorder-task`. Priority is the board's Priority field, not a label
 ([tracking.md](tracking.md#board-priority)). Doing stays owned by `make start-task` and Done by closing the issue
 or `make finish-task`. Priority and order changes need `HUMAN_APPROVAL=<issue>`, the same

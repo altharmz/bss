@@ -76,7 +76,7 @@ board: ## [task] Show the open board items by status, in board order (JSON=1 for
 	@python3 -B scripts/task.py $@
 add-task: ## [task] Create an issue on the board (TITLE= BODY=|BODY_FILE=/abs/path [LABELS=a,b] [PRIORITY=P1|P2|P3 sets the Priority field] [STATUS=Inbox|Ready])
 	@python3 -B scripts/task.py $@
-move-task: ## [task] Move an issue to Inbox, Ready or Waiting (ISSUE= STATUS=; Waiting needs WAITING_ON= UNBLOCKS_WHEN=)
+move-task: ## [task] Move an issue to Inbox, Ready or Blocked (ISSUE= STATUS=; Blocked, alias Waiting, needs WAITING_ON= UNBLOCKS_WHEN=)
 	@python3 -B scripts/task.py $@
 set-priority: ## [task] Change an issue's Priority board field with human approval (ISSUE= PRIORITY=P0..P3 HUMAN_APPROVAL=<same issue>)
 	@python3 -B scripts/task.py $@

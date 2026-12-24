@@ -9,7 +9,9 @@ from task_repo import StartupError, run
 PROJECT = "PVT_kwHOEpM-b84BpHA0"
 STATUS_FIELD = "PVTSSF_lAHOEpM-b84BpHA0zhnkE7M"
 READY, DOING, DONE = "abe5d139", "47fc9ee4", "98236657"
-INBOX, WAITING = "f75ad846", "98f1210e"
+INBOX, BLOCKED = "f75ad846", "98f1210e"
+# Status checks compare these option ids, never the display names: the human may rename
+# an option on the board (Waiting became Blocked, #833) without breaking a confirmation.
 # The single-select Priority field is the one source of priority (no P0-P3 labels).
 PRIORITY_FIELD = "PVTSSF_lAHOEpM-b84BpHA0zhrP5BI"
 PRIORITIES = {"P0": "0c8ba284", "P1": "08fef3c3", "P2": "fd42a13c", "P3": "1df9b3bf"}
@@ -23,7 +25,7 @@ query($project: ID!, $cursor: String) {
     items(first: 100, after: $cursor, orderBy: {field: POSITION, direction: ASC}) {
       totalCount pageInfo { hasNextPage endCursor }
       nodes { id fieldValueByName(name: "Status") {
-        ... on ProjectV2ItemFieldSingleSelectValue { name }
+        ... on ProjectV2ItemFieldSingleSelectValue { name optionId }
       } priority: fieldValueByName(name: "Priority") {
         ... on ProjectV2ItemFieldSingleSelectValue { name }
       } content { ... on Issue {
@@ -132,6 +134,11 @@ def ownership(item):
 
 def status(item):
     return (item.get("fieldValueByName") or {}).get("name")
+
+
+def status_option(item):
+    """The item's Status option id, or None when it has no status."""
+    return (item.get("fieldValueByName") or {}).get("optionId")
 
 
 def priority(item):
