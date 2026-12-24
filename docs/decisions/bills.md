@@ -198,7 +198,7 @@ Slice 1 of postpaid for the MVNO (epic #182); dunning is #385, the UI #386. Deci
   operator's POST with `attachment` is still a 422.
   **#386:** the message list filters on `attachment.id` (`{bill id}-pdf`), and the internal bill
   detail carries `pdf` (url and size, or null): the bill dialog's PDF link and delivery line.
-- **Tests:** `tests/billing/test_bill_pdf.py` (text read back with `pypdf` 7.1.1, dev only: bill number,
+- **Tests:** `tests/billing/test_bill_pdf.py` (text read back with `pypdf` 7.2.0, dev only: bill number,
   total, amount due after a payment applied at issue, every charge name, the due date; summary vs
   detailed; not rewritten by a rename or the next run; immutability trigger; render failure fails
   only that account with no bill or ABR written; off-cycle bill; legacy bill and unknown bill

@@ -13,6 +13,8 @@
 # dev image and frozen from its pip freeze, pip check clean.
 # pytest-randomly==5.1.0 added 2026-12-23 (#730; needs only pytest>=8), installed with -c
 # into the dev image and frozen from its pip freeze, pip check clean.
+# pypdf 7.1.1 -> 7.2.0 for CVE-2026-150312 on 2026-12-24 (#839), installed with -c into the
+# dev image and frozen from its pip freeze, pip check clean.
 alembic==1.20.0
 annotated-doc==0.0.5
 annotated-types==0.8.0
@@ -67,7 +69,7 @@ pydantic-settings==2.15.0
 pydantic_core==2.46.5
 Pygments==2.21.0
 PyJWT==2.15.1
-pypdf==7.1.1
+pypdf==7.2.0
 pyrate-limiter==4.6.0
 pytest==9.1.1
 pytest-randomly==5.1.0
