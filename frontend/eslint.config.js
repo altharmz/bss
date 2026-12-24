@@ -23,6 +23,8 @@ export default tseslint.config(
       'playwright.config.ts',
       'playwright.shots.config.ts',
       'e2e-shots/**/*.ts',
+      'playwright.measure.config.ts',
+      'e2e-measure/**/*.ts',
       'e2e/**/*.ts',
     ],
     languageOptions: { globals: globals.node },

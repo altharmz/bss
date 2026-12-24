@@ -39,7 +39,8 @@ describe('App screens', () => {
   it('opens the UI kit gallery', async () => {
     start('/ui-kit');
     await screen.findByRole('navigation', { name: 'Main' });
-    expectUi('ui.kit');
+    // the screen's chunk loads after the shell (#710)
+    await waitFor(() => expectUi('ui.kit'));
   });
 });
 
@@ -48,7 +49,7 @@ describe('UI kit gallery', () => {
   async function gallery() {
     start('/ui-kit');
     await screen.findByRole('navigation', { name: 'Main' });
-    return expectUi('ui.kit');
+    return waitFor(() => expectUi('ui.kit')); // the chunk loads after the shell (#710)
   }
   const toastText = () =>
     screen

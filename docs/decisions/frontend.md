@@ -1697,3 +1697,52 @@ about 264 requests per open tab, each holding a `BSS_MAX_IN_FLIGHT` slot (#618).
 - Tests: `api/usePolled.test.tsx` (no request while hidden, one at once when visible, none
   after the cap) and `screens/BillingRuns.test.tsx` (hidden for most of a run, then polls
   until the cap, the note, Refresh watches again).
+
+## Screens load on demand (2026-12-24, issue #710)
+
+The production build was one JavaScript file (864 kB, 237 kB gzipped) with no dynamic
+`import()`: the sign-in page and the first screen paid for every screen. Triage asked to measure
+first and keep the split only if the first load's JS transfer or load time dropped by 30 % or
+more.
+
+- **Measurement** (`make web-first-load`, `frontend/e2e-measure/first-load.spec.ts`): Playwright
+  on the built UI under `vite preview` (gzips like Caddy, but HTTP/1.1), Chrome DevTools' "Fast
+  3G" preset over CDP (562.5 ms latency, 1.44 Mbit/s down), cache off, a fresh context per run,
+  median of 3. Time is from navigation to the page's heading; bytes are the encoded (on-the-wire)
+  sizes from Resource Timing.
+
+  | Page | Before: time, JS | Split per screen | Final (preload + shared chunk) |
+  |------|------------------|------------------|--------------------------------|
+  | Sign-in | 3501 ms, 237.3 kB (2 files) | 2964 ms, 92.2 kB | 2964 ms (−15 %), 90.4 kB (−62 %), 2 files |
+  | Customers | 4206 ms, 237.3 kB (2 files) | 6018 ms, 134.8 kB (16 files) | 3484 ms (−17 %), 170.9 kB (−28 %), 4 files |
+
+  The plain per-screen split made a screen *slower*: its chunk was requested only after the
+  session and context reads, and it pulled in 13 small shared chunks, each a round trip on a
+  slow link (6 connections over HTTP/1.1). Two changes fixed that, and the decision is to keep
+  the split: the sign-in page's JS drops 62 %, and no page got slower.
+- **How it is built.** `src/app/App.tsx` loads each screen with `lazyScreen` (`React.lazy` with
+  a `preload()`); the sign-in page and password forms (`session.tsx`), the shell, Not found and
+  Not allowed stay in the entry. The shell's `ScreenBoundary` wraps the screen in one `Suspense`
+  whose fallback is the list skeleton (faded in after 200 ms), inside the #695 error boundary.
+  `PreloadScreen` starts the open route's chunk as soon as the route is known, beside the
+  session and context reads. `vite.config.ts` groups chunks (`codeSplitting.groups`): what the
+  entry loads statically is one chunk (`$initial`), code two or more screens share is one
+  `shared` chunk (80 kB gzipped), and each screen is its own small chunk.
+- **CSS stays one file in the old order.** `App.tsx` imports `screens/screens.css` before
+  `ui/ui.css`, as it did through the screens it imported: with `screens.css` in a screen chunk
+  it loaded after `ui.css` and won rules of equal specificity (the e2e caught 13 px bill KPI
+  dates and a button row flush on a table). The built CSS is byte-identical to the single
+  bundle's.
+- **A deploy replaces the chunks** (`rsync --delete`), so a tab opened before it fails to load a
+  screen it has not opened yet. `loadScreen` then reloads the page once to take the new build;
+  a second failure within 10 s (`sessionStorage` `bss.screenReload`) reaches the error boundary
+  ("This screen failed to load") instead of looping.
+- **The ceiling.** `make web-build` runs `frontend/scripts/check-bundle-size.mjs` after the
+  build: the gzipped size of the entry script and the chunks `index.html` preloads must stay
+  under 110 kB (89.9 kB at the split; the single bundle was 236.9 kB and fails it). A screen
+  imported eagerly again, or a dependency that lands in the entry, fails the build; raise the
+  ceiling only with a reason recorded here. `deploy.sh` runs `npm run build` alone, so the check
+  never blocks a deploy.
+- **Tests:** `src/app/lazyScreen.test.tsx` (the reload-once rule) and `src/app/App.lazy.test.tsx`
+  (the shell and skeleton while a chunk loads; a failed chunk shows the screen fallback). Tests
+  that opened a screen and read it in the same tick now wait for it.

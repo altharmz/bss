@@ -1,4 +1,4 @@
-import { Fragment, useState, type ReactNode } from 'react';
+import { Fragment, Suspense, useState, type ReactNode } from 'react';
 import { loadRuns } from '../api/billingRuns';
 import { countFailedCommands } from '../api/commands';
 import { useResource } from '../api/useResource';
@@ -9,6 +9,8 @@ import { Link, useRouter } from './router';
 import './shell.css';
 import { Avatar, Badge, Icon, Segmented, Tag } from '../ui/kit';
 import { ErrorBoundary, RenderFailed } from '../ui/ErrorBoundary';
+import { SkeletonRows } from '../ui/states';
+import type { Column } from '../ui/Table';
 import { readTheme, saveTheme, type Theme } from './theme';
 import { SignOut, useSession } from './session';
 
@@ -167,8 +169,20 @@ export function TopBar({ context }: { context: SystemContext | null }) {
   );
 }
 
+/** While a screen's chunk loads (#710): the skeleton, faded in after 200 ms like a list's. */
+function ScreenLoading() {
+  return (
+    <div className="bss-screen">
+      <SkeletonRows columns={LOADING_COLUMNS} rows={4} />
+    </div>
+  );
+}
+const LOADING_COLUMNS: Column[] = [{ key: 'screen', label: '', width: '1fr' }];
+
 /** The screen inside an error boundary keyed by the path: a render error shows a fallback in
- * place of the screen, the sidebar and session stay, and navigating away clears it (#695). */
+ * place of the screen, the sidebar and session stay, and navigating away clears it (#695).
+ * The screens load on demand (#710): Suspense shows ScreenLoading until the chunk is in, and a
+ * chunk that fails to load reaches the boundary like a render error. */
 function ScreenBoundary({ children }: { children: ReactNode }) {
   const { path, navigate } = useRouter();
   return (
@@ -188,7 +202,7 @@ function ScreenBoundary({ children }: { children: ReactNode }) {
         />
       )}
     >
-      {children}
+      <Suspense fallback={<ScreenLoading />}>{children}</Suspense>
     </ErrorBoundary>
   );
 }
