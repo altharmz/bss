@@ -1097,7 +1097,7 @@ generated types and `frontend/dist` are written there.
 found four specs that had drifted from the UI while the seed was broken. The `E2E` workflow
 (`.github/workflows/e2e.yml`) runs it on Sunday 03:00 UTC and on `workflow_dispatch`: the
 disposable task worktree of `ci.yml`, the dev image from the nightly run's layer cache (read
-only), `make web-install`, then `make web-e2e E2E_REPORT=e2e-report` (migrate, seed, build,
+only), `make web-install`, then `make web-e2e E2E_REPORT=...` (migrate, seed, build,
 the specs). A failed run uploads that Playwright HTML report, with each failed test's error
 context, as the artifact `playwright-report` (14 days); it records no traces, which slowed
 a local run enough for `csp.spec.ts` to time out. A failed scheduled run opens or comments

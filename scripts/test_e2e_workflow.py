@@ -57,15 +57,20 @@ class E2eWorkflowTests(unittest.TestCase):
     def test_the_job_runs_the_smoke_and_uploads_the_report_only_on_failure(self):
         runs = [line.strip() for line in E2E if line.strip().startswith("- run: make ")]
         self.assertEqual(
-            runs, ["- run: make web-install", "- run: make web-e2e E2E_REPORT=e2e-report"]
+            runs, ["- run: make web-install", '- run: make web-e2e E2E_REPORT="$RUNNER_TEMP/e2e-report"']
         )
         text = "\n".join(E2E)
         upload = text[text.index("- name: Upload the Playwright report") :]
         self.assertIn("if: failure()\n", upload)
         self.assertIn("uses: actions/upload-artifact@", upload)
-        self.assertIn("path: ${{ github.workspace }}/../bss-task/e2e-report\n", upload)
-        # the Playwright container (uid 1000) writes the report
-        self.assertIn("sudo chown -R 1000:1000 ../bss-task/frontend ../bss-task/e2e-report", text)
+        # upload-artifact refuses a path with `..`, such as the task worktree's
+        self.assertIn("path: ${{ runner.temp }}/e2e-report\n", upload)
+        # the containers (uid 1000) write the sign-in users and the report; make, as the
+        # runner's user, can no longer create frontend/.e2e once frontend/ is uid 1000's
+        self.assertIn('../bss-task/frontend/.e2e "$RUNNER_TEMP/e2e-report"\n', text)
+        self.assertIn(
+            'sudo chown -R 1000:1000 ../bss-task/frontend "$RUNNER_TEMP/e2e-report"', text
+        )
         # the layer cache is master's, written by ci.yml's nightly run, never this one
         self.assertIn("cache-from: type=gha", text)
         self.assertNotIn("cache-to:", text)
