@@ -101,6 +101,7 @@ SAMPLE_SECONDS = 15
 # (503 from its in-flight bound) and write p99 passes 1.5 s, measured on 19 December.
 BILLING_MULT = 0.2
 SETTLE_TIMEOUT = 4 * 3600  # worker-*: the first wake-up after a restore
+RUN_START_TIMEOUT = 600  # a catch-up's run started: within the wake-up after the request
 SCALE_IN_TIMEOUT = 900  # autoscale: the wait for the api to be back at its minimum
 STRESS_STEP = "4m"  # autoscale: minutes per load step of k6's stress scenario
 OPERATORS = 20  # k6's operators (loadtest/k6/main.js)
@@ -878,6 +879,47 @@ def settled(log):
     return any('"msg": "wake-up: Tick(backed_off=False' in line for line in log.splitlines())
 
 
+def business_today():
+    """Today for the workers: the business date of measurement mode (the ConfigMap
+    bss-loadtest's WORKER_FAKE_NOW, make lab-bench-prepare), else the system's date. A
+    catch-up past the workers' date would never start (#824)."""
+    found = kubectl(
+        "-n", NAMESPACE, "get", "configmap", "bss-loadtest",
+        "-o", "jsonpath={.data.WORKER_FAKE_NOW}", check=False,
+    )  # fmt: skip
+    pinned = (found.stdout or "").strip() if found.returncode == 0 else ""
+    if pinned:
+        return datetime.fromisoformat(pinned).astimezone(ZoneInfo(TZ)).date()
+    return datetime.now(ZoneInfo(TZ)).date()
+
+
+def keep_holder_log(run, label):
+    """The lock holder's wake-ups and warnings (or every worker's, with no holder), kept in
+    the run's directory when a wait on the worker times out (#824); the paths."""
+    import lab_bench  # noqa: PLC0415 - it imports this module
+
+    holder = holder_pod(lock_address(), pods())
+    names = [holder] if holder else [p["name"] for p in pods() if p["component"] == "worker"]
+    kept = []
+    for name in names:
+        log = kubectl("-n", NAMESPACE, "logs", name, "-c", "worker", check=False).stdout or ""
+        kept.append(lab_bench.keep_log(run.dir, f"{label}-{name}.log", log))
+    return kept
+
+
+def wait_for_worker(run, condition, timeout, what, every=1.0):
+    """wait_for on the worker's work; on a timeout the lock holder's log is kept and named."""
+    try:
+        return wait_for(condition, timeout, what, every)
+    except lab.LabError as failure:
+        try:
+            kept = keep_holder_log(run, "timeout")
+        except (lab.LabError, subprocess.SubprocessError, OSError) as reason:
+            raise lab.LabError(f"{failure} (the worker's log not kept: {reason})") from None
+        names = ", ".join(str(path.relative_to(ROOT)) for path in kept) or "no worker pod"
+        raise lab.LabError(f"{failure}; the worker's log: {names}") from None
+
+
 def worker_settled():
     holder = holder_pod(lock_address(), pods())
     if holder is None:
@@ -923,15 +965,16 @@ def billing_experiment(run, kill, with_pool=False):
     `with_pool`, the accounts the billing workers bill while no coordinator holds the lock
     are counted (#782)."""
     latest = psql("SELECT max(run_date) FROM billing_run WHERE kind = 'daily'")[0][0]
-    today = datetime.now(ZoneInfo(TZ)).date()
-    day = run_date_to_bill(date.fromisoformat(latest) if latest else None, today)
+    day = run_date_to_bill(date.fromisoformat(latest) if latest else None, business_today())
     run.day = day
     cookie = run.admin_session()
     status, _ = catch_up(cookie, day)
     if status != 202:
         raise lab.LabError(f"the catch-up of {day} answered {status}")
     t_request = run.event(f"catch-up of {day} requested")
-    state = wait_for(lambda: billing_run(day), 600, f"the run of {day} to start", every=2)
+    state = wait_for_worker(
+        run, lambda: billing_run(day), RUN_START_TIMEOUT, f"the run of {day} to start", every=2
+    )
     run.event(f"run of {day} started: {state['members']} members")
     facts, criteria = {"run date": str(day), "members": state["members"]}, {}
     t0 = t_request
@@ -1507,10 +1550,14 @@ def cmd_experiment(name):
     sampler = threading.Thread(target=run.sample, daemon=True)
     try:
         if name.startswith("worker-"):
-            wait_for(worker_settled, SETTLE_TIMEOUT, "the worker's first wake-up", every=15)
+            wait_for_worker(
+                run, worker_settled, SETTLE_TIMEOUT, "the worker's first wake-up", every=15
+            )
             run.event("the billing worker has ended a wake-up (settled after the restore)")
         elif name in AT_PEAK:
-            wait_for(billing_idle, SETTLE_TIMEOUT, "the billing work after the restore", every=15)
+            wait_for_worker(
+                run, billing_idle, SETTLE_TIMEOUT, "the billing work after the restore", every=15
+            )
             run.event("the first wake-up's review done and the billing pool idle")
         before = reconcile(run, "before")
         if name in AT_PEAK:

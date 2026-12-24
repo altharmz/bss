@@ -47,9 +47,8 @@ import threading
 import time
 import urllib.parse
 import urllib.request
-from datetime import date, datetime
+from datetime import date
 from pathlib import Path
-from zoneinfo import ZoneInfo
 
 import lab
 import lab_autoscaling as keda
@@ -631,7 +630,9 @@ def cmd_billing_autoscale(restore=True):
             for k in ("minReplicaCount", "maxReplicaCount", "pollingInterval", "cooldownPeriod")
         } | {"fallback": spec.get("fallback")}
         sampler.start()
-        ex.wait_for(ex.worker_settled, ex.SETTLE_TIMEOUT, "the worker's first wake-up", every=15)
+        ex.wait_for_worker(
+            run, ex.worker_settled, ex.SETTLE_TIMEOUT, "the worker's first wake-up", every=15
+        )
         settled = run.event("the worker has ended its first wake-up")
         before = ex.reconcile(run, "before")
         idle, idle_start = normal_phase(run, sampler)
@@ -640,13 +641,16 @@ def cmd_billing_autoscale(restore=True):
         )
         run.create_operators(0)
         latest = ex.psql("SELECT max(run_date) FROM billing_run WHERE kind = 'daily'")[0][0]
-        today = datetime.now(ZoneInfo(ex.TZ)).date()
-        day = ex.run_date_to_bill(date.fromisoformat(latest) if latest else None, today)
+        day = ex.run_date_to_bill(
+            date.fromisoformat(latest) if latest else None, ex.business_today()
+        )
         report["day"] = run.day = str(day)
         status, _ = ex.catch_up(run.admin_session(), day)
         if status != 202:
             raise lab.LabError(f"the catch-up of {day} answered {status}")
-        state = wait_for(lambda: ex.billing_run(day), 600, f"the run of {day} to start")
+        state = ex.wait_for_worker(
+            run, lambda: ex.billing_run(day), ex.RUN_START_TIMEOUT, f"the run of {day} to start"
+        )
         out, killed = scale_out_and_kill(run, day, state["members"])
         phases["scale-out from 0"] = ex.phase_report({}, out["criteria"], out["facts"])
         shrink = scale_in(run, day, sampler)

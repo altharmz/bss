@@ -4,13 +4,21 @@ one unattended run, each from the controlled start state (#790; K-17).
     make lab-experiments DATASET=100k DATE=YYYY-MM-DD [DUMP=<dump>] [REVISION=<commit>]
                          [ONLY="<name> ..."] [EXPECT=<reconcile report>] [PHASE_SECONDS=300]
 
-For each experiment of SUITE (or ONLY) in order: make lab-bench-prepare (scripts/
-lab_bench.py: Argo CD pinned and paused, the database copied from the frozen template of
-the dataset, the business date, a run manifest), then the experiment
+For each experiment of SUITE (or ONLY) in order: make lab-bench-prepare SETTLED=1
+(scripts/lab_bench.py: Argo CD pinned and paused, the database copied from the dataset's
+template settled on the business date, the date, a run manifest), then the experiment
 (scripts/lab_experiment.py; billing-autoscale without its own restore). worker-failover
 and billing-autoscale compare their digest with an uninterrupted run of the same date from
 the same start: unless EXPECT= names one, the suite runs worker-baseline first, the
 reference, whose reconciliation after is their EXPECT.
+
+The settled template (#824): a copy of the dataset's template on which the workers ran on
+the business date until a wake-up found nothing to do, frozen once per date and bss image.
+On the day after the dump the first wake-up renews every prepaid account, about two hours
+at 100k with the date's clock standing still, and the next one reviews the accounts it
+changed; from the plain template every copy repeated that, and a catch-up waited behind
+it. From the settled one the copy's first wake-up takes seconds, so the billing
+experiments start at once and the nine run in one sitting.
 
 An experiment that fails or ends in an error does not stop the suite; each experiment's
 undo leaves the lab as it found it, and the next one starts from a fresh copy anyway.
@@ -168,6 +176,7 @@ def cmd_suite():
         "rows": [],
     }
     print(f"lab-experiments: {', '.join(names)}", flush=True)
+    environ["SETTLED"] = "1"  # every copy from the template settled on DATE (#824)
     reference = expect
     try:
         for name in names:

@@ -1078,7 +1078,7 @@ the run manifest and the comparison are in
 [loadtest.md](loadtest.md#controlled-runs)) starts with:
 
 ```sh
-make lab-bench-prepare DATASET=100k DATE=2026-12-20 [REVISION=<commit SHA>]
+make lab-bench-prepare DATASET=100k DATE=2026-12-20 [REVISION=<commit SHA>] [SETTLED=1]
 # ... the measurement, its results stored beside the run manifest ...
 make lab-bench-prepare DATASET=100k DATE=2026-12-20     # the next run: the same start
 make lab-bench-release                                  # back to master, on the clock
@@ -1118,13 +1118,27 @@ Application is back. The templates stay in the database volume for the next sess
 (`DROP_TEMPLATES=1` drops them); the database stays the last copy, and the worker carries
 on from it on the system clock.
 
+**`SETTLED=1`** (#824) copies from the dataset's template **settled on DATE**,
+`bench_<dataset>_<date>`, instead. The first time (and with `FRESH=1`, or for another bss
+image or dataset template) the prepare makes it: a copy of the dataset's template with the
+workloads started on the date until the lock holder logs a quiet wake-up (no date billed,
+no request, no prepaid work, not the full review, under 30 s) with the review queue empty,
+then stopped and frozen. On the day after the dump that is the date's renewal of every
+prepaid account in one wake-up (the clock stands still, so the prepaid pass's 60 s budget
+never runs out) and a second wake-up over the accounts it changed: about two hours at
+100k, 8 minutes at 10k. A copy of the settled template starts with a first wake-up of
+about a second instead. The lock holder's wake-up lines and warnings of the settle are in
+`settle-worker.log` beside the run manifest, and the template's comment (the manifest's
+`dataset.frozen.settled`) records the date, the image, the revision and each wake-up.
+`make lab-experiments` always prepares with `SETTLED=1`.
+
 Notes:
 
 - Do not run `make lab-restore` or `make lab-apply` in measurement mode: they apply the
   checkout's manifests, without the component. `make lab-bench-prepare` replaces the
   restore for a controlled run.
 - The template and the copy need the dataset's size twice in the database volume (the
-  100k database is 4.1 GB; the volume is 20 GiB).
+  100k database is 4.1 GB; the volume is 20 GiB), three times with `SETTLED=1`.
 - A pod of the component started without the ConfigMap fails (`CreateContainerConfigError`):
   the clock is never the system's by accident.
 
@@ -1386,17 +1400,19 @@ mode](#measurement-mode): Argo CD pinned and paused, the database copied from th
 template of the dataset's dump, `DUMP=`, a run manifest). `worker-failover` and
 `billing-autoscale` compare their digest with an uninterrupted run of the same date from
 the same start, so `worker-baseline` runs first as their reference unless `EXPECT=` names
-one; `billing-autoscale` skips its own restore. The 1x experiments wait, before they start,
-until the first wake-up's prepaid review is done, its queue empty and the billing pool back
-at 0: they measure the api without the billing work (the 1x peak during it is #806). The
-rest of that wake-up, the day's prepaid commands one at a time (on the day after the dump,
-`DATE=2026-12-20` for `100k`, about 100,000 for two hours), is not waited for. `DATE=` is
+one; `billing-autoscale` skips its own restore. Every copy comes from the template settled
+on DATE (`SETTLED=1`, [Measurement mode](#measurement-mode), #824): the first suite on a
+date and image makes it first (about two hours at 100k: the day after the dump renews every
+prepaid account), then each copy's first wake-up takes about a second, and the billing
+experiments' catch-up starts at the next wake-up. The 1x experiments still wait, before they
+start, until a whole wake-up is done, the review queue empty and the billing pool at 0:
+they measure the api without the billing work (the 1x peak during it is #806). The
+catch-up asks for the first unbilled date before the workers' business date. `DATE=` is
 never the dump's own day: the worker's clock would precede the history it settled, and
-every wake-up fails. An experiment that
-fails or breaks does not stop the suite. The billing experiments do not
-start under the suite yet: after the first wake-up's two hours the catch-up did not start
-within 600 s (#824). At the end `make lab-bench-release` gives the lab back to the revision Argo
-CD followed. Besides each experiment's report the suite writes
+every wake-up fails. An experiment that fails or breaks does not stop the suite; a wait on
+the worker that times out keeps the lock holder's wake-up lines and warnings in the report
+(`timeout-<pod>.log`). At the end `make lab-bench-release` gives the lab back to the
+revision Argo CD followed. Besides each experiment's report the suite writes
 `loadtest/out/lab-experiments-<time>/` (`suite.md`, `suite.json`): a row per experiment
 with its verdict, summary, report, run manifest and start state, and links to the API,
 PostgreSQL and billing pool dashboards in Grafana over its window.

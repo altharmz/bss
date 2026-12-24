@@ -103,15 +103,15 @@ lab-experiment: ## [lab] Run an experiment under k6 load on the lab, judged in p
 # The suite (#790), run by scripts/lab_suite.py: the nine reliability and scaling
 # experiments, each from make lab-bench-prepare's controlled start state.
 
-lab-experiments: ## [lab] Run the nine experiments unattended, each from the controlled start state of make lab-bench-prepare (pod-kill, drain, node-stop, rollout, rollback, db-failover, db-outage, worker-failover, billing-autoscale; worker-baseline first as the digest reference unless EXPECT=), one report each and a suite report in loadtest/out/lab-experiments-*/; ends with make lab-bench-release (DATASET=10k|100k DATE=YYYY-MM-DD [DUMP=<dump>] [REVISION=<commit SHA>] [ONLY="<names>"] [EXPECT=<reconcile report>] [PHASE_SECONDS=300])
+lab-experiments: ## [lab] Run the nine experiments unattended, each from the controlled start state of make lab-bench-prepare SETTLED=1 (pod-kill, drain, node-stop, rollout, rollback, db-failover, db-outage, worker-failover, billing-autoscale; worker-baseline first as the digest reference unless EXPECT=), one report each and a suite report in loadtest/out/lab-experiments-*/; ends with make lab-bench-release (DATASET=10k|100k DATE=YYYY-MM-DD [DUMP=<dump>] [REVISION=<commit SHA>] [ONLY="<names>"] [EXPECT=<reconcile report>] [PHASE_SECONDS=300])
 	@DATASET="$(DATASET)" DATE="$(DATE)" DUMP="$(DUMP)" REVISION="$(REVISION)" ONLY="$(ONLY)" EXPECT="$(EXPECT)" PHASE_SECONDS="$(PHASE_SECONDS)" python3 -B -u "$(HARNESS_DIR)scripts/lab.py" experiments
 
 # Measurement mode (#786, K-17), run by scripts/lab_bench.py: a controlled run's start on a
 # GitOps lab - the revision pinned, the loadtest component on, the run database copied from
 # a frozen template, the business date set, a run manifest written.
 
-lab-bench-prepare: ## [lab] Start a controlled run (K-17): Argo CD pinned to a commit with sync paused and the loadtest component (APP_ENV=test, the workers on DATE), the database copied from the frozen template of the dataset (timed), the start state measured, a run manifest in loadtest/out/bench-lab-*/ (DATASET=10k|100k DATE=YYYY-MM-DD [DUMP=<dump>] [REVISION=<commit SHA>] [FRESH=1])
-	@DATASET="$(DATASET)" DATE="$(DATE)" DUMP="$(DUMP)" REVISION="$(REVISION)" FRESH="$(FRESH)" python3 -B -u "$(HARNESS_DIR)scripts/lab.py" bench-prepare
+lab-bench-prepare: ## [lab] Start a controlled run (K-17): Argo CD pinned to a commit with sync paused and the loadtest component (APP_ENV=test, the workers on DATE), the database copied from the frozen template of the dataset (timed), the start state measured, a run manifest in loadtest/out/bench-lab-*/; SETTLED=1 copies from the template settled on DATE instead (made once per date and bss image: the workers run on a copy until a wake-up finds nothing to do, #824) (DATASET=10k|100k DATE=YYYY-MM-DD [DUMP=<dump>] [REVISION=<commit SHA>] [FRESH=1] [SETTLED=1])
+	@DATASET="$(DATASET)" DATE="$(DATE)" DUMP="$(DUMP)" REVISION="$(REVISION)" FRESH="$(FRESH)" SETTLED="$(SETTLED)" python3 -B -u "$(HARNESS_DIR)scripts/lab.py" bench-prepare
 
 lab-bench-release: ## [lab] End measurement mode: Argo CD back at the revision it followed (master by default), the loadtest component off, automated sync on; the templates stay ([DROP_TEMPLATES=1] drops them)
 	@DROP_TEMPLATES="$(DROP_TEMPLATES)" python3 -B -u "$(HARNESS_DIR)scripts/lab.py" bench-release

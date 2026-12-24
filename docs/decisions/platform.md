@@ -1067,7 +1067,7 @@ nine ([lab.md](../lab.md#experiments)). These details were decided here:
   so the database experiments require every failed request (mcp apart) to be a 503:
   the ingress's for an unready api, or the api's own.
 - **The suite.** Every experiment starts from `make lab-bench-prepare`'s controlled state
-  (K-17; a copy of the frozen template, minutes instead of a restore). `worker-failover`
+  (K-17; a copy of the template settled on DATE since #824, minutes instead of a restore). `worker-failover`
   and `billing-autoscale` compare their digest with an uninterrupted run from the same
   start, so the suite runs `worker-baseline` first unless `EXPECT=` names a reference;
   `billing-autoscale` runs without its own restore. A failed experiment does not stop
@@ -1223,3 +1223,53 @@ details were decided here:
   the mean of the middle two for an even count); scaling efficiency is throughput with N
   over N times the throughput with the smallest N. The copies under `docs/review/data/`
   replace the names of the workstation's other containers with their count and CPU.
+
+**Implementation (#824): the template settled on the business date.** `make
+lab-bench-prepare SETTLED=1` copies from `bench_<dataset>_<date>` instead of the dataset's
+template, and `make lab-experiments` always does ([lab.md](../lab.md#measurement-mode)). The
+human delegated the approval of this task in the conversation; these details were decided
+here:
+
+- **Why the catch-up waited (#790's suite).** Under `WORKER_FAKE_NOW` the worker's clock
+  stands still (`FixedClock`). The prepaid pass's time budget (`COMMAND_BUDGET`, 60 s,
+  [prepaid.md](prepaid.md)) is measured on that clock, so it never runs out: the first
+  wake-up of a copy on the day after the dump attempts the date's renewal of every prepaid
+  account in one go (about 100,000 commands, one account per transaction, almost two hours
+  at 100k), where on the system clock it would stop after a minute and leave the rest to
+  the next wake-ups, each of which takes the queued requests first. The second wake-up then
+  reviews the accounts the first one changed (the review marks, #292: the lifecycle, the
+  entitlements and the notifications of each), 1,459 accounts and 36 to 43 s at 10k; a catch-up
+  requested while it runs waits for its end, and the 600 s wait ended first. The third
+  wake-up reviews almost nothing and takes about a second.
+- **A template per business date, settled once.** The prepare copies the dataset's
+  template into `bss`, starts the workloads on the date (the pool with KEDA), waits until
+  the worker that holds the billing lock logs a *quiet* wake-up (no date billed, no request,
+  no renewal or prepaid command, not the date's full review, under 30 s in all) with the
+  review queue empty, stops the workloads and freezes `bss` as `bench_<dataset>_<date>`.
+  Its comment records the dataset template's identity, the date, the bss image's digest,
+  the pinned revision and every wake-up of the settle (time, step durations, accounts
+  reviewed); the lock holder's wake-up lines and warnings are kept beside the run manifest
+  (`settle-worker.log`). It is kept while the dataset template, the date and the bss image
+  are the same: the image is the code that did the date's work; a revision that changes only
+  manifests does not change what the worker wrote. A copy's first wake-up then reviews no
+  account and takes about a second (measured at 10k: 1.5 s), so every experiment starts at
+  once and the nine run in one sitting. Rejected: `WORKER_FAKE_CLOCK=running` in the
+  component (the budgets would run out, but the clock would move with the harness's own
+  timing, so two copies would not do the same work, and the two hours of commands would
+  still run under every experiment); running the billing experiments outside measurement
+  mode from a restore on the system clock, as #780 did (no pinned revision, no shared
+  start state, a 9-minute restore per experiment, against K-17); a longer wait for the
+  catch-up (each copy would still spend two hours first).
+- **The cost.** A settle per date and image, as long as the date's work (about two hours at
+  100k), and a third copy of the dataset in the database volume (the template, the settled
+  template and the run database: about 12.5 GB at 100k in the 20 GiB volume). `FRESH=1`
+  settles again; `make lab-bench-release DROP_TEMPLATES=1` drops both templates.
+- **The catch-up's date is the workers' date.** The billing experiments ask for the first
+  unbilled date before the business date of measurement mode (the ConfigMap's
+  `WORKER_FAKE_NOW`), not before the system's date: a catch-up past the workers' date
+  would never start.
+- **A timed-out wait on the worker keeps its log.** The waits for the worker's first
+  wake-up, for the billing work to end and for a catch-up's run to start keep the lock
+  holder's wake-up lines and warnings (every worker's when no pod holds the lock) in the
+  report directory (`timeout-<pod>.log`) and name the file in the error: #790's timeout
+  left nothing to say what the worker was doing.

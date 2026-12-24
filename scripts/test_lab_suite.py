@@ -56,7 +56,7 @@ class RunTests(unittest.TestCase):
         out = Path(self.directory.name)
 
         def prepare():
-            calls.append(("prepare",))
+            calls.append(("prepare", os.environ.get("SETTLED")))
             manifest = out / f"bench-{len(calls)}" / "manifest.json"
             manifest.parent.mkdir()
             manifest.write_text(json.dumps({"start": {"sha256": "f" * 64}}))
@@ -104,6 +104,11 @@ class RunTests(unittest.TestCase):
         self.assertTrue(report["pass"])
         self.assertEqual(len(report["rows"]), 10)
         self.assertEqual(report["rows"][0]["start_state"], "f" * 16)
+
+    def test_every_copy_is_from_the_template_settled_on_the_date(self):
+        """#824: from the plain template each copy's first wake-up took two hours."""
+        calls, _, _ = self.run_suite()
+        self.assertEqual({c[1] for c in calls if c[0] == "prepare"}, {"1"})
 
     def test_the_reference_s_reconciliation_is_the_expected_digest(self):
         calls, _, _ = self.run_suite()

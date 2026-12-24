@@ -2,7 +2,7 @@
 
 Usage: lab_bench.py prepare | release
   (make lab-bench-prepare DATASET=10k|100k DATE=YYYY-MM-DD [DUMP=] [REVISION=<commit>]
-   [FRESH=1]; make lab-bench-release [DROP_TEMPLATES=1])
+   [FRESH=1] [SETTLED=1]; make lab-bench-release [DROP_TEMPLATES=1])
 
 - prepare: on a lab Argo CD manages (make lab-gitops), one controlled run's start:
   1. the business date: the ConfigMap bss-loadtest (WORKER_FAKE_NOW, the daily run's time
@@ -17,7 +17,12 @@ Usage: lab_bench.py prepare | release
      template bench_<dataset> restored from the dataset's dump and frozen the first time
      (or again with FRESH=1, or when the dump changed), then the database bss dropped and
      created from it (CREATE DATABASE ... TEMPLATE ... STRATEGY FILE_COPY, timed) and
-     migrated by the pinned commit's migration Job;
+     migrated by the pinned commit's migration Job; with SETTLED=1 (#824) from the
+     settled template bench_<dataset>_<date> instead: a copy of the dataset's template
+     on which the workers, on DATE, ran until a wake-up found nothing left to do (the
+     first wake-up on the day after the dump renews every prepaid account, about two hours
+     at 100k), then frozen; kept while the dataset's template, DATE and the bss image are
+     the same;
   5. the start state: the rows of every table (loadtest/bench-state.sql) and make
      reconcile's checks and billing digest, before any workload starts;
   6. the workloads started again at their counts (KEDA given the pool back), the worker's
@@ -35,6 +40,7 @@ Decisions: docs/decisions/platform.md (K-17). Guide: docs/lab.md ("Measurement m
 # The SQL takes only validated names and parsed dates.
 # ruff: noqa: S608
 
+import ast
 import json
 import os
 import re
@@ -63,6 +69,10 @@ DATABASE = "bss"  # the run database the workloads use (deploy/k8s/base/database
 OWNER = "bss"
 COMPONENT = "../../k8s/components/loadtest"  # as the Application bss names it
 K3D_NODES = "k3d-bss-lab-"  # the node containers' name prefix
+SETTLE_TIMEOUT = 4 * 3600  # SETTLED=1: the first wake-ups of a copy on the business date
+SETTLE_POLL = 60  # a settle reads the lock holder's whole log (a line per prepaid command)
+QUIET_SECONDS = 30.0  # a settled wake-up: no date billed, no request, no prepaid work, quick
+WAKE_UP = re.compile(r"wake-up: Tick\((?P<tick>.*)\)$")
 
 
 def kubectl(*args, check=True, text_input=None):
@@ -277,6 +287,156 @@ def ensure_template(pod, dataset, dump, dump_path, dump_sha, jobs, fresh):
     return identity
 
 
+# --- the settled template (SETTLED=1, #824) ------------------------------------------------
+
+
+def settled_template_name(dataset, day):
+    """The template of a dataset settled on the business date `day`."""
+    return f"{bench.template_name(dataset)}_{day:%Y%m%d}"
+
+
+def settled_usable(comment, base, day, image):
+    """Whether an existing settled template was settled from this very dataset template,
+    on `day`, by the bss image `image`."""
+    found = bench.parse_comment(comment) or {}
+    settled = found.get("settled") or {}
+    return (
+        bool(settled)
+        and all(found.get(key) == base.get(key) for key in ("dump", "dump_sha256", "frozen_at"))
+        and settled.get("date") == day.isoformat()
+        and settled.get("image") == image
+    )
+
+
+def _list(tick, name):
+    found = re.search(rf"\b{name}=\[(.*?)\](?:, \w+=|$)", tick)
+    return found.group(1) if found else None
+
+
+def wake_ups(log):
+    """The whole wake-ups (not a back-off) in a worker's log, oldest first: the time, the
+    step durations, the accounts the per-account passes reviewed (None: the date's full
+    review) and whether it was quiet: no date billed, no request, no renewal or prepaid
+    command, not a full review, and under QUIET_SECONDS in all."""
+    found = []
+    for line in log.splitlines():
+        try:
+            entry = json.loads(line)
+        except ValueError:
+            continue
+        match = WAKE_UP.match(str(entry.get("msg", "")) if isinstance(entry, dict) else "")
+        if not match or "backed_off=False" not in match["tick"]:
+            continue
+        tick = match["tick"]
+        reviewed = re.search(r"\breviewed=(None|\d+)", tick)
+        durations = re.search(r"\bdurations=(\{[^}]*\})", tick)
+        try:
+            steps = ast.literal_eval(durations.group(1)) if durations else {}
+        except (ValueError, SyntaxError):
+            steps = {}
+        seconds = round(sum(steps.values()), 3)
+        full = reviewed is None or reviewed.group(1) == "None"
+        idle = all(
+            _list(tick, name) == "" for name in ("billed", "requests", "prepaid_renewals",
+                                                 "prepaid_commands")
+        )  # fmt: skip
+        found.append(
+            {
+                "ts": entry.get("ts"),
+                "seconds": seconds,
+                "reviewed": None if full else int(reviewed.group(1)),
+                "durations": steps,
+                "quiet": idle and not full and seconds < QUIET_SECONDS,
+            }
+        )
+    return found
+
+
+def keep_log(directory, name, log):
+    """The wake-up lines and warnings of a worker's log, kept in the run's directory (the
+    whole log has a line per prepaid command)."""
+    kept = [
+        line
+        for line in log.splitlines()
+        if '"msg": "wake-up: ' in line or '"level": "WARNING"' in line or '"level": "ERROR"' in line
+    ]
+    path = directory / name
+    path.write_text("\n".join(kept) + ("\n" if kept else ""))
+    return path
+
+
+def settle(directory, timeout=SETTLE_TIMEOUT):
+    """Wait until the worker that holds the billing lock logs a quiet wake-up with the
+    review queue empty: the copy has settled on the business date. Its wake-ups, and the
+    seconds it took; the lock holder's log is kept either way."""
+    import lab_experiment as ex  # noqa: PLC0415 - heavy, and only for the lock holder
+
+    started = time.monotonic()
+    holder, log = None, ""
+    while True:
+        holder = ex.holder_pod(ex.lock_address(), ex.pods()) or holder
+        if holder:
+            log = (
+                kubectl("-n", NAMESPACE, "logs", holder, "-c", "worker", check=False).stdout or log
+            )
+        found = wake_ups(log)
+        if (
+            found
+            and found[-1]["quiet"]
+            and ex.psql("SELECT count(*) FROM review_queue")[0][0] == "0"
+        ):
+            keep_log(directory, "settle-worker.log", log)
+            return found, round(time.monotonic() - started, 1)
+        if time.monotonic() - started > timeout:
+            path = keep_log(directory, "settle-worker.log", log)
+            raise lab.LabError(
+                f"the copy did not settle within {timeout} s: {len(found)} whole wake-ups;"
+                f" the lock holder's log in {path}"
+            )
+        time.sleep(SETTLE_POLL)
+
+
+def ensure_settled(pod, dataset, day, base, image, revision, jobs, fresh, users, directory):
+    """The dataset's template settled on `day`: kept when it was settled from this template
+    on `day` by `image`, else the template copied into bss, migrated, the workloads started
+    on the date until the copy settles, stopped again, and bss frozen as the settled
+    template. Its identity and name."""
+    name = settled_template_name(dataset, day)
+    rows = psql(pod, bench.TEMPLATE_SQL.format(name=name))
+    comment = rows[0][0] if rows and rows[0] else ""
+    if rows and not fresh and settled_usable(comment, base, day, image):
+        print(f"lab-bench-prepare: template {name} (settled on {day}) kept")
+        return bench.parse_comment(comment), name
+    if rows:
+        print(f"lab-bench-prepare: template {name} dropped (another template, date or image)")
+        psql(pod, bench.drop_template_sql(name))
+    template = bench.template_name(dataset)
+    psql(pod, bench.copy_sql(DATABASE, template, OWNER))
+    workloads.migrate(jobs)
+    print(f"lab-bench-prepare: settling a copy of {template} on {day} (the workers on the date)")
+    start_database_users(*users)
+    try:
+        found, seconds = settle(directory)
+    finally:
+        stop_database_users()
+    identity = {
+        **base,
+        "settled": {
+            "date": day.isoformat(),
+            "image": image,
+            "revision": revision,
+            "seconds": seconds,
+            "wake_ups": found,
+        },
+    }
+    psql(pod, bench.freeze_sql(DATABASE, name, json.dumps(identity)))
+    print(
+        f"lab-bench-prepare: {DATABASE} frozen as template {name} (settled in {seconds} s,"
+        f" {len(found)} whole wake-ups)"
+    )
+    return identity, name
+
+
 # --- the facts ---------------------------------------------------------------------------------
 
 
@@ -441,6 +601,7 @@ def cmd_prepare():
         raise lab.LabError(str(error)) from None
     dump_path = workloads.dump_path(dump)
     fresh = bool((environ.get("FRESH") or "").strip())
+    settled = bool((environ.get("SETTLED") or "").strip())
     started = time.monotonic()
     workloads.require_cluster()
     root = gitops.application(gitops.ROOT_APP)
@@ -484,6 +645,11 @@ def cmd_prepare():
     print(f"lab-bench-prepare: {', '.join(f'{n} {c}' for n, c in sorted(counts.items()))} stopped")
     identity = ensure_template(pod, dataset, dump, dump_path, dump_sha, jobs, fresh)
     template = bench.template_name(dataset)
+    if settled:
+        identity, template = ensure_settled(
+            pod, dataset, day, identity, images[workloads.LOCAL_IMAGE], revision, jobs, fresh,
+            (counts, keda), directory,
+        )  # fmt: skip
     copy_started = time.monotonic()
     seconds = bench.copy_seconds(psql(pod, bench.copy_sql(DATABASE, template, OWNER)))
     total = round(time.monotonic() - copy_started, 2)
