@@ -99,5 +99,74 @@ class CheckTests(unittest.TestCase):
         self.assertFalse(checks["reconciles"])
 
 
+class ReplicasTests(unittest.TestCase):
+    """REPLICAS= (#826): the api held at N pods, or left to its autoscaler, and the scale
+    the report records for make bench-summary BY=replicas."""
+
+    SPEC = {"minReplicas": 2, "maxReplicas": 5}
+
+    def test_the_setting_is_a_pod_count_or_hpa(self):
+        self.assertIsNone(api.replicas_setting(""))
+        self.assertIsNone(api.replicas_setting(None))
+        self.assertEqual(api.replicas_setting(" 3 "), 3)
+        self.assertEqual(api.replicas_setting("HPA"), "hpa")
+        for wrong in ("0", "-1", "two", "1.5"):
+            with self.assertRaises(api.lab.LabError):
+                api.replicas_setting(wrong)
+
+    def test_the_autoscaler_is_held_at_n_or_at_its_maximum(self):
+        self.assertEqual(api.hpa_hold(self.SPEC, None), {"spec": {"minReplicas": 5}})
+        self.assertEqual(
+            api.hpa_hold(self.SPEC, 1), {"spec": {"minReplicas": 1, "maxReplicas": 1}}
+        )
+        self.assertEqual(  # above the autoscaler's maximum, too
+            api.hpa_hold(self.SPEC, 7), {"spec": {"minReplicas": 7, "maxReplicas": 7}}
+        )
+        self.assertIsNone(api.hpa_hold(self.SPEC, "hpa"))
+
+    def test_pods_are_counted_per_component(self):
+        counts = api.pod_counts(TOP)
+        self.assertEqual(counts["api"], 2)
+        self.assertEqual(counts["ingress"], 2)
+        self.assertEqual(counts["db"], 1)
+
+    def test_the_scale_records_the_pods(self):
+        rows = [{"t": 1, "pods": {"api": 3}}, {"t": 2, "pods": {"api": 3}}]
+        self.assertEqual(
+            api.scale_of(self.SPEC, 3, rows),
+            {"replicas": 3, "autoscaler": "held", "api_pods_min": 3, "api_pods_max": 3},
+        )
+        self.assertEqual(api.scale_of(self.SPEC, None, [])["replicas"], 5)
+        free = [{"t": 1, "pods": {"api": 2}}, {"t": 2, "pods": {"api": 5}}, {"t": 3}]
+        self.assertEqual(
+            api.scale_of(self.SPEC, "hpa", free),
+            {"autoscaler": "free", "min": 2, "max": 5, "api_pods_min": 2, "api_pods_max": 5},
+        )
+
+    def test_the_report_line_names_the_pods(self):
+        self.assertEqual(api.api_line({"scale": {"replicas": 2}}), "api held at 2 pods")
+        self.assertEqual(api.api_line({"api_replicas": 5}), "api held at 5 pods")  # before #826
+        self.assertEqual(
+            api.api_line({"scale": {"autoscaler": "free", "min": 2, "max": 5,
+                                    "api_pods_min": 2, "api_pods_max": 4}}),
+            "api left to its autoscaler (2 to 5 pods, ran 2 to 4)",
+        )  # fmt: skip
+
+    def test_bench_summary_by_replicas_gives_the_efficiency(self):
+        from loadtest import summary
+
+        runs = [
+            {"platform": "lab", "dataset": "100k", "run": f"r{n}", "manifest": "m",
+             "revision": "abc", "start_state": "s", "pass": True, "reconciled": True,
+             "throughput": tput, "error_rate": 0.0, "window": None, "groups": {},
+             "whole_run": {"pass": True, "error_rate": 0.0}, "components": {},
+             "platform_total": None, "idle": None,
+             "scale": api.scale_of(self.SPEC, n, [{"pods": {"api": n}}])}
+            for n, tput in ((1, 50.0), (2, 90.0), (4, 160.0))
+        ]  # fmt: skip
+        found = summary.summarize(runs, by="replicas")
+        self.assertEqual(found["efficiency"]["lab 100k"], {"1": 1.0, "2": 0.9, "4": 0.8})
+
+
 if __name__ == "__main__":
     unittest.main()

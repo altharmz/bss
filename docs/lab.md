@@ -1160,7 +1160,7 @@ make lab-bench-api SCENARIO=steady DATASET=10k DATE=2026-12-22 RUNS=3 REVISION=<
 ```
 
 `make lab-bench-api SCENARIO=steady|stress|smoke DATASET= DATE= [RUNS=3] [REVISION=]
-[DURATION=]` (`scripts/lab_bench_api.py`) runs, RUNS times:
+[DURATION=] [REPLICAS=N|hpa]` (`scripts/lab_bench_api.py`) runs, RUNS times:
 
 1. `make lab-bench-prepare` ([measurement mode](#measurement-mode)) at REVISION, which
    must be a commit on GitHub (Argo CD reads it there); the stack's runs give the same
@@ -1170,8 +1170,10 @@ make lab-bench-api SCENARIO=steady DATASET=10k DATE=2026-12-22 RUNS=3 REVISION=<
    (`LAB_K6_CPUS`). Each node's own cpuset is put back at the end of the run (an empty one,
    every CPU, as `0-11`);
 3. the wait for the first wake-up's review and an idle billing pool, then the api held at
-   its autoscaler's maximum (5 pods; the minimum put back at the end), as in the 1x
-   experiments;
+   its autoscaler's maximum (5 pods), as in the 1x experiments; with `REPLICAS=N` held at
+   N pods instead (the autoscaler's minimum and maximum both N, N above 5 too), with
+   `REPLICAS=hpa` left to its autoscaler (2 to 5 pods). The autoscaler's minimum and
+   maximum are put back at the end;
 4. 120 s of samples with no load: the idle cost of the whole lab (`docker stats` of the
    node containers);
 5. k6's scenario through the ingress, as the experiments run it (one client address,
@@ -1181,7 +1183,25 @@ make lab-bench-api SCENARIO=steady DATASET=10k DATE=2026-12-22 RUNS=3 REVISION=<
    `docker stats`;
 6. `make reconcile`, which must hold against the start state;
 7. `report.json` and `report.md` in `<manifest dir>/<scenario>-<time>/`, in the stack's
-   format (the groups from k6's summary), for `make bench-summary`.
+   format (the groups from k6's summary), for `make bench-summary`. Its `scale` records
+   the api's pods: `replicas` (the count held) and `autoscaler: held`, or with
+   `REPLICAS=hpa` `autoscaler: free` with the autoscaler's `min` and `max`; both with the
+   fewest and most api pods the samples saw (`api_pods_min`, `api_pods_max`).
+
+The horizontal scaling benchmark (#826) runs the same scenario at 1 to 4 pods and
+summarizes them by the count held:
+
+```sh
+for n in 1 2 3 4; do
+  make lab-bench-api SCENARIO=steady DATASET=100k DATE=2026-12-22 RUNS=3 REVISION=<commit SHA> REPLICAS=$n
+done
+make bench-summary NAME=api-scaling-100k BY=replicas RUNS="<the twelve run dirs>"
+make lab-bench-api SCENARIO=steady DATASET=100k DATE=2026-12-22 RUNS=3 REVISION=<commit SHA> REPLICAS=hpa
+```
+
+`BY=replicas` refuses a run whose report records no `replicas` (one from before #826, or
+an autoscaler run), so the autoscaler's runs are summarized on their own (without `BY=`),
+beside the held counts.
 
 After the last run `make lab-bench-release` gives the lab back to the revision Argo CD
 followed. The usage feed is off, as on the stack.

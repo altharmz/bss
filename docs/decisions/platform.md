@@ -1183,6 +1183,18 @@ details were decided here:
   held at the HPA's maximum (5 pods) for the run, after the first wake-up's review is done
   and the billing pool idle; the autoscaler's own behaviour is the scaling benchmark's
   subject.
+- **The scaling benchmark holds the api at N pods (#826).** `make lab-bench-api REPLICAS=N`
+  sets the api's autoscaler's minimum and maximum both to N for the run (Argo CD is paused
+  in measurement mode, so it does not revert the patch) and puts both back afterwards; the
+  report's `scale.replicas` is N, so `make bench-summary BY=replicas` computes the
+  efficiency from the same runner and report format as every other API benchmark. The
+  samples also count the api pods `kubectl top` sees (`api_pods_min`, `api_pods_max`),
+  which shows a held count held. `REPLICAS=hpa` leaves the autoscaler free and records
+  `autoscaler: free` with its range and the pods it ran, not a `replicas` (an efficiency
+  over a count the autoscaler chose would mix two variables, against K-17). Rejected:
+  `kubectl scale` with the autoscaler removed (the HPA would have to be recreated
+  afterwards, and an aborted run would leave the lab without one); a separate runner for
+  the scaling benchmark.
 - **The idle cost first.** Both runners sample the whole system under test for 120 s
   before k6 starts (`docker stats` of the lt-* containers summed; of the node containers
   on the lab) and report it beside the totals under load, with the CPU and memory per
