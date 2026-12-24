@@ -30,7 +30,7 @@ import psycopg
 
 from app.network import kind as offering_kind
 from app.repository import catalog, products
-from app.repository._sql import Row, fetch_one
+from app.repository._sql import Row, fetch_one, present
 
 ENDED = frozenset({"terminated", "cancelled", "aborted"})
 
@@ -354,7 +354,11 @@ def expand(
                     )
                 if target_bundle:
                     _catalog_tree(conn, target, prepaid, set(), definitions)
-                members, groups = definitions[target["id"]] if target_bundle else ([], [])
+                members, groups = (
+                    definitions[present(target, "product offering")["id"]]
+                    if target_bundle
+                    else ([], [])
+                )
                 arrange(item, members, groups, existing, defaults=not editing)
             except InvalidBundle as exc:
                 problems.append((item.item_id, *exc.problem))

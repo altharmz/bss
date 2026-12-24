@@ -10,7 +10,7 @@ from uuid import UUID, uuid5
 
 import psycopg
 
-from app.repository._sql import Row, fetch_all, fetch_one, jsonb, returning
+from app.repository._sql import Row, fetch_all, fetch_one, jsonb, present, returning
 
 NAMESPACE = UUID("3b8d2c4e-7a15-5f06-9e31-c0a4d7b2e815")
 # Waits after the 1st, 2nd, ... temporary error; beyond the table, the last one.
@@ -289,7 +289,7 @@ def temporary(
     conn: psycopg.Connection, uid: UUID, *, error: str, max_attempts: int, now: datetime
 ) -> Row:
     """A temporary error: wait and send again, or `exhausted` once the attempts are used."""
-    row = get(conn, uid, lock=True)
+    row = present(get(conn, uid, lock=True), "network command")
     attempts = row["attempts"] + 1
     if attempts >= max_attempts:
         return returning(

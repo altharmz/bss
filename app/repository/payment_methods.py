@@ -12,7 +12,7 @@ from uuid import UUID
 import psycopg
 from psycopg import sql
 
-from app.repository._sql import Row, fetch_all, fetch_one, returning
+from app.repository._sql import Row, fetch_all, fetch_one, present, returning
 
 
 def get(conn: psycopg.Connection, uid: UUID, *, lock: bool = False) -> Row | None:
@@ -107,7 +107,7 @@ def clear_default(conn: psycopg.Connection, account_id: UUID) -> None:
 
 def update(conn: psycopg.Connection, uid: UUID, changes: dict[str, Any]) -> Row:
     """`name`, `description`, `is_default`; making one the default unmakes the other."""
-    row = get(conn, uid, lock=True)
+    row = present(get(conn, uid, lock=True), "payment method")
     if changes.get("is_default"):
         clear_default(conn, row["billing_account_id"])
     # The columns are quoted identifiers, so a key from a request can only fail to name one.

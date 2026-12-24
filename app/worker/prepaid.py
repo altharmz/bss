@@ -25,7 +25,7 @@ from app.clock import Clock
 from app.events import emit
 from app.repository import balance_actions, billing, funding
 from app.repository import prepaid_commands as commands
-from app.repository._sql import Row, fetch_all, fetch_one
+from app.repository._sql import Row, fetch_all, fetch_one, present
 from app.repository.prepaid_commands import renewal_id
 from app.worker import network, payments, rating, review, usage
 from app.worker import ports as port_numbers
@@ -219,7 +219,7 @@ def process_commands(
             billing.load_account(conn, account_id)
             for cmd in pending:
                 now = clock.now()  # funds committed before the account lock are visible
-                current = commands.get(conn, cmd["id"])
+                current = present(commands.get(conn, cmd["id"]), "prepaid command")
                 if current["state"] == "completed" or (
                     current["next_retry_at"] is not None and current["next_retry_at"] > now
                 ):
@@ -327,7 +327,7 @@ def process_transfers(
                 for account_id in sorted({row["sender"], row["receiver"]}):
                     billing.load_account(conn, account_id)
                 now = clock.now()
-                current = commands.get(conn, row["id"])
+                current = present(commands.get(conn, row["id"]), "prepaid command")
                 if current["state"] == "completed" or (
                     current["next_retry_at"] is not None and current["next_retry_at"] > now
                 ):

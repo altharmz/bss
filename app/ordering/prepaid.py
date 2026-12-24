@@ -32,7 +32,7 @@ from app.ordering.states import item_transition, order_transition
 from app.repository import balance_actions, billing, funding, orders, parties, products, sims
 from app.repository import catalog as catalog_repo
 from app.repository import prepaid_commands as commands
-from app.repository._sql import fetch_all, fetch_one
+from app.repository._sql import fetch_all, fetch_one, present
 
 
 def lock_renewals(conn, product_ids):
@@ -255,7 +255,9 @@ def _not_started(conn, request):
             "the prepaid product has no funded grant yet: cancel its order instead",
         )
         for item in request.items
-        if not (product := products.get_product(conn, item.product_id))["grantless"]
+        if not (product := present(products.get_product(conn, item.product_id), "product"))[
+            "grantless"
+        ]
         and entitlement.grant_of(conn, product) is None
     ]
 
@@ -518,7 +520,7 @@ def terminate(conn, order, request, rows, command_id, start, today, now):
 def restore_status(conn, product_id, account, today):
     """After a cancelled status change: the latest applied change's manual cause and the
     effective status. True if the status changed."""
-    before = products.get_product(conn, product_id)["status"]
+    before = present(products.get_product(conn, product_id), "product")["status"]
     latest = fetch_one(
         conn,
         "SELECT status, cause FROM product_status_change WHERE product_id = %s"
@@ -528,7 +530,11 @@ def restore_status(conn, product_id, account, today):
     suspended = latest is not None and latest["status"] == "suspended"
     conn.execute(
         "UPDATE product SET manually_suspended = %s, lifecycle_suspended = %s WHERE id = %s",
-        (suspended, suspended and latest["cause"] == "lifecycle", product_id),
+        (
+            suspended,
+            suspended and latest is not None and latest["cause"] == "lifecycle",
+            product_id,
+        ),
     )
     product = products.get_product(conn, product_id)
     status = entitlement.view(conn, product, account, today)["status"]
@@ -622,14 +628,16 @@ def schedule_e911_changes(conn, order, request, rows, command_id, today, now):
 
 def change_statuses(conn, order, request, rows, renewals, today, now):
     """Set or lift the manual cause; the stored status follows effective entitlement."""
-    account = parties.get_billing_account(conn, order["billing_account_id"])
+    account = present(
+        parties.get_billing_account(conn, order["billing_account_id"]), "billing account"
+    )
     state = order_transition(order["state"], "inProgress")
     orders.set_order_state(conn, order["id"], state)
     for item in request.items:
         row = rows[item.item_id]
         progress = item_transition(row["state"], "inProgress")
         orders.set_order_item_state(conn, row["id"], progress)
-        before = products.get_product(conn, item.product_id)["status"]
+        before = present(products.get_product(conn, item.product_id), "product")["status"]
         products.change_status(
             conn,
             item.product_id,
@@ -724,7 +732,7 @@ def add_on_end(conn, parent_id, offering_details, start):
     """The exclusive end of an add-on bought on `start` for the plan `parent_id`: its plan's
     paid period (or the plan's termination, if earlier), and for a pass of passDays `start`
     plus them if that is earlier still (#200). The order and the firstCharge quote use it."""
-    parent = products.get_product(conn, parent_id)
+    parent = present(products.get_product(conn, parent_id), "product")
     ends = entitlement.grant_of(conn, parent)["period"].upper
     terminating = parent["termination_date"]
     ends = ends if terminating is None else min(ends, terminating)

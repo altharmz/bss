@@ -13,7 +13,7 @@ from uuid import UUID
 
 import psycopg
 
-from app.repository._sql import fetch_one
+from app.repository._sql import fetch_one, present
 
 PASSES = ("lifecycle", "entitlements")  # the enum review_pass, in the wake-up's order
 
@@ -23,7 +23,7 @@ def enqueue(conn: psycopg.Connection, pass_: str, accounts: list[UUID]) -> int:
     queued (a stopped review's) takes the new generation. A row claimed by an open
     transaction is waited for, then queued again: evaluating an account once more
     changes nothing (each pass decides under the account lock from current data)."""
-    generation = conn.execute("SELECT nextval('review_generation')").fetchone()[0]
+    generation = present(conn.execute("SELECT nextval('review_generation')").fetchone())[0]
     conn.execute(
         "INSERT INTO review_queue (pass, billing_account_id, generation)"
         " SELECT %s::review_pass, a, %s FROM unnest(%s::uuid[]) a"

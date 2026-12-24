@@ -13,7 +13,7 @@ from uuid import UUID, uuid5
 
 import psycopg
 
-from app.repository._sql import Row, fetch_all, fetch_one, jsonb, returning
+from app.repository._sql import Row, fetch_all, fetch_one, jsonb, present, returning
 
 # Renewal identity derives from its predecessor grant, so production is idempotent.
 RENEWAL_NAMESPACE = UUID("6f1c0b7e-3d4a-5e8b-9c2d-1a7f4e6b8c90")
@@ -75,11 +75,13 @@ def enqueue(
     lock_identity(conn, command_id)
     existing = get(conn, command_id)
     if existing is not None:
-        matches = conn.execute(
-            "SELECT billing_account_id = %s AND kind = %s AND due_date = %s AND request = %s"
-            " FROM prepaid_command WHERE id = %s",
-            (account_id, kind, due_date, jsonb(request), command_id),
-        ).fetchone()[0]
+        matches = present(
+            conn.execute(
+                "SELECT billing_account_id = %s AND kind = %s AND due_date = %s AND request = %s"
+                " FROM prepaid_command WHERE id = %s",
+                (account_id, kind, due_date, jsonb(request), command_id),
+            ).fetchone()
+        )[0]
         if not matches:
             raise ValueError("prepaid command request mismatch")
         return existing

@@ -20,6 +20,7 @@ import psycopg
 
 from app.events.types import EVENT_TYPES, V4_APIS
 from app.repository import events as repo
+from app.repository._sql import present
 from app.selfcare_principal import request_principal
 
 # Nothing from app.api at import time: the API modules import this one, and importing
@@ -91,7 +92,7 @@ def bill(conn: psycopg.Connection, bill_id: Any, kind: str, *, at: datetime) -> 
         from app.api.bill import bill_body
         from app.repository import billing
 
-        return bill_body(conn, billing.get_bill(conn, bill_id))
+        return bill_body(conn, present(billing.get_bill(conn, bill_id), "bill"))
 
     emit(conn, "TMF678", "customerBill", kind, build, at=at)
 
@@ -104,7 +105,7 @@ def product(conn: psycopg.Connection, product_id: Any, kind: str, *, at: datetim
         from app.api.inventory import product_body
         from app.repository import products
 
-        return product_body(conn, products.get_product(conn, product_id), today)
+        return product_body(conn, present(products.get_product(conn, product_id), "product"), today)
 
     emit(conn, "TMF637", "product", kind, build, at=at)
 

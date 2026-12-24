@@ -12,7 +12,7 @@ from app.billing.model import BillingError
 from app.config import settings
 from app.events import emit
 from app.repository import billing
-from app.repository._sql import fetch_all, fetch_one
+from app.repository._sql import fetch_all, fetch_one, present
 
 log = logging.getLogger("app.worker")
 
@@ -32,10 +32,13 @@ def process_demands(conn, *, clock, tz, checkpoint=None, heartbeat=None):
             break
         with conn.transaction():
             account = billing.load_account(conn, request["billing_account_id"])
-            demand = fetch_one(
-                conn,
-                "SELECT * FROM customer_bill_on_demand WHERE id = %s FOR UPDATE",
-                (request["id"],),
+            demand = present(
+                fetch_one(
+                    conn,
+                    "SELECT * FROM customer_bill_on_demand WHERE id = %s FOR UPDATE",
+                    (request["id"],),
+                ),
+                "bill demand",
             )
             if demand["state"] != "inProgress":
                 continue

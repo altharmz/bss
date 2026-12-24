@@ -21,7 +21,7 @@ from app.ordering import numbers as number_orders
 from app.ordering.process import ItemRequest, OrderRequest, place_order
 from app.repository import network_commands as network
 from app.repository import orders, ports, products, security
-from app.repository._sql import Row, fetch_one
+from app.repository._sql import Row, fetch_one, present
 from app.worker.process import Checkpoint, Heartbeat
 from app.worker.runs import ensure_ownership
 
@@ -109,7 +109,7 @@ def _apply(conn, row: Row, status, now: datetime) -> None:
 
 
 def submit_port_in(conn: psycopg.Connection, uid: UUID, *, now: datetime) -> None:
-    row = ports.get(conn, uid, lock=True)
+    row = present(ports.get(conn, uid, lock=True), "port-in")
     if row["state"] != "submitted":
         return
     try:
@@ -141,7 +141,7 @@ def submit_port_in(conn: psycopg.Connection, uid: UUID, *, now: datetime) -> Non
 
 
 def poll_port_in(conn: psycopg.Connection, uid: UUID, *, now: datetime) -> None:
-    row = ports.get(conn, uid, lock=True)
+    row = present(ports.get(conn, uid, lock=True), "port-in")
     if row["state"] != "pending":
         return
     try:
@@ -282,7 +282,7 @@ def _terminate(conn, product: Row, now: datetime, today: date) -> UUID:
         now=now,
         today=today,
     )
-    order = orders.get_order(conn, order_id)
+    order = present(orders.get_order(conn, order_id), "order")
     if order["state"] == "rejected":
         errors = orders.error_messages(conn, order_id)
         raise _Rollback("; ".join(e["reason"] for e in errors) or "the termination was refused")

@@ -41,10 +41,11 @@ def fetch_all(conn: psycopg.Connection, query: Query, params: Any = None) -> lis
         return cur.fetchall()
 
 
-def present(row: Row | None, what: str = "row") -> Row:
+def present[T](row: T | None, what: str = "row") -> T:
     """`row`, which the caller knows exists (it was just written, or locked earlier in the
-    transaction): a None is a broken invariant, raised here rather than as a TypeError at
-    the first subscript."""
+    transaction, or an aggregate that always yields one): a None is a broken invariant,
+    raised here rather than as a TypeError at the first subscript. A dict row or a tuple
+    row (`conn.execute(...).fetchone()`)."""
     if row is None:
         raise LookupError(f"{what} not found")
     return row

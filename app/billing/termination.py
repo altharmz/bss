@@ -23,7 +23,7 @@ from app.billing.model import DateRange
 from app.events import emit
 from app.repository import billing, orders, presentation, products
 from app.repository import prepaid_commands as commands
-from app.repository._sql import fetch_all, fetch_one
+from app.repository._sql import fetch_all, fetch_one, present
 from app.worker.db import holds_ownership
 
 
@@ -63,7 +63,10 @@ def post_termination(
             return cmd["result"]
         request = TerminationRequest.model_validate(cmd["request"])
         account = billing.load_account(conn, cmd["billing_account_id"])
-        state = fetch_one(conn, "SELECT * FROM billing_account WHERE id = %s", (account.id,))
+        state = present(
+            fetch_one(conn, "SELECT * FROM billing_account WHERE id = %s", (account.id,)),
+            "billing account",
+        )
         if cmd["kind"] != "order" or state["rating_type"] != "prepaid":
             raise ValueError("termination requires a prepaid order command")
         orders.lock_order(conn, request.order_id)
@@ -119,7 +122,7 @@ def post_termination(
 
 
 def credit_grant(conn, account, run, grant, ends, now, today):
-    charge = billing.get_abr(conn, grant["applied_rate_id"])
+    charge = present(billing.get_abr(conn, grant["applied_rate_id"]), "applied rate")
     if fetch_one(
         conn,
         "SELECT id FROM applied_customer_billing_rate WHERE refunds_rate_id = %s",
@@ -185,7 +188,7 @@ def _complete(conn, order, account, now, today):
     from app.ordering.states import item_transition, order_transition
 
     for item in order["items"]:
-        before = products.get_product(conn, item["product_id"])
+        before = present(products.get_product(conn, item["product_id"]), "product")
         status = entitlement.view(conn, before, account, today)["status"]
         if status != before["status"]:
             products.set_product_status(conn, item["product_id"], status)
@@ -199,6 +202,6 @@ def _complete(conn, order, account, now, today):
         "TMF622",
         "productOrder",
         "StateChange",
-        lambda: order_body(conn, orders.get_order(conn, order["id"])),
+        lambda: order_body(conn, present(orders.get_order(conn, order["id"]), "order")),
         at=now,
     )

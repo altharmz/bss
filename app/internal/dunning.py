@@ -214,7 +214,11 @@ def dunning_body(conn: psycopg.Connection, account: Row, today: date) -> dict[st
         "exempt": account["dunning_exempt"],
         "inDunning": active,
         "overdueSince": o if active else None,
-        "overdueAmount": money(overdue["amount"], overdue["currency"]) if active else None,
+        "overdueAmount": (
+            money(overdue["amount"], overdue["currency"])
+            if active and overdue is not None
+            else None
+        ),
         "stepsTaken": [{"step": row["step"], "date": row["business_date"]} for row in steps],
         "nextStep": None if upcoming is None else {"step": upcoming[0], "date": upcoming[1]},
         "suspendedProducts": [{"id": str(uid)} for uid in suspended],

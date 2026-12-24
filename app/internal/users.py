@@ -17,6 +17,7 @@ from app.api.tmfjson import TmfJSONResponse
 from app.auth import COOKIE, CSRF_HEADER, digest, require_admin
 from app.config import settings
 from app.internal.context import no_query
+from app.repository._sql import present
 from app.users import audit, check_password, hash_password, lock_users, password_policy
 
 router = APIRouter(prefix="/internal/v1")
@@ -155,7 +156,7 @@ def create_session(request: Request, body: JsonBody, tx: Tx, clock: ClockDep):
             data.password.get_secret_value(), user["password_hash"] if user else None
         )
         # an `mcp` user is refused exactly like a wrong password (after the same scrypt)
-        if not valid or user["disabled"] or user["role"] not in UI_ROLES:
+        if not valid or user is None or user["disabled"] or user["role"] not in UI_ROLES:
             raise TmfError(401, "invalid username or password")
         token = secrets.token_urlsafe(32)
         conn.execute("DELETE FROM app_session WHERE expires_at <= %s", (now,))
@@ -224,8 +225,10 @@ def change_password(request: Request, body: JsonBody, tx: Tx, clock: ClockDep):
             .execute("SELECT * FROM app_user WHERE username = %s", (username,))
             .fetchone()
         )
-        if user["disabled"] or not check_password(
-            data.currentPassword.get_secret_value(), user["password_hash"]
+        if (
+            user is None
+            or user["disabled"]
+            or not check_password(data.currentPassword.get_secret_value(), user["password_hash"])
         ):
             raise TmfError(403, "current password is incorrect")
         conn.execute(
@@ -311,9 +314,11 @@ def patch_user(username: str, request: Request, body: JsonBody, tx: Tx, clock: C
         disabled = user["disabled"] if data.disabled is None else data.disabled
         if user["role"] == "admin" and not user["disabled"] and (role != "admin" or disabled):
             if (
-                conn.execute(
-                    "SELECT count(*) FROM app_user WHERE role = 'admin' AND NOT disabled"
-                ).fetchone()[0]
+                present(
+                    conn.execute(
+                        "SELECT count(*) FROM app_user WHERE role = 'admin' AND NOT disabled"
+                    ).fetchone()
+                )[0]
                 <= 1
             ):
                 raise conflict("cannot disable or demote the last active administrator")
@@ -372,7 +377,7 @@ def credential_check(request: Request, body: JsonBody, tx: Tx, clock: ClockDep):
         )
         # only `mcp` users log in through MCP; anything else looks like a wrong password.
         # An `mcp` user never has to change its password (app_user_mcp_password_set).
-        if not valid or user["disabled"] or user["role"] != "mcp":
+        if not valid or user is None or user["disabled"] or user["role"] != "mcp":
             raise TmfError(401, "invalid username or password", code="invalidCredentials")
         conn.execute(
             "UPDATE app_user SET last_login_at = %s WHERE username = %s", (now, data.username)

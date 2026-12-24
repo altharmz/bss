@@ -6,6 +6,7 @@ from app.repository._sql import (
     conditions,
     fetch_all,
     fetch_one,
+    present,
     returning,
     select_by_id,
     update_by_id,
@@ -45,9 +46,10 @@ def pick_pool_number(conn, start, quarantine_days, *, exclude=()):
 def states(conn, resource, today, quarantine_days):
     if resource["value"] is None:
         return {"usageState": "idle", "allocationStatus": "unavailable"}
-    row = fetch_one(
-        conn,
-        """SELECT
+    row = present(
+        fetch_one(
+            conn,
+            """SELECT
           coalesce(bool_or(valid_for @> %(today)s::date), false) AS busy,
           coalesce(bool_or(effective_from > %(today)s::date AND NOT isempty(valid_for)),
                    false) AS reserved,
@@ -56,7 +58,8 @@ def states(conn, resource, today, quarantine_days):
             AND NOT isempty(valid_for)), false) AS quarantined
         FROM number_assignment
         WHERE subscriber_number_id = %(uid)s AND cancelled_at IS NULL""",
-        {"uid": resource["id"], "today": today, "days": quarantine_days},
+            {"uid": resource["id"], "today": today, "days": quarantine_days},
+        )
     )
     allocation = (
         "allocated"

@@ -54,7 +54,7 @@ from app.repository import (
     sims,
 )
 from app.repository import prepaid_commands as commands
-from app.repository._sql import Row, fetch_one
+from app.repository._sql import Row, fetch_one, present
 
 NOT_STARTED = frozenset({"created", "pendingActive"})
 
@@ -179,17 +179,19 @@ def undoable_status_change(conn: psycopg.Connection, product: Row, today: date) 
     for change in products.status_changes_of(conn, product["id"]):
         if change["change_date"] != today or change["applied_at"] is None:
             continue
-        item = orders.get_order_item(conn, change["changed_by_item_id"])
-        order = orders.get_order(conn, item["product_order_id"])
+        item = present(orders.get_order_item(conn, change["changed_by_item_id"]), "order item")
+        order = present(orders.get_order(conn, item["product_order_id"]), "order")
         if order["state"] != "completed":  # pragma: no cover - applying completes the order
             continue
-        account = parties.get_billing_account(conn, order["billing_account_id"])
+        account = present(
+            parties.get_billing_account(conn, order["billing_account_id"]), "billing account"
+        )
         items = orders.items_of(conn, order["id"])
         if any(
             _item_problem(
                 conn,
                 entry,
-                products.get_product(conn, entry["product_id"])
+                present(products.get_product(conn, entry["product_id"]), "product")
                 | {"rating_type": account["rating_type"], "currency": account["currency"]},
                 today,
                 account["bill_cycle_day"],

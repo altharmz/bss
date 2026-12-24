@@ -43,7 +43,7 @@ from app.integrations.payment import Card, CardRejected
 from app.integrations.payment import adapter as gateway
 from app.repository import parties
 from app.repository import payment_methods as repo
-from app.repository._sql import Row, fetch_one, rows_by_id, update_by_id
+from app.repository._sql import Row, fetch_one, present, rows_by_id, update_by_id
 
 API = "TMF670"
 BASE = "/tmf-api/paymentMethod/v4"
@@ -301,7 +301,9 @@ def patch_payment_method(
             changes["is_default"] = changes.pop("is_preferred")
         changes |= meta_columns(data)
         old = emit.before(conn, API, RESOURCE, lambda: method_body(conn, found))
-        row = repo.update(conn, uid, changes) if changes else repo.get(conn, uid)
+        row = present(
+            repo.update(conn, uid, changes) if changes else repo.get(conn, uid), "payment method"
+        )
         new = method_body(conn, row)
         emit.changed(conn, API, RESOURCE, old, new, at=clock.now())
     return TmfJSONResponse(listing.select_fields(new, fields))

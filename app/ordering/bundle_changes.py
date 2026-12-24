@@ -7,6 +7,7 @@ from app.events import emit
 from app.ordering import devices, e911, numbers
 from app.ordering.states import item_transition, order_transition
 from app.repository import orders, products
+from app.repository._sql import present
 
 
 def problems(conn, request, account, start, today):
@@ -17,7 +18,7 @@ def problems(conn, request, account, start, today):
         not item.bundled for item in request.items[1:]
     ):
         return [(None, "bundleChangeAlone", "submit one prepaid bundle change per order")]
-    product = products.get_product(conn, root.product_id)
+    product = present(products.get_product(conn, root.product_id), "product")
     grant = entitlement.grant_of(conn, product)
     if grant is None:
         return [(root.item_id, "productNotStarted", "the bundle has no funded grant yet")]
@@ -104,7 +105,7 @@ def finish(conn, order, now, today, *, applied_date=None):
         "TMF622",
         "productOrder",
         "StateChange",
-        lambda: order_body(conn, orders.get_order(conn, order["id"])),
+        lambda: order_body(conn, present(orders.get_order(conn, order["id"]), "order")),
         at=now,
     )
 

@@ -34,7 +34,7 @@ from app.ordering.prepaid import add_on_end, bundle_not_line
 from app.repository import billing, catalog, funding, parties, products
 from app.repository import lifecycle as lifecycle_repo
 from app.repository import payment_methods as payment_methods
-from app.repository._sql import Row, fetch_all
+from app.repository._sql import Row, fetch_all, present
 
 BASE = "/internal/v1/billingAccount"
 router = APIRouter(prefix=BASE)
@@ -439,7 +439,7 @@ def _unused_credit(conn, account_id, product_id, start: date) -> Decimal:
     if grant is None or not grant["period"].lower <= start < grant["period"].upper:
         return Decimal(0)
     found = credit(
-        billing.get_abr(conn, grant["applied_rate_id"]),
+        present(billing.get_abr(conn, grant["applied_rate_id"]), "applied rate"),
         DateRange(grant["period"].lower, grant["period"].upper),
         start,
     )

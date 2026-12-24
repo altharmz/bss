@@ -13,7 +13,7 @@ from app.billing import settlement
 from app.billing.model import (
     Account,
 )
-from app.repository._sql import Row, fetch_all, fetch_one, money
+from app.repository._sql import Row, fetch_all, fetch_one, money, present
 from app.repository.billing.bills import record_bill_state
 from app.repository.billing.rates import FEE_NAME
 
@@ -31,7 +31,7 @@ def account_balance(conn: psycopg.Connection, billing_account_id: UUID) -> Decim
         return row["balance"]
     return (
         row["balance"]
-        + conn.execute(BALANCE_ACTION_LEDGER, {"id": billing_account_id}).fetchone()[0]
+        + present(conn.execute(BALANCE_ACTION_LEDGER, {"id": billing_account_id}).fetchone())[0]
     )
 
 
@@ -84,10 +84,12 @@ def has_balance_ledger(conn: psycopg.Connection) -> bool:
     that adds them at once."""
     if conn in _LEDGER_SEEN:
         return True
-    present = conn.execute("SELECT to_regclass('funding_consumption') IS NOT NULL").fetchone()[0]
-    if present:
+    exists = present(
+        conn.execute("SELECT to_regclass('funding_consumption') IS NOT NULL").fetchone()
+    )[0]
+    if exists:
         _LEDGER_SEEN.add(conn)
-    return present
+    return exists
 
 
 # connections that have seen the balance ledger tables (has_balance_ledger)

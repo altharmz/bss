@@ -348,8 +348,8 @@ def patch_offering(
             _check_offering_period(current["valid_for"], changes["valid_for"], clock.now())
         if "product_specification" in sent:
             _change_specification(conn, current, data.product_specification)
-            spec = data.product_specification
-            changes["product_specification_id"] = None if spec is None else spec.id
+            spec_ref = data.product_specification
+            changes["product_specification_id"] = None if spec_ref is None else spec_ref.id
         if documents:
             details = merge_documents(current["details"], documents)
             if "externalIdentifier" in documents:

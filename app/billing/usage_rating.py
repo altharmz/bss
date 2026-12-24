@@ -33,7 +33,7 @@ from app.network import kind as offering_kind
 from app.repository import billing, presentation, products
 from app.repository import prepaid_commands as commands
 from app.repository import usage as repo
-from app.repository._sql import Row, fetch_one
+from app.repository._sql import Row, fetch_one, present
 from app.worker.db import holds_ownership
 
 NAMESPACE = UUID("5c0f8a2e-91d4-5b37-a6c8-2e7d4f1b9a03")
@@ -65,9 +65,11 @@ def rate_account(
     groups: dict[tuple[UUID, date, str, str], list[Row]] = defaultdict(list)
     for record in repo.unrated(conn, account_id, today, BATCH):
         offering = products.offering_on(conn, record["product_id"], record["event_date"])
-        details = conn.execute(
-            "SELECT details FROM product_offering WHERE id = %s", (offering,)
-        ).fetchone()[0]
+        details = present(
+            conn.execute(
+                "SELECT details FROM product_offering WHERE id = %s", (offering,)
+            ).fetchone()
+        )[0]
         if offering_kind.kind_of(details) == offering_kind.PAY_AS_YOU_GO:
             zone = repo.zone_of(record["kind"], record["roaming"], record["international"])
             groups[record["product_id"], record["event_date"], record["kind"], zone].append(record)

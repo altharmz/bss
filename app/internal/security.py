@@ -60,7 +60,7 @@ def pin_body(customer_id: UUID, row: Row | None, now) -> dict[str, Any]:
         "setBy": None if row is None else row["set_by"],
         "reason": None if row is None else row["reason"],
         "failedAttempts": 0 if row is None else row["failed_attempts"],
-        "lockedUntil": utc(row["locked_until"]) if locked else None,
+        "lockedUntil": utc(row["locked_until"]) if row is not None and locked else None,
     }
 
 

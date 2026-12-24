@@ -21,7 +21,7 @@ from app.api.listing import page_response, parse_page
 from app.api.tmfjson import TmfJSONResponse
 from app.internal.context import no_query
 from app.repository import network_commands as repo
-from app.repository._sql import Row
+from app.repository._sql import Row, present
 
 BASE = "/internal/v1/network/command"
 router = APIRouter(prefix=BASE)
@@ -104,7 +104,7 @@ def retry_network_command(
 ) -> TmfJSONResponse:
     no_query(request)
     with tx() as conn:
-        row = repo.get(conn, _one(conn, command_id)["id"], lock=True)
+        row = present(repo.get(conn, _one(conn, command_id)["id"], lock=True), "network command")
         if row["state"] != "exhausted":
             raise conflict(
                 f"only an exhausted network command can be retried; this one is {row['state']}"
