@@ -147,7 +147,7 @@ def label(name: str, amount: Decimal, currency: str) -> str:
     return f"{name} ({note(amount, currency)})"
 
 
-def charge_notes(row: dict) -> list[str]:
+def charge_notes(row: dict[str, Any]) -> list[str]:
     """The discounts of an ABR row, as notes: the percentage discount (with the row's
     `percent_discount_percentage`), then the multi-line tier."""
     notes = []

@@ -8,6 +8,7 @@ by the worker through the network adapter. Not real-time: usage is rated after i
 
 from datetime import date, datetime
 from decimal import Decimal
+from typing import Any
 from uuid import UUID
 
 import psycopg
@@ -54,7 +55,7 @@ def evaluate(
     ]
 
 
-def line_state(conn: psycopg.Connection, product_id: UUID, today: date) -> dict | None:
+def line_state(conn: psycopg.Connection, product_id: UUID, today: date) -> dict[str, Any] | None:
     """The pay-as-you-go view of a line for the internal usage summary: the account's balance
     (spendable), the barring state and the records still unrated; None when the line is
     not a pay-as-you-go line."""

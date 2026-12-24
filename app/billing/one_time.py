@@ -9,6 +9,7 @@ completed, atomically. There is no funded interval, so the products are never re
 
 from datetime import date, datetime, timedelta
 from decimal import Decimal
+from typing import Any, Self
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
@@ -17,11 +18,12 @@ from psycopg.types.range import Range
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.billing import settlement
+from app.billing.model import Account
 from app.billing.prepaid import FeeQuote, _complete_order, post_fees
 from app.events import emit
 from app.repository import balance_actions, billing, funding, orders, presentation
 from app.repository import prepaid_commands as commands
-from app.repository._sql import fetch_one, present
+from app.repository._sql import Row, fetch_one, present
 from app.worker.db import holds_ownership
 
 
@@ -47,7 +49,7 @@ class ChargeOrder(BaseModel):
     charges: list[Charge] = Field(min_length=1)
 
     @model_validator(mode="after")
-    def unique_products(self):
+    def unique_products(self) -> Self:
         if len({c.product_id for c in self.charges}) != len(self.charges):
             raise ValueError("duplicate product in order charges")
         return self
@@ -59,7 +61,7 @@ class ChargeOrder(BaseModel):
 
 def post_charges(
     conn: psycopg.Connection, command_id: UUID, *, now: datetime, tz: ZoneInfo
-) -> dict:
+) -> dict[str, Any]:
     """Post the fees of a pending add-on or pay-as-you-go order and complete it."""
     if not holds_ownership(conn):
         raise ValueError("prepaid posting requires billing ownership")
@@ -67,7 +69,8 @@ def post_charges(
     with conn.transaction():
         cmd = commands.ready(conn, command_id, now=now, today=today)
         if cmd["state"] == "completed":
-            return cmd["result"]
+            done: dict[str, Any] = cmd["result"]
+            return done
         request = ChargeOrder.model_validate(cmd["request"])
         account = billing.load_account(conn, cmd["billing_account_id"])
         balance_actions.release_expired(conn, account.id, now)
@@ -134,11 +137,15 @@ def post_charges(
             "run_id": str(run["id"]),
             "bills": [str(b) for b in bills],
         }
-        return commands.complete(conn, command_id, result, now=now)["result"]
+        completed: dict[str, Any] = commands.complete(conn, command_id, result, now=now)["result"]
+        return completed
 
 
-def _post_bill(conn, account, run, charge: Charge, now: datetime, today: date) -> UUID:
-    day = Range(today, today + timedelta(days=1), "[)")
+def _post_bill(
+    conn: psycopg.Connection, account: Account, run: Row, charge: Charge, now: datetime, today: date
+) -> UUID:
+    end = today + timedelta(days=1)
+    day = Range(today, end, "[)")
     fee_abrs = post_fees(
         conn, account, run, charge.product_id, charge.offering_id, charge.fees, now, today
     )
@@ -158,9 +165,10 @@ def _post_bill(conn, account, run, charge: Charge, now: datetime, today: date) -
     candidate = next(
         c for c in billing.load_issue_candidates(conn, account.id) if c.id == bill["id"]
     )
-    settlement.validate(candidate, day.upper)
+    settlement.validate(candidate, end)
     presentation.snapshot_bill(conn, bill["id"], now=now)
     for change in settlement.issue(candidate):
         billing.record_bill_state(conn, change, now=now, cause="run", notify=False)
     emit.bill(conn, bill["id"], "Create", at=now)
-    return bill["id"]
+    bill_id: UUID = bill["id"]
+    return bill_id

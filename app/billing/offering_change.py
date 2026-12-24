@@ -10,9 +10,9 @@ change at the renewal boundary keep their retained change and just complete.
 Any failure rolls everything back; the hold and the pending tree stay for a retry.
 """
 
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
-from typing import Literal
+from typing import Any, Literal, Self
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
@@ -26,7 +26,7 @@ from app.events import emit
 from app.ordering.states import item_transition, order_transition
 from app.repository import balance_actions, billing, funding, orders, products
 from app.repository import prepaid_commands as commands
-from app.repository._sql import fetch_one, present
+from app.repository._sql import Row, fetch_one, present
 from app.worker.db import holds_ownership
 
 
@@ -37,7 +37,7 @@ class OfferingChangeRequest(BaseModel):
     bundle_membership: Literal["midPeriod"] | None = None
 
     @model_validator(mode="after")
-    def unique_products(self):
+    def unique_products(self) -> Self:
         if len({q.product_id for q in self.offering_changes}) != len(self.offering_changes):
             raise ValueError("duplicate product in offering change")
         return self
@@ -45,7 +45,7 @@ class OfferingChangeRequest(BaseModel):
 
 def post_offering_change(
     conn: psycopg.Connection, command_id: UUID, *, now: datetime, tz: ZoneInfo
-) -> dict:
+) -> dict[str, Any]:
     """Credit, switch and complete a mid-period offering change order atomically."""
     if not holds_ownership(conn):
         raise ValueError("prepaid posting requires billing ownership")
@@ -53,7 +53,8 @@ def post_offering_change(
     with conn.transaction():
         cmd = commands.ready(conn, command_id, now=now, today=today)
         if cmd["state"] == "completed":
-            return cmd["result"]
+            done: dict[str, Any] = cmd["result"]
+            return done
         request = OfferingChangeRequest.model_validate(cmd["request"])
         day = cmd["due_date"]
         account = billing.load_account(conn, cmd["billing_account_id"])
@@ -179,10 +180,18 @@ def post_offering_change(
             "credits": credits,
             "purchases": purchases,
         }
-        return commands.complete(conn, command_id, result, now=now)["result"]
+        completed: dict[str, Any] = commands.complete(conn, command_id, result, now=now)["result"]
+        return completed
 
 
-def _complete(conn, order, account, quoted, now, today):
+def _complete(
+    conn: psycopg.Connection,
+    order: Row,
+    account: Row,
+    quoted: dict[UUID, IntervalQuote],
+    now: datetime,
+    today: date,
+) -> None:
     from app.api.ordering import order_body
 
     for item in order["items"]:

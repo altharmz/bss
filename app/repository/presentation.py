@@ -1,8 +1,10 @@
 """TMF666 preferences and issued bill document rendering."""
 
 import base64
+from datetime import datetime
 from uuid import UUID
 
+import psycopg
 from psycopg import sql
 
 from app.repository._sql import (
@@ -149,7 +151,7 @@ def _charge_name(abr: Row) -> str:
     return f"{name} ({'; '.join(notes)})" if notes else name
 
 
-def snapshot_bill(conn, bill_id, *, now):
+def snapshot_bill(conn: psycopg.Connection, bill_id: UUID, *, now: datetime) -> None:
     from app.api import tmfjson
     from app.repository import billing
 

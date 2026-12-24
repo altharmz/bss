@@ -141,6 +141,21 @@ would attach the prod container to both `lab` and `shared`).
     `validate_refs` takes a `Sequence[Ref]`; the old per-class `type: ignore[misc,
     valid-type]` comments went with them. tests/ops/test_mypy_baseline.py keeps such
     entries out of the baseline.
+  - **Billing strict (#860, 2026-12-24)**: the 122 app/billing/ entries are gone (237 to
+    112; three more outside billing went with them). Every billing function and the
+    helpers it calls (`snapshot_bill`, `bundle_changes.finish`, `funding.allocate`) are
+    annotated: a row is `Row`, the account `Account` (the model) or `Row` (the
+    `billing_account` row) as the function reads it. A stored command result is returned
+    through a typed name (`done: dict[str, Any] = cmd["result"]`), not a `cast`: a row
+    value is `Any`, and `warn_return_any` wants the declared type said once. A real gap
+    is closed, not typed away: `Price.recurring_period` is the `RecurringPeriod` Literal
+    that `IntervalQuote.unit` takes; a bill's end is the date the range was built from,
+    not `Range.upper` (`date | None`); a product or grant the caller knows exists goes
+    through `_sql.present`; `engine_tax.commit` refuses a quote without an engine quote id
+    instead of sending None to the engine; `_sql.jsonb` takes a list as well (the tax
+    lines carry decimals, which `jsonb_list` would not encode). tests/ops/
+    test_mypy_baseline.py keeps app/billing/ out of the baseline. The rest (type
+    mismatches outside billing) is #873.
   - **Fixed, not baselined**: the real mismatches the first run named (the order item
     checks on an optional product, a discount read on a `None` path, the prepaid batch
     order id, `used_many` and `parse_documented` returning other than they said, six
@@ -151,7 +166,7 @@ would attach the prod container to both `lab` and `shared`).
     `Cursor.execute` accepts (`str | sql.SQL | sql.Composed`).
   - **Strict modules**: app/billing/ and app/repository/_sql.py get the strict flags one
     by one in `[[tool.mypy.overrides]]` (a `strict = true` there applies to every module).
-    _sql.py is clean; billing's gaps are in the baseline.
+    _sql.py is clean, and so is app/billing/ since #860.
   - **Cost**: about 15 s of the lint (`-n auto`; 30 s on one process), no cache between
     runs (the container is removed). mypy is not a test: it runs outside pytest and the
     test lock, like the S608 scan; the comparison itself has unit tests.

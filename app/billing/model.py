@@ -8,6 +8,8 @@ from typing import Literal
 from uuid import UUID
 
 AbrKind = Literal["recurring", "refund", "oneTime", "penalty"]
+# a recurring price's period (TMF620 recurringChargePeriodType, as the catalog stores it)
+RecurringPeriod = Literal["daily", "weekly", "monthly", "yearly"]
 
 
 class BillingError(Exception):
@@ -124,7 +126,7 @@ class Price:
     valid_from: datetime
     valid_to: datetime | None
     taxes: tuple[Tax, ...] = ()
-    recurring_period: str = "monthly"
+    recurring_period: RecurringPeriod = "monthly"
     recurring_period_length: int = 1
     discounts: tuple[Discount, ...] = ()
 

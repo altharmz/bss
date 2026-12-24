@@ -1,13 +1,16 @@
 """Prepaid membership changes retained by TMF622 and applied by the billing worker."""
 
 from dataclasses import replace
+from datetime import date, datetime
+
+import psycopg
 
 from app.billing import entitlement
 from app.events import emit
 from app.ordering import devices, e911, numbers
 from app.ordering.states import item_transition, order_transition
 from app.repository import orders, products
-from app.repository._sql import present
+from app.repository._sql import Row, present
 
 
 def problems(conn, request, account, start, today):
@@ -66,7 +69,14 @@ def stage(conn, order, request, rows, start, now, today):
         emit.product(conn, product["id"], "Create", at=now, today=today)
 
 
-def finish(conn, order, now, today, *, applied_date=None):
+def finish(
+    conn: psycopg.Connection,
+    order: Row,
+    now: datetime,
+    today: date,
+    *,
+    applied_date: date | None = None,
+) -> None:
     """Apply member lifecycle and complete the order once its funding and network are ready."""
     from app.api.ordering import order_body
     from app.ordering.process import ItemRequest

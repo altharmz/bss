@@ -8,7 +8,8 @@ the account is no longer Active for a resumption by then, the items and the orde
 `failed` with a productOrderErrorMessage, and the retained change is dropped.
 """
 
-from datetime import datetime
+from datetime import date, datetime
+from typing import Any
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
@@ -20,7 +21,7 @@ from app.events import emit
 from app.ordering.states import item_transition, order_transition
 from app.repository import orders, products
 from app.repository import prepaid_commands as commands
-from app.repository._sql import fetch_one, present
+from app.repository._sql import Row, fetch_one, present
 from app.worker.db import holds_ownership
 
 ENDED = frozenset({"terminated", "cancelled", "aborted"})
@@ -38,7 +39,7 @@ class StatusChangeRequest(BaseModel):
     status_changes: list[Change] = Field(min_length=1)
 
 
-def renewal_ids(conn: psycopg.Connection, request: dict) -> list[UUID]:
+def renewal_ids(conn: psycopg.Connection, request: dict[str, Any]) -> list[UUID]:
     """The renewal identities a resumption may queue, to lock before the account."""
     ids = [
         UUID(c["product_id"]) for c in request.get("status_changes", []) if c["status"] == "active"
@@ -53,7 +54,7 @@ def renewal_ids(conn: psycopg.Connection, request: dict) -> list[UUID]:
 
 def post_status_change(
     conn: psycopg.Connection, command_id: UUID, *, now: datetime, tz: ZoneInfo
-) -> dict:
+) -> dict[str, Any]:
     """Apply (or fail) a dated status order and complete its command atomically."""
     if not holds_ownership(conn):
         raise ValueError("prepaid posting requires billing ownership")
@@ -61,7 +62,8 @@ def post_status_change(
     with conn.transaction():
         cmd = commands.ready(conn, command_id, now=now, today=today)
         if cmd["state"] == "completed":
-            return cmd["result"]
+            done: dict[str, Any] = cmd["result"]
+            return done
         request = StatusChangeRequest.model_validate(cmd["request"])
         account = present(
             fetch_one(
@@ -88,7 +90,7 @@ def post_status_change(
             or {i["product_id"]: i["product_status"] for i in items.values()} != wanted
         ):
             raise ValueError("status command must match its entire pending order")
-        problems = {}
+        problems: dict[UUID, tuple[str, str]] = {}
         for item in items.values():
             product = locked[item["product_id"]]
             if product["status"] in ENDED or product["termination_date"] is not None:
@@ -110,15 +112,23 @@ def post_status_change(
             result = _fail(conn, order, items, problems, now, today)
         else:
             result = _apply(conn, order, items, account, now, today)
-        return commands.complete(conn, command_id, result, now=now)["result"]
+        completed: dict[str, Any] = commands.complete(conn, command_id, result, now=now)["result"]
+        return completed
 
 
-def _apply(conn, order, items, account, now, today) -> dict:
+def _apply(
+    conn: psycopg.Connection,
+    order: Row,
+    items: dict[UUID, Row],
+    account: Row,
+    now: datetime,
+    today: date,
+) -> dict[str, Any]:
     for item in items.values():
         product_id = item["product_id"]
         before = present(products.get_product(conn, product_id), "product")["status"]
         products.apply_prepaid_status_change(conn, item["id"], now)
-        product = products.get_product(conn, product_id)
+        product = present(products.get_product(conn, product_id), "product")
         status = entitlement.view(conn, product, account, today)["status"]
         products.set_product_status(conn, product_id, status)
         grant = entitlement.latest_grant(conn, product_id)
@@ -146,7 +156,14 @@ def _apply(conn, order, items, account, now, today) -> dict:
     return {"outcome": "statusChanged"}
 
 
-def _fail(conn, order, items, problems, now, today) -> dict:
+def _fail(
+    conn: psycopg.Connection,
+    order: Row,
+    items: dict[UUID, Row],
+    problems: dict[UUID, tuple[str, str]],
+    now: datetime,
+    today: date,
+) -> dict[str, Any]:
     for item in items.values():
         products.undo_status_change(conn, item["id"])
         if item["id"] in problems:
@@ -167,7 +184,7 @@ def _fail(conn, order, items, problems, now, today) -> dict:
     return {"outcome": "failed", "reasons": sorted(code for code, _ in problems.values())}
 
 
-def _order_event(conn, order, now) -> None:
+def _order_event(conn: psycopg.Connection, order: Row, now: datetime) -> None:
     from app.api.ordering import order_body
 
     emit.emit(

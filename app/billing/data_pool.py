@@ -132,7 +132,9 @@ def pooled_offerings(conn: psycopg.Connection) -> list[UUID]:
     ]
 
 
-def cached(fetch: Callable[[UUID], dict[str, Any] | None]):
+def cached(
+    fetch: Callable[[UUID], dict[str, Any] | None],
+) -> Callable[[UUID], dict[str, Any] | None]:
     """`fetch` (an offering's effective profile) read once per offering."""
     seen: dict[UUID, dict[str, Any] | None] = {}
 

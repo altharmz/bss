@@ -1,9 +1,18 @@
 """Prepaid effective state at an injected business date; reads never emit events."""
 
-from app.repository._sql import fetch_all, fetch_one
+from collections.abc import Collection
+from datetime import date
+from typing import Any
+from uuid import UUID
+
+import psycopg
+
+from app.repository._sql import Row, fetch_all, fetch_one
 
 
-def effective_state(product, account, grant, today):
+def effective_state(
+    product: Row, account: Row, grant: Row | None, today: date
+) -> tuple[str, str | None]:
     if product["status"] in {"terminated", "cancelled", "aborted"}:
         return product["status"], None
     if product["termination_date"] is not None and product["termination_date"] <= today:
@@ -64,12 +73,12 @@ LATEST_GRANT = (
 )
 
 
-def status(conn, product, account, today):
+def status(conn: psycopg.Connection, product: Row, account: Row, today: date) -> str:
     """The product's effective status alone: `view(...)["status"]` without its other reads."""
     return effective_state(product, account, grant_of(conn, product), today)[0]
 
 
-def grant_of(conn, product):
+def grant_of(conn: psycopg.Connection, product: Row) -> Row | None:
     """The grant the product's entitlement follows: its latest grant, or for a member of a
     prepaid bundle its bundle's (a member has no funded interval of its own: catalog.md
     bundles, #544)."""
@@ -81,7 +90,7 @@ def grant_of(conn, product):
     return latest_grant(conn, root)
 
 
-def root_ids(conn, product_ids):
+def root_ids(conn: psycopg.Connection, product_ids: Collection[UUID]) -> dict[UUID, UUID]:
     """Map each product to the root that owns its funded intervals, in one query."""
     if not product_ids:
         return {}
@@ -97,7 +106,7 @@ def root_ids(conn, product_ids):
     return {row["member_id"]: row["id"] for row in rows}
 
 
-def latest_grant(conn, product_id):
+def latest_grant(conn: psycopg.Connection, product_id: UUID) -> Row | None:
     return fetch_one(
         conn,
         "SELECT * FROM funded_interval WHERE product_id = %s"
@@ -123,7 +132,7 @@ LATER_GRANT = (
 )
 
 
-def latest_grants(conn, product_ids):
+def latest_grants(conn: psycopg.Connection, product_ids: Collection[UUID]) -> dict[UUID, Row]:
     """`latest_grant` of each product that has one, in one statement (#305)."""
     if not product_ids:
         return {}
@@ -137,15 +146,20 @@ def latest_grants(conn, product_ids):
     return {row["product_id"]: row for row in rows}
 
 
-def paid_through(product, grant):
+def paid_through(product: Row, grant: Row | None) -> date | None:
     """The first day the product is no longer paid for (exclusive): its latest grant's end,
     or the end date of a grantless product; None when nothing is paid (#530)."""
-    if grant is not None:
-        return grant["period"].upper
-    return product.get("termination_date") if product.get("grantless") else None
+    end: date | None = (
+        grant["period"].upper
+        if grant is not None
+        else product.get("termination_date")
+        if product.get("grantless")
+        else None
+    )
+    return end
 
 
-def view(conn, product, account, today):
+def view(conn: psycopg.Connection, product: Row, account: Row, today: date) -> dict[str, Any]:
     grant = grant_of(conn, product)
     status, cause = effective_state(product, account, grant, today)
     shortfall = fetch_one(

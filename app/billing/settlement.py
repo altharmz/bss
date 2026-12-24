@@ -284,7 +284,7 @@ def issue(bill: IssueCandidate) -> tuple[StateChange, ...]:
     if bill.state not in ("new", "validated"):
         raise ValueError(f"bill {bill.id} is {bill.state}, not waiting to be issued")
     changes = []
-    state = bill.state
+    state: BillState = bill.state
     for from_state, to_state in ISSUE_STEPS:
         if state == from_state:
             changes.append(StateChange(bill.id, from_state, to_state))

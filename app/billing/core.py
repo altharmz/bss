@@ -374,6 +374,8 @@ def _anniversary_abrs(
         raise InconsistentState(f"product {product.id}: duplicate charge starts")
     for a in state.abrs:
         if a.product_id == product.id and a.kind == "refund":
+            if a.refunds_id is None:  # pragma: no cover - a CHECK: a refund names its charge
+                raise InconsistentState(f"refund {a.id}: names no charge")
             refunds[a.refunds_id].append(a)
     eras = sorted(set([product.start_date, *(c.day for c in product.changes)]))
     out = []

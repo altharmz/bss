@@ -9,7 +9,7 @@ applies only once it is funded.
 from calendar import monthrange
 from datetime import date, datetime, timedelta
 from decimal import Decimal
-from typing import Annotated, Literal
+from typing import Annotated, Any, Self
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
@@ -20,7 +20,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from app.billing import bucket_keys, engine_tax, entitlement, multi_line, settlement
 from app.billing.core import discount_at, discounted, midnight, price_at, tax_of
 from app.billing.engine_tax import quote_taxes
-from app.billing.model import AppliedTax, DateRange, Price, Product
+from app.billing.model import Account, AppliedTax, DateRange, Price, Product, RecurringPeriod
 from app.billing.multi_line import DiscountQuote
 from app.events import emit
 from app.repository import (
@@ -33,7 +33,7 @@ from app.repository import (
     products,
 )
 from app.repository import prepaid_commands as commands
-from app.repository._sql import fetch_all, fetch_one, jsonb, present, returning
+from app.repository._sql import Row, fetch_all, fetch_one, jsonb, present, returning
 from app.worker.db import holds_ownership
 
 Cents = Annotated[Decimal, Field(ge=0, max_digits=18, decimal_places=2)]
@@ -58,7 +58,7 @@ class FeeQuote(BaseModel):
     tax_quote_id: str | None = None  # the tax engine's quote, committed when this is posted
 
     @model_validator(mode="after")
-    def valid_taxes(self):
+    def valid_taxes(self) -> Self:
         if self.tax_quote_id is None and (
             len({t.category for t in self.taxes}) != len(self.taxes)
             or any(t.amount != tax_of(self.amount, t.rate) for t in self.taxes)
@@ -91,7 +91,7 @@ class IntervalQuote(BaseModel):
     taxes: list[TaxQuote]
     anchor: date
     index: int = Field(ge=0, strict=True)
-    unit: Literal["daily", "weekly", "monthly", "yearly"]
+    unit: RecurringPeriod
     length: int = Field(ge=1, le=1000, strict=True)
     tax_quote_id: str | None = None  # the tax engine's quote, committed when this is posted
     fees: list[FeeQuote] = []  # one-time fees charged with the first interval of a purchase
@@ -110,7 +110,7 @@ class IntervalQuote(BaseModel):
         )
 
     @model_validator(mode="after")
-    def valid_taxes(self):
+    def valid_taxes(self) -> Self:
         if self.tax_quote_id is None and len({t.category for t in self.taxes}) != len(self.taxes):
             raise ValueError("duplicate tax category")
         if self.tax_quote_id is None and any(
@@ -120,7 +120,7 @@ class IntervalQuote(BaseModel):
         return self
 
     def period(self) -> DateRange:
-        def boundary(index):
+        def boundary(index: int) -> date:
             if self.unit in {"daily", "weekly"}:
                 return self.anchor + timedelta(
                     days=index * self.length * (7 if self.unit == "weekly" else 1)
@@ -140,7 +140,7 @@ class OrderQuote(BaseModel):
     members: list[UUID] = Field(default_factory=list)
 
     @model_validator(mode="after")
-    def unique_products(self):
+    def unique_products(self) -> Self:
         ids = [q.product_id for q in self.intervals] + self.members
         if len(set(ids)) != len(ids):
             raise ValueError("duplicate product in order quote")
@@ -148,7 +148,13 @@ class OrderQuote(BaseModel):
 
 
 def net_of(
-    conn, account_id: UUID, currency: str, price: Price, day: date, tz: ZoneInfo, extra_lines=0
+    conn: psycopg.Connection,
+    account_id: UUID,
+    currency: str,
+    price: Price,
+    day: date,
+    tz: ZoneInfo,
+    extra_lines: int = 0,
 ) -> tuple[Decimal, DiscountQuote | None, PercentDiscountQuote | None]:
     """The recurring amount an interval of `price` starting on `day` charges: the price less
     its percentage discount valid then, less the multi-line discount of the account's line
@@ -179,7 +185,9 @@ class RenewalRequest(BaseModel):
     previous_interval_id: UUID
 
 
-def _renewal_quote(conn, cmd, account, today, tz):
+def _renewal_quote(
+    conn: psycopg.Connection, cmd: Row, account: Account, today: date, tz: ZoneInfo
+) -> IntervalQuote:
     request = RenewalRequest.model_validate(cmd["request"])
     previous = fetch_one(
         conn, "SELECT * FROM funded_interval WHERE id = %s", (request.previous_interval_id,)
@@ -243,10 +251,17 @@ def _renewal_quote(conn, cmd, account, today, tz):
     )
 
 
-def reserve_bundle_renewal(conn, order, command, now, today, tz):
+def reserve_bundle_renewal(
+    conn: psycopg.Connection,
+    order: Row,
+    command: Row,
+    now: datetime,
+    today: date,
+    tz: ZoneInfo,
+) -> None:
     """Pin renewal pricing and funding before any network commands for the member tree."""
     root = next(item for item in order["items"] if item["parent_id"] is None)
-    grant = entitlement.latest_grant(conn, root["product_id"])
+    grant = present(entitlement.latest_grant(conn, root["product_id"]), "funded interval")
     account = billing.load_account(conn, order["billing_account_id"])
     quote = _renewal_quote(
         conn,
@@ -264,7 +279,7 @@ def reserve_bundle_renewal(conn, order, command, now, today, tz):
     )
 
 
-def _bundle_renewal(conn, cmd, today):
+def _bundle_renewal(conn: psycopg.Connection, cmd: Row, today: date) -> Row | None:
     return fetch_one(
         conn,
         "SELECT c.id, c.state, c.result, q.quote FROM funded_interval f"
@@ -284,13 +299,15 @@ class FutureOrder(BaseModel):
     products: list[UUID] = Field(min_length=1)
 
     @model_validator(mode="after")
-    def unique_products(self):
+    def unique_products(self) -> Self:
         if len(set(self.products)) != len(self.products):
             raise ValueError("duplicate future product")
         return self
 
 
-def fee_quotes(conn, account, offering_id: UUID, day: date, tz: ZoneInfo) -> list[FeeQuote]:
+def fee_quotes(
+    conn: psycopg.Connection, account: Account, offering_id: UUID, day: date, tz: ZoneInfo
+) -> list[FeeQuote]:
     """The one-time fees of a purchase of `offering_id` starting on `day`: each `oneTime`
     price valid then, in the account's currency, taxed like any charge (the engine as
     `one_time`, else the price's flat tax). Raises `TaxUnavailable` when the engine is down."""
@@ -320,7 +337,14 @@ def fee_quotes(conn, account, offering_id: UUID, day: date, tz: ZoneInfo) -> lis
     return out
 
 
-def _future_quotes(conn, request, account, today, tz, due_date):
+def _future_quotes(
+    conn: psycopg.Connection,
+    request: FutureOrder,
+    account: Account,
+    today: date,
+    tz: ZoneInfo,
+    due_date: date,
+) -> list[IntervalQuote]:
     quotes = []
     for product_id in sorted(request.products):
         prod = fetch_one(conn, "SELECT * FROM product WHERE id = %s FOR UPDATE", (product_id,))
@@ -366,7 +390,7 @@ def _future_quotes(conn, request, account, today, tz, due_date):
 
 def post_interval(
     conn: psycopg.Connection, command_id: UUID, *, now: datetime, tz: ZoneInfo
-) -> dict:
+) -> dict[str, Any]:
     """Post a single quote or complete initial-order quote set atomically.
 
     Caller owns the transaction and technical-error bookkeeping after rollback.
@@ -382,7 +406,8 @@ def post_interval(
     with conn.transaction():
         cmd = commands.ready(conn, command_id, now=now, today=today)
         if cmd["state"] == "completed":
-            return cmd["result"]
+            done: dict[str, Any] = cmd["result"]
+            return done
         if cmd["kind"] not in {"order", "renewal"}:
             raise ValueError("interval posting requires an order or renewal command")
         future = "products" in cmd["request"]
@@ -408,7 +433,7 @@ def post_interval(
         renewal = cmd["kind"] == "renewal" and "previous_interval_id" in cmd["request"]
         bundle_renewal = _bundle_renewal(conn, cmd, today) if renewal else None
         hold_owner = bundle_renewal["id"] if bundle_renewal else command_id
-        if future:
+        if future_request is not None:
             parsed = _future_quotes(conn, future_request, account, today, tz, cmd["due_date"])
             originals = [q.model_dump(mode="json") for q in parsed]
         elif bundle_renewal:
@@ -514,7 +539,11 @@ def post_interval(
                 command_id=command_id,
                 converted_at=now,
             )
-            result = {"outcome": "funded", "run_id": str(run["id"]), "purchases": purchases}
+            result: dict[str, Any] = {
+                "outcome": "funded",
+                "run_id": str(run["id"]),
+                "purchases": purchases,
+            }
         else:
             result = purchases[0]
             funding.convert_for_command(
@@ -535,10 +564,13 @@ def post_interval(
             " WHERE id = %s",
             (now, now, run["id"]),
         )
-        return commands.complete(conn, command_id, result, now=now)["result"]
+        completed: dict[str, Any] = commands.complete(conn, command_id, result, now=now)["result"]
+        return completed
 
 
-def _members(conn, request: dict, account, future: bool) -> set[UUID]:
+def _members(
+    conn: psycopg.Connection, request: dict[str, Any], account: Account, future: bool
+) -> set[UUID]:
     """The bundle members an order command buys with their bundles: each one of the
     account's products, a member of a bundle the command buys (#544)."""
     if future:
@@ -560,7 +592,16 @@ def _members(conn, request: dict, account, future: bool) -> set[UUID]:
     return found
 
 
-def post_fees(conn, account, run, product_id, offering_id, fees, now, today) -> list[UUID]:
+def post_fees(
+    conn: psycopg.Connection,
+    account: Account,
+    run: Row,
+    product_id: UUID,
+    offering_id: UUID,
+    fees: list[FeeQuote],
+    now: datetime,
+    today: date,
+) -> list[UUID]:
     """One `oneTime` ABR per fee of a purchase, for the day of its charge, under the
     command's run; the caller attaches them to the purchase's bill. The tax engine's quote
     of each is committed with it."""
@@ -591,8 +632,18 @@ def post_fees(conn, account, run, product_id, offering_id, fees, now, today) -> 
 
 
 def _post_purchase(
-    conn, cmd, account, run, quote, period, total, original_quote, now, today, supersedes=None
-):
+    conn: psycopg.Connection,
+    cmd: Row,
+    account: Account,
+    run: Row,
+    quote: IntervalQuote,
+    period: DateRange,
+    total: Decimal,
+    original_quote: dict[str, Any],
+    now: datetime,
+    today: date,
+    supersedes: UUID | None = None,
+) -> dict[str, str]:
     coverage = Range(period.start, period.end, "[)")
     abr = billing.insert_abr(
         conn,
@@ -674,7 +725,14 @@ def _post_purchase(
     }
 
 
-def _apply_changes(conn, product_id, now, today, *, order_id=None):
+def _apply_changes(
+    conn: psycopg.Connection,
+    product_id: UUID,
+    now: datetime,
+    today: date,
+    *,
+    order_id: UUID | None = None,
+) -> None:
     """A funded renewal applies the offering change retained for it."""
     applied = conn.execute(
         "UPDATE product_offering_change SET effect_announced_at = %s"
@@ -686,13 +744,13 @@ def _apply_changes(conn, product_id, now, today, *, order_id=None):
 
         orders.lock_order(conn, order_id)
         bundle_changes.finish(
-            conn, orders.get_order(conn, order_id), now, today, applied_date=today
+            conn, present(orders.get_order(conn, order_id), "order"), now, today, applied_date=today
         )
     elif applied:
         emit.product(conn, product_id, "AttributeValueChange", at=now, today=today)
 
 
-def _complete_order(conn, order, now, today):
+def _complete_order(conn: psycopg.Connection, order: Row, now: datetime, today: date) -> None:
     from app.api.ordering import order_body
     from app.ordering.states import item_transition, order_transition
 

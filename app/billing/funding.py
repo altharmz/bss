@@ -8,14 +8,14 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from decimal import Decimal
-from typing import Literal
+from typing import Literal, get_args
 from uuid import UUID
 
 from app.billing.model import InconsistentState
 
 ZERO = Decimal("0")
 SourceKind = Literal["payment", "creditNote", "adjustment", "transfer", "reversal"]
-_ORDER = {kind: rank for rank, kind in enumerate(SourceKind.__args__)}
+_ORDER = {kind: rank for rank, kind in enumerate(get_args(SourceKind))}
 
 
 @dataclass(frozen=True)

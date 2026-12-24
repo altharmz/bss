@@ -337,7 +337,7 @@ def _billable_bodies(
             price_rows,
             current_devices.get(row["id"]),
             numbers[row["id"]],
-            grants.get(roots.get(row["id"], row["id"])),
+            grants.get(roots.get(row["id"]) or row["id"]),
             terms.get(row["id"]),
             members.get(row["id"], []),
             has_service=row.get("has_network_service", row["id"] in network_lines),
