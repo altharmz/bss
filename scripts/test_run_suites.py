@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """scripts/run_suites.py: suites in parallel parts, one grouped result per suite."""
 
+import json
 import os
 import subprocess
 import sys
@@ -48,6 +49,30 @@ class MakeTargetTests(unittest.TestCase):
             environment = suite_environment()
         self.assertEqual(set(inherited) & set(environment), set())
         self.assertIn("PATH", environment)
+
+    def test_a_suite_does_not_inherit_what_make_test_all_gives_its_inner_make(self):
+        """make test-all runs `make test MARKS=all`, and that make exports MARKS=all to the
+        suites as well as in MAKEFLAGS: test_ci_workflow.py's `make -n test FULL=false`
+        then lost its -m (#837). Read from a real nested make."""
+        with tempfile.TemporaryDirectory() as directory:
+            Path(directory, "Makefile").write_text(
+                "outer: ; @$(MAKE) -s inner MARKS=all 'NOTE=a b' SEED=5\n"
+                "inner: ; @python3 -c 'import os, json; print(json.dumps(dict(os.environ)))'\n"
+            )
+            shown = subprocess.run(  # noqa: S603 - fixed program, temporary Makefile
+                ["make", "-s", "-C", directory, "outer"],  # noqa: S607
+                capture_output=True,
+                text=True,
+                check=True,
+                env={**suite_environment(), "FULL": "false"},
+            ).stdout
+        inner = json.loads(shown)
+        self.assertEqual((inner["MARKS"], inner["NOTE"], inner["SEED"]), ("all", "a b", "5"))
+        with patch.dict(os.environ, inner, clear=True):
+            environment = suite_environment()
+        self.assertEqual({"MARKS", "NOTE", "SEED", "MAKEFLAGS"} & set(environment), set())
+        # an exported variable that was not on make's command line stays
+        self.assertEqual(environment["FULL"], "false")
 
     def test_the_default_is_every_suite_but_the_deploy_and_telemetry_database_ones(self):
         recipe = self.recipe()

@@ -1001,7 +1001,12 @@ suite's environment, `scripts/task_testmon.py` from its own git call, and
 every `make` a suite started in its fixture received it; the lifecycle targets refuse
 unknown variables, so `scripts/test_task_quality.py` failed whenever it was chosen that
 way. `scripts/run_suites.py` removes make's control variables as well
-(`scripts/test_run_suites.py`).
+(`scripts/test_run_suites.py`). Make also exports each command-line variable under its own
+name, so `make test-all` (`make test MARKS=all`) gave every suite `MARKS=all`, and
+`scripts/test_ci_workflow.py`'s `make -n test FULL=false` lost its `-m` (#837; the suite's
+own list of names hid it after #846). Since 2026-12-24 `run_suites.py` also removes every
+variable named after ` -- ` in `MAKEFLAGS`, so no suite needs a list of the Makefile's
+variables to be safe from the make that runs it.
 
 **Measured and left alone:**
 

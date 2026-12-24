@@ -13,11 +13,24 @@ import argparse
 import importlib.util
 import json
 import os
+import re
 import subprocess
 import sys
 import time
 import unittest
 from concurrent.futures import ThreadPoolExecutor, as_completed
+
+
+def make_command_line_variables(makeflags):
+    """The names of the variables given on the command line of the make whose MAKEFLAGS
+    this is: they follow ` -- `, separated by unescaped blanks (`make test MARKS=all SEED=5`
+    gives `s -- SEED=5 MARKS=all`)."""
+    _, separator, assignments = f" {makeflags}".partition(" -- ")
+    if not separator:
+        return ()
+    words = re.split(r"(?<!\\)\s+", assignments.strip())
+    names = (re.match(r"[^=:+?!\s]+", word) for word in words if "=" in word)
+    return tuple(name.group() for name in names if name)
 
 
 def suite_environment():
@@ -27,10 +40,13 @@ def suite_environment():
     must also never write to the shared telemetry database. Nor does a suite inherit the
     flags and command-line variables of the make that runs it: with
     `make runtime-check RUNTIME_SUITES=...` every `make` a suite started in its fixture saw
-    RUNTIME_SUITES too, and the lifecycle targets refused it as an unknown variable (#366)."""
+    RUNTIME_SUITES too, and the lifecycle targets refused it as an unknown variable (#366).
+    Make also exports each command-line variable as itself: under `make test-all`
+    (`make test MARKS=all`) a suite's `make -n test FULL=false` saw MARKS=all (#837)."""
     selectors = ("GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE", "GIT_PREFIX")
     selectors += ("GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES")
     selectors += ("MAKEFLAGS", "MFLAGS", "MAKEOVERRIDES", "GNUMAKEFLAGS", "MAKELEVEL")
+    selectors += make_command_line_variables(os.environ.get("MAKEFLAGS", ""))
     environment = {key: value for key, value in os.environ.items() if key not in selectors}
     return {**environment, "GIT_PAGER": "cat", "BSS_TELEMETRY_DISABLED": "1"}
 
