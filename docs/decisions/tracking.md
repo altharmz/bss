@@ -70,3 +70,20 @@ from the repository.
   Facts captured earlier keep their `P0`-`P3` labels and an empty `priority`.
 - The nightly CI report cannot write the owner's project with the run's token, so its
   issue arrives with an empty field and triage sets it.
+
+## Blocked status
+
+**The board's status option `98f1210e` is called Blocked, and the scripts check a status by
+its option id** (2026-12-24, #833). The option was renamed from Waiting to Blocked on the
+board; `make move-task` still compared the item's status *name* with "Waiting", so a move
+there set the option and then reported "not confirmed on the board", and a move out of it
+was refused. The board is what the human sees and edits, so the scripts and docs adopt its
+name: `make move-task STATUS=Blocked` (with `WAITING_ON=` and `UNBLOCKS_WHEN=`; the posted
+comment keeps its `Waiting on: … — unblocks when: …` form). `STATUS=Waiting` stays an alias
+so older notes and agents keep working.
+
+- The board read asks for each item's Status `optionId`; `make move-task` and
+  `make add-task` confirm their change and check transitions by the option id, so a later
+  rename of any option cannot break them again. `make board` groups by the live name.
+- Blocked → Ready and Blocked → Inbox are allowed; Blocked → Doing only for an issue with an
+  `agent:` label and without `needs-human`.

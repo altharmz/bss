@@ -8,12 +8,21 @@ from pathlib import Path
 import test_start_task as startup_fixtures
 
 connection = startup_fixtures.connection
+OPTION_IDS = {
+    "Inbox": "f75ad846",
+    "Ready": "abe5d139",
+    "Doing": "47fc9ee4",
+    "Blocked": "98f1210e",
+    "Done": "98236657",
+}
 
 
-def item(number, column="Ready", labels=(), priority="P2", **content):
+def item(number, column="Ready", labels=(), priority="P2", option=None, **content):
+    """A board row; option gives the Status option id when column is a renamed option."""
     row = startup_fixtures.issue(number, priority, **content)
     row["content"]["labels"] = connection([{"name": name} for name in labels])
-    row["fieldValueByName"] = {"name": column} if column else None
+    option = option or OPTION_IDS.get(column)
+    row["fieldValueByName"] = {"name": column, "optionId": option} if column else None
     return row
 
 
@@ -74,7 +83,7 @@ class BoardAdminTests(unittest.TestCase):
                 item(6, "Done", title="Finished"),
                 item(7, "Inbox", (), "P3", title="Idea"),
                 item(8, None, (), None, title="Loose"),
-                item(9, "Waiting", ("needs-human",), "P1", title="Blocked"),
+                item(9, "Blocked", ("needs-human",), "P1", title="Stuck"),
                 item(10, "Ready", (), "P1", title="Second"),
                 item(11, "Doing", ("agent:codex",), title="Busy"),
             ]
@@ -84,7 +93,7 @@ class BoardAdminTests(unittest.TestCase):
             "Inbox: 1\n  #7 P3 [] Idea\n"
             "Ready: 2\n  #5 P2 [docs] Docs\n  #10 P1 [] Second\n"
             "Doing: 1\n  #11 P2 [agent:codex] Busy\n"
-            "Waiting: 1\n  #9 P1 [needs-human] Blocked\n"
+            "Blocked: 1\n  #9 P1 [needs-human] Stuck\n"
             "No status: 1\n  #8 -- [] Loose",
         )
         items = self.json("board")["items"]
@@ -204,7 +213,7 @@ class BoardAdminTests(unittest.TestCase):
     # make move-task
 
     def test_allowed_moves(self):
-        for current in ("Inbox", "Ready", "Waiting", None):
+        for current in ("Inbox", "Ready", "Blocked", None):
             for target in ("Inbox", "Ready"):
                 if current == target:
                     continue
@@ -214,26 +223,26 @@ class BoardAdminTests(unittest.TestCase):
                     self.assertEqual(result, {"issue": 81, "previous": current, "status": target})
                     self.assertEqual(self.state(81), target)
         for current in ("Inbox", "Ready", "Doing", None):
-            with self.subTest(current=current, target="Waiting"):
+            with self.subTest(current=current, target="Blocked"):
                 self.f.board([item(81, current)])
                 self.json(
-                    "move-task", "ISSUE=81", "STATUS=Waiting", "WAITING_ON=x", "UNBLOCKS_WHEN=y"
+                    "move-task", "ISSUE=81", "STATUS=Blocked", "WAITING_ON=x", "UNBLOCKS_WHEN=y"
                 )
-                self.assertEqual(self.state(81), "Waiting")
-        self.f.board([item(81, "Waiting", ("agent:claude",))])
-        self.assertEqual(self.ok("move-task", "ISSUE=81", "STATUS=Doing"), "#81: Waiting -> Doing")
+                self.assertEqual(self.state(81), "Blocked")
+        self.f.board([item(81, "Blocked", ("agent:claude",))])
+        self.assertEqual(self.ok("move-task", "ISSUE=81", "STATUS=Doing"), "#81: Blocked -> Doing")
         self.assertEqual(self.state(81), "Doing")
 
-    def test_waiting_posts_the_comment_before_the_status_change(self):
+    def test_blocked_posts_the_comment_before_the_status_change(self):
         self.f.board([item(81, "Ready")])
         line = self.ok(
             "move-task",
             "ISSUE=81",
-            "STATUS=Waiting",
+            "STATUS=Blocked",
             "WAITING_ON=the human; `review`",
             "UNBLOCKS_WHEN=#300 merges",
         )
-        self.assertEqual(line, "#81: Ready -> Waiting")
+        self.assertEqual(line, "#81: Ready -> Blocked")
         comment, change = self.writes()
         self.assertEqual(
             comment,
@@ -249,11 +258,44 @@ class BoardAdminTests(unittest.TestCase):
         )
         self.assertIn("98f1210e", " ".join(change))
 
-    def test_move_to_the_same_status_writes_nothing(self):
-        self.f.board([item(81, "Waiting")])
+    def test_waiting_is_the_former_name_of_blocked(self):
+        self.f.board([item(81, "Ready")])
+        line = self.ok("move-task", "ISSUE=81", "STATUS=Waiting", "WAITING_ON=x", "UNBLOCKS_WHEN=y")
+        self.assertEqual(line, "#81: Ready -> Blocked")
+        self.assertEqual(self.state(81), "Blocked")
+        self.assertEqual(self.writes()[0][-1], "Waiting on: x — unblocks when: y")
+
+    def test_a_renamed_status_option_keeps_its_meaning(self):
+        # The human renamed Waiting to Blocked on the board (#833); a later rename must not
+        # break confirmation or the transitions, which go by the option id.
+        self.f.env["BSS_TEST_STATUS_NAMES"] = json.dumps({"98f1210e": "On hold"})
+        self.f.board([item(81, "Ready")])
         self.assertEqual(
-            self.ok("move-task", "ISSUE=81", "STATUS=Waiting", "WAITING_ON=a", "UNBLOCKS_WHEN=b"),
-            "#81: Waiting -> Waiting",
+            self.ok("move-task", "ISSUE=81", "STATUS=Blocked", "WAITING_ON=x", "UNBLOCKS_WHEN=y"),
+            "#81: Ready -> Blocked",
+        )
+        self.assertEqual(self.state(81), "On hold")
+        self.assertEqual(
+            self.ok("move-task", "ISSUE=81", "STATUS=Blocked", "WAITING_ON=x", "UNBLOCKS_WHEN=y"),
+            "#81: Blocked -> Blocked",
+        )
+        self.assertEqual(self.ok("move-task", "ISSUE=81", "STATUS=Ready"), "#81: Blocked -> Ready")
+        self.assertEqual(self.state(81), "Ready")
+        self.f.board([item(82, "On hold", ("agent:claude",), option="98f1210e")])
+        self.assertEqual(self.ok("move-task", "ISSUE=82", "STATUS=Doing"), "#82: Blocked -> Doing")
+
+    def test_a_renamed_ready_option_still_confirms_add_task(self):
+        self.f.env["BSS_TEST_STATUS_NAMES"] = json.dumps({"abe5d139": "Next"})
+        self.f.board([item(81, "Ready")])
+        result = self.json("add-task", "TITLE=Renamed", "BODY=x", "STATUS=Ready")
+        self.assertEqual(result["status"], "Ready")
+        self.assertEqual(self.state(82), "Next")
+
+    def test_move_to_the_same_status_writes_nothing(self):
+        self.f.board([item(81, "Blocked")])
+        self.assertEqual(
+            self.ok("move-task", "ISSUE=81", "STATUS=Blocked", "WAITING_ON=a", "UNBLOCKS_WHEN=b"),
+            "#81: Blocked -> Blocked",
         )
         self.assertEqual(self.writes(), [])
 
@@ -261,19 +303,21 @@ class BoardAdminTests(unittest.TestCase):
         cases = (
             ("Ready", ["ISSUE=x", "STATUS=Ready"], "ISSUE must be an issue number"),
             ("Ready", ["ISSUE=81", "STATUS=Done"], "Done is set by closing the issue"),
-            ("Ready", ["ISSUE=81", "STATUS=Later"], "STATUS must be Inbox, Ready, Waiting"),
+            ("Ready", ["ISSUE=81", "STATUS=Later"], "STATUS must be Inbox, Ready, Blocked"),
             ("Ready", ["ISSUE=81", "STATUS=Doing"], "Doing is set by make start-task"),
-            ("Ready", ["ISSUE=81", "STATUS=Waiting", "WAITING_ON=x"], "needs WAITING_ON and"),
+            ("Ready", ["ISSUE=81", "STATUS=Blocked", "WAITING_ON=x"], "needs WAITING_ON and"),
+            ("Ready", ["ISSUE=81", "STATUS=Waiting", "UNBLOCKS_WHEN=x"], "needs WAITING_ON and"),
             ("Doing", ["ISSUE=81", "STATUS=Ready"], "#81: cannot move from Doing to Ready"),
             ("Doing", ["ISSUE=81", "STATUS=Inbox"], "#81: cannot move from Doing to Inbox"),
-            ("Waiting", ["ISSUE=81", "STATUS=Doing"], "#81: cannot move from Waiting to Doing"),
+            ("Blocked", ["ISSUE=81", "STATUS=Doing"], "#81: cannot move from Blocked to Doing"),
+            ("Paused", ["ISSUE=81", "STATUS=Ready"], "#81: cannot move from Paused to Ready"),
         )
         for current, args, text in cases:
             with self.subTest(args=args, current=current):
                 self.f.board([item(81, current)])
                 self.refused("move-task", text, *args)
-        self.f.board([item(81, "Waiting", ("agent:codex", "needs-human"))])
-        self.refused("move-task", "cannot move from Waiting to Doing", "ISSUE=81", "STATUS=Doing")
+        self.f.board([item(81, "Blocked", ("agent:codex", "needs-human"))])
+        self.refused("move-task", "cannot move from Blocked to Doing", "ISSUE=81", "STATUS=Doing")
         self.assertEqual(self.writes(), [])
 
     def test_closed_issue_is_refused(self):
@@ -415,13 +459,13 @@ class BoardAdminTests(unittest.TestCase):
         self.assertEqual(self.order(), [85, 83, 81, 82, 84, 86])
         self.assertEqual(len(self.board_reads()), 2)
         moves = [
-            (next(a[5:] for a in m if a.startswith("item=")),
-             next((a[6:] for a in m if a.startswith("after=")), None))
+            (
+                next(a[5:] for a in m if a.startswith("item=")),
+                next((a[6:] for a in m if a.startswith("after=")), None),
+            )
             for m in self.positions()
         ]
-        self.assertEqual(
-            moves, [("item-85", None), ("item-83", "item-85"), ("item-81", "item-83")]
-        )
+        self.assertEqual(moves, [("item-85", None), ("item-83", "item-85"), ("item-81", "item-83")])
         self.calls.write_text("")
         result = self.json("reorder-tasks", "ISSUES=81,86", "AFTER=82", "HUMAN_APPROVAL=81,86")
         self.assertEqual(result, {"issues": [81, 86], "after": 82})

@@ -43,7 +43,7 @@ def issue(number=81, priority="P2", **overrides):
     data.update(overrides)
     return {
         "id": f"item-{number}",
-        "fieldValueByName": {"name": "Ready"},
+        "fieldValueByName": {"name": "Ready", "optionId": "abe5d139"},
         "priority": {"name": priority} if priority else None,
         "content": data,
     }
@@ -130,7 +130,8 @@ class StartupTests(unittest.TestCase):
             "if args[:2] == ['issue', 'create']:\n"
             " number = max(r['content']['number'] for r in rows) + 1\n"
             " labels = [{'name': args[i + 1]} for i, a in enumerate(args) if a == '--label']\n"
-            " row = {'id': f'item-{number}', 'fieldValueByName': {'name': 'Inbox'}, 'content': {\n"
+            " row = {'id': f'item-{number}',\n"
+            "  'fieldValueByName': {'name': 'Inbox', 'optionId': 'f75ad846'}, 'content': {\n"
             "  'id': f'issue-{number}', 'number': number,\n"
             "  'title': args[args.index('--title') + 1],\n"
             "  'state': 'OPEN', 'repository': {'nameWithOwner': 'altharmz/bss'},\n"
@@ -221,8 +222,11 @@ class StartupTests(unittest.TestCase):
             "  row['priority'] = {'name': {'0c8ba284': 'P0', '08fef3c3': 'P1', 'fd42a13c': 'P2',\n"
             "   '1df9b3bf': 'P3'}[option]}\n"
             " else:\n"
-            "  row['fieldValueByName'] = {'name': {'47fc9ee4': 'Doing', 'abe5d139': 'Ready',\n"
-            "   'f75ad846': 'Inbox', '98f1210e': 'Waiting', '98236657': 'Done'}[option]}\n"
+            "  names = {'47fc9ee4': 'Doing', 'abe5d139': 'Ready', 'f75ad846': 'Inbox',\n"
+            "   '98f1210e': 'Blocked', '98236657': 'Done'}\n"
+            "  # the human may rename an option on the board; its id stays\n"
+            "  names.update(json.loads(os.environ.get('BSS_TEST_STATUS_NAMES', '{}')))\n"
+            "  row['fieldValueByName'] = {'name': names[option], 'optionId': option}\n"
             " with open(board_path, 'w') as output: json.dump(board, output)\n"
             " print(json.dumps({'data': {'updated': True}}))\n"
             " sys.exit(0)\n"
@@ -482,7 +486,7 @@ class StartupTests(unittest.TestCase):
             issue(81, linkedBranches=connection([{"ref": {"name": "other"}}])),
             issue(81, closedByPullRequestsReferences=connection([{"state": "OPEN"}])),
         ]
-        for status in ("Inbox", "Doing", "Waiting", "Done"):
+        for status in ("Inbox", "Doing", "Blocked", "Done"):
             row = issue(81)
             row["fieldValueByName"]["name"] = status
             cases.append(row)
@@ -511,7 +515,7 @@ class StartupTests(unittest.TestCase):
             issue(7, "P0", linkedBranches=connection([{"ref": {"name": "custom-task"}}])),
             issue(8, "P0", closedByPullRequestsReferences=connection([{"state": "OPEN"}])),
         ]
-        for number, status in enumerate(["Doing", "Waiting", "Inbox", "Done"], 9):
+        for number, status in enumerate(["Doing", "Blocked", "Inbox", "Done"], 9):
             item = issue(number, "P0")
             item["fieldValueByName"]["name"] = status
             cases.append(item)
@@ -1117,7 +1121,7 @@ class StartupTests(unittest.TestCase):
     def test_changed_remote_state_is_preserved_on_failure(self):
         def fail_report(_result):
             item = issue(labels=connection([{"name": "P2"}, {"name": "agent:claude"}]))
-            item["fieldValueByName"]["name"] = "Waiting"
+            item["fieldValueByName"] = {"name": "Blocked", "optionId": "98f1210e"}
             self.board([item])
             raise OSError("output failed")
 
@@ -1129,7 +1133,7 @@ class StartupTests(unittest.TestCase):
         ):
             task.start(on_ready=fail_report)
         self.assertIn("preserved uncertain remote state", errors.getvalue())
-        self.assertEqual(task.status(self.remote_item()), "Waiting")
+        self.assertEqual(task.status(self.remote_item()), "Blocked")
         self.assertEqual(task.ownership(self.remote_item()), {"P2", "agent:claude"})
         self.assertFalse(self.destination().exists())
 
