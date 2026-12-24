@@ -1103,10 +1103,11 @@ context, as the artifact `playwright-report` (14 days); it records no traces, wh
 a local run enough for `csp.spec.ts` to time out. A failed scheduled run opens or comments
 on `Weekly e2e failed: <date>` (label `bug`), the workflow's only write, like
 `nightly-report`. A pull request runs it only when it changes `e2e.yml`, so a change to the
-workflow is measured before it merges. Weekly, not nightly: locally the 77 specs take 4
-minutes and the whole target 7; on Actions a run is about 15 minutes with the image build,
-roughly 65 minutes a month weekly against thirty runs a month nightly; never on every pull
-request (#366). If one run takes more than 20 minutes, it is cut down to `smoke.spec.ts`.
+workflow is measured before it merges. Weekly, not nightly: the trial run on the pull
+request took 5 minutes 36 seconds (77 specs passed in 3.6 minutes; the rest is the cached
+image, the install, migrate, seed and build), so about 6 billed minutes a run and 25 a
+month, where nightly would be about 180; never on every pull request (#366). If one run
+takes more than 20 minutes, it is cut down to `smoke.spec.ts`.
 `scripts/test_e2e_workflow.py` holds the triggers, the permissions and the report.
 
 The supply-chain scan (`.github/workflows/security.yml`, the `Security` workflow) is an
