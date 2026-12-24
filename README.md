@@ -48,12 +48,16 @@ online charging; extending postpaid (dunning, external bill delivery)
 ## Quick start (WSL2)
 
 Everything runs in containers; Node never runs on the host. Keep the repository in the
-Linux filesystem (not under `/mnt/c`), or hot reload breaks. These targets run in a task
-worktree, which `make start-task` creates ([docs/worktrees.md](docs/worktrees.md)); a plain
-clone without access to the project's board cannot run them yet (#829). The Kubernetes
-lab below runs from a plain clone.
+Linux filesystem (not under `/mnt/c`), or hot reload breaks. These targets run in a linked
+worktree with its own ports and development secrets: `make local-workspace NAME=<name>`
+creates one from a plain clone, without GitHub or an account, and prints its path
+(`make local-workspace-remove NAME=<name>` removes it); the project's agents use
+`make start-task` instead ([docs/worktrees.md](docs/worktrees.md#local-workspace)). The
+Kubernetes lab below runs from the clone itself.
 
 ```bash
+make local-workspace NAME=dev   # once, in the clone: prints the workspace to cd into
+cd ../bss-agents/local-dev/repo # (beside the clone, named after it)
 make up            # app + local postgres, migrated, hot reload on http://localhost:8081 (APP_PORT)
 make migrate       # schema to head (make up does it too)
 make seed          # demo data through the public TMF API (local only; re-run is a no-op)
@@ -119,7 +123,7 @@ cluster: `make lab-ca` exports it to `~/.local/share/bss/lab/ca.crt` for a brows
 **Datasets.** The lab starts with an empty database. The datasets of the measurements
 are not published (the dumps stay on the author's workstation); the generator rebuilds
 them from a fixed seed, so the same command gives the same mix. On the load-test stack,
-which needs a task worktree today (#829):
+in a workspace from `make local-workspace NAME=<name>` (see the Quick start above):
 
 ```sh
 make loadtest-up                                                   # the load-test stack

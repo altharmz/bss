@@ -15,14 +15,21 @@ class SlotError(Exception):
 
 DEFAULT_SLOTS = ("worker1", "worker2", "worker3")
 SLOT_NAME = re.compile(r"[a-z][a-z0-9-]{0,31}")
+LOCAL_SLOT = "local-"
 
 
 def candidates(primary):
-    """Default pool plus operator-created slot directories, in stable name order."""
+    """Default pool plus operator-created slot directories, in stable name order.
+
+    A local workspace's slot (local-<name>, make local-workspace) is never a candidate."""
     root = worker_root(primary)
     names = set(DEFAULT_SLOTS)
     if root.exists():
-        names.update(p.name for p in root.iterdir() if SLOT_NAME.fullmatch(p.name))
+        names.update(
+            p.name
+            for p in root.iterdir()
+            if SLOT_NAME.fullmatch(p.name) and not p.name.startswith(LOCAL_SLOT)
+        )
     return sorted(names)
 
 
@@ -57,8 +64,7 @@ def reserve(primary, name, trees, recover=None, refresh=None):
     slot = slot_path(primary, name)
     # An enclosing registered checkout must never be used even to create a lock.
     if any(
-        slot.is_relative_to(path)
-        or (path.is_relative_to(slot) and path != slot / "repo")
+        slot.is_relative_to(path) or (path.is_relative_to(slot) and path != slot / "repo")
         for path, _ in trees
     ):
         raise SlotError("worker slot overlaps a registered worktree")

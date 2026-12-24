@@ -86,11 +86,12 @@ def branch_name(number, title):
     return branch
 
 
-def runtime(branch, ports):
+def runtime(branch, ports, local=False):
     return dict(
         version=1,
         task_id=branch,
         **dict(zip(("app_port", "mcp_port", "web_port"), ports, strict=True)),
+        **({"local": True} if local else {}),
     )
 
 
@@ -517,8 +518,10 @@ def rollback(root, branch, destination, base, metadata_created, expected_metadat
         )
 
 
-def create(root, branch, destination, base, ports, report_ready=None):
-    """Own the branch before attaching a worktree, so partial Git failures can be recovered."""
+def create(root, branch, destination, base, ports, report_ready=None, local=False):
+    """Own the branch before attaching a worktree, so partial Git failures can be recovered.
+
+    `local` writes a local workspace's metadata (make local-workspace, #829)."""
     created = False
     metadata = destination / ".task/runtime.json"
     metadata_created = False
@@ -538,7 +541,7 @@ def create(root, branch, destination, base, ports, report_ready=None):
         with metadata.open("x+") as output:
             created_stat = os.fstat(output.fileno())
             metadata_created = (created_stat.st_dev, created_stat.st_ino)
-            write_runtime(output, runtime(branch, ports))
+            write_runtime(output, runtime(branch, ports, local))
             output.flush()
             output.seek(0)
             validate_metadata(
@@ -550,7 +553,9 @@ def create(root, branch, destination, base, ports, report_ready=None):
     except BaseException:
         if created:
             try:
-                rollback(root, branch, destination, base, metadata_created, runtime(branch, ports))
+                rollback(
+                    root, branch, destination, base, metadata_created, runtime(branch, ports, local)
+                )
             except (StartupError, OSError):
                 print(
                     f"start-task: cleanup failed; review {destination} / {branch}", file=sys.stderr

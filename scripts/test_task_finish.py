@@ -279,7 +279,12 @@ class FinishTests(LifecycleFixture):
                 f"{project}_web_modules": {"com.docker.compose.project": project},
                 "bss-telemetry_data": {"com.docker.compose.project": "bss-telemetry"},
             },
-            "images": [f"{project}-app:dev", f"{project}-web:dev", "postgres:16"],
+            "images": [
+                f"{project}-app:dev",
+                f"{project}-web:dev",
+                f"{project}-app:loadtest",
+                "postgres:16",
+            ],
         }
         docker = self.bin / "docker"
         docker.write_text(
@@ -404,7 +409,7 @@ if a[0] == 'ps' and any(x.startswith('ancestor=') for x in a):
             outcome["removed"],
             {
                 "volumes": [f"{project}_db", f"{project}_web_modules"],
-                "images": [f"{project}-app:dev", f"{project}-web:dev"],
+                "images": [f"{project}-app:dev", f"{project}-web:dev", f"{project}-app:loadtest"],
                 "branch": self.task,
             },
         )
@@ -438,7 +443,9 @@ if a[0] == 'ps' and any(x.startswith('ancestor=') for x in a):
             },
         )
         self.assertEqual(outcome["removed"]["volumes"], [f"{project}_db"])
-        self.assertEqual(outcome["removed"]["images"], [f"{project}-app:dev"])
+        self.assertEqual(
+            outcome["removed"]["images"], [f"{project}-app:dev", f"{project}-app:loadtest"]
+        )
         self.assertIn("stray_volume", self.docker_now()["volumes"])
 
     def test_branch_with_a_different_tip_is_kept(self):

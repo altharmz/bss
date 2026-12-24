@@ -57,10 +57,11 @@ def worktrees(root):
     return result
 
 
-def primary():
+def primary(tools=("git", "gh")):
+    """The clean primary checkout on master; a local workspace (#829) needs only Git."""
     if GIT_SELECTORS & os.environ.keys():
         raise StartupError("unset inherited GIT_* selectors before starting a task")
-    for executable in ("git", "gh"):
+    for executable in tools:
         if not shutil.which(executable):
             raise StartupError(f"{executable} is required")
     root = Path(git("rev-parse", "--show-toplevel")).resolve()

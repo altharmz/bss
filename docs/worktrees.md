@@ -146,6 +146,26 @@ this project's volumes. Usage telemetry is a separate persistent database
 ([telemetry-usage.md](telemetry-usage.md)); lifecycle targets record to it and only warn when
 it is down.
 
+## Local workspace
+
+A plain clone without access to the project's board gets a workspace with
+`make local-workspace NAME=<name>` (from the clean `master` of the clone; Git and Python 3,
+no `gh`, no account, no fetch). It is a task worktree without an issue: the branch
+`local-<name>` from the clone's `HEAD`, in the slot `local-<name>` (`<slot>/repo`), with
+`.task/runtime.json` marked `"local": true`, ports by the same rules and fresh development
+secrets in `~/.config/bss/tasks/local-<name>/.env` (0600, outside every worktree). The
+Compose, load-test, reconcile, lab experiment and benchmark targets run in it as in a task
+worktree; Compose project `bss-local-<name>`. Usage telemetry is not recorded. The board
+lifecycle (`commit`, `push`, `sync-task`, `create-pr`, `check-pr`, `merge-task`) refuses
+there, and `start-task`, `finish-task` and `release-slot` refuse a `local-` slot; a board
+task never takes or recovers one. `NAME` is 1-26 lowercase letters, digits and single
+hyphens.
+
+`make local-workspace-remove NAME=<name>` (from the clone) stops the workspace's stacks and
+removes its worktree, volumes, images, secrets and reservation. It is never forced: a
+modified worktree or reports in `loadtest/out/` stop it, and a branch with commits not on
+`master` is kept (it says so).
+
 ## Hooks and checks
 
 `make hooks` (once, from either checkout) installs dispatchers that run the invoking
