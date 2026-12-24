@@ -202,6 +202,27 @@ def test_the_baseline_holds_no_row_read_as_optional():
     assert [e for e in parse_baseline(BASELINE.read_text()) if ROW_READ_AS_OPTIONAL.search(e)] == []
 
 
+# a base class made by `documents_model` (#859): the call site names `DocumentsModel` for
+# mypy (`if TYPE_CHECKING:`), never a baseline entry again
+DYNAMIC_BASE_CLASS = re.compile(
+    r"Invalid base class|is not valid as a type|Unsupported dynamic base class"
+)
+
+
+def test_the_baseline_holds_no_dynamic_base_class():
+    assert [e for e in parse_baseline(BASELINE.read_text()) if DYNAMIC_BASE_CLASS.search(e)] == []
+
+
+def test_a_documents_model_is_a_documents_model_with_any_document_fields():
+    from app.api.common import DocumentsModel, TmfModel, documents_model
+
+    model = documents_model("ExampleDocuments", "TMF000", ("contactMedium",))
+    assert issubclass(model, DocumentsModel) and issubclass(model, TmfModel)
+    sent = model.model_validate({"contactMedium": [{"mediumType": "email"}]})
+    assert sent.contact_medium == [{"mediumType": "email"}]
+    assert "DocumentsModel" not in str(model.model_json_schema())
+
+
 def test_present_passes_a_dict_or_tuple_row_and_raises_for_none():
     from app.repository._sql import present
 

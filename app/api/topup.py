@@ -11,7 +11,7 @@ Failure event; a malformed or unknown reference is a 4xx that stores nothing.
 
 import copy
 from decimal import Decimal
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal
 from uuid import UUID
 
 import psycopg
@@ -25,6 +25,7 @@ from app.api.balance import BASE, bucket_href, customer_party, quantity
 from app.api.common import (
     CENT,
     MONEY_LIMIT,
+    DocumentsModel,
     Ref,
     TmfModel,
     check_server_set,
@@ -123,8 +124,12 @@ class ProductRef(Ref):
 
 
 PATCH_DOCUMENTS = (*DOCUMENTS, "relatedParty")
-Documents = documents_model("TopupBalanceDocuments", API, DOCUMENTS)
-PatchDocuments = documents_model("TopupBalancePatchDocuments", API, PATCH_DOCUMENTS)
+if TYPE_CHECKING:
+    Documents = DocumentsModel
+    PatchDocuments = DocumentsModel
+else:
+    Documents = documents_model("TopupBalanceDocuments", API, DOCUMENTS)
+    PatchDocuments = documents_model("TopupBalancePatchDocuments", API, PATCH_DOCUMENTS)
 
 
 class TopupCreate(Documents):
@@ -510,7 +515,7 @@ def patch_topup_balance(
                 raise conflict(
                     "the top-up's money is spent, allocated or held: it cannot be reversed"
                 )
-        changes = {
+        changes: dict[str, Any] = {
             column: getattr(data, column)
             for column in ("reason", "description")
             if column in data.model_fields_set

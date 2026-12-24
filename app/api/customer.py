@@ -4,13 +4,14 @@ A customer is the role a party plays towards us. `engagedParty` changes only whi
 customer has no billing account: the accounts' financial accounts belong to that party.
 """
 
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 import psycopg
 from fastapi import APIRouter, Request, Response
 
 from app.api import listing
 from app.api.common import (
+    DocumentsModel,
     IndexedText,
     Ref,
     check_referred_type,
@@ -62,7 +63,10 @@ DOCUMENTS = (
 )
 ATTRIBUTES = ("name", "status", "engagedParty", "account", *DOCUMENTS)
 
-CustomerDocuments = documents_model("CustomerDocuments", API, DOCUMENTS)
+if TYPE_CHECKING:
+    CustomerDocuments = DocumentsModel
+else:
+    CustomerDocuments = documents_model("CustomerDocuments", API, DOCUMENTS)
 
 
 class CustomerCreate(CustomerDocuments):
@@ -212,7 +216,9 @@ def patch_customer(
             raise not_found("customer", customer_id)
         before = customer_body(conn, current)
         check_server_set(server_set, before)
-        changes = {n: getattr(data, n) for n in ("name", "status") if n in data.model_fields_set}
+        changes: dict[str, Any] = {
+            n: getattr(data, n) for n in ("name", "status") if n in data.model_fields_set
+        }
         if documents:
             changes["details"] = merge_documents(current["details"], documents)
         if data.engaged_party is not None and data.engaged_party.id != current["party_id"]:

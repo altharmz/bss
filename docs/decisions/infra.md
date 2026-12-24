@@ -124,6 +124,23 @@ would attach the prod container to both `lab` and `shared`).
     the reassigned variable. tests/ops/test_mypy_baseline.py keeps such entries out of the
     baseline. Left: the `documents_model` base classes and app/billing/ under its strict
     flags, each its own issue (#859, #860).
+  - **Documents base classes (#859, 2026-12-24)**: the 86 `Invalid base class`, `is not
+    valid as a type` and `Unsupported dynamic base class` entries are gone (328 to 237).
+    mypy cannot follow `create_model`, so each call site names a static type for it:
+    `if TYPE_CHECKING: XDocuments = DocumentsModel` / `else: XDocuments =
+    documents_model(...)` (a class line never calls `documents_model` itself; a ternary is
+    not a type alias to mypy). `DocumentsModel` (app/api/common.py) is the real base of
+    every `documents_model` class, not a stand-in: an empty `TmfModel` subclass whose
+    `__getattr__ -> Any` exists only for the type checker, so a document field (made at
+    run time, typed `Any`) reads as `Any` while a subclass's declared fields are checked.
+    Chosen over a typed factory (a generic cannot declare fields from a tuple of names)
+    and over a plain `TmfModel` alias (every document field read would need an ignore).
+    The handlers mypy now saw got typed, not ignored: `changes: dict[str, Any]` where a
+    dict of two keys grows, the catalog import names one variable per model,
+    `classification.save` narrows by `isinstance` instead of its `category` flag, and
+    `validate_refs` takes a `Sequence[Ref]`; the old per-class `type: ignore[misc,
+    valid-type]` comments went with them. tests/ops/test_mypy_baseline.py keeps such
+    entries out of the baseline.
   - **Fixed, not baselined**: the real mismatches the first run named (the order item
     checks on an optional product, a discount read on a `None` path, the prepaid batch
     order id, `used_many` and `parse_documented` returning other than they said, six

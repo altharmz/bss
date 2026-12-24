@@ -44,7 +44,7 @@ import copy
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, replace
 from datetime import datetime, time, timedelta
-from typing import Any, Final, Literal
+from typing import TYPE_CHECKING, Any, Final, Literal
 from uuid import UUID
 
 import psycopg
@@ -55,6 +55,7 @@ from app.api import listing
 from app.api.account import account_ref, check_rated
 from app.api.catalog import CategoryRef, category_ref, offering_ref
 from app.api.common import (
+    DocumentsModel,
     IndexedText,
     ProductOfferingRef,
     RatedBillingAccountRef,
@@ -160,8 +161,12 @@ MAX_ALTERNATES = 3
 # the reason a check item's offering is outside the category the item names
 NOT_IN_CATEGORY = "offeringNotInCategory"
 
-CheckDocuments = documents_model("CheckQualificationDocuments", API, DOCUMENTS)
-QueryDocuments = documents_model("QueryQualificationDocuments", API, DOCUMENTS)
+if TYPE_CHECKING:
+    CheckDocuments = DocumentsModel
+    QueryDocuments = DocumentsModel
+else:
+    CheckDocuments = documents_model("CheckQualificationDocuments", API, DOCUMENTS)
+    QueryDocuments = documents_model("QueryQualificationDocuments", API, DOCUMENTS)
 
 
 class QualificationProduct(ItemProduct):
@@ -264,7 +269,7 @@ def _flatten(
         )
 
 
-class CheckCreate(CheckDocuments):  # type: ignore[misc,valid-type]
+class CheckCreate(CheckDocuments):
     # none: the check is acknowledged, answered once a PATCH sends them
     check_product_offering_qualification_item: list[CheckItemIn] | None = Field(
         default=None, min_length=1
@@ -274,7 +279,7 @@ class CheckCreate(CheckDocuments):  # type: ignore[misc,valid-type]
     provide_result_reason: bool | None = None
 
 
-class CheckPatch(CheckDocuments):  # type: ignore[misc,valid-type]
+class CheckPatch(CheckDocuments):
     check_product_offering_qualification_item: list[CheckItemPatch] | None = Field(
         default=None, min_length=1
     )
@@ -306,11 +311,11 @@ class Criteria(TmfModel):
     search_criteria: SearchCriteria
 
 
-class QueryCreate(QueryDocuments):  # type: ignore[misc,valid-type]
+class QueryCreate(QueryDocuments):
     search_criteria: SearchCriteria | None = None  # none: acknowledged, answered by a PATCH
 
 
-class QueryPatch(QueryDocuments):  # type: ignore[misc,valid-type]
+class QueryPatch(QueryDocuments):
     search_criteria: SearchCriteriaPatch | None = None
 
 

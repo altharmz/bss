@@ -10,7 +10,7 @@ Every write emits its TMF669 event in its transaction (docs/decisions/events.md)
 Delete, and from a PATCH a StateChange (`lifecycleStatus`) and/or AttributeValueChange.
 """
 
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal
 from uuid import UUID, uuid4
 
 import psycopg
@@ -19,6 +19,7 @@ from pydantic import Field
 
 from app.api import listing
 from app.api.common import (
+    DocumentsModel,
     Ref,
     check_server_set,
     check_type,
@@ -94,7 +95,10 @@ FILTERS = {
     "version": ("version", listing.as_str),
 }
 
-SpecificationDocuments = documents_model("PartyRoleSpecificationDocuments", API, DOCUMENTS)
+if TYPE_CHECKING:
+    SpecificationDocuments = DocumentsModel
+else:
+    SpecificationDocuments = documents_model("PartyRoleSpecificationDocuments", API, DOCUMENTS)
 
 
 class PartyRoleSpecificationCreate(SpecificationDocuments):

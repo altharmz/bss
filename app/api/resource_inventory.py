@@ -2,7 +2,7 @@
 
 import re
 from contextlib import contextmanager
-from typing import Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 from fastapi import APIRouter, Request, Response
 from psycopg.errors import UniqueViolation
@@ -10,6 +10,7 @@ from pydantic import Field
 
 from app.api import listing, specschema
 from app.api.common import (
+    DocumentsModel,
     check_server_set,
     check_type,
     claim_id,
@@ -146,7 +147,10 @@ SERVER_SET = ("creationDate", "usageState", "allocationStatus", "resourceSpecifi
 SIM_SET = ("serialNumber", "batchNumber")
 # characteristics derived from the stock columns of a typed SIM (docs/decisions/sim.md)
 SIM_DERIVED = ("simType", "simState", "smdpAddress", "matchingId", "activationCode")
-ResourceDocuments = documents_model("ResourceDocuments", API, (*DOCUMENTS, *SERVER_SET))
+if TYPE_CHECKING:
+    ResourceDocuments = DocumentsModel
+else:
+    ResourceDocuments = documents_model("ResourceDocuments", API, (*DOCUMENTS, *SERVER_SET))
 ATTRIBUTES = (
     "name",
     "description",
@@ -464,7 +468,7 @@ def patch_resource(
                 raise conflict("iccid cannot change once the IMSI has been assigned")
             iccid_change = {"iccid": iccid}
         old = emit.before(conn, API, "resource", lambda: before)
-        changes = {
+        changes: dict[str, Any] = {
             key: getattr(data, key)
             for key in ("name", "value", "description", "administrative_state")
             if key in data.model_fields_set

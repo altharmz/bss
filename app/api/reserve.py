@@ -12,7 +12,7 @@ that stores nothing.
 import copy
 from datetime import datetime
 from decimal import Decimal
-from typing import Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 import psycopg
 from fastapi import APIRouter, Request, Response
@@ -22,6 +22,7 @@ from app.api import listing
 from app.api.account import account_href
 from app.api.balance import BASE, bucket_href, customer_party, quantity
 from app.api.common import (
+    DocumentsModel,
     check_server_set,
     check_type,
     created,
@@ -80,8 +81,12 @@ SERVER_SET = ("status", "requestedDate", "confirmationDate")
 PATCH_SERVER_SET = ("requestedDate", "confirmationDate")
 
 PATCH_DOCUMENTS = (*DOCUMENTS, "relatedParty")
-Documents = documents_model("ReserveBalanceDocuments", API, DOCUMENTS)
-PatchDocuments = documents_model("ReserveBalancePatchDocuments", API, PATCH_DOCUMENTS)
+if TYPE_CHECKING:
+    Documents = DocumentsModel
+    PatchDocuments = DocumentsModel
+else:
+    Documents = documents_model("ReserveBalanceDocuments", API, DOCUMENTS)
+    PatchDocuments = documents_model("ReserveBalancePatchDocuments", API, PATCH_DOCUMENTS)
 
 
 class ReserveCreate(Documents):
@@ -318,7 +323,7 @@ def patch_reserve_balance(
             row["status"] == "created" and data.status == "cancelled"
         ):
             raise conflict(f"a {row['status']} hold cannot become {data.status}")
-        changes = {
+        changes: dict[str, Any] = {
             column: getattr(data, column)
             for column in ("reason", "description")
             if column in data.model_fields_set

@@ -8,13 +8,14 @@ The network's own feed reaches the same records through the billing worker (app/
 """
 
 from datetime import datetime
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from fastapi import APIRouter, Request
 from pydantic import Field
 
 from app.api import listing
 from app.api.common import (
+    DocumentsModel,
     ProductRef,
     TmfModel,
     billing_tz,
@@ -61,7 +62,10 @@ ATTRIBUTES = (
     "usageSpecification",
     "externalIdentifier",
 )
-UsageDocuments = documents_model("UsageDocuments", API, (*DOCUMENTS, *UNSUPPORTED))
+if TYPE_CHECKING:
+    UsageDocuments = DocumentsModel
+else:
+    UsageDocuments = documents_model("UsageDocuments", API, (*DOCUMENTS, *UNSUPPORTED))
 
 
 class UsageSpecificationRef(TmfModel):

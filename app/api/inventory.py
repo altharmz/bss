@@ -20,7 +20,7 @@ neither create nor end it, so PATCH changes them directly
 (docs/decisions/tmf-api.md#the-last-gaps-2026-10-18)."""
 
 from datetime import date, timedelta
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
@@ -33,6 +33,7 @@ from app.api import listing
 from app.api.account import account_ref, check_rated
 from app.api.catalog import OfferingRef, check_version, offering_ref, specification_ref
 from app.api.common import (
+    DocumentsModel,
     RatedBillingAccountRef,
     check_server_set,
     check_type,
@@ -628,10 +629,13 @@ def get_product(product_id: str, request: Request, tx: Tx, clock: ClockDep) -> T
 # --- writes: what creates, changes or ends a product is an order placed on the caller's
 # behalf; its name and documents change directly ---
 
-ProductDocuments = documents_model("ProductDocuments", API, DOCUMENTS)
+if TYPE_CHECKING:
+    ProductDocuments = DocumentsModel
+else:
+    ProductDocuments = documents_model("ProductDocuments", API, DOCUMENTS)
 
 
-class ProductCreate(ProductDocuments):  # type: ignore[misc,valid-type]
+class ProductCreate(ProductDocuments):
     # either may be left out: the product is then inventory only (#547)
     billing_account: RatedBillingAccountRef | None = None
     product_offering: OfferingRef | None = None
@@ -640,7 +644,7 @@ class ProductCreate(ProductDocuments):  # type: ignore[misc,valid-type]
     name: str | None = Field(default=None, min_length=1)
 
 
-class ProductPatch(ProductDocuments):  # type: ignore[misc,valid-type]
+class ProductPatch(ProductDocuments):
     name: str | None = Field(default=None, min_length=1)
     termination_date: AwareDatetime | None = None
     product_offering: OfferingRef | None = None

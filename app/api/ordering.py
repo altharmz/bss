@@ -17,7 +17,7 @@ import copy
 from dataclasses import dataclass, replace
 from datetime import date
 from decimal import Decimal
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
@@ -29,6 +29,7 @@ from app.api import listing, specschema
 from app.api.account import account_ref, check_rated
 from app.api.catalog import BASE as CATALOG_BASE
 from app.api.common import (
+    DocumentsModel,
     IndexedText,
     ProductOfferingRef,
     ProductRef,
@@ -153,7 +154,10 @@ CANCEL_ATTRIBUTES = (
     "effectiveCancellationDate",
 )
 
-ItemDocuments = documents_model("ProductOrderItemDocuments", API, ITEM_DOCUMENTS)
+if TYPE_CHECKING:
+    ItemDocuments = DocumentsModel
+else:
+    ItemDocuments = documents_model("ProductOrderItemDocuments", API, ITEM_DOCUMENTS)
 
 
 class ItemProduct(ProductRef):
@@ -172,7 +176,7 @@ class ItemProduct(ProductRef):
     place: list[dict[str, Any]] | None = None
 
 
-class OrderItemIn(ItemDocuments):  # type: ignore[misc,valid-type]
+class OrderItemIn(ItemDocuments):
     id: IndexedText
     action: Literal["add", "modify", "delete", "noChange"]
     quantity: Literal[1] = 1
@@ -195,11 +199,15 @@ class ExternalId(TmfModel):
 
 
 Priority = Literal["0", "1", "2", "3", "4"]
-OrderDocuments = documents_model("ProductOrderDocuments", API, ORDER_DOCUMENTS)
-PatchDocuments = documents_model("ProductOrderPatchDocuments", API, PATCH_DOCUMENTS)
+if TYPE_CHECKING:
+    OrderDocuments = DocumentsModel
+    PatchDocuments = DocumentsModel
+else:
+    OrderDocuments = documents_model("ProductOrderDocuments", API, ORDER_DOCUMENTS)
+    PatchDocuments = documents_model("ProductOrderPatchDocuments", API, PATCH_DOCUMENTS)
 
 
-class OrderIn(OrderDocuments):  # type: ignore[misc,valid-type]
+class OrderIn(OrderDocuments):
     # optional, as in the spec: derived from the items when absent (app/ordering/process.py)
     billing_account: RatedBillingAccountRef | None = None
     product_order_item: list[OrderItemIn]
@@ -211,7 +219,7 @@ class OrderIn(OrderDocuments):  # type: ignore[misc,valid-type]
     external_id: list[ExternalId] | None = None
 
 
-class OrderPatch(PatchDocuments):  # type: ignore[misc,valid-type]
+class OrderPatch(PatchDocuments):
     """What describes the order, any time; while it is a draft also what it is placed
     with (account, items, start date). null removes an attribute."""
 

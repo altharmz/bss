@@ -1,7 +1,7 @@
 """TMF677 synchronous usage consumption reports."""
 
 from datetime import date, datetime, timedelta
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal
 from uuid import uuid4
 
 from fastapi import APIRouter, Request
@@ -11,6 +11,7 @@ from pydantic import Field
 from app.api import allowance_buckets, balance, listing, tmfjson
 from app.api.common import (
     BillingAccountRef,
+    DocumentsModel,
     ProductRef,
     Ref,
     check_server_set,
@@ -47,7 +48,15 @@ class LogicalResourceRef(Ref):
     referred_type = "LogicalResource"
 
 
-class ReportQuery(documents_model("UsageConsumptionReportDocuments", API, DOCUMENTS)):
+if TYPE_CHECKING:
+    UsageConsumptionReportDocuments = DocumentsModel
+else:
+    UsageConsumptionReportDocuments = documents_model(
+        "UsageConsumptionReportDocuments", API, DOCUMENTS
+    )
+
+
+class ReportQuery(UsageConsumptionReportDocuments):
     at_type: Literal["UsageConsumptionReport"] = Field(
         default="UsageConsumptionReport", alias="@type"
     )
