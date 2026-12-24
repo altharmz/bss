@@ -245,6 +245,8 @@ would attach the prod container to both `lab` and `shared`).
   on master before its first deploy (`cloud/catalog-integrity`, the
   `billing_run.started_at` comment), so the local stack, migrated to `0005` before the
   edit, still has the old comment text; production gets the edited one.
+- **New migrations are expand-only** (`make migration-check`, #712): see
+  [Expand-only migrations](#expand-only-migrations-2026-12-24-712).
 - Before every commit: the pre-commit hook (`make lint`, smoke and affected tests); the
   full `make test` before a PR that touches billing, migrations or the API. Small, focused
   commits.
@@ -429,6 +431,36 @@ and a rollback.
   env.py's connection is `5s` by default and follows the variable; with a `customer` row
   held `FOR UPDATE` by another session, 0002's `ALTER TABLE customer` fails within the
   bound, the schema stays at 0001 and the retry after the lock is gone succeeds.
+
+### Expand-only migrations (2026-12-24, #712)
+
+**Decided:** a new migration is expand-only unless a statement says otherwise. The deploy
+order is migrate, then `up -d` (`scripts/deploy.sh`): while the migration runs and until
+the new containers are up, the previous release serves on the new schema; a rollback runs
+the previous release on the schema its downgrade leaves. So an upgrade must not take away
+what the previous release reads or writes.
+
+- **Check:** `make migration-check` (also a step of `make lint`, so it runs in the
+  pre-commit hook and in PR CI whenever `alembic/` changes) scans each migration after the
+  baseline `0121` (the head when the check came in; earlier ones are not scanned) outside
+  `downgrade()` and docstrings. It refuses `drop_column`, `drop_table`, `drop_constraint`,
+  `rename_table`, an `alter_column` with `new_column_name=` or `nullable=False`, and SQL
+  text (in `op.execute`, `sa.text` or a module constant) with `DROP` (except `DROP NOT
+  NULL` and `DROP INDEX`, which only relax), `RENAME` or `SET NOT NULL`.
+- **Expand/contract:** a breaking change takes two releases. Expand: add the new column
+  or table (nullable, or with a default), and the code writes both and reads the new one.
+  Contract, in a later migration once that release is deployed: drop the old column, or set
+  the new one `NOT NULL`. The contract statement carries `# contract: <reason>` (on one of
+  its lines or the comment line directly above it): why the release now serving no longer
+  needs what it removes. Replacing a check constraint by a wider one is marked the same way
+  (`# contract: replaced by a wider check`).
+- **Static, not a run:** the previous release's code on the migrated database (the issue's
+  first idea) would need the previous tag's image and a stack per run; the scan costs a
+  second. It cannot see a semantic break (a new value an old enum check rejects, a column
+  type narrowed): the review still has to.
+- **Proof:** `tests/ops/test_migration_expand_only.py`: an expand-only migration passes,
+  each contract step without the marker fails, with the marker it passes, a marker without
+  a reason or inside the SQL text does not count, the baseline is skipped.
 
 ## Shared infrastructure (vps-infra)
 

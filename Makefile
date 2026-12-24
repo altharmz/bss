@@ -21,7 +21,7 @@ TAG ?= $(shell git rev-parse --short HEAD 2>/dev/null || date +%Y%m%d%H%M%S)
 # Hypothesis examples per property test (tests/conftest.py): dev = 50, ci = 200 (verify).
 HYPOTHESIS_PROFILE ?= dev
 
-.PHONY: help help-ops up down logs ps psql deployed progress wait-local test test-smoke test-changed lint mypy-baseline fmt smoke deploy rollback check verify tunnel ssh clean migrate worker-once voucher-issue voucher-list remote hooks spec-verify-upstream bill-fonts seed web-install deploy-web-install web-dev web-build web-lint web-test web-types web-fmt web-e2e web-shots web-first-load docs docs-check mcp-smoke mcp-token-create mcp-tokens mcp-token-revoke
+.PHONY: help help-ops up down logs ps psql deployed progress wait-local test test-smoke test-changed lint migration-check mypy-baseline fmt smoke deploy rollback check verify tunnel ssh clean migrate worker-once voucher-issue voucher-list remote hooks spec-verify-upstream bill-fonts seed web-install deploy-web-install web-dev web-build web-lint web-test web-types web-fmt web-e2e web-shots web-first-load docs docs-check mcp-smoke mcp-token-create mcp-tokens mcp-token-revoke
 
 help: ## [task] Show the common targets (GROUP=<name> for one group, GROUP=all for every group)
 	@python3 -B scripts/make_help.py "$(firstword $(MAKEFILE_LIST))" "$(GROUP)"
@@ -442,6 +442,11 @@ lint: ## [test] Lint and format check
 	./scripts/task-compose run --rm --no-deps app python -m tests.ops.test_sql_suppressions
 	# mypy against mypy-baseline.txt, which may only shrink (#724); no test run, so no lock
 	./scripts/task-compose run --rm --no-deps app python -m tests.ops.test_mypy_baseline
+	# new migrations are expand-only (#712): a static scan of alembic/versions, no lock
+	./scripts/task-compose run --rm --no-deps app python -m tests.ops.test_migration_expand_only
+
+migration-check: ## [test] Refuse a new migration that drops or renames what the serving release uses (`# contract: <reason>` marks an intended one)
+	./scripts/task-compose run --rm --no-deps app python -m tests.ops.test_migration_expand_only
 
 mypy-baseline: ## [test] Drop the fixed errors from mypy-baseline.txt (never adds one)
 	@./scripts/task-compose run --rm -T --no-deps app python -m tests.ops.test_mypy_baseline --update > mypy-baseline.txt.new \
