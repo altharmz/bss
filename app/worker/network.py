@@ -40,7 +40,7 @@ from app.repository import data_pool as pool_repo
 from app.repository import funding, orders, products, sims
 from app.repository import network_commands as network
 from app.repository import prepaid_commands as commands
-from app.repository._sql import Row, fetch_all, fetch_one
+from app.repository._sql import Row, fetch_all, fetch_one, present
 from app.worker.db import holds_ownership
 from app.worker.process import Checkpoint, Heartbeat
 from app.worker.runs import ensure_ownership
@@ -140,7 +140,7 @@ def e911_address(conn: psycopg.Connection, cmd: Row) -> dict[str, Any] | None:
             "SELECT details FROM product_order_item WHERE id = %s",
             (cmd["product_order_item_id"],),
         )
-        return e911.requested(item["details"])
+        return e911.requested(present(item, "order item")["details"])
     if cmd["kind"] not in ("activate", "change_profile") or cmd["product_id"] is None:
         return None
     if not e911.wifi_calling(cmd["profile"]):
@@ -170,7 +170,7 @@ def process_network(
         if checkpoint is not None and checkpoint():
             break
         with conn.transaction():
-            cmd = network.get(conn, due["id"], lock=True)
+            cmd = present(network.get(conn, due["id"], lock=True), "network command")
             if cmd["state"] != "pending":
                 continue
             request = cmd["request"]
@@ -221,7 +221,7 @@ def poll_accepted(
         if checkpoint is not None and checkpoint():
             return False
         with conn.transaction():
-            cmd = network.get(conn, due["id"], lock=True)
+            cmd = present(network.get(conn, due["id"], lock=True), "network command")
             if cmd["state"] != "acknowledged":
                 continue
             try:
@@ -580,7 +580,7 @@ def refuse_order(
     request = cmd["request"]
     order_id = UUID(request["order_id"])
     orders.lock_order(conn, order_id)
-    order = orders.get_order(conn, order_id)
+    order = present(orders.get_order(conn, order_id), "order")
     items = orders.items_of(conn, order_id)
     locked = products.lock_products(conn, [i["product_id"] for i in items if i["product_id"]])
     numbers = number_orders.lock(conn, list(locked))
@@ -662,6 +662,6 @@ def _order_event(conn, order_id, now) -> None:
         "TMF622",
         "productOrder",
         "StateChange",
-        lambda: order_body(conn, orders.get_order(conn, order_id)),
+        lambda: order_body(conn, present(orders.get_order(conn, order_id), "order")),
         at=now,
     )

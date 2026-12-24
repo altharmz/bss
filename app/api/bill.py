@@ -57,7 +57,7 @@ from app.billing.adapter import settle_account
 from app.billing.bill_pdf import bill_no
 from app.config import settings
 from app.repository import accounts, bill_documents, billing
-from app.repository._sql import IS_NULL, NOT_NULL, Row, rows_by_id, select_page
+from app.repository._sql import IS_NULL, NOT_NULL, Row, present, rows_by_id, select_page
 
 BASE = "/tmf-api/customerBillManagement/v5"
 router = APIRouter(prefix=BASE)
@@ -564,7 +564,7 @@ def patch_bill(
             )
             if change.from_state == "onHold":
                 settle_account(conn, account, now=now, cause="payment")
-        patched = bill_body(conn, billing.get_bill(conn, uid))
+        patched = bill_body(conn, present(billing.get_bill(conn, uid), "bill"))
     return TmfJSONResponse(listing.select_fields(patched, fields))
 
 

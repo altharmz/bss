@@ -20,7 +20,7 @@ from app.events import emit
 from app.ordering.states import item_transition, order_transition
 from app.repository import orders, products
 from app.repository import prepaid_commands as commands
-from app.repository._sql import fetch_one
+from app.repository._sql import fetch_one, present
 from app.worker.db import holds_ownership
 
 ENDED = frozenset({"terminated", "cancelled", "aborted"})
@@ -63,8 +63,11 @@ def post_status_change(
         if cmd["state"] == "completed":
             return cmd["result"]
         request = StatusChangeRequest.model_validate(cmd["request"])
-        account = fetch_one(
-            conn, "SELECT * FROM billing_account WHERE id = %s", (cmd["billing_account_id"],)
+        account = present(
+            fetch_one(
+                conn, "SELECT * FROM billing_account WHERE id = %s", (cmd["billing_account_id"],)
+            ),
+            "billing account",
         )
         if cmd["kind"] != "order" or account["rating_type"] != "prepaid":
             raise ValueError("status change requires a prepaid order command")
@@ -113,7 +116,7 @@ def post_status_change(
 def _apply(conn, order, items, account, now, today) -> dict:
     for item in items.values():
         product_id = item["product_id"]
-        before = products.get_product(conn, product_id)["status"]
+        before = present(products.get_product(conn, product_id), "product")["status"]
         products.apply_prepaid_status_change(conn, item["id"], now)
         product = products.get_product(conn, product_id)
         status = entitlement.view(conn, product, account, today)["status"]
@@ -172,6 +175,6 @@ def _order_event(conn, order, now) -> None:
         "TMF622",
         "productOrder",
         "StateChange",
-        lambda: order_body(conn, orders.get_order(conn, order["id"])),
+        lambda: order_body(conn, present(orders.get_order(conn, order["id"]), "order")),
         at=now,
     )

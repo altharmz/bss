@@ -10,7 +10,7 @@ from app.repository import catalog, ports
 from app.repository import lifecycle as lifecycle_repo
 from app.repository import numbers as number_stock
 from app.repository import sims as sim_stock
-from app.repository._sql import Row, fetch_all, fetch_one
+from app.repository._sql import Row, fetch_all, fetch_one, present
 
 KINDS = ["msisdn", "imsi"]
 # stored order rejection codes per kind
@@ -41,7 +41,7 @@ def required(details, kind="msisdn"):
 
 def requirements(conn, offering_id):
     """{kind: bool} for the offering's specification."""
-    offering = catalog.get_product_offering(conn, offering_id)
+    offering = present(catalog.get_product_offering(conn, offering_id), "product offering")
     uid = offering["product_specification_id"]
     spec = catalog.lock_product_specification(conn, uid, share=True) if uid else None
     return {k: bool(spec and required(spec["details"], k)) for k in KINDS}
@@ -295,7 +295,9 @@ def _release_imsi(conn, product_id, end, now):
 
 
 def execute(conn, item, product_id, item_id, start, now):
-    product = fetch_one(conn, "SELECT * FROM product WHERE id = %s", (product_id,))
+    product = present(
+        fetch_one(conn, "SELECT * FROM product WHERE id = %s", (product_id,)), "product"
+    )
     if item.action == "add":
         needs = requirements(conn, item.product_offering_id)
         conn.execute(
@@ -317,10 +319,13 @@ def execute(conn, item, product_id, item_id, start, now):
         return
     chosen = {}
     for ref in refs or []:
-        kind = fetch_one(
-            conn,
-            "SELECT resource_specification_id FROM subscriber_number WHERE id = %s",
-            (UUID(ref["id"]),),
+        kind = present(
+            fetch_one(
+                conn,
+                "SELECT resource_specification_id FROM subscriber_number WHERE id = %s",
+                (UUID(ref["id"]),),
+            ),
+            "subscriber number",
         )["resource_specification_id"]
         chosen[kind] = UUID(ref["id"])
     current = {}

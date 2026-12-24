@@ -44,6 +44,7 @@ from app import db
 from app.api.deps import get_clock
 from app.clock import Clock, SystemClock
 from app.config import settings
+from app.repository._sql import present
 from app.repository.billing import ACCOUNTS_DUE
 from app.repository.review_queue import ACCOUNTS_DUE as REVIEW_ACCOUNTS_DUE
 from app.status import freshness
@@ -317,25 +318,29 @@ class DbCollector(Collector):
             )
             queues = {}
             for name in QUEUES:
-                queues[name] = conn.execute(queue_query(name)).fetchone()
+                queues[name] = present(conn.execute(queue_query(name)).fetchone())
             products = conn.execute(
                 "SELECT status::text, count(*) FROM product GROUP BY 1"
             ).fetchall()
-            awaiting_funds = conn.execute(
-                "SELECT count(*) FROM prepaid_command"  # noqa: S608 - fixed SQL fragment
-                " WHERE state = 'pending' AND " + AWAITING_FUNDS
-            ).fetchone()
+            awaiting_funds = present(
+                conn.execute(
+                    "SELECT count(*) FROM prepaid_command"  # noqa: S608 - fixed SQL fragment
+                    " WHERE state = 'pending' AND " + AWAITING_FUNDS
+                ).fetchone()
+            )
             # the safety net of a missing partition (#282): should stay empty, so cheap
-            default_rows = conn.execute("SELECT count(*) FROM usage_record_default").fetchone()
+            default_rows = present(
+                conn.execute("SELECT count(*) FROM usage_record_default").fetchone()
+            )
             # the network feed's latest arrival (#721), one probe per partition's index
-            last_usage = conn.execute(LAST_USAGE).fetchone()[0]
-            worker_connected, worker_statement = conn.execute(
-                WORKER_QUERY, WORKER_PARAMS
-            ).fetchone()
+            last_usage = present(conn.execute(LAST_USAGE).fetchone())[0]
+            worker_connected, worker_statement = present(
+                conn.execute(WORKER_QUERY, WORKER_PARAMS).fetchone()
+            )
             # the running run's queue: unclaimed plus claimed but not committed (#782)
-            accounts_due = conn.execute(ACCOUNTS_DUE).fetchone()[0]
+            accounts_due = present(conn.execute(ACCOUNTS_DUE).fetchone())[0]
             # the full prepaid review's queue, counted the same way (#783)
-            review_due = conn.execute(REVIEW_ACCOUNTS_DUE).fetchone()[0]
+            review_due = present(conn.execute(REVIEW_ACCOUNTS_DUE).fetchone())[0]
             worker_memory = conn.execute(WORKER_MEMORY).fetchall()
             conn.rollback()
 

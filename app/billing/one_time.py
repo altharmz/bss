@@ -21,7 +21,7 @@ from app.billing.prepaid import FeeQuote, _complete_order, post_fees
 from app.events import emit
 from app.repository import balance_actions, billing, funding, orders, presentation
 from app.repository import prepaid_commands as commands
-from app.repository._sql import fetch_one
+from app.repository._sql import fetch_one, present
 from app.worker.db import holds_ownership
 
 
@@ -71,7 +71,10 @@ def post_charges(
         request = ChargeOrder.model_validate(cmd["request"])
         account = billing.load_account(conn, cmd["billing_account_id"])
         balance_actions.release_expired(conn, account.id, now)
-        state = fetch_one(conn, "SELECT * FROM billing_account WHERE id = %s", (account.id,))
+        state = present(
+            fetch_one(conn, "SELECT * FROM billing_account WHERE id = %s", (account.id,)),
+            "billing account",
+        )
         if (
             cmd["kind"] != "order"
             or state["rating_type"] != "prepaid"

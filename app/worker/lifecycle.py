@@ -23,7 +23,7 @@ from app.clock import Clock
 from app.ordering.process import ItemRequest, OrderRequest, place_order
 from app.repository import billing, funding, orders, products
 from app.repository import lifecycle as repo
-from app.repository._sql import Row, fetch_all
+from app.repository._sql import Row, fetch_all, present
 from app.worker import review
 from app.worker.process import Checkpoint, Heartbeat
 from app.worker.runs import ensure_ownership
@@ -251,7 +251,7 @@ def _take(conn, product: Row, account_id: UUID, action: str, now: datetime, toda
                 now=now,
                 today=today,
             )
-            order = orders.get_order(conn, order_id)
+            order = present(orders.get_order(conn, order_id), "order")
             if order["state"] == "rejected":
                 errors = orders.error_messages(conn, order_id)
                 raise _Rejected("; ".join(e["reason"] for e in errors) or "the order was rejected")

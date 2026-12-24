@@ -15,6 +15,7 @@ from app.network import profile
 from app.ordering import numbers
 from app.repository import catalog as catalog_repo
 from app.repository import network_commands, orders, products, sims
+from app.repository._sql import present
 
 
 @dataclass(frozen=True)
@@ -50,7 +51,7 @@ def with_add_ons(conn, plan_id: UUID, day: date) -> dict[str, Any]:
 
 
 def _line_profile(conn, item):
-    product = products.get_product(conn, item.product_id)
+    product = present(products.get_product(conn, item.product_id), "product")
     return product, offering_profile(conn, product["product_offering_id"])
 
 
@@ -102,12 +103,16 @@ def plan(conn, request, start) -> list[Planned]:
             kind, offering = "activate", item.product_offering_id
         elif item.action == "delete":
             kind = "deactivate"
-            offering = products.get_product(conn, item.product_id)["product_offering_id"]
+            offering = present(products.get_product(conn, item.product_id), "product")[
+                "product_offering_id"
+            ]
         elif item.action == "modify" and item.product_offering_id is not None:
             kind, offering = "change_profile", item.product_offering_id
         elif item.action == "modify" and item.product_status is not None:
             kind = "suspend" if item.product_status == "suspended" else "restore"
-            offering = products.get_product(conn, item.product_id)["product_offering_id"]
+            offering = present(products.get_product(conn, item.product_id), "product")[
+                "product_offering_id"
+            ]
         else:
             continue
         found = offering_profile(conn, offering)

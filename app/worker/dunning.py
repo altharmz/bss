@@ -29,7 +29,7 @@ from app.clock import Clock
 from app.ordering.process import ItemRequest, OrderRequest, place_order
 from app.repository import billing, orders, products
 from app.repository import dunning as repo
-from app.repository._sql import Row
+from app.repository._sql import Row, present
 from app.worker.process import Checkpoint, Heartbeat
 from app.worker.runs import ensure_ownership
 
@@ -170,7 +170,7 @@ def _order(
                 now=now,
                 today=today,
             )
-            order = orders.get_order(conn, order_id)
+            order = present(orders.get_order(conn, order_id), "order")
             if order["state"] == "rejected":
                 errors = orders.error_messages(conn, order_id)
                 raise _Rejected("; ".join(e["reason"] for e in errors) or "the order was rejected")

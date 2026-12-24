@@ -10,6 +10,7 @@ from app.repository._sql import (
     Row,
     fetch_all,
     fetch_one,
+    present,
     returning,
     select_by_id,
     select_page,
@@ -152,7 +153,7 @@ def snapshot_bill(conn, bill_id, *, now):
     from app.api import tmfjson
     from app.repository import billing
 
-    row = billing.get_bill(conn, bill_id)
+    row = present(billing.get_bill(conn, bill_id), "bill")
     if row["bill_document"] is not None:
         return
     pref = preferences(conn, row["billing_account_id"])

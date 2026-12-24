@@ -33,7 +33,7 @@ from app.repository import balance_actions, funding, parties
 from app.repository import payment_commands as commands
 from app.repository import payment_methods as methods
 from app.repository import topup_schedules as schedules
-from app.repository._sql import Row
+from app.repository._sql import Row, present
 from app.worker.process import Checkpoint, Heartbeat
 from app.worker.runs import ensure_ownership
 
@@ -68,7 +68,7 @@ def process_payments(
         if checkpoint is not None and checkpoint():
             return acted
         with conn.transaction():
-            cmd = commands.get(conn, due["id"], lock=True)
+            cmd = present(commands.get(conn, due["id"], lock=True), "payment command")
             if cmd["state"] != "pending" or (
                 cmd["next_attempt_at"] is not None and cmd["next_attempt_at"] > now
             ):
@@ -81,7 +81,7 @@ def process_payments(
         if checkpoint is not None and checkpoint():
             return acted
         with conn.transaction():
-            cmd = commands.get(conn, uid, lock=True)
+            cmd = present(commands.get(conn, uid, lock=True), "payment command")
             if cmd["state"] != "sent":
                 continue
             if read_result(conn, cmd, now):
@@ -123,7 +123,7 @@ def _decline(conn: psycopg.Connection, cmd: Row, reason: str, now: datetime) -> 
     commands.decline(conn, cmd["id"], reason=reason)
     if cmd.get("topup_schedule_id"):
         parties.get_billing_account(conn, cmd["billing_account_id"], "update")
-        action = balance_actions.get(conn, cmd["topup_schedule_id"])
+        action = present(balance_actions.get(conn, cmd["topup_schedule_id"]), "top-up schedule")
         if action["status"] == "created":
             _fail_schedule(conn, action, reason, now)
 
@@ -216,9 +216,12 @@ def record_confirmed(conn: psycopg.Connection, cmd: Row, *, gateway_ref: str, no
 def start_scheduled_topups(conn: psycopg.Connection, *, clock: Clock, now: datetime) -> None:
     for candidate in schedules.due(conn, now):
         with conn.transaction():
-            account = parties.get_billing_account(conn, candidate["billing_account_id"], "update")
-            action = balance_actions.get(conn, candidate["id"])
-            schedule = schedules.get(conn, candidate["id"])
+            account = present(
+                parties.get_billing_account(conn, candidate["billing_account_id"], "update"),
+                "billing account",
+            )
+            action = present(balance_actions.get(conn, candidate["id"]), "top-up schedule")
+            schedule = present(schedules.get(conn, candidate["id"]), "top-up schedule")
             due = schedule["next_due_at"]
             if action["status"] != "created" or due is None or due > now:
                 continue
@@ -227,7 +230,8 @@ def start_scheduled_topups(conn: psycopg.Connection, *, clock: Clock, now: datet
             if account["state"] == "Closed" or reason:
                 _fail_schedule(conn, action, reason or "billing account is closed", now)
                 continue
-            bucket = balance_actions.bucket(conn, action["bucket_id"])
+            method = present(method, "payment method")  # usable() has checked it
+            bucket = present(balance_actions.bucket(conn, action["bucket_id"]), "bucket")
             request = action["request"]
             data = TopupCreate.model_validate(
                 {
@@ -278,6 +282,7 @@ def start_auto_topups(conn: psycopg.Connection, *, now: datetime) -> list[UUID]:
             method = methods.default_of(conn, candidate["id"])
             if usable(method, now) is not None:
                 continue
+            method = present(method, "payment method")  # usable() has checked it
             try:
                 with conn.transaction():
                     row = commands.insert(
@@ -314,6 +319,7 @@ def start_renewal_charges(conn: psycopg.Connection, *, now: datetime) -> list[UU
             method = methods.default_of(conn, candidate["account_id"])
             if usable(method, now) is not None:
                 continue
+            method = present(method, "payment method")  # usable() has checked it
             shortfall = (
                 candidate["required"] - funding.load(conn, candidate["account_id"]).spendable
             )

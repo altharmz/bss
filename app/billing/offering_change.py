@@ -26,7 +26,7 @@ from app.events import emit
 from app.ordering.states import item_transition, order_transition
 from app.repository import balance_actions, billing, funding, orders, products
 from app.repository import prepaid_commands as commands
-from app.repository._sql import fetch_one
+from app.repository._sql import fetch_one, present
 from app.worker.db import holds_ownership
 
 
@@ -58,7 +58,10 @@ def post_offering_change(
         day = cmd["due_date"]
         account = billing.load_account(conn, cmd["billing_account_id"])
         balance_actions.release_expired(conn, account.id, now)
-        state = fetch_one(conn, "SELECT * FROM billing_account WHERE id = %s", (account.id,))
+        state = present(
+            fetch_one(conn, "SELECT * FROM billing_account WHERE id = %s", (account.id,)),
+            "billing account",
+        )
         if cmd["kind"] != "order" or state["rating_type"] != "prepaid":
             raise ValueError("offering change requires a prepaid order command")
         if state["state"] != "Active":
@@ -191,7 +194,7 @@ def _complete(conn, order, account, quoted, now, today):
                 (now, item["id"]),
             )
             emit.product(conn, product_id, "AttributeValueChange", at=now, today=today)
-        before = products.get_product(conn, product_id)
+        before = present(products.get_product(conn, product_id), "product")
         status = entitlement.view(conn, before, account, today)["status"]
         if status != before["status"]:
             products.set_product_status(conn, product_id, status)
@@ -205,6 +208,6 @@ def _complete(conn, order, account, quoted, now, today):
         "TMF622",
         "productOrder",
         "StateChange",
-        lambda: order_body(conn, orders.get_order(conn, order["id"])),
+        lambda: order_body(conn, present(orders.get_order(conn, order["id"]), "order")),
         at=now,
     )

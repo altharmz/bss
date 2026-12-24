@@ -35,7 +35,7 @@ from app.internal.context import no_query
 from app.repository import numbers as number_repo
 from app.repository import ports as repo
 from app.repository import products, security
-from app.repository._sql import Row, fetch_one
+from app.repository._sql import Row, fetch_one, present
 from app.security import guard
 
 PORT_BASE = "/internal/v1/port"
@@ -293,10 +293,13 @@ def list_pins(request: Request, tx: Tx, clock: ClockDep) -> TmfJSONResponse:
         rows, more = split_page(repo.pins_of(conn, product_id)[offset:], limit)
         items = []
         for row in rows:
-            value = fetch_one(
-                conn,
-                "SELECT value FROM subscriber_number WHERE id = %s",
-                (row["subscriber_number_id"],),
+            value = present(
+                fetch_one(
+                    conn,
+                    "SELECT value FROM subscriber_number WHERE id = %s",
+                    (row["subscriber_number_id"],),
+                ),
+                "subscriber number",
             )["value"]
             items.append(pin_body(row, value, clock.now()))
     return page_response(request, items, more, offset, limit)

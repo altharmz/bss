@@ -911,7 +911,8 @@ def _patch(
         row = repo.get(conn, KINDS[resource], uid, lock=True)
         if row is None:
             raise not_found(resource, raw_id)
-        old = emit.before(conn, API, resource, lambda: qualification_body(row))
+        found = row
+        old = emit.before(conn, API, resource, lambda: qualification_body(found))
         changes: dict[str, Any] = meta_columns(data)
         details, answer = reanswer(
             conn, row, merge_documents(row["details"], documents), now, today

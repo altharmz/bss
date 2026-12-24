@@ -15,7 +15,7 @@ from psycopg import sql
 from app.billing.funding import InsufficientFunds, Source, SourceAmount, reconcile, select_sources
 from app.billing.settlement import StateChange
 from app.repository import billing
-from app.repository._sql import Row
+from app.repository._sql import Row, present
 
 
 @dataclass(frozen=True)
@@ -118,12 +118,14 @@ def load(conn: psycopg.Connection, account_id: UUID, *, locked: Row | None = Non
         else:
             held[kinds[source_id], source_id] = amount
     sources = tuple(replace(s, held=held.get((s.kind, s.id), Decimal(0))) for s in sources)
-    unbilled = conn.execute(
-        "SELECT coalesce(sum(amount + tax_amount), 0)"
-        " FROM applied_customer_billing_rate"
-        " WHERE billing_account_id = %s AND customer_bill_id IS NULL",
-        (account_id,),
-    ).fetchone()[0]
+    unbilled = present(
+        conn.execute(
+            "SELECT coalesce(sum(amount + tax_amount), 0)"
+            " FROM applied_customer_billing_rate"
+            " WHERE billing_account_id = %s AND customer_bill_id IS NULL",
+            (account_id,),
+        ).fetchone()
+    )[0]
     obligations = unbilled + sum(
         (b.amount_due - b.allocated for b in bills if b.amount_due > 0), Decimal(0)
     )
@@ -167,11 +169,13 @@ def reserve(
     ):
         raise ValueError("hold amount must be nonnegative exact cents within numeric(12,2)")
     result = plan(conn, account_id, amount)
-    hold_id = conn.execute(
-        "INSERT INTO funding_hold (billing_account_id, currency, amount, held_at)"
-        " VALUES (%s, %s, %s, %s) RETURNING id",
-        (account_id, result.snapshot.currency, amount, held_at),
-    ).fetchone()[0]
+    hold_id = present(
+        conn.execute(
+            "INSERT INTO funding_hold (billing_account_id, currency, amount, held_at)"
+            " VALUES (%s, %s, %s, %s) RETURNING id",
+            (account_id, result.snapshot.currency, amount, held_at),
+        ).fetchone()
+    )[0]
     for source in result.sources:
         conn.execute(
             sql.SQL(

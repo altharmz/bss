@@ -115,7 +115,15 @@ would attach the prod container to both `lab` and `shared`).
     exists, about 85 a base class made by `documents_model` (mypy cannot follow
     `create_model`), about 160 in app/billing/ under the strict flags (missing
     annotations); `make mypy-baseline` prints the current count. Shrinking it is board
-    work.
+    work, one slice per PR.
+  - **Row reads (#845, 2026-12-24)**: the `Row | None` entries are gone (569 to 328). A
+    row the caller knows exists goes through `_sql.present(row, what)`, generic since then
+    so that a tuple row (`conn.execute(...).fetchone()`, an aggregate that always yields
+    one) takes it too; where a None is a real case the code checks it (`user is None`
+    fails a login like a wrong password), and a closure gets a narrowed name rather than
+    the reassigned variable. tests/ops/test_mypy_baseline.py keeps such entries out of the
+    baseline. Left: the `documents_model` base classes and app/billing/ under its strict
+    flags, each its own issue (#859, #860).
   - **Fixed, not baselined**: the real mismatches the first run named (the order item
     checks on an optional product, a discount read on a `None` path, the prepaid batch
     order id, `used_many` and `parse_documented` returning other than they said, six

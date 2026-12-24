@@ -47,7 +47,7 @@ from app.billing.model import BillingError
 from app.clock import Clock
 from app.events import emit
 from app.repository import billing, products
-from app.repository._sql import Row
+from app.repository._sql import Row, present
 from app.worker.plan import retry_time
 from app.worker.runs import AlreadyCompleted, Started, start_run
 
@@ -424,7 +424,7 @@ def retry_run(
         if not todo:
             continue
         results = _redo(conn, run_date, todo, clock=clock, tz=tz, heartbeat=heartbeat)
-        stopped = billing.get_run(conn, run_date)
+        stopped = present(billing.get_run(conn, run_date), "bill run")
         for account_id, status in results.items():
             if status != "ok":
                 billing.retarget_blocked(conn, account_id, run_date, stopped["id"])

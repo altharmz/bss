@@ -29,7 +29,7 @@ from app.internal.context import no_query
 from app.repository import parties
 from app.repository import payment_commands as repo
 from app.repository import payment_methods as methods
-from app.repository._sql import Row
+from app.repository._sql import Row, present
 
 ACCOUNT_BASE = "/internal/v1/billingAccount"
 COMMAND_BASE = "/internal/v1/payment/command"
@@ -287,7 +287,7 @@ def get_payment_command(command_id: str, request: Request, tx: Tx) -> TmfJSONRes
 def retry_payment_command(command_id: str, request: Request, tx: Tx) -> TmfJSONResponse:
     no_query(request)
     with tx() as conn:
-        row = repo.get(conn, _one(conn, command_id)["id"], lock=True)
+        row = present(repo.get(conn, _one(conn, command_id)["id"], lock=True), "payment command")
         if row["state"] != "exhausted":
             raise conflict(
                 f"only an exhausted payment command can be retried; this one is {row['state']}"

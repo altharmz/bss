@@ -1072,7 +1072,9 @@ def patch_product(
             )
             return TmfJSONResponse(listing.select_fields(product_body(conn, row, today), fields))
         _patch_problems(data)
-        account = parties.get_billing_account(conn, current["billing_account_id"])
+        account = present(
+            parties.get_billing_account(conn, current["billing_account_id"]), "billing account"
+        )
         if account["rating_type"] == "prepaid":
             billing.load_account(conn, account["id"])
         before = product_body(conn, current, today)

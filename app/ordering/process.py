@@ -53,7 +53,7 @@ from app.ordering import prepaid as prepaid_orders
 from app.ordering import security as security_orders
 from app.ordering.states import item_transition, order_transition
 from app.repository import billing, catalog, orders, parties, prepaid_commands, products
-from app.repository._sql import Row
+from app.repository._sql import Row, present
 from app.security.guard import Actor
 
 # Product statuses after which a product can no longer be deleted.
@@ -676,7 +676,7 @@ def _modify_problems(
             )
         ]
     if pending is not None or (last is not None and last["change_date"] >= start):
-        day = (pending or last)["change_date"]
+        day = present(pending or last)["change_date"]
         return [("openModifyItem", f"another order already changes its offering on {day}")]
     if products.offering_on(conn, product["id"], start) == item.product_offering_id:
         return [("offeringUnchanged", f"the product is on this offering on {start} already")]
@@ -942,7 +942,9 @@ def _execute(
 ) -> None:
     state = order_transition(order["state"], "inProgress")
     orders.set_order_state(conn, order["id"], state)
-    currency = parties.get_billing_account(conn, order["billing_account_id"])["currency"]
+    currency = present(
+        parties.get_billing_account(conn, order["billing_account_id"]), "billing account"
+    )["currency"]
     resolved = {item.item_id: item.product_id for item in request.items if item.product_id}
     for item in request.items:
         row = rows[item.item_id]

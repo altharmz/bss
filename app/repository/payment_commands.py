@@ -11,7 +11,7 @@ from uuid import UUID
 
 import psycopg
 
-from app.repository._sql import Row, fetch_all, fetch_one, jsonb, returning
+from app.repository._sql import Row, fetch_all, fetch_one, jsonb, present, returning
 
 # Waits after the 1st, 2nd, ... temporary error; beyond the table, the last one.
 BACKOFF = (timedelta(minutes=1), timedelta(minutes=5), timedelta(minutes=15), timedelta(hours=1))
@@ -121,7 +121,7 @@ def temporary(
     conn: psycopg.Connection, uid: UUID, *, error: str, max_attempts: int, now: datetime
 ) -> Row:
     """A temporary error: wait and submit again, or `exhausted` once the attempts are used."""
-    row = get(conn, uid, lock=True)
+    row = present(get(conn, uid, lock=True), "payment command")
     attempts = row["attempts"] + 1
     if attempts >= max_attempts:
         return returning(

@@ -7,9 +7,9 @@ that a fix is recorded at once (`make mypy-baseline` drops it). The update write
 entries that are in both, so no tool path adds one: a new error is fixed, or suppressed in
 the code with `# type: ignore[code]` and a reason. Entries carry no line numbers, which
 move with every edit: an entry is the file, the message and the code, and the baseline
-holds it as often as it occurs. The tests below cover the comparison only; running mypy
-is make lint's (15 s, too slow for the hook's smoke run). docs/decisions/infra.md,
-"Type checking"."""
+holds it as often as it occurs. The tests below cover the comparison and the slices
+already shrunk out of the baseline; running mypy is make lint's (15 s, too slow for the
+hook's smoke run). docs/decisions/infra.md, "Type checking"."""
 
 import re
 import subprocess
@@ -189,6 +189,26 @@ def test_new_errors_are_shown_with_their_line_numbers():
     assert error_lines(OUTPUT, new) == [
         'app/b.py:7: error: Item "None" of "X | None" has no attribute "id"  [union-attr]'
     ]
+
+
+# a repository row read as optional where the caller knows it exists (#845): `_sql.present`
+# or a narrowed return type, never a baseline entry again
+ROW_READ_AS_OPTIONAL = re.compile(
+    r'"(dict\[str, Any\]|tuple\[Any, \.\.\.\]) \| None"|"None" object is not iterable'
+)
+
+
+def test_the_baseline_holds_no_row_read_as_optional():
+    assert [e for e in parse_baseline(BASELINE.read_text()) if ROW_READ_AS_OPTIONAL.search(e)] == []
+
+
+def test_present_passes_a_dict_or_tuple_row_and_raises_for_none():
+    from app.repository._sql import present
+
+    assert present({"id": 1}) == {"id": 1}
+    assert present((7,))[0] == 7
+    with pytest.raises(LookupError, match="bill not found"):
+        present(None, "bill")
 
 
 if __name__ == "__main__":

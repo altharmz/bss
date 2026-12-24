@@ -33,7 +33,7 @@ from app.repository import (
     products,
 )
 from app.repository import prepaid_commands as commands
-from app.repository._sql import fetch_all, fetch_one, jsonb, returning
+from app.repository._sql import fetch_all, fetch_one, jsonb, present, returning
 from app.worker.db import holds_ownership
 
 Cents = Annotated[Decimal, Field(ge=0, max_digits=18, decimal_places=2)]
@@ -186,15 +186,21 @@ def _renewal_quote(conn, cmd, account, today, tz):
     )
     if previous is None or previous["billing_account_id"] != account.id:
         raise ValueError("renewal requires an owned previous interval")
-    prod = fetch_one(
-        conn, "SELECT * FROM product WHERE id = %s FOR UPDATE", (previous["product_id"],)
+    prod = present(
+        fetch_one(
+            conn, "SELECT * FROM product WHERE id = %s FOR UPDATE", (previous["product_id"],)
+        ),
+        "product",
     )
-    latest = fetch_one(
-        conn,
-        "SELECT id FROM funded_interval WHERE product_id = %s"
-        " ORDER BY lower(period) DESC, authorized_at DESC,"
-        " supersedes_interval_id IS NULL, id DESC LIMIT 1",
-        (prod["id"],),
+    latest = present(
+        fetch_one(
+            conn,
+            "SELECT id FROM funded_interval WHERE product_id = %s"
+            " ORDER BY lower(period) DESC, authorized_at DESC,"
+            " supersedes_interval_id IS NULL, id DESC LIMIT 1",
+            (prod["id"],),
+        ),
+        "funded interval",
     )
     if latest["id"] != previous["id"] or previous["period"].upper != cmd["due_date"]:
         raise ValueError("renewal must follow the latest interval at its paid-through boundary")
@@ -393,7 +399,10 @@ def post_interval(
         )
         account = billing.load_account(conn, cmd["billing_account_id"])
         balance_actions.release_expired(conn, account.id, now)
-        state = fetch_one(conn, "SELECT * FROM billing_account WHERE id = %s", (account.id,))
+        state = present(
+            fetch_one(conn, "SELECT * FROM billing_account WHERE id = %s", (account.id,)),
+            "billing account",
+        )
         if state["rating_type"] != "prepaid" or state["state"] != "Active":
             raise ValueError("authorization requires an active prepaid account")
         renewal = cmd["kind"] == "renewal" and "previous_interval_id" in cmd["request"]
@@ -699,6 +708,6 @@ def _complete_order(conn, order, now, today):
         "TMF622",
         "productOrder",
         "StateChange",
-        lambda: order_body(conn, orders.get_order(conn, order["id"])),
+        lambda: order_body(conn, present(orders.get_order(conn, order["id"]), "order")),
         at=now,
     )

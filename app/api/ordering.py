@@ -77,7 +77,7 @@ from app.ordering import cancel as cancellation
 from app.ordering import process
 from app.ordering.process import ItemRequest, OrderRefused, OrderRequest, place_order
 from app.repository import billing, idempotency, orders
-from app.repository._sql import Row, rows_by_id, rows_grouped_by
+from app.repository._sql import Row, present, rows_by_id, rows_grouped_by
 
 router = APIRouter(prefix=BASE)
 API = "TMF622"
@@ -943,7 +943,7 @@ def patch_order(
                     " an order is cancelled with cancelProductOrder"
                 )
             _submit(conn, uid, now=clock.now(), today=clock.today(), actor=actor_of(request))
-        row = orders.get_order(conn, uid)
+        row = present(orders.get_order(conn, uid), "order")
         patched = order_body(conn, with_meta(conn, "product_order", row, data))
         if draft and placed:
             _check_items_server_set(sent, patched)
@@ -1111,7 +1111,7 @@ def cancel_order(body: JsonBody, request: Request, tx: Tx, clock: ClockDep) -> T
         new = cancel_body(with_meta(conn, "cancel_product_order", row, data))
         check_server_set(server_set, new)
         emit.created(conn, API, "cancelProductOrder", new, at=row["creation_date"])
-        order = orders.get_order(conn, row["product_order_id"])
+        order = present(orders.get_order(conn, row["product_order_id"]), "order")
         emit.emit(
             conn,
             API,

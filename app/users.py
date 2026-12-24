@@ -7,6 +7,7 @@ import sys
 from app import db
 from app.api.errors import unprocessable
 from app.clock import SystemClock
+from app.repository._sql import present
 from bss_mcp.passwords import check_password, hash_password
 
 __all__ = ["check_password", "hash_password", "password_policy", "audit", "lock_users"]
@@ -41,9 +42,11 @@ def disable(username: str, now) -> None:
         if row is None:
             sys.exit(f"no such user: {username}")
         if row[0] == "admin" and not row[1]:
-            active = conn.execute(
-                "SELECT count(*) FROM app_user WHERE role = 'admin' AND NOT disabled"
-            ).fetchone()[0]
+            active = present(
+                conn.execute(
+                    "SELECT count(*) FROM app_user WHERE role = 'admin' AND NOT disabled"
+                ).fetchone()
+            )[0]
             if active <= 1:
                 sys.exit("cannot disable the last active administrator")
         conn.execute(

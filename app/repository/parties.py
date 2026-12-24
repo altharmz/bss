@@ -13,6 +13,7 @@ from app.repository._sql import (
     Row,
     fetch_all,
     money,
+    present,
     returning,
     select_by_id,
     select_page,
@@ -230,8 +231,9 @@ def update_billing_account(
 def prepaid_close_blockers(conn: psycopg.Connection, account_id: UUID, today: date) -> list[str]:
     """What keeps a prepaid account from closing: held money, unfinished commands and
     products not yet ended on `today`. Call with the account locked FOR UPDATE."""
-    row = conn.execute(
-        """
+    row = present(
+        conn.execute(
+            """
         SELECT (SELECT count(*) FROM funding_hold WHERE billing_account_id = %(id)s
                    AND released_at IS NULL AND amount > 0),
                (SELECT count(*) FROM prepaid_command WHERE billing_account_id = %(id)s
@@ -240,7 +242,8 @@ def prepaid_close_blockers(conn: psycopg.Connection, account_id: UUID, today: da
                    AND status NOT IN ('terminated', 'cancelled', 'aborted')
                    AND (termination_date IS NULL OR termination_date > %(today)s))
         """,
-        {"id": account_id, "today": today},
-    ).fetchone()
+            {"id": account_id, "today": today},
+        ).fetchone()
+    )
     names = ("held funds", "unfinished prepaid commands", "products not yet ended")
     return [f"{count} {name}" for count, name in zip(row, names, strict=True) if count]

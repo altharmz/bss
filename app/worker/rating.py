@@ -17,6 +17,7 @@ from app.network import usage as usage_rules
 from app.repository import billing
 from app.repository import usage as usage_repo
 from app.repository import usage_bars as bars
+from app.repository._sql import present
 from app.worker import network
 from app.worker.process import Checkpoint, Heartbeat
 from app.worker.runs import ensure_ownership
@@ -88,7 +89,7 @@ def send_bars(
         if checkpoint is not None and checkpoint():
             break
         with conn.transaction():
-            bar = bars.get(conn, due["id"], lock=True)
+            bar = present(bars.get(conn, due["id"], lock=True), "usage bar")
             if bar["state"] != "pending":
                 continue
             now = clock.now()

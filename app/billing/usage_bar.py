@@ -15,6 +15,7 @@ import psycopg
 from app.network import kind as offering_kind
 from app.repository import billing
 from app.repository import usage_bars as bars
+from app.repository._sql import present
 
 
 def spendable(conn: psycopg.Connection, account_id: UUID) -> Decimal:
@@ -64,15 +65,15 @@ def line_state(conn: psycopg.Connection, product_id: UUID, today: date) -> dict 
     if product is None or not product["grantless"] or product["parent_product_id"] is not None:
         return None
     offering = products.offering_on(conn, product_id, max(today, product["start_date"]))
-    details = conn.execute(
-        "SELECT details FROM product_offering WHERE id = %s", (offering,)
-    ).fetchone()[0]
+    details = present(
+        conn.execute("SELECT details FROM product_offering WHERE id = %s", (offering,)).fetchone()
+    )[0]
     if offering_kind.kind_of(details) != offering_kind.PAY_AS_YOU_GO:
         return None
     account_id = product["billing_account_id"]
-    currency = conn.execute(
-        "SELECT currency FROM billing_account WHERE id = %s", (account_id,)
-    ).fetchone()[0]
+    currency = present(
+        conn.execute("SELECT currency FROM billing_account WHERE id = %s", (account_id,)).fetchone()
+    )[0]
     last = bars.latest(conn, product_id)
     return {
         "balance": spendable(conn, account_id),
