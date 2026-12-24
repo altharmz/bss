@@ -56,6 +56,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     args = parser.parse_args(argv)
     logsetup.configure("worker")
+    logsetup.actor.set(logsetup.WORKER)  # its events say who made them (#731)
     try:
         run_at = check_run_at(settings.billing_run_at)
         clock = clock_from_environment()

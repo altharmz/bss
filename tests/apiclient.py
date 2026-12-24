@@ -155,6 +155,7 @@ INTERNAL: dict[str, str] = {
     "/billingRun/catchUp": "CatchUp",
     "/billingRun/{id}/retry": "RetryQueued",
     "/eventSubscription": "EventSubscription",
+    "/changes": "Change",
     "/prepaid/command": "PrepaidCommand",
     "/prepaid/command/{id}": "PrepaidCommand",
     "/prepaid/command/{id}/retry": "PrepaidCommand",

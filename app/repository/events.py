@@ -36,9 +36,14 @@ def store(
     resource_id: str,
     occurred_at: datetime,
     payload: dict[str, Any],
+    operator: str | None = None,
+    request_id: str | None = None,
+    audit: bool = False,
 ) -> int:
     """Store the event with a pending delivery for every live hub that wants it, due at
-    once. Returns the number of deliveries (0: nothing stored)."""
+    once. Returns the number of deliveries. With no such hub nothing is stored, unless
+    `audit` (a change made in a request, #731): then the event is stored without
+    deliveries, as the record of who made the change."""
     subscribers = fetch_all(
         conn,
         """
@@ -49,14 +54,15 @@ def store(
         """,
         (api, event_type),
     )
-    if not subscribers:
+    if not subscribers and not audit:
         return 0
     from app.api import tmfjson  # lazily: importing app.api loads every API module
 
     conn.execute(
         """
-        INSERT INTO event (id, api, event_type, resource, resource_id, occurred_at, payload)
-        VALUES (%s, %s, %s, %s, %s, %s, %s)
+        INSERT INTO event (id, api, event_type, resource, resource_id, occurred_at, payload,
+                           operator, request_id)
+        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
         """,
         # tmfjson: money stays an exact decimal number, never a float
         (
@@ -67,6 +73,8 @@ def store(
             resource_id,
             occurred_at,
             Jsonb(payload, dumps=tmfjson.dumps),
+            operator,
+            request_id,
         ),
     )
     for row in subscribers:
@@ -76,6 +84,24 @@ def store(
             (event_id, row["id"], occurred_at),
         )
     return len(subscribers)
+
+
+def changes_page(
+    conn: psycopg.Connection, resource: str, resource_id: str, offset: int, limit: int
+) -> tuple[list[Row], bool]:
+    """One resource's recorded changes, newest first (GET /internal/v1/changes, #731)."""
+    rows = fetch_all(
+        conn,
+        """
+        SELECT id, api, event_type, resource, resource_id, occurred_at, operator, request_id
+          FROM event
+         WHERE resource = %s AND resource_id = %s
+         ORDER BY occurred_at DESC, seq DESC
+         OFFSET %s LIMIT %s
+        """,
+        (resource, resource_id, offset, limit + 1),
+    )
+    return rows[:limit], len(rows) > limit
 
 
 def drop_pending(conn: psycopg.Connection, subscription_id: UUID, at: datetime) -> int:

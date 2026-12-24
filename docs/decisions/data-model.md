@@ -133,7 +133,7 @@ approved by the human on 2026-11-09; the growth inventory of the 100k dataset
   | `app_session` | absolute (`expires_at`) or idle expiry more than 1 day past |
   | `idempotency_key` | `created_at` more than 30 days back, tombstoned or not. A scheduled top-up's retained key survives housekeeping. |
   | `event_delivery` | finished (not pending) more than 30 days ago |
-  | `event` | `occurred_at` more than 90 days back and no delivery refers to it |
+  | `event` | `occurred_at` more than 13 months back and no pending delivery refers to it: events record who made each change ([events.md](events.md#attribution-2026-12-24-731), #731; until then 90 days once no delivery referred to it) |
   | `worker_request` | done more than 90 days ago |
   | `notification_message` | created more than 13 months ago; one that a kept resend refers to (`resend_of`) stays until the resend goes |
   | `product_offering_qualification` | created more than 30 days ago; each expired at the end of its own day ([qualification.md](qualification.md), #429) |

@@ -38,9 +38,15 @@ def worker(migrated_db_url):
         conn.close()
 
 
-def test_no_hub_no_event(api, db_conn):
-    apidata.individual(api)
+def test_no_hub_no_delivery_but_the_change_is_recorded(api, db_conn):
+    """Without a hub nothing is sent, but a request's change is stored as its attribution
+    record (#731; tests/tmf/test_event_attribution.py)."""
+    person = apidata.individual(api)
     assert types(db_conn) == []
+    assert db_conn.execute("SELECT count(*) FROM event_delivery").fetchone() == (0,)
+    assert db_conn.execute("SELECT event_type, resource_id FROM event").fetchall() == [
+        ("IndividualCreateEvent", person["id"])
+    ]
 
 
 def test_unsubscribe_before_the_outbox_write_leaves_no_event(

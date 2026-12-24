@@ -502,6 +502,37 @@ paths:
                 type: array
                 items: {$ref: '#/components/schemas/EventSubscription'}
         '400': {$ref: '#/components/responses/Error'}
+  /changes:
+    get:
+      summary: One resource's recorded changes with who made them, newest first (#731).
+      description: >-
+        An operator view, not a TMF operation: TMF has no audit API. Every change a request
+        makes stores its TMF event, whether or not a hub wants it; the worker's changes are
+        stored only when some hub wants them. Each item says when the change happened, its
+        event type, who made it (the operator or service principal of the request, worker
+        for the worker; null for changes recorded before #731) and the request id of its
+        request log line. Kept 13 months. resource is the event's resource name
+        (customer, billingAccount, productOrder ...), id the resource's id.
+      parameters:
+        - {$ref: '#/components/parameters/Offset'}
+        - {$ref: '#/components/parameters/Limit'}
+        - name: resource
+          in: query
+          required: true
+          schema: {type: string, pattern: '^[a-z][A-Za-z]{0,63}$'}
+        - name: id
+          in: query
+          required: true
+          schema: {type: string, minLength: 1, maxLength: 128}
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items: {$ref: '#/components/schemas/Change'}
+        '400': {$ref: '#/components/responses/Error'}
   /prepaid/command:
     get:
       summary: Prepaid commands, newest acceptance first (P3i).
@@ -2760,6 +2791,28 @@ components:
             state: {type: string, enum: [pending, delivered, failed, dropped]}
             at: {type: string, format: date-time}
         failures: {type: integer, minimum: 0}
+    Change:
+      type: object
+      additionalProperties: false
+      required: [id, api, eventType, resource, resourceId, occurredAt, operator, requestId]
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: The eventId of the change's TMF event.
+        api: {type: string, pattern: '^TMF[0-9]{3}$'}
+        eventType: {type: string, description: 'TMF listener event name, e.g. CustomerAttributeValueChangeEvent.'}
+        resource: {type: string}
+        resourceId: {type: string}
+        occurredAt: {type: string, format: date-time}
+        operator:
+          type: string
+          nullable: true
+          description: Who made the change; worker for the worker; null before #731.
+        requestId:
+          type: string
+          nullable: true
+          description: The request's X-Request-Id, or the worker's wake-up id.
     SimBatch:
       type: object
       additionalProperties: false

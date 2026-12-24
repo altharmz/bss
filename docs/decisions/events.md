@@ -52,6 +52,8 @@ by decision (TMF637 product writes, billingCycleSpecification writes, PATCH prod
   when wanted:** with no live hub wanting the event type nothing is stored, and the body
   is not even built (`emit.before` / lazy builders) - a write nobody listens to costs one
   small query.
+  **Since #731 (2026-12-24) this holds only for the worker's changes:** a change made in a
+  request is stored whether or not a hub wants it ([Attribution](#attribution-2026-12-24-731)).
 - **Fan-out at write time:** one delivery per live hub of the API that wants the type; a
   hub created later never receives older events. DELETE /hub drops its pending ones.
 - **Envelope:** v5 `Event`: `id` = `eventId`, `eventTime` = `timeOccurred`,
@@ -104,7 +106,8 @@ by decision (TMF637 product writes, billingCycleSpecification writes, PATCH prod
   subscriber's backlog never delays another's events. Not done: waking the worker on a
   new event (`LISTEN/NOTIFY`) - the one-minute wake-up stays. Old deliveries and events are deleted by the worker's
   housekeeping since #282 (2026-11-11): a delivery 30 days after it finished, an event
-  after 90 days once no delivery refers to it ([data-model.md](data-model.md#retention-2026-11-11-282)).
+  13 months after it happened (#731; 90 days once no delivery referred to it before)
+  ([data-model.md](data-model.md#retention-2026-11-11-282)).
 - **The POST** (`app/events/deliver.py`, standard library only - no new dependency):
   the stored JSON, `Content-Type: application/json`, `User-Agent: bss-events/1`, 5 s
   timeout, redirects never followed. 2xx: delivered. Anything else - a status, a timeout,
@@ -209,3 +212,62 @@ every event comes from those handlers, in the writing transaction, with the body
 TMF has no hub list, so operators get `GET /internal/v1/eventSubscription` (ours, read only, live
 hubs with their last delivery and failed count). Create and delete stay on each API's `/hub`. See
 [frontend.md](frontend.md#slice-23-event-subscriptions-hubs-and-system-panel-2026-10-26).
+
+## Attribution (2026-12-24, #731)
+
+"Who refunded, repriced or changed this?" is answered from the database for 13 months, not
+from request logs that rotate away within days (compose.prod.yaml keeps 3 x 10 MB of JSON
+log per service). The plan on the issue was approved by the human on 2026-12-24.
+
+- **Columns** (migration 0122): `event.operator` and `event.request_id`, both nullable
+  (rows from before have neither). `app/events/emit.py` fills them from
+  `logsetup.attribution()`: in a request the `operator` app.auth put on the request state
+  (the signed-in user, the MCP principal, `selfcare`) and the X-Request-Id the request log
+  line carries; in the worker `worker` and the wake-up's id (`wake-xxxxxxxx`; the pool's
+  billing workers have no wake-up id, so theirs is NULL). `RequestLogMiddleware` puts the
+  request's state dict in a contextvar (`logsetup.request_state`); app.auth writes the
+  operator into that same dict later, so no route passes anything.
+- **A request's change is always stored (decided in implementation).** The plan assumed
+  every TMF write already stores an event; it did not - an event was stored only when a
+  live hub wanted it, so with no hub (the usual case) nothing was recorded. Now
+  `emit.wanted` answers "all of them" inside a request: the body is built (and, for a
+  PATCH, the body before it, `emit.before`) and the event stored with no deliveries when
+  no hub wants it. The worker's changes (billing-run bills, product flips, network
+  confirmations, on-demand bills) stay stored only when a hub wants them: the worker is
+  their only author, their history is already kept by their own tables
+  (`customer_bill_state_change`, `product_status_change`, `network_command`), and building a
+  body per account would slow the billing run, which must bill 100k accounts in the night
+  window. Cost for a request: one GET's work more for the body (two for a PATCH) and one
+  insert, in the write's transaction.
+- **Retention:** 13 months by `occurred_at` (`EVENT_MONTHS`), like notifications, whether
+  or not a finished delivery still refers to the event (it goes with it, `ON DELETE
+  CASCADE`; none is normally left that long, as deliveries go 30 days after they finish).
+  Only a pending delivery keeps its event: a pending delivery is never touched.
+  `occurred_at` rather than the plan's `created_at` because it is the application clock
+  (the business time of the change, what tests and a fake clock control) and is indexed.
+- **Reading it:** `GET /internal/v1/changes?resource=<name>&id=<id>` (admin or service
+  principal, like the System screens; MCP `list_changes`) lists one resource's changes
+  newest first: event type, `occurredAt`, `operator`, `requestId`. The payload stays out
+  of the list. Served by `event_resource_idx (resource, resource_id, occurred_at DESC,
+  seq)`. A *History* panel on the cards is a follow-up UI issue (#870).
+- **Size at 13 months on the 100k dataset (estimate, not a 13-month run):** a stored event
+  measured 0.7-1.8 KB (individual 0.7, customer 0.9, payment 1.1, product order and
+  product 1.6, billing account 1.8; mean 1.3 KB per row), about 1.5 KB with its four
+  indexes. Assuming three request-made events per subscriber a month (a payment or top-up
+  through the API with its bill state change, and one care change), 100k subscribers make
+  300k events a month, 3.9M rows in 13 months: about **6 GB**, beside the 4.6 GB the
+  100k database holds with three days of usage. Each further request-made change per
+  subscriber a month adds about 2 GB. If that is too much, a later change can store an
+  audit-only event (no hub) without its payload.
+- **Privacy:** event payloads carry customer data as the API returns it, now for 13
+  months; the resources themselves are kept forever, and there is no erasure feature
+  that the events would undo.
+- Tests: `tests/tmf/test_event_attribution.py` (a PATCH by `alice` with its X-Request-Id;
+  the changes list and its 400s; worker events with `worker` and the wake-up id; a worker
+  change no hub wants stays unstored; `python -m app.worker` names itself), and the
+  13-month rule in `tests/worker/test_housekeeping.py` and
+  `tests/worker/test_event_delivery.py`. Negative proofs, each reverted:
+  without the emit change the first four fail; with the 90-day rule the housekeeping test
+  fails (an event 13 months minus a day old without deliveries is deleted).
+  `tests/builders/tmf/events.py` `stored()` now reads only events with a delivery - what
+  hubs receive - since requests also store attribution-only events.

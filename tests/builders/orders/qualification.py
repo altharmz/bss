@@ -59,9 +59,18 @@ def reasons(item):
     return [r["code"] for r in item.get("eligibilityResultReason", [])]
 
 
+# A qualification's own Create/Change events are its attribution record (#731): every
+# request's change is stored. Any other event (an order's, a product's) is a change.
+OWN = "resource NOT IN ('checkProductOfferingQualification', 'queryProductOfferingQualification')"
+
+
 def counts(conn):
     conn.commit()
-    return {t: conn.execute(f"SELECT count(*) FROM {t}").fetchone()[0] for t in WRITTEN}  # noqa: S608
+    out = {}
+    for t in WRITTEN:
+        where = f" WHERE {OWN}" if t == "event" else ""
+        out[t] = conn.execute(f"SELECT count(*) FROM {t}{where}").fetchone()[0]  # noqa: S608
+    return out
 
 
 def query(api, acc, status=201, **criteria):

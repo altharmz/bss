@@ -1,4 +1,5 @@
 /internal/v1/billingRun # Run log rows rendered from the page data
+/internal/v1/changes # One resource's change rows from one indexed range (event_resource_idx)
 /internal/v1/context # Current request context
 /internal/v1/device # Device registry rows rendered from the page data
 /internal/v1/device/check # Single device check

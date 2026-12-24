@@ -134,24 +134,30 @@ def idempotency_keys(conn) -> None:
 
 
 def events(conn) -> None:
-    """Events with deliveries: the names say the event's age and its deliveries' state."""
+    """Events, some with deliveries: the names say the event's age (days, or 13 months
+    plus or minus a day) and its delivery's state and age. Events are kept 13 months by
+    time alone (#731), deliveries 30 days after they finished."""
+    thirteen = NOW.replace(year=NOW.year - 1, month=NOW.month - 1)
     sub = conn.execute(
         "INSERT INTO event_subscription (api, callback, subscribed_at)"
         " VALUES ('TMF622', 'https://hub.example/cb', %s) RETURNING id",
         (NOW - timedelta(days=400),),
     ).fetchone()[0]
-    for name, age, delivery in (
-        ("e100-finished-31", 100, ("delivered", 31)),  # delivery goes, then the event
-        ("e100-finished-29", 100, ("failed", 29)),  # delivery stays, so the event stays
-        ("e100-pending", 100, ("pending", None)),  # never touched while pending
-        ("e89-finished-31", 89, ("delivered", 31)),  # delivery goes, event is too young
-        ("e91-none", 91, None),  # no delivery at all: goes
+    old, young = thirteen - timedelta(days=1), thirteen + timedelta(days=1)
+    for name, occurred, delivery in (
+        ("e13m+1-finished-31", old, ("delivered", 31)),  # delivery goes, then the event
+        ("e13m+1-none", old, None),  # older than 13 months: goes
+        ("e13m+1-pending", old, ("pending", None)),  # a pending delivery keeps it
+        ("e13m-1-none", young, None),  # no delivery but younger than 13 months: stays
+        ("e100-finished-29", NOW - timedelta(days=100), ("failed", 29)),  # both stay
+        ("e100-pending", NOW - timedelta(days=100), ("pending", None)),  # both stay
+        ("e89-finished-31", NOW - timedelta(days=89), ("delivered", 31)),  # delivery goes
     ):
         event = conn.execute(
             "INSERT INTO event (api, event_type, resource, resource_id, occurred_at, payload)"
             " VALUES ('TMF622', 'ProductOrderCreateEvent', 'productOrder', %s, %s, '{}')"
             " RETURNING id",
-            (name, NOW - timedelta(days=age)),
+            (name, occurred),
         ).fetchone()[0]
         if delivery is None:
             continue
@@ -267,6 +273,8 @@ def test_each_rule_deletes_exactly_its_rows_and_nothing_kept_forever(db_conn, wo
     assert sorted(r[0] for r in db_conn.execute("SELECT resource_id FROM event")) == [
         "e100-finished-29",
         "e100-pending",
+        "e13m+1-pending",
+        "e13m-1-none",
         "e89-finished-31",
     ]
     assert sorted(
@@ -274,7 +282,7 @@ def test_each_rule_deletes_exactly_its_rows_and_nothing_kept_forever(db_conn, wo
         for r in db_conn.execute(
             "SELECT e.resource_id FROM event_delivery d JOIN event e ON e.id = d.event_id"
         )
-    ) == ["e100-finished-29", "e100-pending"]
+    ) == ["e100-finished-29", "e100-pending", "e13m+1-pending"]
     assert db_conn.execute(
         "SELECT count(*) FILTER (WHERE done_at IS NULL), count(*) FROM worker_request"
     ).fetchone() == (1, 2)

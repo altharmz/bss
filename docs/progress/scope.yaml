@@ -486,6 +486,7 @@ items:
   - {id: api.internal.billingRun.catchUp, area: api, stage: 4, method: POST, path: /internal/v1/billingRun/catchUp, title: "Queue a catch-up to a date"}
   - {id: api.internal.billingRun.retry, area: api, stage: 4, method: POST, path: "/internal/v1/billingRun/{run_id}/retry", title: "Queue a retry of a failed run"}
   - {id: api.internal.eventSubscription.list, area: api, stage: 5, method: GET, path: /internal/v1/eventSubscription, title: "List live event subscriptions (hubs) with delivery summary"}
+  - {id: api.internal.changes.list, area: api, stage: 5, method: GET, path: /internal/v1/changes, title: "List one resource's recorded changes with operator and request id (#731)"}
   - {id: api.internal.prepaidCommand.list, area: api, stage: 5, method: GET, path: /internal/v1/prepaid/command, title: "List prepaid commands with state, outcome and links"}
   - {id: api.internal.prepaidCommand.get, area: api, stage: 5, method: GET, path: "/internal/v1/prepaid/command/{command_id}", title: "Get a prepaid command"}
   - {id: api.internal.prepaidCommand.retry, area: api, stage: 5, method: POST, path: "/internal/v1/prepaid/command/{command_id}/retry", title: "Return a failedTechnical prepaid command to pending"}
