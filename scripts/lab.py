@@ -402,6 +402,31 @@ def add_missing_ports():
         )  # fmt: skip
 
 
+# k3d's own closing hint after `cluster create` (`You can now use it like this:`, then
+# `export KUBECONFIG=$(k3d kubeconfig write bss-lab)` and `kubectl cluster-info`): it
+# names another kubeconfig than the lab's, so lab-up drops it and prints its own (#832).
+K3D_HINT = re.compile(
+    r"You can now use it like this:|^export KUBECONFIG=\$\(|^kubectl cluster-info$"
+)
+
+
+def without_k3d_hint(lines):
+    """`lines` without k3d's kubeconfig hint."""
+    return (line for line in lines if not K3D_HINT.search(line.rstrip("\n")))
+
+
+def create_cluster(args):
+    """Run `k3d cluster create` (`args`), streaming its output without its hint."""
+    with subprocess.Popen(  # noqa: S603 - fixed tool names and arguments
+        args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True
+    ) as process:
+        for line in without_k3d_hint(process.stdout):
+            sys.stdout.write(line)
+            sys.stdout.flush()
+    if process.returncode:
+        raise subprocess.CalledProcessError(process.returncode, args)
+
+
 def cmd_up():
     require_docker()
     warning = memory_warning(docker_memory())
@@ -411,7 +436,7 @@ def cmd_up():
     state = cluster_state()
     if state is None:
         pull_images()
-        run([tool("k3d"), "cluster", "create", "--config", str(CLUSTER_CONFIG)])
+        create_cluster([tool("k3d"), "cluster", "create", "--config", str(CLUSTER_CONFIG)])
     elif state != (1, NODES - 1):
         print(f"lab-up: {CLUSTER} exists but is stopped; starting it")
         start_cluster()
