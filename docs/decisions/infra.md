@@ -1100,6 +1100,22 @@ review and secret scanning are paid on a private repository.
   constraints regenerated from `pip freeze`; npm: Dependabot's `frontend/package*.json`
   change may be taken over as is, checked with `make web-install` and the UI checks), and
   the Dependabot PR closed with a link to the task PR.
+- **A newer base digest is reported, not polled for** (2026-12-24, #682). The job
+  `base-image` in the same workflow (nightly and `workflow_dispatch`, never on a PR) resolves
+  `python:3.12-slim`'s current index digest and compares it with the `Dockerfile` pin. When
+  they are equal, or when the standing issue `Base image: a newer python:3.12-slim digest`
+  already holds this digest's report (a `<!-- base-image-report sha256:... -->` marker), the
+  job ends after that check: no build, no scan. Otherwise it builds the `runtime` image on
+  the new digest (reading the `security-runtime` cache, writing none), runs Trivy with the
+  gate's flags but without `.trivyignore`, and `scripts/base_image_report.py` (stdlib,
+  tested in `make runtime-check` with stubbed Trivy JSON) names the accepted entries the
+  scan no longer reports, the ones still reported, and any finding a bump would block on.
+  The job comments on the standing issue, or opens it (label `ops`) when none is open; a
+  digest that clears nothing gets the one line "It clears none of the N accepted entries".
+  Only this job has `issues: write`. Chosen over Dependabot's `docker` ecosystem, which opens
+  bump PRs that do not compare against `.trivyignore` and would undo the deliberate pin.
+  Budget: the check is about 20 seconds, billed as one minute a night (about 30 minutes a
+  month); a new digest costs one build and scan (about 5 minutes) once, a few times a month.
 - **The first run's findings** were not upgraded in #241. They were accepted with review-by
   2026-12-08, and #263 fixed them: Python pins bumped, pip removed from the runtime venv
   ("No pip in the runtime venv", above), base image digest bumped. Only

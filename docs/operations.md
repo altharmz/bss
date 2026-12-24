@@ -428,6 +428,13 @@ When a run is red:
 Exit code 2 from the gate means the tool's JSON changed shape or the tool crashed. Fix the
 gate or the tool pin; don't accept anything in that case.
 
+The job `base-image` does not gate anything: when `python:3.12-slim` has a newer digest
+than the `Dockerfile` pin, it comments once per digest on the open issue
+`Base image: a newer python:3.12-slim digest` with the `.trivyignore` entries that digest
+clears. When it clears any, bump the base image
+([decisions/infra.md](decisions/infra.md#base-image)) and remove those entries in the same
+task; then close the issue.
+
 ## The agent harness
 
 Every regular operation is a `make` target and agents are told to use them

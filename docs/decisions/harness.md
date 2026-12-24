@@ -1094,7 +1094,9 @@ as the image's `node` user (uid 1000), so the job hands it `frontend/` (`chown`)
 generated types and `frontend/dist` are written there.
 
 The supply-chain scan (`.github/workflows/security.yml`, the `Security` workflow) is an
-infrastructure decision: [infra.md](infra.md#supply-chain-scanning-2026-11-08).
+infrastructure decision: [infra.md](infra.md#supply-chain-scanning-2026-11-08), including
+the nightly report of a newer `python:3.12-slim` digest and the `.trivyignore` entries it
+clears (#682).
 
 ## Codex
 

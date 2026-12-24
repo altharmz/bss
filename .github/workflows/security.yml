@@ -3,6 +3,8 @@
 # accepted; accepted findings expire (ops/security/audit-ignore.txt, .trivyignore). Runs on
 # pull requests that change dependencies, nightly after CI and on demand. Not a required
 # check: a red nightly run is the signal for a new vulnerability.
+# The job base-image reports a newer python:3.12-slim digest and the accepted .trivyignore
+# entries it would clear on a standing issue (#682).
 # Decision: docs/decisions/harness.md, "Supply-chain scanning".
 name: Security
 
@@ -87,3 +89,84 @@ jobs:
           -v "$PWD/.trivyignore:/.trivyignore:ro"
           aquasec/trivy:0.76.1@sha256:790fd66d1697395d8693d1acaa1ea702406a20f109b6fc7bac8db623eca6c06c
           image --exit-code 1 --severity HIGH,CRITICAL --ignore-unfixed --ignorefile /.trivyignore bss-app:scan
+
+  # A newer python:3.12-slim digest and the accepted .trivyignore entries it clears (#682).
+  # Nightly and on demand only. Ends after the digest check when the tag still points at the
+  # Dockerfile pin, or when the standing issue already has this digest's report; otherwise it
+  # builds the runtime image on the new digest, scans it without .trivyignore and comments on
+  # the standing issue (opened when none is open). Reads CI's layer cache, writes none.
+  base-image:
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TITLE: "Base image: a newer python:3.12-slim digest"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Compare the tag's digest with the Dockerfile pin
+        id: digest
+        run: |
+          set -euo pipefail
+          pin="$(python3 -B scripts/base_image_report.py pin)"
+          candidate="$(docker buildx imagetools inspect python:3.12-slim | awk '/^Digest:/ {print $2; exit}')"
+          echo "pin $pin, python:3.12-slim now $candidate"
+          [[ "$candidate" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "no digest for python:3.12-slim"; exit 1; }
+          issue="$(gh issue list --state open --search "in:title \"$TITLE\"" --json number,title |
+            jq -r --arg t "$TITLE" '[.[] | select(.title == $t)][0].number // empty')"
+          build=true
+          if [[ "$candidate" == "$pin" ]]; then
+            echo "the Dockerfile pins the newest digest: nothing to report"
+            build=false
+          elif [[ -n "$issue" ]] && [[ "$(gh issue view "$issue" --json body,comments \
+              --jq '[.body, .comments[].body] | join("\n")')" == *"base-image-report $candidate"* ]]; then
+            echo "#$issue already reports $candidate"
+            build=false
+          fi
+          {
+            echo "build=$build"
+            echo "candidate=$candidate"
+            echo "issue=$issue"
+          } >> "$GITHUB_OUTPUT"
+      - name: Point the base stage at the new digest
+        if: steps.digest.outputs.build == 'true'
+        env:
+          CANDIDATE: ${{ steps.digest.outputs.candidate }}
+        run: sed -i "s|^FROM python:3.12-slim@sha256:[0-9a-f]*|FROM python:3.12-slim@${CANDIDATE}|" Dockerfile
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        if: steps.digest.outputs.build == 'true'
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        if: steps.digest.outputs.build == 'true'
+        with:
+          context: .
+          target: runtime
+          tags: bss-app:candidate
+          load: true
+          cache-from: type=gha,scope=security-runtime
+      # The gate's flags without --ignorefile: an accepted entry the scan no longer reports
+      # is cleared. The Dockerfile change above is only in this runner's checkout.
+      - name: Trivy without .trivyignore and the report
+        if: steps.digest.outputs.build == 'true'
+        env:
+          CANDIDATE: ${{ steps.digest.outputs.candidate }}
+          ISSUE: ${{ steps.digest.outputs.issue }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          git checkout -- Dockerfile
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock \
+            aquasec/trivy:0.76.1@sha256:790fd66d1697395d8693d1acaa1ea702406a20f109b6fc7bac8db623eca6c06c \
+            image --quiet --format json --severity HIGH,CRITICAL --ignore-unfixed bss-app:candidate \
+            > "$RUNNER_TEMP/trivy.json"
+          python3 -B scripts/base_image_report.py report --candidate "$CANDIDATE" --run-url "$RUN_URL" \
+            < "$RUNNER_TEMP/trivy.json" > "$RUNNER_TEMP/report.md"
+          cat "$RUNNER_TEMP/report.md"
+          if [[ -n "$ISSUE" ]]; then
+            gh issue comment "$ISSUE" --body-file "$RUNNER_TEMP/report.md"
+          else
+            gh issue create --title "$TITLE" --label ops --body-file "$RUNNER_TEMP/report.md"
+          fi
