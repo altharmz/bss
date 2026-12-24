@@ -725,6 +725,7 @@ def get_arguments(world: dict[str, Any]) -> dict[str, dict[str, Any]]:
         "list_payment_commands": {"state": "pending", "limit": 1},
         "get_payment_command": {"command_id": str(world["payment_command"]["id"])},
         "list_event_subscriptions": {"api": "TMF676", "limit": 1},
+        "list_changes": {"resource": "customer", "id": str(world["customer"]["id"])},
         "list_payments": {"filters": {"account.id": acc}, "limit": 1},
         "list_bills": {"filters": {"billingAccount.id": acc}},
     }

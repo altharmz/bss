@@ -34,6 +34,27 @@ EXTRA_FIELDS = ("method", "route", "status", "duration_ms", "operator")
 REDACTED = "[redacted]"
 
 request_id: ContextVar[str | None] = ContextVar("request_id", default=None)
+# The request's state dict (scope["state"]), set by RequestLogMiddleware: app.auth writes
+# the operator into it after the middleware ran, and the dict is shared, so whatever runs
+# in the request sees it (app.events.emit, #731).
+request_state: ContextVar[dict[str, Any] | None] = ContextVar("request_state", default=None)
+# Who acts outside a request: the worker sets WORKER for its whole process (#731).
+actor: ContextVar[str | None] = ContextVar("actor", default=None)
+WORKER = "worker"
+
+
+def attribution() -> tuple[str | None, str | None]:
+    """(operator, request id) of the change being made: in a request its operator and
+    X-Request-Id, in the worker `worker` and the wake-up's id, otherwise (None, None)."""
+    state = request_state.get()
+    if state is not None:
+        return state.get("operator"), request_id.get()
+    return actor.get(), request_id.get()
+
+
+def in_request() -> bool:
+    return request_state.get() is not None
+
 
 _HEADER_VALUE = re.compile(
     r"""(?ix)\b(authorization|set-cookie|cookie|x-bss-service)(["']?\s*[:=]\s*["']?)[^\r\n"']*"""
@@ -298,7 +319,9 @@ class RequestLogMiddleware:
                 break
         rid = inbound if VALID_REQUEST_ID.match(inbound) else uuid.uuid4().hex
         request_id.set(rid)
-        scope.setdefault("state", {})["request_id"] = rid
+        state = scope.setdefault("state", {})
+        state["request_id"] = rid
+        request_state.set(state)
         status = {"code": 500}  # an exception before the response start is a 500
 
         async def capture(message: Message) -> None:

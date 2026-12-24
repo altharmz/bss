@@ -9,6 +9,12 @@ delete), so an event is as complete as a GET.
 `changed` compares the body before and after a change: the state attribute differing
 gives a <Resource>StateChangeEvent, any other attribute (lastUpdate aside) an
 <Resource>AttributeValueChangeEvent; both, or neither when nothing changed.
+
+Attribution (#731): every event records who made the change and in which request
+(`logsetup.attribution`), and a change made in a request is stored even when no hub wants
+it - with no deliveries - so "who changed this?" is answered for 13 months. The worker's
+changes are still stored only when some hub wants them (docs/decisions/events.md
+"Attribution").
 """
 
 import uuid
@@ -18,6 +24,7 @@ from typing import Any
 
 import psycopg
 
+from app import logsetup
 from app.events.types import EVENT_TYPES, V4_APIS
 from app.repository import events as repo
 from app.repository._sql import present
@@ -68,9 +75,13 @@ def _store(conn: psycopg.Connection, api: str, event_type: str, resource: str, b
             payload["description"] = f"Requested by {principal}"
         else:
             payload["source"] = {"id": principal, "@type": "EntityRef"}
+    operator, request_id = logsetup.attribution()
     repo.store(
         conn,
         event_id=event_id,
+        operator=operator,
+        request_id=request_id,
+        audit=logsetup.in_request(),
         api=api,
         event_type=event_type,
         resource=resource,
@@ -166,7 +177,12 @@ def service(
 
 
 def wanted(conn: psycopg.Connection, api: str, resource: str, *kinds: str) -> set[str]:
-    return repo.wanted_by(conn, api, [event_name(resource, kind) for kind in kinds])
+    """The event types of these kinds to store: in a request all of them (attribution:
+    a change is recorded whether or not a hub wants it), otherwise those a live hub wants."""
+    types = [event_name(resource, kind) for kind in kinds]
+    if logsetup.in_request():
+        return set(types)
+    return repo.wanted_by(conn, api, types)
 
 
 def emit(

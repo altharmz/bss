@@ -27,6 +27,8 @@ EXEMPT = {
     "bill_format.name": "JSON detailed or JSON summary",
     "billing_account.rating_type": "rating type enum",
     "dunning_step.step": "dunning policy step",
+    "event.resource": "TMF resource name from the code (#731)",
+    "event.resource_id": "id of the resource, server-generated or TMF id (#731)",
     "event_subscription.api": "registered API identifier",
     "idempotency_key.location": "server-generated resource URL",
     "idempotency_key.method": "HTTP method",

@@ -4,7 +4,7 @@
 
 Area: **events** ([all tables](README.md))
 
-TMF events some hub wanted, as sent; stored in the transaction of the change.
+TMF events: every change a request makes, and the worker's changes some hub wanted; stored in the transaction of the change, kept 13 months.
 
 ## Columns
 
@@ -19,6 +19,8 @@ TMF events some hub wanted, as sent; stored in the transaction of the change.
 | `resource_id` | `text` | no |  | Id of the resource the event is about. |
 | `occurred_at` | `timestamp with time zone` | no |  | When the change happened (application clock); eventTime. |
 | `payload` | `jsonb` | no |  | The event body exactly as POSTed to the callbacks. |
+| `operator` | `text` | yes |  | Who made the change: the operator or service principal of the request, worker for the worker; NULL for older rows and changes made elsewhere. |
+| `request_id` | `text` | yes |  | The X-Request-Id of the request (the request log's request_id), or the worker's wake-up id; NULL for older rows. |
 
 ## Constraints
 
@@ -38,6 +40,7 @@ TMF events some hub wanted, as sent; stored in the transaction of the change.
 |---|---|---|
 | `event_occurred_idx` | `CREATE INDEX event_occurred_idx ON event USING btree (occurred_at)` | no |
 | `event_pkey` | `CREATE UNIQUE INDEX event_pkey ON event USING btree (id)` | yes |
+| `event_resource_idx` | `CREATE INDEX event_resource_idx ON event USING btree (resource, resource_id, occurred_at DESC, seq)` | no |
 | `event_seq_key` | `CREATE UNIQUE INDEX event_seq_key ON event USING btree (seq)` | yes |
 
 ## Referenced by

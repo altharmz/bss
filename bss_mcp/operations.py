@@ -1197,6 +1197,15 @@ OPERATIONS: dict[str, Op] = {
         query=PAGE,
         extra={"api": {"type": "string", "enum": sorted(BASES)}},
     ),
+    "list_changes": Op(
+        "One resource's recorded changes, newest first: event type, when, who made it (the"
+        " operator or service principal; worker for the worker) and the request id. Every"
+        " change a request makes is recorded; kept 13 months. resource is the TMF resource"
+        " name (customer, billingAccount, productOrder ...), id its id.",
+        query=PAGE,
+        extra={"resource": {"type": "string"}, "id": {"type": "string"}},
+        required=("resource", "id"),
+    ),
     # --- postpaid dunning (docs/decisions/dunning.md) ---
     "get_dunning_settings": Op(
         "The postpaid dunning steps: reminder1Days, reminder2Days and suspendDays after O (the"

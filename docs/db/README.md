@@ -2,7 +2,7 @@
 
 # Database reference
 
-PostgreSQL schema at Alembic head **0121**, read from `pg_catalog` of a throwaway database migrated to head (`tests/docs_collect.py`). Descriptions are the tables' and columns' `COMMENT`s (migration `alembic/versions/0005_schema_comments.py`). Migrations live in [`alembic/versions/`](../../alembic/versions/); the schema rules behind them are explained in [domain.md](../domain.md).
+PostgreSQL schema at Alembic head **0122**, read from `pg_catalog` of a throwaway database migrated to head (`tests/docs_collect.py`). Descriptions are the tables' and columns' `COMMENT`s (migration `alembic/versions/0005_schema_comments.py`). Migrations live in [`alembic/versions/`](../../alembic/versions/); the schema rules behind them are explained in [domain.md](../domain.md).
 
 | Table | Area | Description |
 |---|---|---|
@@ -93,7 +93,7 @@ PostgreSQL schema at Alembic head **0121**, read from `pg_catalog` of a throwawa
 | [`review_queue`](review_queue.md) | worker | Prepaid accounts the full review of a business date must still evaluate, per pass (#783): the coordinator inserts the accounts a pass's finding query found, a drainer deletes its row in the account's own transaction (the claim commits with the pass's effects or rolls back with them). Empty between full reviews, except the accounts of a review that was stopped. |
 | [`worker_memory`](worker_memory.md) | worker | The latest memory reading of each worker process (#683), written by the process every LOG_POLL_SECONDS over its log level poller's connection and exported by the app's /metrics as bss_worker_memory_rss_bytes and bss_worker_memory_limit_bytes while that session is alive. |
 | [`event_subscription`](event_subscription.md) | events | TMF hub subscriptions of every API; deleted ones are kept (deleted_at) for their deliveries. |
-| [`event`](event.md) | events | TMF events some hub wanted, as sent; stored in the transaction of the change. |
+| [`event`](event.md) | events | TMF events: every change a request makes, and the worker's changes some hub wanted; stored in the transaction of the change, kept 13 months. |
 | [`event_delivery`](event_delivery.md) | events | One event to one subscription: pending until the worker delivers it or gives up. |
 | [`notification_message`](notification_message.md) | notifications | One customer message (TMF681 CommunicationMessage): what was sent, to whom, on which channel and in which state. Created once per event (dedupe_key) by the notification worker or by an operator, sent through the notify adapter. |
 | [`notification_consent`](notification_consent.md) | notifications | Append-only history of a customer's marketing consent per channel (opt-in or opt-out, with its source): the latest row wins and no row means not opted in. Transactional messages need no consent. |
@@ -1811,6 +1811,8 @@ erDiagram
     text resource_id
     timestamptz occurred_at
     jsonb payload
+    text operator
+    text request_id
   }
   event_delivery {
     uuid id PK

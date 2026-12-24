@@ -32,6 +32,7 @@ GATED = [
     ("GET", "/internal/v1/dunning/settings"),
     ("PATCH", "/internal/v1/dunning/settings"),
     ("GET", "/internal/v1/eventSubscription"),
+    ("GET", "/internal/v1/changes"),
     ("GET", "/internal/v1/wholesale/invoice"),
     ("POST", "/internal/v1/wholesale/invoice"),
     ("GET", f"/internal/v1/wholesale/invoice/{ZERO}"),

@@ -244,11 +244,16 @@ def test_question_edits_change_no_order_payment_or_network_state(api, db_conn):
     acc = apidata.account(api, name="Funded")
     apidata.payment(api, acc, 50)
     answer = check(api, items[0])
-    tables = (*counts(db_conn), "payment", "balance_action")
 
     def snapshot():
-        db_conn.commit()
-        return {t: db_conn.execute(f"SELECT count(*) FROM {t}").fetchone()[0] for t in tables}  # noqa: S608
+        # counts(): the written tables, the qualification's own events left out (#731)
+        return {
+            **counts(db_conn),
+            **{
+                t: db_conn.execute(f"SELECT count(*) FROM {t}").fetchone()[0]  # noqa: S608
+                for t in ("payment", "balance_action")
+            },
+        }
 
     before = snapshot()
     balance = api.get(f"{apidata.ACCOUNT}/{acc['id']}").json().get("accountBalance")

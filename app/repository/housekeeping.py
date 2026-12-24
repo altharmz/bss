@@ -18,7 +18,7 @@ RUN_OUTCOMES_DAYS = 90  # ok outcomes of completed runs; the counts stay on bill
 SESSION_GRACE = timedelta(days=1)  # past the absolute or the idle expiry
 IDEMPOTENCY_DAYS = 30  # after that, a replay is new unless the key is retained
 DELIVERY_DAYS = 30  # finished event deliveries
-EVENT_DAYS = 90  # events no delivery refers to any more
+EVENT_MONTHS = 13  # events: the record of who changed what (#731)
 WORKER_REQUEST_DAYS = 90  # done requests
 NOTIFICATION_MONTHS = 13
 QUALIFICATION_DAYS = 30  # TMF679 answers: they expire the day they are given (#429)
@@ -104,14 +104,19 @@ def delete_deliveries(conn: psycopg.Connection, *, now: datetime, batch: int, **
 
 
 def delete_events(conn: psycopg.Connection, *, now: datetime, batch: int, **_: object) -> int:
-    """Events that happened more than 90 days ago and that no delivery refers to."""
+    """Events that happened more than 13 months ago (#731: they record who made each
+    change), unless a pending delivery still refers to one - a pending delivery is never
+    touched. A finished delivery still referring to one goes with it (ON DELETE CASCADE);
+    none is normally left that long, as deliveries go 30 days after they finish."""
     return _count(
         conn,
         "DELETE FROM event WHERE id IN"
-        " (SELECT e.id FROM event e WHERE e.occurred_at < %(cut)s"
-        "   AND NOT EXISTS (SELECT 1 FROM event_delivery d WHERE d.event_id = e.id)"
+        " (SELECT e.id FROM event e"
+        "   WHERE e.occurred_at < %(now)s - make_interval(months => %(months)s)"
+        "   AND NOT EXISTS (SELECT 1 FROM event_delivery d"
+        "                    WHERE d.event_id = e.id AND d.state = 'pending')"
         "   ORDER BY e.occurred_at LIMIT %(batch)s)",
-        {"cut": now - timedelta(days=EVENT_DAYS), "batch": batch},
+        {"now": now, "months": EVENT_MONTHS, "batch": batch},
     )
 
 

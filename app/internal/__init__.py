@@ -15,6 +15,7 @@ from app.internal import (
     billing_runs,
     bills,
     catalog,
+    changes,
     context,
     devices,
     dunning,
@@ -63,6 +64,7 @@ def install(app: FastAPI) -> None:
         bills,
         users,
         event_subscriptions,
+        changes,
         wholesale,
     ):
         app.include_router(module.router)

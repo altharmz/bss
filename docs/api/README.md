@@ -18,7 +18,7 @@ One page per API, generated from `app.openapi()` (what the app really serves) an
 | [TMF678 Customer Bill Management](tmf678-customer-bill.md) | v5 | `/tmf-api/customerBillManagement/v5` | 13 | [`spec/TMF678-CustomerBill-v5.0.0.oas.yaml`](../../spec/TMF678-CustomerBill-v5.0.0.oas.yaml) |
 | [TMF667 Document Management](tmf667-document.md) | v5 | `/tmf-api/document/v5` | 2 | [`spec/TMF667-Document_Management-v5.0.0.oas.yaml`](../../spec/TMF667-Document_Management-v5.0.0.oas.yaml) |
 | [TMF644 Privacy Management](tmf644-privacy.md) | v5 | `/tmf-api/privacyManagement/v5` | 9 | [`spec/TMF644-Privacy-v5.0.0.oas.yaml`](../../spec/TMF644-Privacy-v5.0.0.oas.yaml) |
-| [Internal API (admin UI)](internal.md) | v1 | `/internal/v1` | 75 | [`spec/internal/bss-internal.oas.yaml`](../../spec/internal/bss-internal.oas.yaml) |
+| [Internal API (admin UI)](internal.md) | v1 | `/internal/v1` | 76 | [`spec/internal/bss-internal.oas.yaml`](../../spec/internal/bss-internal.oas.yaml) |
 | [TMF638 Service Inventory](tmf638-service-inventory.md) | v5 | `/tmf-api/serviceInventory/v5` | 4 | [`spec/TMF638-Service_Inventory_Management-v5.0.0.oas.yaml`](../../spec/TMF638-Service_Inventory_Management-v5.0.0.oas.yaml) |
 | [TMF633 Service Catalog Management](tmf633-service-catalog.md) | v4 | `/tmf-api/serviceCatalogManagement/v4` | 2 | [`spec/TMF633-ServiceCatalog-v4.0.0.swagger.json`](../../spec/TMF633-ServiceCatalog-v4.0.0.swagger.json) |
 | [TMF634 Resource Catalog Management](tmf634-resource-catalog.md) | v5 | `/tmf-api/resourceCatalog/v5` | 2 | [`spec/TMF634-Resource_Catalog_Management-v5.0.0.oas.yaml`](../../spec/TMF634-Resource_Catalog_Management-v5.0.0.oas.yaml) |
@@ -33,7 +33,7 @@ One page per API, generated from `app.openapi()` (what the app really serves) an
 | [BSS API extensions](bss-extensions.md) | v1 | `/tmf-api/bss/v1` | 6 | [`spec/extensions/bss-extensions.oas.yaml`](../../spec/extensions/bss-extensions.oas.yaml) |
 | [Service endpoints](service.md) | - | - | 4 | - |
 
-330 operations in total.
+331 operations in total.
 
 ## Conventions
 

@@ -21,11 +21,13 @@ def subscribe(api, name: str, *types: str) -> dict:
 
 
 def stored(conn: psycopg.Connection, name: str | None = None) -> list[tuple[str, dict]]:
-    """(event type, payload) of the stored events, oldest first; each payload checked
-    against the spec."""
+    """(event type, payload) of the stored events some hub receives (one delivery at
+    least), oldest first; each payload checked against the spec. A request's change is
+    stored without deliveries too, as its attribution record (#731): those are left out."""
     rows = conn.execute(
-        "SELECT api, event_type, payload::text FROM event"
-        " WHERE %(api)s::text IS NULL OR api = %(api)s"
+        "SELECT api, event_type, payload::text FROM event e"
+        " WHERE (%(api)s::text IS NULL OR api = %(api)s)"
+        "   AND EXISTS (SELECT 1 FROM event_delivery d WHERE d.event_id = e.id)"
         " ORDER BY seq",
         {"api": name},
     ).fetchall()

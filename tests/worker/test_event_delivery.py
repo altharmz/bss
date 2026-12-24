@@ -165,12 +165,12 @@ def test_outside_dev_the_connection_goes_to_the_checked_address(monkeypatch):
     assert error is not None and "ConnectionRefusedError" in error
 
 
-def test_deliveries_go_30_days_after_they_finish_and_events_after_90(
+def test_deliveries_go_30_days_after_they_finish_and_events_after_13_months(
     api, db_conn, migrated_db_url, listener
 ):
     """The worker's housekeeping (#282) replaced the 30-day purge: a finished delivery goes
-    30 days after it finished, its event once it is 90 days old and nothing refers to it.
-    A pending delivery is never touched."""
+    30 days after it finished, its event once it is 13 months old (#731; 90 days before).
+    A pending delivery is never touched, nor its event."""
     server = listener()
     hub(api, server.url)
     apidata.organization(api)
@@ -198,7 +198,8 @@ def test_deliveries_go_30_days_after_they_finish_and_events_after_90(
     remaining = db_conn.execute("SELECT state::text FROM event_delivery").fetchall()
     assert remaining == [("pending",)]
     assert db_conn.execute("SELECT count(*) FROM event").fetchone() == (2,)
-    assert housekeeping_after(92) == {"event": 1}
+    assert housekeeping_after(92) == {}  # kept 13 months now: who made the change
+    assert housekeeping_after(400) == {"event": 1}
     assert db_conn.execute("SELECT count(*) FROM event").fetchone() == (1,)  # the pending one
 
 

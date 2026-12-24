@@ -82,3 +82,4 @@ get_qualification_query: Add product uses the catalog and checks the selected of
 create_qualification_query: Add product uses the catalog and checks the selected offering
 patch_qualification_query: a query is asked and read, never described, in the UI
 delete_qualification_query: stored queries expire by housekeeping; no UI delete
+list_changes: the History panel on the cards is follow-up #870
