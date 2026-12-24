@@ -204,7 +204,17 @@ _HELD_SOURCES = (
 )
 
 
-def allocate(conn, account_id, currency, bill_id, payment_id, credit_id, source_id, amount, at):
+def allocate(
+    conn: psycopg.Connection,
+    account_id: UUID,
+    currency: str,
+    bill_id: UUID,
+    payment_id: UUID | None,
+    credit_id: UUID | None,
+    source_id: UUID | None,
+    amount: Decimal,
+    at: datetime,
+) -> UUID:
     """Allocate exactly from a held source; names funding_source_id only when set (0045)."""
     column, source = (
         ("funding_source_id", source_id)
@@ -213,14 +223,16 @@ def allocate(conn, account_id, currency, bill_id, payment_id, credit_id, source_
         if payment_id
         else ("credit_bill_id", credit_id)
     )
-    return conn.execute(
+    row = conn.execute(
         sql.SQL(
             "INSERT INTO bill_allocation"
             " (billing_account_id, currency, customer_bill_id, {}, amount, kind, allocated_at)"
             " VALUES (%s, %s, %s, %s, %s, 'automatic', %s) RETURNING id"
         ).format(sql.Identifier(column)),
         (account_id, currency, bill_id, source, amount, at),
-    ).fetchone()[0]
+    ).fetchone()
+    allocation_id: UUID = present(row, "allocation")[0]
+    return allocation_id
 
 
 def convert_for_command(

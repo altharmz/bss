@@ -3,6 +3,7 @@
 from datetime import datetime, time, timedelta
 from decimal import Decimal as D
 from types import SimpleNamespace
+from uuid import uuid4
 
 import pytest
 from pydantic import ValidationError
@@ -283,3 +284,13 @@ def test_an_unknown_tax_adapter_fails_startup(monkeypatch):
         scoped.setattr(settings, "tax_adapter", "avalara")
         with pytest.raises(ValueError, match="unknown BSS_TAX_ADAPTER"):
             tax_package.adapter()
+
+
+def test_a_charge_taxed_without_the_engine_has_no_quote_to_commit(engine):
+    from app.billing import engine_tax
+    from app.billing.prepaid import FeeQuote
+
+    flat = FeeQuote(price_id=uuid4(), name="Activation", amount=D("10"), taxes=[])
+    with pytest.raises(ValueError, match="no quote to commit"):
+        engine_tax.commit(None, {"id": uuid4()}, uuid4(), flat, now=datetime.now())
+    assert engine.committed == {}

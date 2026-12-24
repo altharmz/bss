@@ -10,6 +10,7 @@ exactly the sources the caller names, in the caller's transaction and savepoint.
 
 from datetime import date, datetime, timedelta
 from decimal import Decimal
+from typing import Any
 from uuid import UUID
 
 import psycopg
@@ -37,7 +38,7 @@ def post_fee(
     parts: list[Part],
     now: datetime,
     today: date,
-) -> dict:
+) -> dict[str, Any]:
     """Charge `fee` to `payer_id` for the transfer `action_id` and settle it from `parts`."""
     if not holds_ownership(conn):
         raise ValueError("fee posting requires billing ownership")
@@ -46,7 +47,8 @@ def post_fee(
     run = commands.ensure_run(conn, command_id, run_date=today, now=now)
     if run["status"] != "running":
         raise ValueError("command run is not running")
-    day = Range(today, today + timedelta(days=1), "[)")
+    end = today + timedelta(days=1)
+    day = Range(today, end, "[)")
     abr = billing.insert_abr(
         conn,
         product_id=None,
@@ -73,7 +75,7 @@ def post_fee(
     billing.record_bill_issue(conn, bill["id"], now=now)
     billing.attach_abrs_to_bill(conn, bill["id"], payer_id, [abr["id"]])
     candidate = next(c for c in billing.load_issue_candidates(conn, payer_id) if c.id == bill["id"])
-    settlement.validate(candidate, day.upper)
+    settlement.validate(candidate, end)
     presentation.snapshot_bill(conn, bill["id"], now=now)
     for change in settlement.issue(candidate):
         billing.record_bill_state(conn, change, now=now, cause="run", notify=False)

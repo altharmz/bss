@@ -10,6 +10,7 @@ completed order commit with the command result.
 
 from datetime import date, datetime, timedelta
 from decimal import Decimal
+from typing import Any, Self
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
@@ -19,11 +20,11 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.billing import engine_tax, entitlement, settlement
 from app.billing.core import prorate, refund_taxes
-from app.billing.model import DateRange
+from app.billing.model import Account, AppliedTax, DateRange
 from app.events import emit
 from app.repository import billing, orders, presentation, products
 from app.repository import prepaid_commands as commands
-from app.repository._sql import fetch_all, fetch_one, present
+from app.repository._sql import Row, fetch_all, fetch_one, present
 from app.worker.db import holds_ownership
 
 
@@ -33,13 +34,15 @@ class TerminationRequest(BaseModel):
     terminations: list[UUID] = Field(min_length=1)
 
     @model_validator(mode="after")
-    def unique_products(self):
+    def unique_products(self) -> Self:
         if len(set(self.terminations)) != len(self.terminations):
             raise ValueError("duplicate terminated product")
         return self
 
 
-def credit(charge: dict, period: DateRange, ends: date) -> tuple[Decimal, tuple] | None:
+def credit(
+    charge: Row, period: DateRange, ends: date
+) -> tuple[Decimal, tuple[AppliedTax, ...]] | None:
     """The credit of a grant `period` charged `charge`, terminated on `ends`: net and
     tax lines (negative), or None when nothing is unused."""
     used = min(max((ends - period.start).days, 0), period.days)
@@ -52,7 +55,7 @@ def credit(charge: dict, period: DateRange, ends: date) -> tuple[Decimal, tuple]
 
 def post_termination(
     conn: psycopg.Connection, command_id: UUID, *, now: datetime, tz: ZoneInfo
-) -> dict:
+) -> dict[str, Any]:
     """Credit, end and complete a termination order's products atomically."""
     if not holds_ownership(conn):
         raise ValueError("prepaid posting requires billing ownership")
@@ -60,7 +63,8 @@ def post_termination(
     with conn.transaction():
         cmd = commands.ready(conn, command_id, now=now, today=today)
         if cmd["state"] == "completed":
-            return cmd["result"]
+            done: dict[str, Any] = cmd["result"]
+            return done
         request = TerminationRequest.model_validate(cmd["request"])
         account = billing.load_account(conn, cmd["billing_account_id"])
         state = present(
@@ -118,10 +122,19 @@ def post_termination(
         result = {"outcome": "terminated", "credits": credits}
         if run is not None:
             result["run_id"] = str(run["id"])
-        return commands.complete(conn, command_id, result, now=now)["result"]
+        completed: dict[str, Any] = commands.complete(conn, command_id, result, now=now)["result"]
+        return completed
 
 
-def credit_grant(conn, account, run, grant, ends, now, today):
+def credit_grant(
+    conn: psycopg.Connection,
+    account: Account,
+    run: Row,
+    grant: Row,
+    ends: date,
+    now: datetime,
+    today: date,
+) -> dict[str, str] | None:
     charge = present(billing.get_abr(conn, grant["applied_rate_id"]), "applied rate")
     if fetch_one(
         conn,
@@ -183,7 +196,9 @@ def credit_grant(conn, account, run, grant, ends, now, today):
     }
 
 
-def _complete(conn, order, account, now, today):
+def _complete(
+    conn: psycopg.Connection, order: Row, account: Row, now: datetime, today: date
+) -> None:
     from app.api.ordering import order_body
     from app.ordering.states import item_transition, order_transition
 

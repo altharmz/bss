@@ -306,7 +306,10 @@ def mid_period(conn, request, start):
     return [
         item
         for item in request.items
-        if entitlement.latest_grant(conn, item.product_id)["period"].upper > start
+        if present(entitlement.latest_grant(conn, item.product_id), "funded interval")[
+            "period"
+        ].upper
+        > start
     ]
 
 
@@ -536,7 +539,7 @@ def restore_status(conn, product_id, account, today):
             product_id,
         ),
     )
-    product = products.get_product(conn, product_id)
+    product = present(products.get_product(conn, product_id), "product")
     status = entitlement.view(conn, product, account, today)["status"]
     products.set_product_status(conn, product_id, status)
     return status != before
@@ -647,7 +650,7 @@ def change_statuses(conn, order, request, rows, renewals, today, now):
             applied_at=now,
             cause="lifecycle" if item.lifecycle else "manual",
         )
-        product = products.get_product(conn, item.product_id)
+        product = present(products.get_product(conn, item.product_id), "product")
         status = entitlement.view(conn, product, account, today)["status"]
         products.set_product_status(conn, item.product_id, status)
         grant = entitlement.latest_grant(conn, item.product_id)
@@ -733,7 +736,7 @@ def add_on_end(conn, parent_id, offering_details, start):
     paid period (or the plan's termination, if earlier), and for a pass of passDays `start`
     plus them if that is earlier still (#200). The order and the firstCharge quote use it."""
     parent = present(products.get_product(conn, parent_id), "product")
-    ends = entitlement.grant_of(conn, parent)["period"].upper
+    ends = present(entitlement.grant_of(conn, parent), "funded interval")["period"].upper
     terminating = parent["termination_date"]
     ends = ends if terminating is None else min(ends, terminating)
     days = offering_kind.pass_days(offering_details)

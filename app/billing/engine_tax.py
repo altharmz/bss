@@ -11,12 +11,19 @@ without its tax and the command is retried.
 import re
 from datetime import date, datetime
 from decimal import Decimal
+from typing import TYPE_CHECKING, Any
 from uuid import NAMESPACE_URL, UUID, uuid5
 from zoneinfo import ZoneInfo
 
+import psycopg
+
 from app.billing.core import charge_taxes
+from app.billing.model import Account, Price
 from app.integrations.tax import ChargeLine, TaxUnavailable, adapter
-from app.repository._sql import fetch_one, jsonb
+from app.repository._sql import Row, fetch_one, jsonb
+
+if TYPE_CHECKING:  # prepaid imports this module
+    from app.billing.prepaid import FeeQuote, IntervalQuote, TaxQuote
 
 SERVICE_ADDRESS = "serviceAddress"
 STATES = frozenset(
@@ -28,7 +35,7 @@ ZIP = re.compile(r"^\d{5}(-\d{4})?$")
 __all__ = ["TaxUnavailable", "address_problems", "quote_taxes", "service_address_of"]
 
 
-def address_problems(medium: dict) -> list[str]:
+def address_problems(medium: dict[str, Any]) -> list[str]:
     """What is wrong with a US postal address in the TMF666 GeographicAddressContactMedium
     shape (street1, street2, city, stateOrProvince, postCode, country)."""
     found = []
@@ -44,7 +51,9 @@ def address_problems(medium: dict) -> list[str]:
     return found
 
 
-def service_address_of(contacts: list | None) -> tuple[dict | None, list[tuple[str, str]]]:
+def service_address_of(
+    contacts: list[Any] | None,
+) -> tuple[dict[str, Any] | None, list[tuple[str, str]]]:
     """The normalized service address of an account's `contact` document (the contact of
     type `serviceAddress`, its first geographic address medium) and the problems found as
     (path, message). None when there is no such contact."""
@@ -77,24 +86,25 @@ def service_address_of(contacts: list | None) -> tuple[dict | None, list[tuple[s
     return None, []
 
 
-def address_of(conn, account_id: UUID) -> dict | None:
+def address_of(conn: psycopg.Connection, account_id: UUID) -> dict[str, Any] | None:
     row = fetch_one(
         conn, "SELECT service_address FROM billing_account WHERE id = %s", (account_id,)
     )
-    return row["service_address"] if row else None
+    address: dict[str, Any] | None = row["service_address"] if row else None
+    return address
 
 
 def quote_taxes(
-    conn,
-    account,
+    conn: psycopg.Connection,
+    account: Account,
     account_id: UUID,
-    price,
+    price: Price,
     net: Decimal,
     day: date,
     tz: ZoneInfo,
     *,
     transaction_type: str = "recurring",
-):
+) -> tuple[list["TaxQuote"], str | None]:
     """(tax lines as TaxQuote, quote id) of a charge of `net` on `day`: from the engine for
     the account's service address, else the price's flat taxes and no quote id. Raises
     TaxUnavailable when the engine cannot answer."""
@@ -124,8 +134,17 @@ def key_of(applied_rate_id: UUID) -> str:
     return str(uuid5(NAMESPACE_URL, f"tax:{applied_rate_id}"))
 
 
-def commit(conn, abr, account_id: UUID, quote, *, now: datetime) -> None:
+def commit(
+    conn: psycopg.Connection,
+    abr: Row,
+    account_id: UUID,
+    quote: "IntervalQuote | FeeQuote",
+    *,
+    now: datetime,
+) -> None:
     """Commit the quote of a booked charge at the engine and record the transaction."""
+    if quote.tax_quote_id is None:
+        raise ValueError("a charge taxed without the engine has no quote to commit")
     address = address_of(conn, account_id)
     adapter().commit(key_of(abr["id"]), quote.tax_quote_id)
     conn.execute(
@@ -152,7 +171,7 @@ def commit(conn, abr, account_id: UUID, quote, *, now: datetime) -> None:
     )
 
 
-def void(conn, charge_id: UUID, *, now: datetime) -> bool:
+def void(conn: psycopg.Connection, charge_id: UUID, *, now: datetime) -> bool:
     """Void the engine transaction of a charge that is credited in full. False when the
     charge has none (flat tax)."""
     row = fetch_one(

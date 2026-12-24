@@ -213,6 +213,11 @@ def test_the_baseline_holds_no_dynamic_base_class():
     assert [e for e in parse_baseline(BASELINE.read_text()) if DYNAMIC_BASE_CLASS.search(e)] == []
 
 
+# app/billing/ under its strict flags (#860): annotated, never a baseline entry again
+def test_the_baseline_holds_no_billing_entry():
+    assert [e for e in parse_baseline(BASELINE.read_text()) if e.startswith("app/billing/")] == []
+
+
 def test_a_documents_model_is_a_documents_model_with_any_document_fields():
     from app.api.common import DocumentsModel, TmfModel, documents_model
 

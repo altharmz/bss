@@ -13,6 +13,7 @@ the settings moves every transition not yet taken. The schedule functions are pu
 from dataclasses import dataclass
 from datetime import date, timedelta
 from decimal import Decimal
+from typing import Any
 
 import psycopg
 
@@ -97,7 +98,7 @@ def funded_state(
 
 def view(
     conn: psycopg.Connection, product: Row, account: Row, settings: Settings, today: date
-) -> dict | None:
+) -> dict[str, Any] | None:
     """The lifecycle of a line as the internal API shows it, or None if it has none."""
     if account["rating_type"] != "prepaid" or (product["grantless"] and not is_payg(product)):
         return None

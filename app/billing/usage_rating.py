@@ -17,6 +17,7 @@ of `usage_charge` keeps a record from ever being charged twice.
 from collections import defaultdict
 from datetime import date, datetime, timedelta
 from decimal import Decimal
+from typing import Any
 from uuid import UUID, uuid5
 from zoneinfo import ZoneInfo
 
@@ -26,7 +27,7 @@ from psycopg.types.range import Range
 from app.billing import engine_tax, settlement
 from app.billing.adapter import settle_account
 from app.billing.core import midnight
-from app.billing.model import AppliedTax
+from app.billing.model import Account, AppliedTax
 from app.billing.prepaid import FeeQuote
 from app.events import emit
 from app.network import kind as offering_kind
@@ -52,7 +53,7 @@ def blocks_of(quantity: int, block: int) -> int:
 
 def rate_account(
     conn: psycopg.Connection, account_id: UUID, *, now: datetime, tz: ZoneInfo
-) -> dict | None:
+) -> dict[str, Any] | None:
     """Rate the account's closed days. Returns the command's result, or None when there was
     nothing to rate. The caller holds a savepoint: any error leaves nothing behind."""
     if not holds_ownership(conn):
@@ -160,11 +161,21 @@ def rate_account(
         "bills": [str(b) for b in bills],
         "charged": str(gross),
     }
-    return commands.complete(conn, command_id, result, now=now)["result"]
+    completed: dict[str, Any] = commands.complete(conn, command_id, result, now=now)["result"]
+    return completed
 
 
-def _post_bill(conn, account, run, abrs: list[UUID], gross: Decimal, now, today: date) -> UUID:
-    day = Range(today, today + timedelta(days=1), "[)")
+def _post_bill(
+    conn: psycopg.Connection,
+    account: Account,
+    run: Row,
+    abrs: list[UUID],
+    gross: Decimal,
+    now: datetime,
+    today: date,
+) -> UUID:
+    end = today + timedelta(days=1)
+    day = Range(today, end, "[)")
     bill = billing.insert_bill(
         conn,
         billing_account_id=account.id,
@@ -181,12 +192,13 @@ def _post_bill(conn, account, run, abrs: list[UUID], gross: Decimal, now, today:
     candidate = next(
         c for c in billing.load_issue_candidates(conn, account.id) if c.id == bill["id"]
     )
-    settlement.validate(candidate, day.upper)
+    settlement.validate(candidate, end)
     presentation.snapshot_bill(conn, bill["id"], now=now)
     for change in settlement.issue(candidate):
         billing.record_bill_state(conn, change, now=now, cause="run", notify=False)
     emit.bill(conn, bill["id"], "Create", at=now)
-    return bill["id"]
+    bill_id: UUID = bill["id"]
+    return bill_id
 
 
 __all__ = ["BATCH", "blocks_of", "pass_id", "rate_account"]

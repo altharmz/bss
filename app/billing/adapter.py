@@ -7,6 +7,7 @@ account is billed completely for the run date, or not at all.
 """
 
 from datetime import date, datetime, time
+from typing import Any
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
@@ -158,7 +159,7 @@ def settle_account(
 def bill_account(
     conn: psycopg.Connection,
     account_id: UUID,
-    run: dict,
+    run: dict[str, Any],
     *,
     tz: ZoneInfo | None = None,
     account: Account | None = None,

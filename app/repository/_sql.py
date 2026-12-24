@@ -12,8 +12,9 @@ Row = dict[str, Any]
 Query = str | sql.SQL | sql.Composed
 
 
-def jsonb(value: dict[str, Any]) -> Jsonb:
-    """A document for a jsonb column; tmfjson: numbers stay exact decimals, never floats."""
+def jsonb(value: dict[str, Any] | list[Any]) -> Jsonb:
+    """A document (or an array of documents) for a jsonb column; tmfjson: numbers stay
+    exact decimals, never floats."""
     from app.api import tmfjson  # lazily: importing app.api loads every API module
 
     return Jsonb(value, dumps=tmfjson.dumps)
