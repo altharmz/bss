@@ -9,8 +9,11 @@ ignored. Variables from the process environment are not checked.
 
 import importlib
 import importlib.util
+import json
 import os
+import subprocess
 import sys
+from pathlib import Path
 
 
 def _json_flag():
@@ -30,6 +33,8 @@ TARGETS = {
         {"TITLE", "BODY", "BODY_FILE", "ISSUE", "LABELS", "JSON"},
     ),
     "release-slot": ("start_task", ["--release-slot"], {"SLOT"}),
+    "local-workspace": ("local_workspace", lambda: ["create", *_json_flag()], {"NAME", "JSON"}),
+    "local-workspace-remove": ("local_workspace", ["remove"], {"NAME"}),
     "commit": (
         "task_git",
         ["commit"],
@@ -77,6 +82,46 @@ TARGETS = {
 # Allowed for every target, besides any BSS_* name (internal knobs, BSS_TELEMETRY_AGENT).
 COMMON = {"VERBOSE"}
 
+# The board lifecycle, which a local workspace (make local-workspace, #829) has no issue for.
+BOARD_LIFECYCLE = {"commit", "push", "sync-task", "create-pr", "check-pr", "merge-task"}
+SLOT_TARGETS = {"start-task", "release-slot", "finish-task"}
+
+
+def in_local_workspace():
+    """Whether the current directory is in a worktree whose runtime metadata says local."""
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    top = subprocess.run(  # noqa: S603 - fixed read-only Git query
+        ["git", "rev-parse", "--show-toplevel"],  # noqa: S607
+        capture_output=True,
+        text=True,
+        check=False,
+        env=env,
+    )
+    if top.returncode:
+        return False
+    try:
+        data = json.loads((Path(top.stdout.strip()) / ".task/runtime.json").read_text())
+    except (OSError, ValueError):
+        return False
+    return isinstance(data, dict) and data.get("local") is True
+
+
+def local_refusal(target):
+    """Why `target` cannot run for a local workspace, or None."""
+    slot = os.environ.get("BSS_SLOT", "")
+    if target in SLOT_TARGETS and slot.startswith("local-"):
+        return (
+            f"make {target}: {slot} is a local workspace, not a board task slot; "
+            f"remove it with make local-workspace-remove NAME={slot.removeprefix('local-')}"
+        )
+    if target in BOARD_LIFECYCLE and in_local_workspace():
+        return (
+            f"make {target}: this is a local workspace (make local-workspace) without an "
+            "issue or the board; the task lifecycle needs make start-task. Use plain git "
+            "here; make local-workspace-remove NAME=<name> removes it"
+        )
+    return None
+
 
 def arguments(target):
     args = TARGETS[target][1]
@@ -104,6 +149,10 @@ def main(argv=None):
             f"make {target}: unknown {noun} {', '.join(unknown)}; allowed: {allowed}",
             file=sys.stderr,
         )
+        return 1
+    refusal = local_refusal(target)
+    if refusal:
+        print(refusal, file=sys.stderr)
         return 1
     name = TARGETS[target][0]
     # Modules read sys.argv as if they were run directly (task_runtime.rerun does that).

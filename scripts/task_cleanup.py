@@ -1,9 +1,9 @@
 """Remove what a finished task created, for `make finish-task` (remove_leftovers).
 
 It removes only objects carrying the exact task identity: Compose volumes labelled project
-`bss-<task>`, the images `bss-<task>-app:dev` / `-web:dev` and the local branch whose tip is
-the merged PR's head. The telemetry project, base images, build cache and other projects are
-never touched, and nothing here prunes globally.
+`bss-<task>`, the images `bss-<task>-app:dev` / `-web:dev` / `-app:loadtest` and the local
+branch whose tip is the merged PR's head. The telemetry project, base images, build cache
+and other projects are never touched, and nothing here prunes globally.
 """
 
 import json
@@ -13,9 +13,11 @@ import subprocess
 
 from task_git import require
 
-TASK = re.compile(r"issue-[1-9][0-9]*-[a-z0-9]+(?:-[a-z0-9]+)*")
+# A board task, or a local workspace (make local-workspace-remove, #829).
+TASK = re.compile(r"(?:issue-[1-9][0-9]*|local)-[a-z0-9]+(?:-[a-z0-9]+)*")
 PROJECT_LABEL = "com.docker.compose.project"
-IMAGE_SUFFIXES = ("app", "web")
+# The dev images and the load-test stack's lt-app image (compose.loadtest.yaml).
+IMAGE_TAGS = ("app:dev", "web:dev", "app:loadtest")
 
 
 def command(root, *args):
@@ -56,8 +58,8 @@ def task_volumes(root, task):
 def task_images(root, task):
     """(removable exact tags, kept [(tag, reason)])."""
     removable, kept = [], []
-    for suffix in IMAGE_SUFFIXES:
-        tag = f"bss-{task}-{suffix}:dev"
+    for suffix in IMAGE_TAGS:
+        tag = f"bss-{task}-{suffix}"
         shown = docker(root, "image", "ls", "--format", "{{.Repository}}:{{.Tag}}", tag)
         if tag not in shown.split():
             continue

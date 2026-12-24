@@ -50,6 +50,13 @@ new-priority-task: ## [task] Create an approved Priority P0 issue first in Ready
 release-slot: ## [task] Release a slot after its task worktree was safely removed (SLOT=worker1)
 	@python3 -B scripts/task.py $@
 
+.PHONY: local-workspace local-workspace-remove
+local-workspace local-workspace-remove: export BSS_LOCAL_NAME := $(NAME)
+local-workspace: ## [task] Without GitHub or the board: a local worktree (branch local-<name>), its ports and development secrets outside it, for the stack, load-test and lab targets in a plain clone (NAME=<name>; JSON=1)
+	@python3 -B scripts/task.py $@
+local-workspace-remove: ## [task] Stop a local workspace's stacks and remove it, its volumes, images and secrets; a modified worktree, reports in loadtest/out or unmerged commits are kept (NAME=<name>)
+	@python3 -B scripts/task.py $@
+
 .PHONY: board add-task move-task set-priority reorder-task reorder-tasks
 board add-task move-task set-priority reorder-task reorder-tasks: export BSS_BOARD_JSON := $(JSON)
 add-task move-task set-priority reorder-task: export BSS_BOARD_ISSUE := $(ISSUE)

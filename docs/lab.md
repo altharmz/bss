@@ -22,9 +22,10 @@ the parts it installs, [Troubleshooting](#troubleshooting) and [Clean-up](#clean
 ## Every target
 
 `make help GROUP=lab` prints the same list with each target's variables. The lab-only
-targets need no task worktree but `make lab-e2e`, and the ones that run `make reconcile`
-(the experiments and the controlled runs), which use a task worktree's Compose project
-today (#829).
+targets run from the clone itself but `make lab-e2e`, and the ones that run `make reconcile`
+(the experiments and the controlled runs), which use a workspace's Compose project: in a
+plain clone `make local-workspace NAME=<name>` creates one without GitHub or an account
+([worktrees.md](worktrees.md#local-workspace)); run those targets in it.
 
 | Target | Use it to | Section |
 |---|---|---|
@@ -41,7 +42,7 @@ today (#829).
 | `make lab-monitoring`, `make lab-autoscaling`, `make lab-tls` | add Prometheus and Grafana, KEDA, cert-manager to an imperative lab | [Monitoring](#monitoring), [Autoscaling](#autoscaling), [TLS](#tls) |
 | `make lab-ca` | export the in-cluster CA's certificate to trust it | [TLS](#tls) |
 | `make lab-smoke` | run the API, certificate, web and MCP smokes through the ingress | [Smoke tests](#smoke-tests) |
-| `make lab-e2e` | run the Playwright CSP smoke over every screen (task worktree) | [Playwright smoke](#playwright-smoke) |
+| `make lab-e2e` | run the Playwright CSP smoke over every screen (in a workspace) | [Playwright smoke](#playwright-smoke) |
 | `make lab-netcheck` | prove the NetworkPolicies with real connections | [Proving it](#proving-it) |
 | `make lab-monitoring-check` | check the Prometheus targets, the alert rules and the stack's memory | [Monitoring](#monitoring) |
 | `make lab-monitoring-generate` | regenerate the rules and dashboards after a change to `ops/monitoring` | [Monitoring](#monitoring) |
@@ -1404,7 +1405,7 @@ Start with `make lab-status`, then look at the namespace in question
 | The browser warns about the certificate | the in-cluster CA is not trusted | `make lab-ca`, then import the file, or pass `--cacert` to curl ([TLS](#tls)) |
 | The browser cannot open `http://bss.lab.localhost:8480` | it saw the HTTPS site and keeps to it (HSTS) | use `https://bss.lab.localhost:8443` |
 | `make lab-smoke`: `WEB SMOKE FAILED: GET / does not carry build <tag>` | the lab serves other images than the last `make lab-build` recorded, for example after `make lab-bench-api`, whose release puts the root's earlier digests back (#830), or after a `make lab-build` without a new install | `make lab-gitops` (or `make lab-apply`) deploys the recorded build; on a lab you share, check first what it should serve |
-| `make lab-e2e`, `make lab-experiment` or `make lab-bench-prepare` says it needs a task worktree, or `task-compose: primary checkout is administration-only` | the target uses a task worktree's packages or Compose project (`make reconcile`) | run it in a task worktree (`make start-task`); a plain clone cannot yet (#829) |
+| `make lab-e2e`, `make lab-experiment` or `make lab-bench-prepare` says it needs a workspace, or `task-compose: primary checkout is administration-only` | the target uses a workspace's packages or Compose project (`make reconcile`) | run it in a workspace: `make local-workspace NAME=<name>` in a plain clone, then `cd` to the printed path |
 | The worker is busy for hours after `make lab-restore` | its first wake-up renews every prepaid period since the dump's last day | expected (about 3 hours for `seed100k` from 4 November); dump the settled database with `make lab-dump` and restore that one next time ([Restore a dataset](#restore-a-dataset)) |
 | Grafana shows no data for a panel | the series has not occurred (no 5xx, no MCP calls), or the time range is outside Prometheus's 3 days | `make lab-monitoring-check` lists the queries without data and fails only on a target that is down |
 

@@ -237,7 +237,8 @@ volume holds demo data and the image is rebuilt in minutes), and they piled up: 
 2026-11-03, 38 tasks still had volumes (95), 69 images, 40 local branches and 18 credential
 directories, on a host shared with other projects. `make finish-task` therefore removes them
 (`scripts/task_cleanup.py`, `remove_leftovers`): volumes by the exact Compose project label
-`bss-<task id>` that no container uses, the exact tags `bss-<task id>-app:dev` / `-web:dev`,
+`bss-<task id>` that no container uses, the exact tags `bss-<task id>-app:dev` / `-web:dev`
+(and the load-test stack's `-app:loadtest`, which was left behind until #829),
 and the local branch only when its tip equals the merged PR's head (`git update-ref -d` with
 that value, so a moved branch is refused). Never touched: the `bss-telemetry` project and
 volume, base images and shared layers, the build cache, other projects, anything without the
@@ -278,6 +279,34 @@ modified, untracked or unknown ignored files, and the cleanup is the same as aft
 A finish without a PR therefore cannot discard work. No flag is needed: anything with
 commits still needs `make create-pr`. Once a PR exists, a merged PR is required as before;
 an open or closed one is still refused.
+
+## Local workspace for a plain clone (2026-12-24, #829)
+
+The Compose, load-test and experiment targets ran only in a worktree from `make
+start-task`, which needs write access to the board, so a public clone could not regenerate
+a dataset or rerun an experiment (platform.md, "Reproducible from a clone without personal
+credentials"). `make local-workspace NAME=<name>` gives a clone the same worktree without an
+issue ([worktrees.md](../worktrees.md#local-workspace)). Decided:
+
+- **The same runtime, a separate identity.** The id is `local-<name>` (branch, slot and
+  Compose project `bss-local-<name>`); `.task/runtime.json` gets `"local": true`, and
+  `validate_metadata` accepts the marker only with a `local-` id and a `local-` id only with
+  the marker. A board task's metadata is validated exactly as before. Ports, secrets (same
+  path and 0600 file), slot reservation and worktree creation and rollback are start-task's
+  own code: `local_workspace.py` imports them from `start_task.py` and `task_finish.py`
+  (neither imports it back), so the two never drift.
+- **No board, no GitHub.** No `gh` call and no fetch: a clone works offline from its own
+  `HEAD`. `task_repo.primary` takes the tools to require. Usage telemetry is skipped for a
+  local id (it is per board issue).
+- **The lifecycle refuses, early.** `task.py` refuses the board lifecycle targets in a
+  workspace whose metadata says local, and the slot targets for a `local-` slot, before any
+  script runs; `worker_slots.candidates` never offers a `local-` slot, so start-task's slot
+  recovery cannot try to finish one.
+- **Removal is never forced.** Unlike `finish-task`, nothing proves the work is published,
+  so a modified worktree or reports in `loadtest/out/` refuse, and a branch with commits not
+  on `master` is kept (`git branch -d`). Containers go down only when there are any; volumes
+  and images are removed by the exact project, as `finish-task` does
+  (`task_cleanup.TASK` accepts a local id).
 
 ## Help output is grouped
 

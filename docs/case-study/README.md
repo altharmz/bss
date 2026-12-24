@@ -233,9 +233,9 @@ Argo CD re-synced a broken release after the rollback. Each finding and its fix 
   1x peak during the daily billing run misses the targets (#806); legacy refund lines in
   the 100k dump fail one reconciliation check, the same before and after every run
   (#797).
-- **Reproducing from a plain clone:** the lab itself needs no account. The dataset
-  generator, the experiments and the benchmarks run in a task worktree of the project's
-  workflow today (#829).
+- **Reproducing from a plain clone:** nothing needs an account. The lab runs from the
+  clone; the dataset generator, the experiments and the benchmarks run in a workspace
+  that `make local-workspace NAME=<name>` creates without GitHub (#829).
 - **Next:** the remaining benchmarks at 10k and 100k (#826), then the Architecture and
   Performance Review at 100k (#793), the deliverable of this phase. Planning for one
   million subscribers, remote infrastructure and costs follow the review.

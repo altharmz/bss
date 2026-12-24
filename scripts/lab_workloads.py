@@ -732,7 +732,9 @@ def node_modules_volume():
     try:
         task = json.loads((lab.ROOT / ".task" / "runtime.json").read_text())["task_id"]
     except (OSError, ValueError, KeyError):
-        raise lab.LabError("make lab-e2e runs in a task worktree (make start-task)") from None
+        raise lab.LabError(
+            "make lab-e2e runs in a workspace (make local-workspace, or make start-task)"
+        ) from None
     volume = f"bss-{task}_web_node_modules"
     listed = lab.run(
         ["docker", "volume", "ls", "-q", "--filter", f"name=^{re.escape(volume)}$"],

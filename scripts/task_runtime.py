@@ -204,17 +204,40 @@ def git(*args):
     return result.stdout.strip()
 
 
+# A local workspace (make local-workspace, #829): no issue, no board; the id is also its
+# worker slot's name, so it fits a slot name (32 characters).
+LOCAL_TASK = re.compile(r"local-[a-z0-9]+(?:-[a-z0-9]+)*")
+LOCAL_TASK_MAX = 32
+
+
+def is_local(task):
+    return (
+        isinstance(task, str) and len(task) <= LOCAL_TASK_MAX and bool(LOCAL_TASK.fullmatch(task))
+    )
+
+
 def validate_metadata(data, branch=None):
-    """Validate identity/ports only, without Git, Docker or development secrets."""
+    """Validate identity/ports only, without Git, Docker or development secrets.
+
+    A board task has exactly version, task_id and three ports; a local workspace adds
+    `"local": true` and its task_id is local-<name> instead of issue-<number>-<slug>."""
     keys = {"version", "task_id", "app_port", "mcp_port", "web_port"}
-    if not isinstance(data, dict) or set(data) != keys:
+    local = isinstance(data, dict) and "local" in data
+    if not isinstance(data, dict) or set(data) != keys | ({"local"} if local else set()):
         raise InvalidRuntime(
             "runtime metadata must contain exactly version, task_id and three ports"
+            " (and local: true for a local workspace)"
         )
     if type(data["version"]) is not int or data["version"] != 1:
         raise InvalidRuntime("unsupported runtime metadata version (expected 1)")
     task = data["task_id"]
-    if (
+    if local:
+        if data["local"] is not True or not is_local(task):
+            raise InvalidRuntime(
+                "a local workspace has local: true and task_id local-<lowercase-kebab-name>,"
+                f" at most {LOCAL_TASK_MAX} characters"
+            )
+    elif (
         not isinstance(task, str)
         or len(task) > 80
         or not re.fullmatch(r"issue-[1-9][0-9]*-[a-z0-9]+(?:-[a-z0-9]+)*", task)
@@ -330,7 +353,10 @@ def context():
     common = Path(git("rev-parse", "--path-format=absolute", "--git-common-dir")).resolve()
     own = Path(git("rev-parse", "--absolute-git-dir")).resolve()
     if own == common:
-        raise InvalidRuntime("primary checkout is administration-only; use a linked task worktree")
+        raise InvalidRuntime(
+            "primary checkout is administration-only; use a linked task worktree"
+            " (make local-workspace NAME=<name> without the board)"
+        )
     try:
         data = json.loads(
             (root / ".task/runtime.json").read_text(), object_pairs_hook=unique_fields
@@ -535,12 +561,9 @@ def main():
         os.chdir(root)
         started = time.monotonic()
         result = subprocess.run(command + profiles + args, env=env, check=False)  # noqa: S603
-        record(
-            values["COMPOSE_PROJECT_NAME"].removeprefix("bss-"),
-            args[0],
-            result.returncode,
-            int((time.monotonic() - started) * 1000),
-        )
+        task = values["COMPOSE_PROJECT_NAME"].removeprefix("bss-")
+        if not is_local(task):  # usage telemetry is per board task
+            record(task, args[0], result.returncode, int((time.monotonic() - started) * 1000))
         sys.exit(result.returncode)
     except (InvalidRuntime, OSError) as error:
         print(f"task-compose: {error}", file=sys.stderr)

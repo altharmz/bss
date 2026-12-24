@@ -384,7 +384,9 @@ class E2ETests(unittest.TestCase):
             root = Path(directory)
             with (
                 patch.object(lab, "ROOT", root),
-                self.assertRaisesRegex(lab.LabError, "task worktree"),
+                self.assertRaisesRegex(
+                    lab.LabError, r"workspace \(make local-workspace, or make start-task\)"
+                ),
             ):
                 workloads.node_modules_volume()
             (root / ".task").mkdir()
