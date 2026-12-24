@@ -92,20 +92,26 @@ account, token or key is needed.
 ```sh
 git clone https://github.com/altharmz/bss.git && cd bss
 make lab-tools     # the pinned, SHA-256-verified kubectl, k3d, kustomize, helm, kubeconform, kube-linter in ~/.local/bin
+export PATH="$HOME/.local/bin:$PATH"                  # for kubectl by hand; the make targets find the tools without it
 make lab-check     # the manifests, offline (about 15 s)
 make lab-up        # the cluster: 1 server, 3 agents, a local registry; waits for 4 Ready nodes
+export KUBECONFIG=~/.local/share/bss/lab/kubeconfig   # the lab's kubeconfig, as lab-up prints it
 make lab-secrets   # random Secrets, created in the cluster only
 make lab-build     # the bss and web images of this clone, pushed to the lab registry
 make lab-gitops    # Argo CD installs everything else from this repository; waits until every Application is Synced and Healthy
 make lab-smoke     # the API, the certificate, the web and the MCP smokes through the ingress
 ```
 
-Expected times: `make lab-tools` downloads about 2 minutes' worth on a slow connection
-(seconds from its cache); the first `make lab-up` pulls about 0.5 GB of images; the first
-`make lab-build` spends about 2 minutes on the UI's npm packages. On a fresh cluster,
-`make lab-up lab-secrets lab-build lab-gitops` took 433 s with the images in Docker's
-cache, of which `make lab-gitops` 324 s (#785). The lab then uses about half a CPU and
-8.6 GiB idle ([measured](docs/loadtest-results.md#compose-against-kubernetes-791)).
+Expected times: `make lab-up lab-secrets lab-build lab-gitops` takes **7 to 11 minutes**
+on a fresh cluster with the tools and Docker images already cached: 433 s in #785 and
+660 s in #792 (`lab-up` 50 s, `lab-secrets` 3 s, `lab-build` 63 s, `lab-gitops` 544 s).
+`make lab-gitops` dominates: Argo CD syncs its waves in turn (the platform charts, then
+`bss-database`, `bss`, then `bss-monitoring` and `bss-autoscaling`), and a new cluster
+pulls every platform image into its nodes again, whatever Docker has cached. A cold
+machine adds the downloads: `make lab-tools` about 2 minutes on a slow connection (seconds
+from its cache), the first `make lab-up` about 0.5 GB of images, the first `make
+lab-build` about 2 minutes of the UI's npm packages. The lab then uses about half a CPU
+and 8.6 GiB idle ([measured](docs/loadtest-results.md#compose-against-kubernetes-791)).
 
 **Open it.** Hosts under `.localhost` resolve to this machine without a `hosts` entry:
 
@@ -115,8 +121,10 @@ cache, of which `make lab-gitops` 324 s (#785). The lab then uses about half a C
 | `https://grafana.lab.localhost:8443` | Grafana: the bss, API, billing pool, ingestion, memory and PostgreSQL dashboards | `admin`; password in the Secret `monitoring/grafana-admin` |
 | `https://argocd.lab.localhost:8443` | Argo CD | `admin`; password in the Secret `argocd/argocd-initial-admin-secret` |
 
-Use the lab's kubeconfig (`export KUBECONFIG=~/.local/share/bss/lab/kubeconfig`); your own
-`~/.kube/config` is not touched. The certificates come from a CA created inside the
+The `kubectl` commands use the two exports of the Quick Start: `~/.local/bin` on `PATH`
+(Ubuntu adds it by itself only at a later login) and the lab's kubeconfig. Use the one
+`make lab-up` prints, `~/.local/share/bss/lab/kubeconfig`; your own `~/.kube/config` is
+not touched. The certificates come from a CA created inside the
 cluster: `make lab-ca` exports it to `~/.local/share/bss/lab/ca.crt` for a browser or
 `curl --cacert` ([docs/lab.md](docs/lab.md#tls)).
 

@@ -112,7 +112,9 @@ by hand, add it to your `PATH`.
 - **Its own kubeconfig.** The kubeconfig is written to
   `~/.local/share/bss/lab/kubeconfig`. `~/.kube/config` and your current context are not
   touched. To use kubectl by hand, run
-  `export KUBECONFIG=~/.local/share/bss/lab/kubeconfig`.
+  `export KUBECONFIG=~/.local/share/bss/lab/kubeconfig`. `make lab-up` prints that line
+  and drops k3d's own hint (`export KUBECONFIG=$(k3d kubeconfig write bss-lab)`), which
+  would write a second kubeconfig (#832).
 
 ## Lifecycle targets
 
@@ -196,10 +198,19 @@ make lab-down      # remove it all
 ```
 
 The first `make lab-up` pulls about 0.5 GB of images, so its time depends mostly on the
-network. Measured times are recorded in the pull request that introduced the lab (#774);
-the whole path to a healthy GitOps lab took 433 s on a fresh cluster (#785,
-[GitOps](#gitops)). From a fresh anonymous clone on 23 December 2026 (#792), `make
-lab-tools` took 16 s from its cache and `make lab-check` 14 s.
+network. Measured times are recorded in the pull request that introduced the lab (#774).
+With the tools and Docker images already cached, `make lab-up lab-secrets lab-build
+lab-gitops` takes 7 to 11 minutes on a fresh cluster: 433 s in #785 ([GitOps](#gitops)),
+660 s from a fresh anonymous clone on 23 December 2026 (#792: `lab-up` 50 s,
+`lab-secrets` 3 s, `lab-build` 63 s, `lab-gitops` 544 s; `make lab-tools` took 16 s from
+its cache and `make lab-check` 14 s). `make lab-gitops` dominates: Argo CD syncs its waves
+in turn (the platform charts, then `bss-database`, `bss` and `bss-tls`, then
+`bss-monitoring` and `bss-autoscaling`), and a new cluster pulls every image into its
+nodes' containerd again, whatever Docker has cached. A cold machine adds the downloads.
+
+To run `kubectl` by hand, export the two variables first (the README's Quick Start does):
+`export PATH="$HOME/.local/bin:$PATH"` if `~/.local/bin` is not on it yet ([Tools](#tools)),
+and `export KUBECONFIG=~/.local/share/bss/lab/kubeconfig`, the line `make lab-up` prints.
 
 ## Running bss on the lab
 

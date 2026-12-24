@@ -257,6 +257,65 @@ class PortTests(unittest.TestCase):
         self.assertEqual(len(calls), 2)
 
 
+class K3dHintTests(unittest.TestCase):
+    """lab-up prints one KUBECONFIG instruction, its own: k3d's hint is dropped (#832)."""
+
+    # What k3d 5.9.0 prints at the end of `cluster create` with
+    # updateDefaultKubeconfig: false (its log on stderr, the hint on stdout).
+    K3D_OUTPUT = (
+        "INFO[0029] Starting cluster 'bss-lab'\n"
+        "INFO[0031] Cluster 'bss-lab' created successfully!\n"
+        "INFO[0031] You can now use it like this:\n"
+        "export KUBECONFIG=$(/home/u/.local/bin/k3d kubeconfig write bss-lab)\n"
+        "kubectl cluster-info\n"
+    )
+
+    def fake_k3d(self, exit_code=0):
+        log, hint = self.K3D_OUTPUT.split("export")
+        code = (
+            "import sys\n"
+            f"sys.stderr.write({log!r}); sys.stderr.flush()\n"
+            f"sys.stdout.write({'export' + hint!r}); sys.exit({exit_code})\n"
+        )
+        return [sys.executable, "-c", code]
+
+    def test_create_cluster_drops_the_k3d_kubeconfig_hint(self):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            lab.create_cluster(self.fake_k3d())
+        self.assertIn("Cluster 'bss-lab' created successfully!", out.getvalue())
+        self.assertNotIn("KUBECONFIG", out.getvalue())
+        self.assertNotIn("You can now use it", out.getvalue())
+        self.assertNotIn("cluster-info", out.getvalue())
+
+    def test_create_cluster_fails_when_k3d_fails(self):
+        with contextlib.redirect_stdout(io.StringIO()), self.assertRaises(
+            subprocess.CalledProcessError
+        ):
+            lab.create_cluster(self.fake_k3d(exit_code=1))
+
+    def test_lab_up_prints_one_kubeconfig_instruction(self):
+        created = []
+        with (
+            mock.patch.object(lab, "require_docker", lambda: None),
+            mock.patch.object(lab, "docker_memory", lambda: 64 * lab.GIB),
+            mock.patch.object(lab, "cluster_state", lambda: None),
+            mock.patch.object(lab, "pull_images", lambda: None),
+            mock.patch.object(lab, "tool", lambda name: name),
+            mock.patch.object(lab, "create_cluster", created.append),
+            mock.patch.object(lab, "add_missing_ports", lambda: None),
+            mock.patch.object(lab, "write_kubeconfig", lambda: None),
+            mock.patch.object(lab, "wait_ready", lambda started: None),
+            mock.patch.dict(os.environ, {"LOGS": ""}),
+            contextlib.redirect_stdout(io.StringIO()) as out,
+        ):
+            self.assertEqual(lab.cmd_up(), 0)
+        self.assertEqual(created[0][:3], ["k3d", "cluster", "create"])
+        self.assertEqual(
+            out.getvalue().splitlines(), [f"lab-up: export KUBECONFIG={lab.KUBECONFIG}"]
+        )
+
+
 class MakefileTests(unittest.TestCase):
     def test_every_lab_target_runs_the_lab_script(self):
         recipes = re.findall(r"^(lab-[a-z0-9-]+):.*\n\t(.*)$", LAB_MK.read_text(), re.M)
