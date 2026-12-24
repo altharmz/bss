@@ -119,8 +119,8 @@ lab-bench-release: ## [lab] End measurement mode: Argo CD back at the revision i
 # The API benchmark (#791), run by scripts/lab_bench_api.py: RUNS controlled runs of a k6
 # scenario, the nodes on the load-test stack's cpuset, reports beside the run manifests.
 
-lab-bench-api: ## [lab] The API benchmark on the lab (#791): RUNS controlled runs (make lab-bench-prepare each), the node containers on the load-test stack's cpuset (LAB_SUT_CPUS, default 4-7), the api at its autoscaler's maximum, the idle cost, k6's scenario through the ingress, CPU and memory per component, make reconcile after each; ends with make lab-bench-release (SCENARIO=steady|stress|smoke DATASET=10k|100k DATE=YYYY-MM-DD [RUNS=3] [REVISION=<commit SHA>] [DURATION=])
-	@SCENARIO="$(SCENARIO)" DATASET="$(DATASET)" DATE="$(DATE)" RUNS="$(RUNS)" REVISION="$(REVISION)" DURATION="$(DURATION)" DUMP="$(DUMP)" python3 -B -u "$(HARNESS_DIR)scripts/lab.py" bench-api
+lab-bench-api: ## [lab] The API benchmark on the lab (#791): RUNS controlled runs (make lab-bench-prepare each), the node containers on the load-test stack's cpuset (LAB_SUT_CPUS, default 4-7), the api at its autoscaler's maximum (REPLICAS=N: held at N pods, recorded as scale.replicas for make bench-summary BY=replicas; REPLICAS=hpa: left to its autoscaler), the idle cost, k6's scenario through the ingress, CPU and memory per component, make reconcile after each; ends with make lab-bench-release (SCENARIO=steady|stress|smoke DATASET=10k|100k DATE=YYYY-MM-DD [RUNS=3] [REVISION=<commit SHA>] [DURATION=] [REPLICAS=N|hpa])
+	@SCENARIO="$(SCENARIO)" DATASET="$(DATASET)" DATE="$(DATE)" RUNS="$(RUNS)" REVISION="$(REVISION)" DURATION="$(DURATION)" DUMP="$(DUMP)" REPLICAS="$(REPLICAS)" python3 -B -u "$(HARNESS_DIR)scripts/lab.py" bench-api
 
 # The optional logs profile (#788), run by scripts/lab_logs.py: Loki and Alloy as the Argo CD
 # Application logs, with Grafana's Loki data source, only while it is on.

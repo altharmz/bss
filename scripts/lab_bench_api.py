@@ -1,7 +1,7 @@
 """lab_bench_api.py: `make lab-bench-api`, the API benchmark on the lab (#791).
 
     make lab-bench-api SCENARIO=steady|stress|smoke DATASET=10k|100k DATE=YYYY-MM-DD
-                       [RUNS=3] [REVISION=<commit SHA>] [DURATION=30m]
+                       [RUNS=3] [REVISION=<commit SHA>] [DURATION=30m] [REPLICAS=N|hpa]
 
 The lab's side of the Compose against Kubernetes comparison; `make loadtest-bench-api`
 (loadtest/run.py) is the load-test stack's. RUNS controlled runs (K-17), each:
@@ -14,9 +14,10 @@ The lab's side of the Compose against Kubernetes comparison; `make loadtest-benc
    and k6 keeps its own (8-9, K-16). The node containers' own cpusets are put back at the
    end;
 3. the wait for the first wake-up's review and an idle billing pool (as the 1x
-   experiments, #790), then the api held at its autoscaler's maximum (the 1x peak's size;
-   the autoscaler is measured by its own benchmark) and IDLE_SECONDS of samples with no
-   load: the platform's idle cost;
+   experiments, #790), then the api held at its autoscaler's maximum (the 1x peak's size),
+   at REPLICAS=N pods (the horizontal scaling benchmark, #826: the autoscaler's minimum and
+   maximum both N), or with REPLICAS=hpa left to its autoscaler; then IDLE_SECONDS of
+   samples with no load: the platform's idle cost;
 4. k6's scenario through the ingress (lab_experiment.py's k6: one client address,
    throwaway operators and MCP tokens), with `kubectl top pods` per component and `docker
    stats` of the node containers every SAMPLE_SECONDS;
@@ -24,7 +25,9 @@ The lab's side of the Compose against Kubernetes comparison; `make loadtest-benc
    passes, a known finding does not grow);
 6. report.json and report.md beside the run manifest, in loadtest/run.py's format (the
    groups from k6's summary: p50, p95, p99, requests a second, errors; the CPU and memory
-   per component) plus the platform's total and idle cost, for loadtest/summary.py.
+   per component) plus the platform's total and idle cost, for loadtest/summary.py; its
+   `scale` records the api's pods (`replicas`, or `autoscaler: free` with REPLICAS=hpa),
+   so make bench-summary BY=replicas gives the scaling efficiency.
 
 After the last run make lab-bench-release gives the lab back to the revision Argo CD
 followed (automated sync and self-heal on). The usage feed stays off, as in
@@ -106,6 +109,17 @@ def top_components(text):
     return {k: {"cpu": round(c, 1), "mem_mb": round(m, 1)} for k, (c, m) in found.items()}
 
 
+def pod_counts(text):
+    """`kubectl top pods -A --no-headers`: the number of pods per component."""
+    found = {}
+    for line in text.splitlines():
+        parts = line.split()
+        if len(parts) >= 4:
+            name = component_of(parts[0], parts[1])
+            found[name] = found.get(name, 0) + 1
+    return found
+
+
 def node_containers():
     names = lab.run(
         ["docker", "ps", "--format", "{{.Names}}", "--filter", f"name={NODE_PREFIX}"], capture=True
@@ -141,6 +155,7 @@ class Sampler(threading.Thread):
             try:
                 top = ex.kubectl("top", "pods", "-A", "--no-headers", check=False)
                 row["components"] = top_components(top.stdout)
+                row["pods"] = pod_counts(top.stdout)
                 row["nodes"] = node_totals(self.names)
             except (subprocess.CalledProcessError, ValueError) as error:
                 row["error"] = str(error)[:200]
@@ -209,6 +224,75 @@ def unpin_nodes(before):
         )
 
 
+# --- the api's pods ----------------------------------------------------------------------
+
+
+def replicas_setting(text):
+    """REPLICAS=: None (the autoscaler's maximum), a pod count N >= 1, or "hpa" (the
+    autoscaler left free between its own minimum and maximum)."""
+    text = (text or "").strip().lower()
+    if not text:
+        return None
+    if text == "hpa":
+        return "hpa"
+    if text.isdigit() and int(text) >= 1:
+        return int(text)
+    raise lab.LabError(f"REPLICAS= a pod count of 1 or more, or hpa (not {text!r})")
+
+
+def hpa_hold(spec, replicas):
+    """The merge patch of the api's autoscaler for a run: None (REPLICAS=hpa: untouched),
+    its minimum at its maximum, or both at N (N may be above the maximum)."""
+    if replicas == "hpa":
+        return None
+    if replicas is None:
+        return {"spec": {"minReplicas": spec["maxReplicas"]}}
+    return {"spec": {"minReplicas": replicas, "maxReplicas": replicas}}
+
+
+def scale_of(spec, replicas, rows):
+    """A report's `scale`: the api's pods as held, or the autoscaler's range and the pods it
+    ran (from the samples' pod counts) with REPLICAS=hpa."""
+    seen = [r["pods"].get("api", 0) for r in rows if "pods" in r]
+    pods = {"api_pods_min": min(seen), "api_pods_max": max(seen)} if seen else {}
+    if replicas == "hpa":
+        return {"autoscaler": "free", "min": spec["minReplicas"], "max": spec["maxReplicas"],
+                **pods}  # fmt: skip
+    held = spec["maxReplicas"] if replicas is None else replicas
+    return {"replicas": held, "autoscaler": "held", **pods}
+
+
+def api_held(run, replicas):
+    """The api's autoscaler set for the run and every pod Ready; returns its spec before, to
+    put back with api_release."""
+    spec = ex.kube_json("get", "hpa", "api")["spec"]
+    patch = hpa_hold(spec, replicas)
+    if patch is None:
+        run.event(
+            f"api left to its autoscaler ({spec['minReplicas']} to {spec['maxReplicas']} pods)"
+        )
+        return spec
+    ex.kubectl("-n", ex.NAMESPACE, "patch", "hpa", "api", "--type=merge", "-p", json.dumps(patch))
+    count = patch["spec"]["minReplicas"]
+
+    def settled():
+        status = ex.kube_json("get", "deployment", "api").get("status", {})
+        return status.get("replicas") == count and status.get("readyReplicas") == count
+
+    ex.wait_for(settled, 600, f"the api at {count} Ready pods", every=5)
+    run.event(f"api held at {count} pods (autoscaler minimum and maximum {count})"
+              if replicas is not None else
+              f"api held at its autoscaler's maximum, {count} pods (the 1x peak's size)")  # fmt: skip
+    return spec
+
+
+def api_release(run, spec):
+    """The api's autoscaler back at its minimum and maximum before the run."""
+    patch = {"spec": {"minReplicas": spec["minReplicas"], "maxReplicas": spec["maxReplicas"]}}
+    ex.kubectl("-n", ex.NAMESPACE, "patch", "hpa", "api", "--type=merge", "-p", json.dumps(patch))
+    run.event(f"the api's autoscaler back at {spec['minReplicas']} to {spec['maxReplicas']} pods")
+
+
 # --- one run ------------------------------------------------------------------------------
 
 
@@ -239,6 +323,19 @@ def checks_of(summary, groups, failures):
     }
 
 
+def api_line(report):
+    """How the api's pods were set; a report from before #826 has only api_replicas."""
+    scale = report.get("scale") or {}
+    if scale.get("autoscaler") == "free":
+        ran = (
+            f", ran {scale['api_pods_min']} to {scale['api_pods_max']}"
+            if "api_pods_max" in scale
+            else ""
+        )
+        return f"api left to its autoscaler ({scale['min']} to {scale['max']} pods{ran})"
+    return f"api held at {scale.get('replicas', report.get('api_replicas'))} pods"
+
+
 def report_markdown(report):
     verdict = {True: "PASS", False: "FAIL", None: "a ceiling, no verdict"}[report["pass"]]
     lines = [
@@ -246,7 +343,7 @@ def report_markdown(report):
         "",
         f"Verdict: **{verdict}**."
         f" Run manifest {report['manifest']}; the nodes on cpuset {report['sut_cpuset']},"
-        f" k6 on {report['k6_cpuset']}; api held at {report['api_replicas']} pods.",
+        f" k6 on {report['k6_cpuset']}; {api_line(report)}.",
         "",
         "| Group | Requests | RPS | p50 ms | p95 ms | p99 ms | Errors | Pass |",
         "|---|---|---|---|---|---|---|---|",
@@ -274,20 +371,19 @@ def report_markdown(report):
     return "\n".join(lines) + "\n"
 
 
-def measure(scenario, manifest_dir, duration):
-    """One run on the prepared lab; its report."""
+def measure(scenario, manifest_dir, duration, replicas=None):
+    """One run on the prepared lab, the api's pods as REPLICAS= says; its report."""
     names = node_containers()
     before_cpus = pin_nodes(names, SUT_CPUS)
     run = BenchRun(scenario, manifest_dir)
     run.event(f"node containers on cpuset {SUT_CPUS} (k6 on {ex.K6_CPUS})")
     sampler = Sampler(names)
-    least = None
+    spec = None
     report = {"scenario": scenario, "mult": "1", "manifest": manifest_dir.name}
     try:
         ex.wait_for(ex.billing_idle, ex.SETTLE_TIMEOUT, "the billing work after the copy", every=15)
         run.event("the first wake-up's review done and the billing pool idle")
-        least = ex.api_at_peak(run)
-        report["api_replicas"] = ex.kube_json("get", "hpa", "api")["spec"]["maxReplicas"]
+        spec = api_held(run, replicas)
         sampler.start()
         idle_start = time.time()
         time.sleep(IDLE_SECONDS)
@@ -309,9 +405,8 @@ def measure(scenario, manifest_dir, duration):
     finally:
         sampler.stop.set()
         run.stop_k6()
-        if least is not None:
-            ex.hpa_minimum(least)
-            run.event(f"the api's autoscaler minimum back at {least}")
+        if spec is not None:
+            api_release(run, spec)
         run.clean_up()
         unpin_nodes(before_cpus)
         run.event("node containers back on their own cpusets")
@@ -335,6 +430,8 @@ def measure(scenario, manifest_dir, duration):
             "groups": groups,
             "containers": component_stats(measured),
             "platform_total": series_stats([r["nodes"] for r in measured]),
+            "scale": scale_of(spec, replicas, measured),
+            "api_replicas": None if replicas == "hpa" else replicas or spec["maxReplicas"],
             "idle": idle,
             "reconcile_failures": failures,
             "events": run.events,
@@ -371,15 +468,17 @@ def cmd_bench_api():
             raise lab.LabError("DATASET= and DATE= are required: each run is a controlled run")
     runs = int((environ.get("RUNS") or "3").strip())
     duration = (environ.get("DURATION") or "").strip()
+    replicas = replicas_setting(environ.get("REPLICAS"))
     worst = 0
     try:
         for number in range(1, runs + 1):
-            print(f"lab-bench-api: run {number} of {runs}: {scenario}", flush=True)
+            pods = "" if replicas is None else f", REPLICAS={replicas}"
+            print(f"lab-bench-api: run {number} of {runs}: {scenario}{pods}", flush=True)
             lab_bench.cmd_prepare()
             saved = (lab_bench.saved_state() or {}).get("manifest")
             if not saved:
                 raise lab.LabError("make lab-bench-prepare recorded no run manifest")
-            report = measure(scenario, Path(saved).parent, duration)
+            report = measure(scenario, Path(saved).parent, duration, replicas)
             if report["pass"] is False:
                 worst = 1
     finally:

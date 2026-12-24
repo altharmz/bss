@@ -37,8 +37,9 @@ their count.
 | [api-steady-10k-disturbed](api-steady-10k-disturbed/summary.md) | the same benchmark's two runs that stood out (one per platform), rerun from a fresh prepare and left out of `api-steady-10k`; kept for the record | 1 Compose, 1 lab | the same section, "Two disturbed runs" |
 
 The rest of #791's campaign (steady at 100k, stress, horizontal scaling, the billing and
-review scaling, ingestion, the combined night and the soak) is #826; each adds a
-directory and a row here.
+review scaling, ingestion, the combined night and the soak) is #862 (#826 added the
+`REPLICAS=` option the horizontal scaling benchmark needs); each adds a directory and a
+row here.
 
 A steady run's numbers in `summary.md` are over its steady window, from 60 s after the
 first paced request to the last; its `report.md` keeps k6's whole-run numbers. Raw files
