@@ -10,7 +10,7 @@ specification and other tickets for the same customer. Opening a case, every sta
 change and every note added leave an entry in the account audit log.
 """
 
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import psycopg
 from fastapi import APIRouter, Request
@@ -18,6 +18,7 @@ from pydantic import AwareDatetime, Field
 
 from app.api import care, listing
 from app.api.common import (
+    DocumentsModel,
     check_server_set,
     check_type,
     claim_id,
@@ -64,7 +65,10 @@ DOCUMENTS = (
     "troubleTicketRelationship",
     "troubleTicketCharacteristic",
 )
-TicketDocuments = documents_model("TicketDocuments", API, DOCUMENTS)
+if TYPE_CHECKING:
+    TicketDocuments = DocumentsModel
+else:
+    TicketDocuments = documents_model("TicketDocuments", API, DOCUMENTS)
 ATTRIBUTES = (
     "name",
     "description",

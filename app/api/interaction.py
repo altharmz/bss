@@ -14,7 +14,7 @@ Every interaction logged and every note added leaves an entry in the account aud
 
 from dataclasses import replace
 from datetime import datetime
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from uuid import UUID, uuid4
 
 import psycopg
@@ -23,6 +23,7 @@ from pydantic import AwareDatetime, Field
 
 from app.api import care, listing, specschema
 from app.api.common import (
+    DocumentsModel,
     IndexedText,
     TimePeriod,
     TmfModel,
@@ -59,7 +60,10 @@ KIND = repo.INTERACTION
 router = APIRouter(prefix=BASE)
 
 DOCUMENTS = ("attachment", "externalIdentifier", "interactionRelationship")
-InteractionDocuments = documents_model("InteractionDocuments", API, DOCUMENTS)
+if TYPE_CHECKING:
+    InteractionDocuments = DocumentsModel
+else:
+    InteractionDocuments = documents_model("InteractionDocuments", API, DOCUMENTS)
 ATTRIBUTES = (
     "relatedChannel",
     "direction",
@@ -77,7 +81,10 @@ ATTRIBUTES = (
 )
 # what an interaction item keeps as sent, checked against InteractionItem_FVO / _MVO
 ITEM_DOCUMENTS = ("attachment", "interactionItemRelationship")
-InteractionItemDocuments = documents_model("InteractionItemDocuments", API, ITEM_DOCUMENTS)
+if TYPE_CHECKING:
+    InteractionItemDocuments = DocumentsModel
+else:
+    InteractionItemDocuments = documents_model("InteractionItemDocuments", API, ITEM_DOCUMENTS)
 # attributes that only follow the status: alone they make no AttributeValueChange event
 DERIVED = frozenset({"statusChangeDate"})
 

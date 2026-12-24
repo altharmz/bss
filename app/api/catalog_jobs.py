@@ -324,23 +324,23 @@ def _create(
         )
         insert_specification(conn, data, documents, uid)
     elif kind == "productOfferingPrice":
-        data, documents = parse_documented(
+        price, documents = parse_documented(
             PriceCreate, body, PRICE_DOCUMENTS, API, "ProductOfferingPrice_FVO"
         )
-        insert_price(conn, data, documents, now, uid)
+        insert_price(conn, price, documents, now, uid)
     elif kind == "productOffering":
         entries, found = price_entries(body)
-        data, documents = parse_documented(
+        offering, documents = parse_documented(
             OfferingCreate, body, OFFERING_DOCUMENTS, API, "ProductOffering_FVO", found
         )
-        insert_offering(conn, data, documents, entries, now, uid, events=False)
+        insert_offering(conn, offering, documents, entries, now, uid, events=False)
     elif kind == "category":
         save(conn, parse(CategoryCreate, body), True, new_id=uid)
     else:
-        data, documents = parse_documented(
+        catalog, documents = parse_documented(
             CatalogCreate, body, CATALOG_DOCUMENTS, API, "ProductCatalog_FVO"
         )
-        save(conn, data, False, new_id=uid, documents=documents)
+        save(conn, catalog, False, new_id=uid, documents=documents)
 
 
 def _entries(document: dict[str, Any], kind: str) -> list[tuple[UUID, dict[str, Any]]]:

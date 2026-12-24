@@ -22,7 +22,7 @@ docs/decisions/accounts.md.
 """
 
 from decimal import Decimal
-from typing import Any, Literal, NamedTuple
+from typing import TYPE_CHECKING, Any, Literal, NamedTuple
 from uuid import UUID
 
 import psycopg
@@ -32,6 +32,7 @@ from pydantic import BaseModel, Field, ValidationError
 from app.api import listing, specschema
 from app.api.common import (
     CENT,
+    DocumentsModel,
     Money,
     Ref,
     TmfModel,
@@ -308,8 +309,12 @@ def relationship(resource_type: str, resource: str, row: Row) -> dict[str, Any]:
     }
 
 
-FinancialDocuments = documents_model("FinancialDocuments", API, FINANCIAL_DOCUMENTS)
-PartyDocuments = documents_model("PartyDocuments", API, PARTY_DOCUMENTS)
+if TYPE_CHECKING:
+    FinancialDocuments = DocumentsModel
+    PartyDocuments = DocumentsModel
+else:
+    FinancialDocuments = documents_model("FinancialDocuments", API, FINANCIAL_DOCUMENTS)
+    PartyDocuments = documents_model("PartyDocuments", API, PARTY_DOCUMENTS)
 
 
 class AccountFields(TmfModel):

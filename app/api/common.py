@@ -5,7 +5,7 @@ import re
 from collections.abc import Callable
 from datetime import UTC, date, datetime, time
 from decimal import Decimal
-from typing import Annotated, Any, ClassVar, Literal
+from typing import TYPE_CHECKING, Annotated, Any, ClassVar, Literal
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
@@ -195,7 +195,20 @@ def parse[M: BaseModel](
         raise validation_error(exc) from exc
 
 
-def documents_model(name: str, api: str, documents: tuple[str, ...]) -> type[TmfModel]:
+class DocumentsModel(TmfModel):
+    """The base of every `documents_model` class, and its static type: mypy cannot follow
+    `create_model`, so a call site names this class for the type checker
+    (`if TYPE_CHECKING: X = DocumentsModel`, else the real call). The document fields are
+    `Any` and made at run time, so mypy reads any attribute it does not know as `Any`;
+    the declared fields of a subclass are checked as usual. docs/decisions/infra.md,
+    "Type checking"."""
+
+    if TYPE_CHECKING:
+
+        def __getattr__(self, name: str) -> Any: ...
+
+
+def documents_model(name: str, api: str, documents: tuple[str, ...]) -> type[DocumentsModel]:
     """A base model whose fields are attributes that are documents to us - stored as
     sent, no behaviour (a party's contact media, ...). Typed Any: `parse_documented`
     checks them against the spec. Being fields, they appear in the model's JSON schema
@@ -211,7 +224,7 @@ def documents_model(name: str, api: str, documents: tuple[str, ...]) -> type[Tmf
         )
         for document in documents
     }
-    return create_model(name, __base__=TmfModel, **fields)
+    return create_model(name, __base__=DocumentsModel, **fields)
 
 
 def documents_field(document: str) -> str:

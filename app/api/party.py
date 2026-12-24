@@ -4,7 +4,7 @@ Both live in the `party` table; `@type` comes from `party_type`. An individual i
 reachable under /organization and vice versa.
 """
 
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 import psycopg
 from fastapi import APIRouter, Request, Response
@@ -12,6 +12,7 @@ from pydantic import BaseModel
 
 from app.api import listing
 from app.api.common import (
+    DocumentsModel,
     IndexedText,
     check_type,
     claim_id,
@@ -169,7 +170,10 @@ def _list(request: Request, tx: Tx, party_type: str, filters, attributes) -> Tmf
 # --- individual ---
 
 
-IndividualDocuments = documents_model("IndividualDocuments", API, INDIVIDUAL_DOCUMENTS)
+if TYPE_CHECKING:
+    IndividualDocuments = DocumentsModel
+else:
+    IndividualDocuments = documents_model("IndividualDocuments", API, INDIVIDUAL_DOCUMENTS)
 
 
 class IndividualCreate(IndividualDocuments):
@@ -276,7 +280,10 @@ def delete_individual(party_id: str, request: Request, tx: Tx, clock: ClockDep) 
 # --- organization ---
 
 
-OrganizationDocuments = documents_model("OrganizationDocuments", API, ORGANIZATION_DOCUMENTS)
+if TYPE_CHECKING:
+    OrganizationDocuments = DocumentsModel
+else:
+    OrganizationDocuments = documents_model("OrganizationDocuments", API, ORGANIZATION_DOCUMENTS)
 
 
 class OrganizationCreate(OrganizationDocuments):

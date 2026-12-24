@@ -13,7 +13,7 @@ stores nothing.
 
 import copy
 from decimal import Decimal
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 from uuid import uuid4
 
 import psycopg
@@ -24,6 +24,7 @@ from app.api import listing
 from app.api.account import account_href
 from app.api.balance import BASE, bucket_href, customer_party, quantity
 from app.api.common import (
+    DocumentsModel,
     Money,
     check_server_set,
     check_type,
@@ -93,8 +94,12 @@ SERVER_SET = ("status", "requestedDate", "confirmationDate")
 # TransferBalance_Update skips these: a client echoing the resource back may repeat them.
 PATCH_SERVER_SET = (*SERVER_SET, "validFor", "description", "partyAccount", "relatedParty")
 
-Documents = documents_model("TransferBalanceDocuments", API, DOCUMENTS)
-PatchDocuments = documents_model("TransferBalancePatchDocuments", API, DOCUMENTS)
+if TYPE_CHECKING:
+    Documents = DocumentsModel
+    PatchDocuments = DocumentsModel
+else:
+    Documents = documents_model("TransferBalanceDocuments", API, DOCUMENTS)
+    PatchDocuments = documents_model("TransferBalancePatchDocuments", API, DOCUMENTS)
 
 
 class TransferCreate(Documents):

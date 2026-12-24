@@ -1,6 +1,7 @@
 """TMF620 categories and product catalogs; references connect to existing offerings."""
 
-from typing import Any
+from collections.abc import Sequence
+from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
 import psycopg
@@ -19,6 +20,7 @@ from app.api.catalog import (
     versioned,
 )
 from app.api.common import (
+    DocumentsModel,
     Ref,
     TimePeriod,
     TmfModel,
@@ -55,7 +57,10 @@ router = APIRouter(prefix=BASE)
 
 # A catalog's relatedParty: a document, stored as sent (not resolved), as a customer's.
 CATALOG_DOCUMENTS = ("relatedParty",)
-CatalogDocuments = documents_model("CatalogDocuments", API, CATALOG_DOCUMENTS)
+if TYPE_CHECKING:
+    CatalogDocuments = DocumentsModel
+else:
+    CatalogDocuments = documents_model("CatalogDocuments", API, CATALOG_DOCUMENTS)
 
 
 class CatalogEntityCreate(TmfModel):
@@ -174,7 +179,7 @@ def _organization(row, category, parents, children, members):
 
 def validate_refs(
     conn: psycopg.Connection,
-    refs: list[Ref],
+    refs: Sequence[Ref],
     table: repo.Table,
     name: str,
     *,
@@ -239,13 +244,13 @@ def save(
         values |= with_details({"details": merged})
     if "valid_for" in data.model_fields_set:
         values["valid_for"] = data.valid_for.to_range() if data.valid_for else None
-    if category:
+    if isinstance(data, CategoryCreate | CategoryPatch):
         parent_id = current["parent_id"] if current else None
         if "parent" in data.model_fields_set:
             parent_id = data.parent.id if data.parent else None
-            if parent_id:
+            if data.parent is not None:
                 validate_refs(conn, [data.parent], "category", "parent")
-                if uid and uid in {r["id"] for r in repo.ancestors(conn, parent_id)}:
+                if uid and uid in {r["id"] for r in repo.ancestors(conn, data.parent.id)}:
                     raise conflict("category hierarchy cannot contain a cycle")
             if parent_id and uid and repo.memberships(conn, "catalog", uid, reverse=True):
                 raise conflict(
@@ -256,7 +261,7 @@ def save(
                 "isRoot must agree with parent (true exactly when parent is absent)"
             )
         values["parent_id"] = parent_id
-        refs = data.product_offering
+        refs: Sequence[Ref] | None = data.product_offering
         ids = (
             validate_refs(conn, refs, "product_offering", "productOffering")
             if refs is not None

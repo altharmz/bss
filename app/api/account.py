@@ -37,7 +37,7 @@ Informational only: nothing (ordering included) is ever refused because of it.
 financial account owned by its customer's engagedParty (app/api/accounts.py).
 """
 
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal
 from uuid import UUID
 
 import psycopg
@@ -62,6 +62,7 @@ from app.api.accounts import (
 from app.api.common import (
     CENT,
     CustomerRef,
+    DocumentsModel,
     IndexedText,
     Money,
     TmfModel,
@@ -239,7 +240,10 @@ def cycle_specification_body() -> dict[str, Any]:
 # values billing can honour only, so billing never reads them. The built-in one above
 # is not stored and cannot be changed or deleted. validFor is a record only.
 
-CycleDocuments = documents_model("CycleDocuments", API, CYCLE_DOCUMENTS)
+if TYPE_CHECKING:
+    CycleDocuments = DocumentsModel
+else:
+    CycleDocuments = documents_model("CycleDocuments", API, CYCLE_DOCUMENTS)
 
 
 class CyclePolicy(CycleDocuments):
@@ -419,7 +423,10 @@ class CustomerParty(TmfModel):
     party_or_party_role: CustomerRef
 
 
-AccountDocuments = documents_model("AccountDocuments", API, DOCUMENTS)
+if TYPE_CHECKING:
+    AccountDocuments = DocumentsModel
+else:
+    AccountDocuments = documents_model("AccountDocuments", API, DOCUMENTS)
 
 
 class AccountCreate(AccountDocuments):

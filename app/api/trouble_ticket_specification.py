@@ -1,6 +1,6 @@
 """TMF621 trouble ticket specifications. See docs/decisions/care.md."""
 
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal
 from uuid import UUID, uuid4
 
 import psycopg
@@ -9,6 +9,7 @@ from pydantic import Field
 
 from app.api import listing
 from app.api.common import (
+    DocumentsModel,
     Ref,
     check_server_set,
     check_type,
@@ -72,7 +73,10 @@ FILTERS = {
     "lifecycleStatus": ("lifecycle_status", listing.as_str),
     "version": ("version", listing.as_str),
 }
-SpecificationDocuments = documents_model("SpecificationDocuments", API, DOCUMENTS)
+if TYPE_CHECKING:
+    SpecificationDocuments = DocumentsModel
+else:
+    SpecificationDocuments = documents_model("SpecificationDocuments", API, DOCUMENTS)
 
 
 class TroubleTicketSpecificationCreate(SpecificationDocuments):

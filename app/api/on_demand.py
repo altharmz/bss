@@ -1,6 +1,7 @@
 """TMF678 requests queue work; only the billing worker creates the bill."""
 
 from datetime import timedelta
+from typing import TYPE_CHECKING
 
 from fastapi import APIRouter, Request
 from psycopg.errors import UniqueViolation
@@ -9,6 +10,7 @@ from app.api import listing
 from app.api.account import account_ref, check_rated
 from app.api.bill import BASE, bill_href
 from app.api.common import (
+    DocumentsModel,
     RatedBillingAccountRef,
     check_server_set,
     check_type,
@@ -47,7 +49,13 @@ ATTRIBUTES = (
 )
 
 
-class DemandCreate(documents_model("DemandDocuments", "TMF678", DOCUMENTS)):
+if TYPE_CHECKING:
+    DemandDocuments = DocumentsModel
+else:
+    DemandDocuments = documents_model("DemandDocuments", "TMF678", DOCUMENTS)
+
+
+class DemandCreate(DemandDocuments):
     billing_account: RatedBillingAccountRef
     name: str | None = None
     description: str | None = None

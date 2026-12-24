@@ -1,12 +1,13 @@
 """TMF620 catalog: the shared constants, references and request models."""
 
 from dataclasses import dataclass
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal
 from uuid import UUID
 
 from pydantic import Field, model_validator
 
 from app.api.common import (
+    DocumentsModel,
     Money,
     ProductOfferingPriceRef,
     ProductOfferingRef,
@@ -237,7 +238,10 @@ def specification_ref(spec: Row) -> dict[str, Any]:
     return body | {"targetProductSchema": schema} if schema else body
 
 
-SpecificationDocuments = documents_model("SpecificationDocuments", API, SPEC_DOCUMENTS)
+if TYPE_CHECKING:
+    SpecificationDocuments = DocumentsModel
+else:
+    SpecificationDocuments = documents_model("SpecificationDocuments", API, SPEC_DOCUMENTS)
 
 
 class SpecificationCreate(SpecificationDocuments):
@@ -254,7 +258,10 @@ class SpecificationPatch(SpecificationDocuments):
     description: str | None = None
 
 
-PriceDocuments = documents_model("PriceDocuments", API, PRICE_DOCUMENTS)
+if TYPE_CHECKING:
+    PriceDocuments = DocumentsModel
+else:
+    PriceDocuments = documents_model("PriceDocuments", API, PRICE_DOCUMENTS)
 
 
 PriceType = Literal["recurring", "oneTime", "usage", "discount", "allowance", "penalty"]
@@ -315,7 +322,10 @@ class OfferingCode(TmfModel):
     owner: Literal["bss"] = CODE_OWNER
 
 
-OfferingDocuments = documents_model("OfferingDocuments", API, OFFERING_DOCUMENTS)
+if TYPE_CHECKING:
+    OfferingDocuments = DocumentsModel
+else:
+    OfferingDocuments = documents_model("OfferingDocuments", API, OFFERING_DOCUMENTS)
 
 
 class OfferingCreate(OfferingDocuments):
