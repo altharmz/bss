@@ -43,6 +43,19 @@ export default defineConfig({
   build: {
     outDir: 'dist',
     assetsDir: 'assets',
+    // The screens load on demand (#710, docs/decisions/frontend.md "Screens load on demand").
+    // What the entry loads statically stays one chunk; code two or more screens share goes into
+    // one more chunk instead of a dozen small ones: on a slow link each request costs a round trip.
+    rolldownOptions: {
+      output: {
+        codeSplitting: {
+          groups: [
+            { name: 'app', tags: ['$initial'], priority: 2 },
+            { name: 'shared', minShareCount: 2, priority: 1 },
+          ],
+        },
+      },
+    },
   },
   test: {
     environment: 'jsdom',

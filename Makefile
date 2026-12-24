@@ -21,7 +21,7 @@ TAG ?= $(shell git rev-parse --short HEAD 2>/dev/null || date +%Y%m%d%H%M%S)
 # Hypothesis examples per property test (tests/conftest.py): dev = 50, ci = 200 (verify).
 HYPOTHESIS_PROFILE ?= dev
 
-.PHONY: help help-ops up down logs ps psql deployed progress wait-local test test-smoke test-changed lint mypy-baseline fmt smoke deploy rollback check verify tunnel ssh clean migrate worker-once voucher-issue voucher-list remote hooks spec-verify-upstream bill-fonts seed web-install deploy-web-install web-dev web-build web-lint web-test web-types web-fmt web-e2e web-shots docs docs-check mcp-smoke mcp-token-create mcp-tokens mcp-token-revoke
+.PHONY: help help-ops up down logs ps psql deployed progress wait-local test test-smoke test-changed lint mypy-baseline fmt smoke deploy rollback check verify tunnel ssh clean migrate worker-once voucher-issue voucher-list remote hooks spec-verify-upstream bill-fonts seed web-install deploy-web-install web-dev web-build web-lint web-test web-types web-fmt web-e2e web-shots web-first-load docs docs-check mcp-smoke mcp-token-create mcp-tokens mcp-token-revoke
 
 help: ## [task] Show the common targets (GROUP=<name> for one group, GROUP=all for every group)
 	@python3 -B scripts/make_help.py "$(firstword $(MAKEFILE_LIST))" "$(GROUP)"
@@ -485,8 +485,10 @@ web-dev: ## [ui] UI dev server on the task WEB_PORT (starts the local stack; pro
 # smoke test reads it back through Caddy.
 WEB_BUILD ?= dev
 
-web-build: ## [ui] Build the UI to frontend/dist (WEB_BUILD=<tag> sets its bss-build marker)
-	./scripts/task-compose run --rm --no-deps -e VITE_BSS_BUILD=$(WEB_BUILD) web-offline sh -c '$(WEB_DEPS) && npm run build'
+# It also checks that the first load's JavaScript stays under its ceiling (#710,
+# frontend/scripts/check-bundle-size.mjs); deploy.sh runs npm run build alone.
+web-build: ## [ui] Build the UI to frontend/dist (WEB_BUILD=<tag> sets its bss-build marker) and check its first-load size
+	./scripts/task-compose run --rm --no-deps -e VITE_BSS_BUILD=$(WEB_BUILD) web-offline sh -c '$(WEB_DEPS) && npm run build && node scripts/check-bundle-size.mjs'
 
 web-lint: ## [ui] UI type check, eslint and prettier --check
 	$(WEB) sh -c '$(WEB_DEPS) && npm run lint'
@@ -532,6 +534,15 @@ web-shots: ## [ui] Capture Tidewell UI reference PNGs at 1280 and 1600 px
 	$(E2E_USERS) cleanup
 	$(E2E_USERS) prepare
 	$(LOCKED) ./scripts/task-compose run --rm e2e npx playwright test -c playwright.shots.config.ts; rc=$$?; $(E2E_USERS) cleanup || rc=1; ./scripts/task-compose rm -sf web-preview e2e-worker >/dev/null 2>&1; exit $$rc
+
+web-first-load: ## [ui] Measure the first load of the sign-in page and Customers on Fast 3G (built UI, #710)
+	@$(MAKE) --no-print-directory migrate
+	@$(MAKE) --no-print-directory seed
+	@$(MAKE) --no-print-directory web-build
+	mkdir -p frontend/.e2e
+	$(E2E_USERS) cleanup
+	$(E2E_USERS) prepare
+	$(LOCKED) ./scripts/task-compose run --rm e2e npx playwright test -c playwright.measure.config.ts; rc=$$?; $(E2E_USERS) cleanup || rc=1; ./scripts/task-compose rm -sf web-preview e2e-worker >/dev/null 2>&1; exit $$rc
 
 spec-verify-upstream: ## [docs] Re-fetch the spec blob SHAs from GitHub and compare with spec/README.md (network; not in make test)
 	python3 scripts/spec-verify-upstream.py
@@ -709,7 +720,7 @@ wait-local:
 runtime-context:
 	@./scripts/task-compose --check
 
-up down logs ps psql mcp-smoke mcp-token-create mcp-tokens mcp-token-revoke test test-smoke test-changed seed worker-once migrate lint fmt web-install web-dev web-build web-lint web-test web-types web-fmt web-e2e web-shots smoke progress docs clean wait-local: | runtime-context
+up down logs ps psql mcp-smoke mcp-token-create mcp-tokens mcp-token-revoke test test-smoke test-changed seed worker-once migrate lint fmt web-install web-dev web-build web-lint web-test web-types web-fmt web-e2e web-shots web-first-load smoke progress docs clean wait-local: | runtime-context
 
 .PHONY: commit push
 commit: export MESSAGE := $(MESSAGE)

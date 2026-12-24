@@ -175,7 +175,8 @@ describe('routes', () => {
     expect(within(nav).getByRole('link', { name: 'Settings' }).getAttribute('aria-current')).toBe(
       'page',
     );
-    const tabs = screen.getByRole('group', { name: 'Settings tabs' });
+    // the screen's chunk loads after the shell (#710)
+    const tabs = await screen.findByRole('group', { name: 'Settings tabs' });
     expect(within(tabs).getByRole('button', { name: tab }).getAttribute('aria-pressed')).toBe(
       'true',
     );

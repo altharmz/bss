@@ -22,6 +22,8 @@
     "e2e",
     "e2e-shots",
     "playwright.shots.config.ts",
+    "e2e-measure",
+    "playwright.measure.config.ts",
     "vite.config.ts",
     "playwright.config.ts",
     "eslint.config.js",
