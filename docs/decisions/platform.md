@@ -1299,3 +1299,21 @@ here:
   holder's wake-up lines and warnings (every worker's when no pod holds the lock) in the
   report directory (`timeout-<pod>.log`) and name the file in the error: #790's timeout
   left nothing to say what the worker was doing.
+- **The worker's clock behind the api's.** Measurement mode pins only the workers' clock;
+  the api keeps the system clock, days after the business date. The sixth suite run's
+  worker-baseline found two places where the two clocks meet (kept log
+  `timeout-worker-7d48f6696d-l5sb4.log`): the worker marked a request picked at its own
+  time, before the api's `requested_at`, so the check `worker_request_picked_after_requested`
+  refused it and the catch-up could never start (#790's 600 s wait had this cause too);
+  and k6's payments, stamped on the system clock, signal a short renewal on every wake-up
+  while the worker's clock stands at its first decision, so it decided again at the same
+  instant with another available amount and `prepaid_funding_shortfall`'s one decision per
+  instant failed the whole wake-up ("funding decision mismatch"). Now a request is marked
+  picked and done no earlier than its previous step (`GREATEST(now, requested_at)`,
+  `GREATEST(now, picked_at)`: a no-op when the clocks agree), and a command decided at the
+  worker's `now` or later is not a candidate until the clock moves on (on the system clock
+  it always has). Under a fixed clock a top-up therefore does not complete a short renewal
+  during the run, which no billing experiment measures. Rejected: the pinned clock in the
+  api (every record the load writes would carry one instant); a running worker clock (see
+  above: the settled start state needs a clock that stands still); dropping the
+  constraint or the one-decision rule, which hold on the system clock.

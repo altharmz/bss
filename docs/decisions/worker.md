@@ -70,7 +70,8 @@ recorded below). What exists so far (slice b: b1, b2, b3; slices c, h, d, e):
   an end placed after that cutoff does not affect that historical flip.
 - **The request queue** (slice h, `queue.process_requests`): the internal API only inserts
   `worker_request` rows; the owner takes them oldest first (marks picked, carries out,
-  marks done). catchUp runs `plan.catch_up_dates` in order with the `catchUp` trigger
+  marks done; each no earlier than the step before it, since the api's clock and a pinned
+  worker clock can differ by days, #824). catchUp runs `plan.catch_up_dates` in order with the `catchUp` trigger
   (stops at a whole-run failure); retry: `retry_run` for an accounts failure, the date
   again (trigger `retry`, no backoff) for a whole-run failure, nothing if no longer
   failed. A request that raises is still marked done (logged) so the queue cannot

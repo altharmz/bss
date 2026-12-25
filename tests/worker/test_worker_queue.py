@@ -10,6 +10,7 @@ from uuid import UUID
 
 import pytest
 
+from app.clock import FixedClock
 from app.repository import billing, worker_requests
 from app.worker import db as worker_db
 from app.worker import queue
@@ -227,6 +228,24 @@ def test_a_catch_up_request_runs_the_dates_in_order(api, worker):
     done = worker_requests.get_request(worker, UUID(queued["request"]["id"]))
     assert done["picked_at"] is not None and done["done_at"] is not None
     assert process_requests(worker, clock=api.clock, tz=TZ) == []  # nothing left
+
+
+@pytest.mark.capability("worker.requestQueue")
+def test_a_worker_clock_behind_the_api_still_picks_and_finishes_a_request(api, worker):
+    """Measurement mode pins the worker's clock to the business date while the api stamps
+    requests with the system clock, days later (#824): the request is picked and done no
+    earlier than it was requested, and the catch-up runs."""
+    accounts_with_products(api)
+    api.clock.set(at(DEC1, 0, 30))
+    bill_date(worker, DEC1, clock=api.clock, tz=TZ, trigger="scheduled")
+    api.clock.set(at(DEC3, 12))
+    queued = api.post(f"{RUNS}/catchUp", {"upTo": "2026-12-02"}).json()
+    behind = FixedClock(at(DEC3, 0, 31))
+    assert process_requests(worker, clock=behind, tz=TZ) == [UUID(queued["request"]["id"])]
+    assert runs_in_creation_order(worker)[-1] == (DEC2, "completed", "catchUp")
+    done = worker_requests.get_request(worker, UUID(queued["request"]["id"]))
+    assert done["requested_at"] == at(DEC3, 12)
+    assert done["picked_at"] == done["done_at"] == at(DEC3, 12)
 
 
 @pytest.mark.capability("worker.requestQueue")
