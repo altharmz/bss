@@ -115,7 +115,8 @@ class BuildGroupTests(unittest.TestCase):
 
     def test_unmanaged_fields_and_routing_labels_survive(self):
         stuck = self.rule(rules.build_group(self.live, self.spec), "BssQueueStuck")
-        self.assertEqual(stuck["id"], 6)
+        # the live rule's own id, wherever the rule stands in the file
+        self.assertEqual(stuck["id"], self.rule(self.live, "BssQueueStuck")["id"])
         self.assertEqual(stuck["folderUID"], "folder-1")
         self.assertEqual(stuck["missingSeriesEvalsToResolve"], 1)
         self.assertEqual(stuck["labels"], {"severity": "warning"})
