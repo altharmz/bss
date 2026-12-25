@@ -251,10 +251,12 @@ def next_command(status, reasons, number, head, human, approval_state):
         steps.append("make commit")
     if {"base-behind", "uncommitted-changes", "head-mismatch"} & set(fixes):
         steps.append("make push")
-    # After the head is final: the record follows the tree it ran on.
-    if "full-suite-required" in fixes:
-        steps.append("make test")
-    handled = {"base-behind", "uncommitted-changes", "head-mismatch", "full-suite-required"}
+    if "master-red" in fixes:
+        steps.append(
+            f"fix master first (the open '{NIGHTLY_TITLE}' issue; the PR that fixes it names"
+            " that issue as #<n> in its body)"
+        )
+    handled = {"base-behind", "uncommitted-changes", "head-mismatch", "master-red"}
     rest = [reason for reason in fixes if reason not in handled and not WAITABLE.match(reason)]
     if rest:
         steps.append("resolve " + ", ".join(rest))
@@ -277,11 +279,27 @@ def await_readiness(root, task, issue):
     while True:
         outcome, result = readiness(root, task, issue)
         remaining = deadline - time.monotonic()
-        # A local step (sync, commit, make test) is not waited for: it never comes by itself.
+        # A local step (sync, commit) is not waited for: it never comes by itself.
         waiting = any(WAITABLE.match(reason) for reason in outcome.get("reasons", []))
         if outcome["status"] != "pending" or not waiting or remaining <= 0:
             return outcome, result
         time.sleep(min(pause, remaining))
+
+
+NIGHTLY_TITLE = "Nightly CI failed:"  # the issue ci.yml's nightly-report opens
+
+
+def nightly_issue(root):
+    """The number of the open issue of a failed nightly run, or None: `master` is red until
+    it is closed (#882)."""
+    pages = gh(
+        root,
+        "api",
+        "--paginate",
+        f"repos/{REPOSITORY}/issues?state=open&labels=bug&per_page=100",
+    )
+    numbers = [e["number"] for page in pages for e in page if e["title"].startswith(NIGHTLY_TITLE)]
+    return min(numbers, default=None)
 
 
 COMPARE_FILE_LIMIT = 300  # GitHub's compare lists at most this many files
@@ -346,7 +364,14 @@ def readiness(root, task, issue, approval=None):
     # Behind master is fine when nothing is shared (task_git.shared_paths, #390).
     shared = incoming_shared(root, head, names) if behind else []
     ci = ci_state(data["statusCheckRollup"])
+    # Reported, never a reason: the nightly run is the full suite's gate (#882).
     suite = full_suite.state(root, head, names)
+    # A red master takes only the PR that fixes it, so the next nightly run has one cause to
+    # find, not a day's more merges on top (#882).
+    red = nightly_issue(root)
+    fixes_master = red is not None and (
+        red == issue["number"] or re.search(rf"#{red}\b", data["body"]) is not None
+    )
     reasons = []
     if human_blocked:
         reasons.append("human-approval-required")
@@ -364,8 +389,8 @@ def readiness(root, task, issue, approval=None):
         reasons.append("head-mismatch")
     if query(root, "status", "--porcelain=v1", "--untracked-files=all"):
         reasons.append("uncommitted-changes")
-    if suite in {"missing", "stale"}:
-        reasons.append("full-suite-required")
+    if red is not None and not fixes_master:
+        reasons.append("master-red")
     if ci != "passed":
         reasons.append("ci-" + ci)
     if data["mergeable"] != "MERGEABLE":
@@ -406,6 +431,7 @@ def readiness(root, task, issue, approval=None):
         "head_sha": head,
         "base_behind": behind,
         "full_suite": suite,
+        "nightly_issue": red,
         "reasons": reasons,
     }, {"ready": 0, "failed": 1, "pending": 2, "blocked": 3}[status]
 

@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Invoked by the shared worktree dispatcher installed by `make hooks`.
 # The one local test run of a development cycle: lint + tests before every
-# commit (the guard blocks --no-verify): an import check, lint, the smoke tests and the tests
-# the change affects, not the full suite - none of the suites when a passing full run is
-# recorded for exactly the staged content (#476). Deploying does not test again.
+# commit (the guard blocks --no-verify): an import check, lint and the tests the change
+# affects. The smoke tests run in the pull request's CI and the full suite nightly (#882) -
+# none of the suites when a passing full run is recorded for exactly the staged content (#476). Deploying does not test again.
 set -euo pipefail
 
 cd "$(git rev-parse --show-toplevel)"
@@ -116,7 +116,7 @@ fi
 # context (GUI clients, editors) as well as a plain terminal commit.
 run make lint || fail "make lint"
 
-# suite TARGET: a run the hook does by path (a script suite, the smoke tests).
+# suite TARGET: a run the hook does by path (a script suite).
 # scripts/hook_selection.py holds its trigger paths and says `none` when no selected path
 # is one of them, `passed` when the run already passed on exactly this content of all its
 # trigger paths, else `run`. A passing run records that content (.testmon/TARGET), so a
@@ -154,18 +154,18 @@ suite() {
 }
 
 # Tests: the plan of scripts/hook_selection.py for the selected paths (#344). Usually the
-# smoke subset plus the tests this change affects (pytest-testmon, which follows the Python
-# code each test ran), plus the tests that read a staged data file testmon cannot see (the
-# UI sources, the scope file). The whole suite (make test-recorded) only for what any test
-# may depend on - the specs, the dependency pins, the image or compose files, app/worker/
-# (its tests run it in subprocesses), alembic/ - and not again when it already ran to its
-# end on that content: a retry then runs the failed and the affected tests. The full
-# `make test` is nightly in CI and by hand (2026-10-28).
+# tests this change affects (pytest-testmon, which follows the Python code each test ran),
+# plus the mapped tests of what testmon cannot see: a staged data file (the UI sources, the
+# scope file), app/worker/ (its tests run it in subprocesses) and spec/. The whole suite
+# (make test-recorded) only for what any test may depend on - the dependency pins, the image
+# or compose files, alembic/ - and not again when it already ran to its end on that content:
+# a retry then runs the failed and the affected tests. The smoke subset runs in the pull
+# request's CI; the full `make test` is nightly in CI and by hand (#882).
 # No backend test at all for a commit no backend test can depend on - the harness, the
-# docs, the UI, CI (#369) - and no second smoke run on backend content it passed on.
+# docs, the UI, CI (#369).
 # A passing full run recorded for exactly the staged tree (`make test` on the content being
 # committed, or this hook's own whole-suite run on an earlier attempt; scripts/full_suite.py,
-# #476) leaves only the marked tests it left out: no smoke, affected, whole-suite or script
+# #476) leaves only the marked tests it left out: no affected, whole-suite or script
 # suite run again. A whole-suite run this hook makes and passes is recorded the same way,
 # so `make check-pr` accepts it without `make test` on the same content.
 covered=""
@@ -189,10 +189,6 @@ if [[ -z "$plan" && -z "$covered" ]]; then
 fi
 while IFS= read -r step; do
   [[ -n "$step" ]] || continue
-  if [[ "$step" == test-smoke ]]; then
-    suite test-smoke
-    continue
-  fi
   # shellcheck disable=SC2086 # a step is a make target and its variables
   run make $step || fail "make ${step}"
   if [[ "$step" == test-recorded* ]]; then

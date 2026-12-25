@@ -1,15 +1,18 @@
 """Which backend test runs a commit calls for: the plan of scripts/pre-commit.sh (#344).
 
 `plan` prints the make invocations for the staged files, one per line. The usual plan is
-the smoke subset plus the tests the change affects (pytest-testmon follows the Python code
-each test ran). testmon cannot see two kinds of change:
+the tests the change affects (pytest-testmon follows the Python code each test ran); the
+smoke subset runs in the pull request's CI, not here, and the whole suite nightly (#882).
+testmon cannot see some kinds of change:
 
-- FULL: files any test may depend on (the specs the app and the response validator read,
-  the dependency pins, the image and compose files), `app/worker/` (its tests run it in
-  subprocesses) and `alembic/` (too costly to trust to selection). They call for the whole
+- FULL: files any test may depend on (the dependency pins, the image and compose files) and
+  `alembic/` (too costly to trust to selection). They call for the whole
   suite, recorded (`make test-recorded`), unless that suite already ran to its end on
   exactly this content of the FULL files (the stamp): then a retry runs what testmon
   selects, which includes every test that failed.
+- AREAS: `app/worker/` (its tests run it in subprocesses) and `spec/` (read as data). They
+  add the test files and folders about them (`make test-files`), not the whole suite (#882);
+  the nightly run covers what else may depend on them.
 - MARKED: the tests `make test` and `make test-recorded` leave out (#424): the historical
   migration replays (`migration_history`) and the slowest tests (`slow`). They run again
   when a path they depend on changes: in the whole suite (`make test-recorded MARKS=...`)
@@ -41,10 +44,9 @@ content after a passing run, so a retry of the commit does not repeat the suite.
 `suites` prints the harness suites that depend on the selected paths, or `all` (#369).
 
 Backend tests run only for a change they can depend on (#369): a commit whose selected
-paths are all NO_BACKEND (the harness, the docs, the UI, CI) plans no `make test-smoke`
-and no `make test-changed`. tests/conftest.py refuses a read of such a path by a test,
-unless DATA maps it, so the rule cannot fall behind the tests either. `make test-smoke`
-has a stamp like a suite (TARGET `test-smoke`): the content of every backend path.
+paths are all NO_BACKEND (the harness, the docs, the UI, CI) plans no `make test-changed`.
+tests/conftest.py refuses a read of such a path by a test, unless DATA maps it, so the rule
+cannot fall behind the tests either.
 """
 
 import hashlib
@@ -55,7 +57,7 @@ import sys
 from pathlib import Path
 
 FULL = re.compile(
-    r"^(spec|app/worker|alembic)/"
+    r"^alembic/"
     r"|^(pyproject\.toml|requirements.*\.txt|constraints.*\.txt|Dockerfile|compose.*\.yaml)$"
 )
 
@@ -74,7 +76,22 @@ MARKED = {
 
 # What can change what the entry points import (make import-check, #476): the code, and
 # the image, pins and specs the FULL paths name.
-IMPORTS = re.compile(r"^(app|bss_mcp)/")
+IMPORTS = re.compile(r"^(app|bss_mcp|spec)/")
+
+# Directories testmon cannot follow, and the tests about them (#882). A test outside
+# tests/worker/ that starts a worker process is listed here (this file's own suite finds
+# one that is not). Nearly every API test validates its answers against a spec, so
+# spec/ names the tests about the specs and the surfaces they define, not every reader.
+AREAS = {
+    "app/worker/": ("tests/worker",),
+    "spec/": (
+        "tests/internal",
+        "tests/mcp",
+        "tests/orders/test_order_states.py",
+        "tests/schema/test_enum_lock.py",
+        "tests/tmf",
+    ),
+}
 
 # A path, or a directory with a trailing slash, and the test files that read it.
 DATA = {
@@ -140,8 +157,8 @@ WHOLE_RUN = ("Makefile", "scripts/run_suites.py", SELF)
 # keeps the two the same).
 NOT_RUNTIME = ("scripts/test_deploy_rollback.py", "scripts/test_telemetry_database.py")
 DEPLOY_RECIPE = re.compile(r"^deployed:.*\n((?:\t.*\n)+)", re.M)
-# What each stamp follows: the trigger paths of a suite, every backend path for the smoke run.
-FOLLOWS = {**{target: pattern.search for target, pattern in SUITES.items()}, "test-smoke": backend}
+# What each stamp follows: the trigger paths of a suite.
+FOLLOWS = {target: pattern.search for target, pattern in SUITES.items()}
 
 
 def data_key(path):
@@ -188,7 +205,23 @@ def data_tests(staged):
             tests.update(test for listed in DATA.values() for test in listed)
         elif (key := data_key(path)) is not None:
             tests.update(DATA[key])
-    return sorted(tests)
+    return tests
+
+
+def area_tests(staged):
+    return {
+        test
+        for area, tests in AREAS.items()
+        if any(path.startswith(area) for path in staged)
+        for test in tests
+    }
+
+
+def mapped_tests(staged):
+    """The tests the staged paths name in DATA and AREAS; a file whose folder is there too
+    is not named twice (pytest would run it twice)."""
+    tests = data_tests(staged) | area_tests(staged)
+    return sorted(test for test in tests if not any(test.startswith(f"{t}/") for t in tests))
 
 
 def ci_check(path):
@@ -223,9 +256,8 @@ def plan(staged, digest, stamp, merge_tested=False, covered=False):
     steps = []
     if any(backend(path) for path in staged):
         marks = marked(path for path in staged if not FULL.search(path))
-        steps = ["test-smoke", *(["test-marked MARKS=" + ",".join(marks)] if marks else [])]
-        steps.append("test-changed")
-    tests = data_tests(staged)
+        steps = [*(["test-marked MARKS=" + ",".join(marks)] if marks else []), "test-changed"]
+    tests = mapped_tests(staged)
     if tests:
         steps.append("test-files TESTS=" + ",".join(tests))
     return steps

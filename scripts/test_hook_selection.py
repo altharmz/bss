@@ -15,7 +15,9 @@ UI_TESTS = (
     "tests/internal/test_ui_mcp_parity.py,tests/internal/test_ui_requests.py,"
     "tests/orders/test_order_error_codes.py,tests/orders/test_qualification.py"
 )
-USUAL = ["test-smoke", "test-changed"]
+USUAL = ["test-changed"]
+WORKER_TESTS = ",".join(sorted(hook_selection.AREAS["app/worker/"]))
+SPEC_TESTS = ",".join(sorted(hook_selection.AREAS["spec/"]))
 RECORDED_HISTORY = "test-recorded MARKS=migration_history"
 SCRIPT_SUITES = ("runtime-check", "deploy-check")
 # A CI runner has no git identity, and a merge needs one even with --no-commit. The merge
@@ -48,7 +50,7 @@ class PlanTests(unittest.TestCase):
     def plan(self, *staged, digest="d1", stamp=None):
         return hook_selection.plan(list(staged), digest, stamp)
 
-    def test_python_and_docs_get_smoke_and_affected(self):
+    def test_python_and_docs_get_the_affected_tests(self):
         self.assertEqual(self.plan("app/api/bills.py", "tests/test_x.py", "docs/ui.md"), USUAL)
 
     def test_ui_sources_get_only_the_tests_that_read_them(self):
@@ -111,9 +113,45 @@ class PlanTests(unittest.TestCase):
         )
 
     def test_what_any_test_may_depend_on_gets_the_whole_suite(self):
-        for path in ("spec/TMF620.json", "app/worker/run.py", "pyproject.toml"):
+        self.assertEqual(self.plan("pyproject.toml", "frontend/src/a.ts"), ["test-recorded"])
+
+    def test_the_worker_and_the_specs_get_their_own_tests_not_the_whole_suite(self):
+        # #882: testmon sees neither a worker subprocess nor a spec read as data
+        self.assertEqual(
+            self.plan("app/worker/run.py"), [*USUAL, f"test-files TESTS={WORKER_TESTS}"]
+        )
+        self.assertEqual(self.plan("spec/TMF620.json"), [*USUAL, f"test-files TESTS={SPEC_TESTS}"])
+        for path in ("app/workers.py", "app/billing/worker/x.py", "specs/x.yaml"):
             with self.subTest(path):
-                self.assertEqual(self.plan(path, "frontend/src/a.ts"), ["test-recorded"])
+                self.assertEqual(self.plan(path), USUAL)
+
+    def test_a_file_whose_folder_runs_is_not_named_twice(self):
+        # tests/internal and tests/mcp hold readers of the UI sources and the scope file
+        self.assertEqual(
+            self.plan("spec/TMF620.json", "frontend/src/a.ts"),
+            [
+                *USUAL,
+                "test-files TESTS=tests/internal,tests/mcp,tests/orders/test_order_error_codes.py,"
+                "tests/orders/test_order_states.py,tests/orders/test_qualification.py,"
+                "tests/schema/test_enum_lock.py,tests/tmf",
+            ],
+        )
+
+    def test_every_area_test_exists_and_every_worker_process_test_is_in_its_area(self):
+        root = SCRIPT.parent.parent
+        for tests in hook_selection.AREAS.values():
+            for test in tests:
+                self.assertTrue((root / test).exists(), test)
+        # tests/builders/worker/worker_signals.py starts `python -m app.worker`
+        starts = {
+            path.relative_to(root).as_posix()
+            for path in (root / "tests").rglob("test_*.py")
+            if "worker_signals" in path.read_text()
+        }
+        self.assertTrue(starts)
+        mapped = hook_selection.AREAS["app/worker/"]
+        for test in starts:
+            self.assertTrue(test.startswith("tests/worker/") or test in mapped, test)
 
     def test_the_migrations_pins_and_image_bring_the_migration_history_into_the_suite(self):
         for path in (
@@ -139,9 +177,7 @@ class PlanTests(unittest.TestCase):
             "app/integrations/network/usage_load.py",
         ):
             with self.subTest(path):
-                self.assertEqual(
-                    self.plan(path), ["test-smoke", "test-marked MARKS=slow", "test-changed"]
-                )
+                self.assertEqual(self.plan(path), ["test-marked MARKS=slow", "test-changed"])
 
     def test_the_whole_suite_takes_every_mark_the_change_brings_back(self):
         self.assertEqual(
@@ -149,7 +185,7 @@ class PlanTests(unittest.TestCase):
             ["test-recorded MARKS=migration_history,slow"],
         )
         self.assertEqual(
-            self.plan("spec/TMF620.json", "loadtest/seed.py"), ["test-recorded MARKS=slow"]
+            self.plan("pyproject.toml", "loadtest/seed.py"), ["test-recorded MARKS=slow"]
         )
 
     def test_other_paths_bring_no_marked_test_back(self):
@@ -173,7 +209,7 @@ class PlanTests(unittest.TestCase):
         self.assertEqual(self.plan("alembic/versions/0001.py", stamp="d1"), USUAL)
         self.assertEqual(
             self.plan("alembic/versions/0001.py", "tests/seed.py", stamp="d1"),
-            ["test-smoke", "test-marked MARKS=slow", "test-changed"],
+            ["test-marked MARKS=slow", "test-changed"],
         )
         self.assertEqual(
             self.plan("alembic/versions/0001.py", "frontend/src/a.ts", stamp="d1"),
@@ -186,7 +222,7 @@ class PlanTests(unittest.TestCase):
 
     def test_a_full_run_on_the_staged_tree_leaves_only_the_marks_it_left_out(self):
         # #476: `make test` (or the hook's own whole-suite run) passed on exactly this
-        # content, so no smoke, affected, data-reader or whole-suite run is planned.
+        # content, so no affected, data-reader or whole-suite run is planned.
         def covered(*staged, stamp=None):
             return hook_selection.plan(list(staged), "d1", stamp, covered=True)
 
@@ -203,7 +239,7 @@ class PlanTests(unittest.TestCase):
         )
 
     def test_the_import_check_follows_the_code_and_what_any_import_may_depend_on(self):
-        for path in ("app/auth.py", "bss_mcp/main.py", "app/worker/loop.py", "requirements.txt"):
+        for path in ("app/auth.py", "bss_mcp/main.py", "spec/TMF620.json", "requirements.txt"):
             with self.subTest(path=path):
                 self.assertTrue(hook_selection.imports(["docs/a.md", path]))
         for path in ("tests/test_x.py", "docs/a.md", "scripts/task.py", "frontend/src/a.ts"):
@@ -259,9 +295,7 @@ class RepositoryTests(unittest.TestCase):
         self.write(".testmon/full-suite", "")  # a suite that did not run to its end
         self.assertEqual(self.script("plan"), RECORDED_HISTORY)
         self.write(".testmon/full-suite", self.script("digest") + "\n")
-        self.assertEqual(
-            self.script("plan"), f"test-smoke\ntest-changed\ntest-files TESTS={UI_TESTS}"
-        )
+        self.assertEqual(self.script("plan"), f"test-changed\ntest-files TESTS={UI_TESTS}")
         self.write("alembic/versions/0001.py", "fixed\n")
         run(self.repo, "git", "add", "-A")
         self.assertEqual(self.script("plan"), RECORDED_HISTORY)
@@ -334,50 +368,50 @@ class MergeTests(unittest.TestCase):
         self.write("app/main.py", "one\ntwo\nthree\nfour\n")
         self.commit("task")
         self.assertEqual(self.merge(), 0)
-        self.assertEqual(self.script("plan"), "test-smoke\ntest-changed")
+        self.assertEqual(self.script("plan"), "test-changed")
 
     def test_the_tasks_own_side_still_calls_for_the_whole_suite(self):
         self.incoming()
-        self.write("app/worker/run.py", "worker\n")
+        self.write("alembic/versions/0009.py", "worker\n")
         self.commit("task")
         self.assertEqual(self.merge(), 0)
-        self.assertEqual(self.script("paths"), "app/worker/run.py")
-        self.assertEqual(self.script("plan"), "test-recorded")
+        self.assertEqual(self.script("paths"), "alembic/versions/0009.py")
+        self.assertEqual(self.script("plan"), RECORDED_HISTORY)
 
     def stamp(self):
         """The whole suite ran to its end on the index as it is (make test-recorded)."""
         self.write(".testmon/full-suite", self.script("digest") + "\n")
 
     def test_a_merge_does_not_repeat_the_whole_suite_for_the_tasks_own_full_files(self):
-        self.write("app/worker/run.py", "worker\n")
+        self.write("alembic/versions/0009.py", "worker\n")
         self.commit("task")
         self.stamp()  # the task commit's own whole-suite run
         self.incoming()  # a migration comes in: the FULL digest changes
         self.assertEqual(self.merge(), 0)
-        self.assertEqual(self.script("paths"), "app/worker/run.py")
-        self.assertEqual(self.script("plan"), "test-smoke\ntest-changed")
+        self.assertEqual(self.script("paths"), "alembic/versions/0009.py")
+        self.assertEqual(self.script("plan"), "test-changed")
 
     def test_a_full_file_both_sides_changed_runs_the_whole_suite(self):
-        self.write("spec/x.yaml", "a\nb\nc\nd\ne\n")
-        self.commit("task: the spec")
+        self.write("alembic/x.py", "a\nb\nc\nd\ne\n")
+        self.commit("task: the migration")
         run(self.repo, "git", "checkout", "-q", "master")
         run(self.repo, "git", *IDENTITY, "merge", "-q", "task")
         run(self.repo, "git", "checkout", "-q", "task")
-        self.write("spec/x.yaml", "task\nb\nc\nd\ne\n")
+        self.write("alembic/x.py", "task\nb\nc\nd\ne\n")
         self.commit("task: line one")
         self.stamp()
-        self.incoming(**{"spec/x.yaml": "a\nb\nc\nd\nmaster\n"})  # merges cleanly
+        self.incoming(**{"alembic/x.py": "a\nb\nc\nd\nmaster\n"})  # merges cleanly
         self.assertEqual(self.merge(), 0)
-        self.assertEqual(self.script("paths"), "spec/x.yaml")
-        self.assertEqual(self.script("plan"), "test-recorded")
+        self.assertEqual(self.script("paths"), "alembic/x.py")
+        self.assertEqual(self.script("plan"), RECORDED_HISTORY)
 
     def test_without_a_stamp_for_the_task_side_a_merge_runs_the_whole_suite(self):
-        self.write("app/worker/run.py", "worker\n")
+        self.write("alembic/versions/0009.py", "worker\n")
         self.commit("task")
         self.write(".testmon/full-suite", "an older content\n")
         self.incoming()
         self.assertEqual(self.merge(), 0)
-        self.assertEqual(self.script("plan"), "test-recorded")
+        self.assertEqual(self.script("plan"), RECORDED_HISTORY)
 
     def test_a_conflict_resolved_by_hand_is_included(self):
         self.incoming(**{"app/main.py": "one\nmaster\nthree\n"})
@@ -438,11 +472,7 @@ class SuiteStampTests(unittest.TestCase):
 
     def test_no_trigger_path_selected_is_no_suite(self):
         run(self.repo, "git", "rm", "-q", "--cached", "-r", "scripts")
-        self.assertEqual(
-            self.states(*hook_selection.FOLLOWS), ["none", "none", "none", "none", "run"]
-        )
-        run(self.repo, "git", "rm", "-q", "--cached", "-r", "app", ".gitignore")
-        self.assertEqual(self.states("test-smoke"), ["none"])
+        self.assertEqual(self.states(*hook_selection.FOLLOWS), ["none", "none", "none", "none"])
 
     def test_the_hook_cases_follow_every_script(self):
         self.assertEqual(self.states("hook-cases"), ["run"])
@@ -451,18 +481,6 @@ class SuiteStampTests(unittest.TestCase):
         self.write("scripts/deploy.sh", "two\n")
         run(self.repo, "git", "add", "-A")
         self.assertEqual(self.states("hook-cases"), ["run"])
-
-    def test_the_smoke_run_follows_the_backend_content(self):
-        self.assertEqual(self.states("test-smoke"), ["run"])
-        self.script("stamp", "test-smoke")
-        self.assertEqual(self.states("test-smoke"), ["passed"])
-        self.write("scripts/task.py", "two\n")  # no backend path
-        self.write("docs/x.md", "docs\n")
-        run(self.repo, "git", "add", "-A")
-        self.assertEqual(self.states("test-smoke"), ["passed"])
-        self.write("app/main.py", "changed\n")
-        run(self.repo, "git", "add", "-A")
-        self.assertEqual(self.states("test-smoke"), ["run"])
 
     def test_of_the_makefile_only_the_deploy_recipe_runs_the_deploy_suite(self):
         commit = ("git", *IDENTITY, "commit", "-qm", "x")

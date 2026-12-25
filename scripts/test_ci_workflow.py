@@ -85,8 +85,11 @@ class CiWorkflowTests(unittest.TestCase):
 
     def test_only_the_nightly_report_may_write_and_only_issues(self):
         self.assertEqual(keys(JOBS), ["check", "harness", "ui", "nightly-report"])
-        for job in ("check", "harness", "ui"):
+        for job in ("harness", "ui"):
             self.assertNotIn("permissions", keys(block(JOBS, job)))
+        self.assertEqual(
+            entries(block(block(JOBS, "check"), "permissions")), ["actions: read", "contents: read"]
+        )
         self.assertEqual(
             entries(block(REPORT, "permissions")),
             ["actions: read", "contents: read", "issues: write"],
@@ -136,9 +139,25 @@ class CiWorkflowTests(unittest.TestCase):
         self.assertIn("id: scope", steps[1])
         self.assertIn('hook_selection.py ci-check >> "$GITHUB_OUTPUT"', steps[1])
         self.assertIn('"$GITHUB_EVENT_NAME" != pull_request', steps[1])
-        self.assertEqual(len(steps), 9)
-        for step in steps[2:]:
+        self.assertEqual(len(steps), 10)
+        for step in steps[2:-1]:
             self.assertIn("if: steps.scope.outputs.run == 'true'", step, step)
+
+    def test_a_red_nightly_run_looks_for_the_commit_that_broke_it(self):
+        """#882: only after a failed full suite of a scheduled run; the line reaches the
+        issue through the job's output and the report's environment."""
+        check = "\n".join(block(JOBS, "check"))
+        self.assertIn(
+            "if: failure() && steps.full.outcome == 'failure' && github.event_name == 'schedule'",
+            check,
+        )
+        self.assertIn('make test 2>&1 | tee "$RUNNER_TEMP/full-suite.log"', check)
+        self.assertIn('scripts/nightly.py culprit "$RUNNER_TEMP/full-suite.log"', check)
+        self.assertIn("culprit: ${{ steps.culprit.outputs.line }}", check)
+        self.assertEqual(
+            value(block(REPORT, "env"), "CULPRIT"), "${{ needs.check.outputs.culprit }}"
+        )
+        self.assertIn('"$CULPRIT"', "\n".join(REPORT))
 
     def test_the_nightly_and_manual_runs_run_every_test(self):
         """make test leaves the migration_history and slow marks out (#424); the job's FULL
@@ -149,7 +168,7 @@ class CiWorkflowTests(unittest.TestCase):
             "${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}",
         )
         self.assertIn(
-            "- run: make test\n        if: steps.scope.outputs.run == 'true' && env.FULL == 'true'",
+            "id: full\n        if: steps.scope.outputs.run == 'true' && env.FULL == 'true'",
             "\n".join(check),
         )
         for full, expected in (("true", ""), ("false", '-m "not (migration_history or slow)"')):

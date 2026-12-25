@@ -109,8 +109,11 @@ rules rest on you; the guard blocks force pushes.
 
 **Red master.** If `master` goes red (the nightly full run; pushes to `master` start no
 run), the first step of the next "continue" is: revert the offending PR (on a branch, as a
-PR), note it on the `Nightly CI failed:` issue the run opened (open one if it is missing),
-then carry on in the normal order.
+PR), note it on the `Nightly CI failed:` issue the run opened (open one if it is missing,
+label `bug`), then carry on in the normal order. The issue names the first failing commit
+when the search in the failed run found one. `merge-task` refuses every PR but the one that
+names the issue until it is closed, so close it when the fix is merged;
+`make nightly-status` shows where `master` stands.
 
 **Repo setting** (the human's): squash merges only, merged branches deleted.
 

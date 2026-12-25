@@ -52,7 +52,7 @@ compose.override.yaml     local dev only (own postgres on `lab`, bind mount, --r
 compose.prod.yaml         VPS only (bss-edge/bss-db networks + alias, DATABASE_URL, limits, log rotation)
 scripts/deploy.sh         build -> save -> ssh load -> migrate -> up -> healthcheck -> smoke
 scripts/smoke.sh          HTTP smoke test against a base URL
-scripts/pre-commit.sh     make lint + smoke + affected tests (harness.md); installed via `make hooks`
+scripts/pre-commit.sh     make lint + affected tests (harness.md); installed via `make hooks`
 scripts/pre-push.sh       refuses pushes adding bcrypt hashes / .env* paths, deletions,
                           non-fast-forwards; installed via `make hooks`
 frontend/                 admin UI (stage 5): Vite + React + TypeScript; see "Frontend conventions"
@@ -279,8 +279,8 @@ would attach the prod container to both `lab` and `shared`).
   edit, still has the old comment text; production gets the edited one.
 - **New migrations are expand-only** (`make migration-check`, #712): see
   [Expand-only migrations](#expand-only-migrations-2026-12-24-712).
-- Before every commit: the pre-commit hook (`make lint`, smoke and affected tests); the
-  full `make test` before a PR that touches billing, migrations or the API. Small, focused
+- Before every commit: the pre-commit hook (`make lint` and the affected tests); the
+  full suite runs nightly in CI (harness.md). Small, focused
   commits.
 - **Logging** (issue #273; `app/logsetup.py`, used by the app, the worker and MCP).
   - JSON lines on stdout, stdlib only, one format everywhere (`make logs | jq`). Fields:

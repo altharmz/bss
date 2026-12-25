@@ -83,6 +83,7 @@ class PrTests(unittest.TestCase):
             " d['creates']=d.get('creates',0)+1; p.write_text(json.dumps(d)); sys.exit(0)\n"
             "elif '/files?' in a[-1]:\n"
             " print('\\n'.join(json.dumps(page) for page in d['files'])); sys.exit(0)\n"
+            "elif '/issues?' in a[-1]: out=d.get('bugs',[])\n"
             "elif '/compare/master...' in a[-1]: out={'behind_by':d['behind']}\n"
             "elif a[-1].endswith('...master'):\n"
             " out={'files':d.get('incoming',[{'filename':'scripts/task_pr.py'}])}\n"
@@ -356,12 +357,11 @@ class PrTests(unittest.TestCase):
             (["ci-pending"], "make check-pr WAIT=600"),
             (["uncommitted-changes"], "make commit, make push, then make check-pr WAIT=600"),
             (["head-mismatch"], "make push, then make check-pr WAIT=600"),
-            (["full-suite-required"], "make test, then make check-pr WAIT=600"),
             (["mergeability-unknown"], "make check-pr WAIT=600"),
             (["merge-conflict"], None),
             (
-                ["base-behind", "full-suite-required", "ci-pending"],
-                "make sync-task, make push, make test, then make check-pr WAIT=600",
+                ["base-behind", "ci-pending"],
+                "make sync-task, make push, then make check-pr WAIT=600",
             ),
             (["draft-pr"], "resolve draft-pr, then make check-pr"),
         ):
@@ -401,38 +401,45 @@ class PrTests(unittest.TestCase):
         (self.work / "uncommitted").touch()
         self.assertNotIn("HUMAN_APPROVAL", self.outcome("pending", 2)["next_command"])
         (self.work / "uncommitted").unlink()
-        self.state["files"] = [[{"filename": "app/billing/run.py"}]]
-        self.record.unlink()
-        data = self.outcome("pending", 2)
-        self.assertEqual(data["reasons"], ["human-approval-required", "full-suite-required"])
-        self.assertEqual(data["next_command"], "make test, then make check-pr WAIT=600")
         # A review the human still owes stays a block, and still asks for no approval.
         self.pr["reviewDecision"] = "REVIEW_REQUIRED"
         self.assertNotIn("HUMAN_APPROVAL", self.outcome("blocked", 3)["next_command"])
 
-    def test_full_suite_field_and_reason(self):
+    def test_the_full_suite_is_reported_and_never_blocks(self):
         self.assertEqual(self.outcome("ready", 0)["full_suite"], "not-required")
         self.state["files"] = [[{"filename": "alembic/versions/0090_x.py"}]]
         self.assertEqual(self.outcome("ready", 0)["full_suite"], "passed")
         self.record.unlink()
-        data = self.outcome("pending", 2)
-        self.assertEqual(
-            (data["full_suite"], data["reasons"]), ("missing", ["full-suite-required"])
-        )
-        self.assertEqual(data["next_command"], "make test, then make check-pr WAIT=600")
+        # #882: the nightly run is the gate; a PR without a full run is ready
+        data = self.outcome("ready", 0)
+        self.assertEqual((data["full_suite"], data["reasons"]), ("missing", []))
+        self.assertEqual(data["next_command"], "make merge-task")
         self.record.write_text(json.dumps({"head": self.head, "tree": "0" * 40}))
-        self.assertEqual(self.outcome("pending", 2)["full_suite"], "missing")
+        self.assertEqual(self.outcome("ready", 0)["full_suite"], "missing")
+
+    def test_a_red_master_takes_only_the_pr_that_fixes_it(self):
+        self.state["bugs"] = [{"number": 9, "title": "Bills: a wrong total"}]
+        self.assertIsNone(self.outcome("ready", 0)["nightly_issue"])
+        self.state["bugs"].append({"number": 814, "title": "Nightly CI failed: 2026-12-21"})
+        data = self.outcome("pending", 2)
+        self.assertEqual((data["reasons"], data["nightly_issue"]), (["master-red"], 814))
+        self.assertIn("fix master first", data["next_command"])
+        for body, ready in (("Repairs #8140.", False), ("Reverts the cause of #814.", True)):
+            self.pr["body"] = f"{body}\n\nFixes #77\n"
+            self.outcome(*(("ready", 0) if ready else ("pending", 2)))
+        # the task of the nightly issue itself
+        self.pr["body"] = "A focused change.\n\nFixes #77\n"
+        self.state["bugs"][1]["number"] = 77
+        self.outcome("ready", 0)
 
     def test_wait_does_not_poll_for_a_local_step(self):
-        for reasons in (["base-behind"], ["full-suite-required"], ["uncommitted-changes"]):
+        for reasons in (["base-behind"], ["uncommitted-changes"]):
             with self.subTest(reasons=reasons):
                 self.assertEqual(
                     self.wait([("pending", 2)] * 3, reasons=reasons), ("pending", 2, 1, 0)
                 )
         self.assertEqual(
-            self.wait(
-                [("pending", 2), ("ready", 0)], reasons=["full-suite-required", "ci-pending"]
-            ),
+            self.wait([("pending", 2), ("ready", 0)], reasons=["base-behind", "ci-pending"]),
             ("ready", 0, 2, 1),
         )
 

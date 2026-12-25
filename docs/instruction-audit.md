@@ -56,7 +56,7 @@ the docs generator's maintainers next to the notes).
 | 19 | Protected paths need human approval at the PR head | A | `check-pr`/`merge-task` (task_pr.py HUMAN_PATHS); removed |
 | 20 | Commands block (make up ... telemetry-summary) | A | duplicate of `make help`; removed |
 | 21 | Tests: the pre-commit hook is the one local run | A | scripts/pre-commit.sh, hook_selection.py; removed |
-| 22 | Billing/migration/API PR needs a passing `make test` | A | `check-pr` reports `full-suite-required` and blocks (full_suite.py); removed |
+| 22 | Billing/migration/API PR needs a passing `make test` | A | `check-pr` reported `full-suite-required` and blocked (full_suite.py) until #882 made the nightly run the gate; removed |
 | 23 | A feature or fix comes with a test that fails without it | C | kept |
 | 24 | Never delete, skip or weaken a test; `TEST-CHANGE:` when requirements change | B | **new:** `make commit` refuses a removed test or an added skip/xfail/only without `TEST-CHANGE:` (task_git.commit_policy); "weaken" itself stays C, kept short |
 | 25 | Task branch, PR with `Fixes #N` | A | `create-pr` writes it (task_pr.py); removed |

@@ -61,13 +61,12 @@ as `make test-changed`, `make test-recorded` and `make test-marked` do (testmon)
 ## Hooks
 
 - **Pre-commit** (`scripts/pre-commit.sh`, installed by `make hooks`): refuses the commit
-  unless the working tree is exactly what is committed, then runs lint, the smoke tests and
-  the tests the change affects (the whole backend suite for specs, pins, migrations or the
-  worker), plus UI and generated-docs checks when their sources change, and the lab's
+  unless the working tree is exactly what is committed, then runs lint and
+  the tests the change affects (the whole backend suite for pins, images or migrations), plus UI and generated-docs checks when their sources change, and the lab's
   manifest checks (`make lab-check`) when `deploy/`, a compose file, the lab's targets or
   the `ops/monitoring` files the lab's monitoring is generated from change.
   It is the one local test run of a development cycle; the full `make test` is nightly in CI
-  and by hand before a PR that touches billing, migrations or the API. Never skipped.
+  (`make nightly-status`) and by hand for a risky change. Never skipped.
 - **Pre-push** (`scripts/pre-push.sh`): scans only the commits being pushed and refuses a
   bcrypt hash, an added `.env*` path (other than `.env.example`), secret material under
   `deploy/` (a private key, a `Secret` with data), a branch deletion or a non-fast-forward. Details: [decisions/harness.md](decisions/harness.md#development-cycle-and-gates).
