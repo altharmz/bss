@@ -132,14 +132,16 @@ asked for it; it stays an unknown attribute).
 
 ## The pass keeps the worker alive (#824, 2026-12-24)
 
-The notification pass calls the worker's heartbeat after each event it queues and after
-each message it sends, as the other per-account passes do after each account. Before, it
-called only the stop checkpoint (which touches the liveness file too), between detectors
-and between sends, and nothing while it queued one detector's events: at 100k the first wake-up of a date's full review queued its events for more than
-the liveness probe allows (the heartbeat file older than 3 minutes, three times), so the
-probe killed the lock holder there, and its restart took the review again from the start
-and was killed again ([platform.md](platform.md), K-17, #824). Test:
-`tests/billing/test_notify_paths.py`.
+The notification pass calls the worker's heartbeat after each event it queues, after each
+message it sends, and, inside the `accounts` detector (low balance and grace), after each
+account it reads under its lock (`events.detectors(..., heartbeat)`), as the other
+per-account passes do after each account. Before, it called only the stop checkpoint
+(which touches the liveness file too) between detectors and between sends. At 100k the
+first wake-up of a date's full review spent minutes in that detector and in its events
+with no touch, more than the liveness probe allows (the heartbeat file older than 3
+minutes, three times), so the probe killed the lock holder there, and its restart took
+the review again from the start and was killed again ([platform.md](platform.md), K-17,
+#824). Tests: `tests/billing/test_notify_paths.py`, `tests/care/test_notifications.py`.
 
 ## Not in this slice
 

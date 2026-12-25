@@ -1245,8 +1245,10 @@ here:
   360 s, then killed in the notifications again, about every 18 minutes, for ever. A
   catch-up requested meanwhile is taken only by a restart's wake-up, so #790's 600 s wait
   ended first, and the lock holder's log went with each killed container. The
-  notification pass now beats after each event and each message
-  sent ([notifications.md](notifications.md)), as every other per-account pass does; the
+  notification pass now beats after each event and each message sent, and its
+  `accounts` detector after each account it reads under its lock (the second settle,
+  with only the first, was killed the same way: the liveness file last touched at the
+  end of the dunning step while the detector read accounts) ([notifications.md](notifications.md)), as every other per-account pass does; the
   lab's image is rebuilt with it (`make lab-build lab-gitops`). At 10k the second wake-up
   reviews the 1,459 accounts the first one changed (#292's marks) in 36 to 43 s and the
   third about a second.

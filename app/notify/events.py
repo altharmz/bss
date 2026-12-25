@@ -61,14 +61,18 @@ def untold(key: str) -> str:
 
 
 def detectors(
-    now: datetime, tz: ZoneInfo, accounts: list[UUID] | None = None
+    now: datetime,
+    tz: ZoneInfo,
+    accounts: list[UUID] | None = None,
+    heartbeat: Callable[[], None] | None = None,
 ) -> list[tuple[str, Callable[[psycopg.Connection], list[Event]]]]:
     """The detectors, named, so one that fails does not stop the others. `accounts` limits
-    the per-account detector to those accounts (app/repository/account_review.py)."""
+    the per-account detector to those accounts (app/repository/account_review.py); it calls
+    `heartbeat` after each account it reads (the worker's liveness, #824)."""
     today = now.astimezone(tz).date()
     since = now - timedelta(days=settings.notify_lookback_days)
     return [
-        ("accounts", lambda conn: _accounts(conn, today, accounts)),
+        ("accounts", lambda conn: _accounts(conn, today, accounts, heartbeat)),
         ("plan_expiring", lambda conn: _plan_expiring(conn, today)),
         ("renewals", lambda conn: _renewals(conn, since)),
         ("lifecycle", lambda conn: _lifecycle(conn, since)),
@@ -151,9 +155,15 @@ def _untold_account_ids(conn: psycopg.Connection, today: date, settings_row: pla
     return [row["id"] for row in fetch_all(conn, _UNTOLD, params)]
 
 
-def _accounts(conn: psycopg.Connection, today: date, only: list[UUID] | None) -> list[Event]:
+def _accounts(
+    conn: psycopg.Connection,
+    today: date,
+    only: list[UUID] | None,
+    heartbeat: Callable[[], None] | None = None,
+) -> list[Event]:
     """Low balance and grace: both need the account's funding, read under its lock. A full
-    pass (`only` None) looks only at the accounts with an event not told yet (#404)."""
+    pass (`only` None) looks only at the accounts with an event not told yet (#404); at 100k
+    that is minutes of accounts, so each is followed by a `heartbeat` (#824)."""
     events: list[Event] = []
     # once per pass (#305): a change of the settings applies from the next pass
     lifecycle_settings = lifecycle_repo.settings(conn)
@@ -167,6 +177,8 @@ def _accounts(conn: psycopg.Connection, today: date, only: list[UUID] | None) ->
             spendable = funding.load(conn, account_id, locked=account).spendable
             events += _low_balance(conn, account, spendable)
             events += _grace(conn, account, spendable, today, lifecycle_settings)
+        if heartbeat is not None:
+            heartbeat()
     return events
 
 

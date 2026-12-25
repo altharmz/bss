@@ -64,7 +64,10 @@ def test_a_broken_detector_does_not_stop_the_others(api, worker, db_conn, monkey
         patch.setattr(
             notify.events,
             "detectors",
-            lambda now, tz, accounts=None: [("broken", broken), *real(now, tz, accounts)],
+            lambda now, tz, accounts=None, heartbeat=None: [
+                ("broken", broken),
+                *real(now, tz, accounts, heartbeat),
+            ],
         )
         with caplog.at_level(logging.ERROR, logger="app.worker"):
             assert len(set(notify_pass(api, worker))) == 2  # queued, then sent

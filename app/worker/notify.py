@@ -44,7 +44,7 @@ def process_notifications(
     ensure_ownership(conn)
     now = clock.now()
     acted: list[UUID] = []
-    for name, run in events.detectors(now, tz, accounts):
+    for name, run in events.detectors(now, tz, accounts, heartbeat):
         if checkpoint is not None and checkpoint():
             return acted
         try:
