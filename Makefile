@@ -198,9 +198,13 @@ FIXED_ORDER := -p no:randomly
 # session need not run the suite again, and the commit hook runs no suite again for a
 # commit of exactly that content (#476).
 .PHONY: full-suite-snapshot
-test: full-suite-snapshot runtime-check deploy-check hook-cases ## [test] The FULL suite in the container (parallel; HYPOTHESIS_PROFILE=dev|ci) without the tests marked migration_history or slow (make test-all), plus the harness and deploy script tests (runtime-check, deploy-check, hook-cases): by hand before a PR or a commit (a pass is recorded for the content on disk: make check-pr accepts it, and the hook runs no suite again on it)
+test: full-suite-snapshot runtime-check deploy-check hook-cases ## [test] The FULL suite in the container (parallel; HYPOTHESIS_PROFILE=dev|ci) without the tests marked migration_history or slow (make test-all), plus the harness and deploy script tests (runtime-check, deploy-check, hook-cases): nightly in CI, by hand for risky work (a pass is recorded for the content on disk: make check-pr shows it, and the hook runs no suite again on it)
 	$(LOCKED) ./scripts/task-compose run --rm -e HYPOTHESIS_PROFILE=$(HYPOTHESIS_PROFILE) $(if $(PLAN_CAPTURE_DIR),-e BSS_PLAN_CAPTURE_DIR=$(PLAN_CAPTURE_DIR)) oneoff pytest -n auto $(ORDER_ARGS) $(MARK_ARGS)
 	@python3 -B scripts/full_suite.py record
+
+.PHONY: nightly-status
+nightly-status: ## [test] The commit of master the full suite last passed on (nightly CI), the commits since, and the open failure issue
+	@python3 -B scripts/nightly.py status
 
 .PHONY: test-all test-marked
 test-all: ## [test] make test with every test, the ones marked migration_history or slow too: what the nightly CI run runs
@@ -213,13 +217,13 @@ test-marked: ## [test] Only the tests marked MARKS=a,b (migration_history, slow)
 full-suite-snapshot: | testmon-dir
 	@python3 -B scripts/full_suite.py snapshot
 
-test-smoke: ## [test] The smoke subset (pytest -m smoke): what CI runs on pull requests that can affect it (shuffled; SEED=<n> repeats a run's order)
+test-smoke: ## [test] The smoke subset (pytest -m smoke): what CI, and not the commit hook, runs on pull requests that can affect it (shuffled; SEED=<n> repeats a run's order)
 	$(LOCKED) ./scripts/task-compose run --rm -e HYPOTHESIS_PROFILE=$(HYPOTHESIS_PROFILE) oneoff pytest -n auto $(ORDER_ARGS) -m smoke
 
 # pytest-testmon runs the tests whose code changed since their last recorded run, plus new and
 # previously failed ones (selection is off under -m or -k, so this never filters). The first
 # run on a fresh checkout is the whole suite; it records into .testmon/.testmondata.
-test-changed: ## [test] Only the tests affected by the change since their last run (pytest-testmon, in collected order); the pre-commit hook runs it after test-smoke
+test-changed: ## [test] Only the tests affected by the change since their last run (pytest-testmon, in collected order); the pre-commit hook runs it
 	$(LOCKED) ./scripts/task-compose run --rm -e HYPOTHESIS_PROFILE=$(HYPOTHESIS_PROFILE) oneoff pytest -n auto $(FIXED_ORDER) --testmon
 
 # The whole backend suite for the commit hook (scripts/hook_selection.py), recorded by

@@ -29,9 +29,11 @@ no automated regex check is added because dates, versions and money cause false 
 
 One local test run per cycle: develop -> `make commit` (the pre-commit hook is the run) ->
 push -> PR. Commit and push need no approval. Extra runs (`make check`, `make web-e2e`,
-`make progress`) are optional. Run `make test` (the full suite but the tests marked
-`migration_history` or `slow`, [below](#tests-left-out-of-the-default-run-2026-11-22-424);
-`make test-all` runs those too) before a PR that touches billing, migrations or the API. Every feature or fix comes with a test that
+`make progress`) are optional. The full suite runs nightly in CI, not per pull request
+([below](#the-full-suite-runs-nightly-not-per-pull-request-2026-12-25-882)); `make test` (the
+full suite but the tests marked `migration_history` or `slow`,
+[below](#tests-left-out-of-the-default-run-2026-11-22-424); `make test-all` runs those too)
+is there for a change you judge risky. Every feature or fix comes with a test that
 fails without it (a CLAUDE.md rule, not enforced by a hook).
 
 **Pre-commit** (`scripts/pre-commit.sh`, run by the shared dispatcher `make hooks` installs
@@ -57,14 +59,14 @@ in the invoking worktree):
   the staged paths, or on a merge commit the task's own side only
   ([below](#tests-in-the-hook-smoke-plus-affected));
 - no backend test for a commit no backend test can depend on (the harness, the docs, the
-  UI, CI), only the suites that depend on the change, and no second smoke run on the same
-  backend content ([proportional runs](#tests-proportional-to-the-change-2026-11-15-369));
+  UI, CI), and only the suites that depend on the change ([proportional runs](#tests-proportional-to-the-change-2026-11-15-369));
 - `make lint`, then the test runs `scripts/hook_selection.py` plans for the selected paths
-  ([below](#tests-in-the-hook-smoke-plus-affected)): `make test-smoke` + `make test-changed`,
+  ([below](#tests-in-the-hook-smoke-plus-affected)): `make test-changed`,
   plus `make test-files` for the tests that read a staged data file (`frontend/src`,
-  `docs/progress/scope.yaml`, `scripts/ui_mcp_parity.py`); or the whole backend suite,
-  recorded (`make test-recorded`), for `spec/`, dependency pins, `Dockerfile`, compose files,
-  `app/worker/` or `alembic/`;
+  `docs/progress/scope.yaml`, `scripts/ui_mcp_parity.py`) and for the tests about
+  `app/worker/` and `spec/`; or the whole backend suite, recorded (`make test-recorded`),
+  for dependency pins, `Dockerfile`, compose files or `alembic/`. The smoke subset runs in
+  the pull request's CI, not here (#882);
 - `make lab-check` (about a second, before any test run; #777) when `deploy/`, a compose
   file, `mk/lab.mk`, a lab script (`scripts/lab*.py`) or `ops/monitoring/alerts.yml` or
   `grafana-dashboard.json` (#779) changes: `kustomize build`, kubeconform, kube-linter, no
@@ -117,6 +119,48 @@ default follows the CPU count.
 `make test` takes about 11 minutes ([measured](#test-speed-2026-11-11-319)). Timing-based tests (`test_worker_heartbeat.py`, the thread
 tests in `test_order_concurrency.py` and `test_billing_db.py`) can fail under full load: rerun
 once before suspecting a regression.
+
+## The full suite runs nightly, not per pull request (2026-12-25, #882)
+
+Verification took most of the delivery time. Over 14 days (2026-12-11 to 2026-12-25), 60 of
+90 merges needed a full backend run: `check-pr` refused a PR with a backend path until
+`make test` had passed (`full-suite-required`, #395), and 26 of them touched a path that ran
+the whole suite in the hook as well. 67 full-size runs took about 21 hours; a passing local
+run had a median of 23 minutes, while the nightly CI job ran the same suite every day. In
+those sessions we found no case where the PR's full run caught a product regression that the
+hook had missed (two failed runs could not be traced); most failures were timing or test setup.
+The human approved these four rules together:
+
+- **A PR does not wait for a full run.** `check-pr` and `merge-task` still report
+  `full_suite` (`passed`, `stale`, `missing`, `not-required`), as information only.
+- **The worker and the specs run their own tests in the hook** (`AREAS` in
+  `scripts/hook_selection.py`): `tests/worker` for `app/worker/`, and the tests about the
+  specs, the internal API and MCP for `spec/`, beside `make test-changed`. testmon follows
+  the worker code a test runs in process; only the tests that start a real worker need the
+  map, and a case of the selection tests finds one outside `tests/worker`. Nearly every API
+  test validates its answers against a spec, so `spec/` is a choice, not a complete list.
+  `alembic/`, the pins, the `Dockerfile` and the compose files keep the whole suite. That
+  limits the gain: of the 26 merges above, 5 had `app/worker/` or `spec/` as the only cause
+  and 13 a migration.
+- **The smoke subset runs once, in the pull request's CI**, which `merge-task` waits for. The
+  paths that start CI's Docker job (`ci-check`) include every path that planned smoke tests
+  in the hook, so none of them lost the run.
+- **A red nightly run is dealt with first.** The failed job runs the failed tests alone on
+  the commits merged since the last passing run, halving the range
+  (`scripts/nightly.py culprit`), and the `Nightly CI failed:` issue names the first failing
+  commit, or says that the test passed when run again (flaky, or order or load) or fails on
+  the last passing commit too (environment or date). While that issue is open, `check-pr`
+  and `merge-task` answer `master-red` for every PR but the one that names it (`#<n>` in its
+  body) or is its own task. `make nightly-status` shows the last commit the full suite passed
+  on and the commits since. The run list on GitHub is the record; nothing else is stored.
+
+**The price:** a regression the selection misses can sit on `master` for up to a day.
+**CI minutes:** nothing on a green night. A red one runs a few tests at most
+2 + log2(commits) times, capped at 20 minutes; 5 of the last 56 scheduled runs were red, so
+well under an hour a month (#366).
+
+**Not taken:** a full run every five merges. At about six merges a day that is nearly the
+nightly run again, for more CI minutes.
 
 ## Line coverage on demand (2026-11-25, #480)
 
@@ -454,8 +498,8 @@ were worker processes crashing at startup, found at the end of the run.
 ## Tests in the hook: smoke plus affected
 
 The full suite is too long for every commit (about 11 minutes locally, 19 in the nightly CI run), so
-the hook runs `make test-smoke` (the `smoke`-marked tests, about 1.5 minutes, and the shell
-scripts' own cases) and `make test-changed` (`pytest -n auto --testmon`:
+the hook runs `make test-changed` (until #882 after `make test-smoke`, the `smoke`-marked
+tests, which now run in the pull request's CI only) (`pytest -n auto --testmon`:
 [pytest-testmon](https://github.com/tarpas/pytest-testmon), pinned in `requirements-dev.txt`),
 which runs tests whose executed code changed since their last recorded run, plus new and
 previously failed ones (about 20 s when nothing is affected).
@@ -503,8 +547,8 @@ it had not touched, and a retry after its one failure paid all of it again. Now:
   path without being listed fails at the read with the line to add
   (`tests/harness/test_hook_selection.py`). Reads during a module's import count for that module; a
   read in a subprocess is not seen. A change to the map itself runs every mapped test.
-- **What any test may depend on** (`FULL`: the specs, which the app and the response
-  validator read; the pins, image and compose files; `app/worker/`; `alembic/`) still runs
+- **What any test may depend on** (`FULL`: the pins, image and compose files; `alembic/`;
+  until #882 also the specs and `app/worker/`) still runs
   every backend test, as `make test-recorded`: `pytest -n auto --testmon-noselect`, which
   runs everything and records it. When pytest ran every test (exit 0 or 1), the target
   writes the digest of the `FULL` files in the index to `.testmon/full-suite`. A later
@@ -595,7 +639,7 @@ fail because of the task. The rules now:
   of `tests/conftest.py` refuses a read of a `NO_BACKEND` path by a test unless `DATA`
   maps the test to it (`tests/harness/test_hook_selection.py`). The map file itself counts as
   backend code (`tests/conftest.py` imports it).
-- **The smoke run has a stamp** (`.testmon/test-smoke`: the content of every backend path
+- **The smoke run has a stamp** (until #882 took it out of the hook; `.testmon/test-smoke`: the content of every backend path
   in the index), like the script suites. A retry on the same backend content prints
   `test-smoke: passed on this content already; skipped`. `make test-changed` needs none:
   testmon selects nothing when nothing changed.
@@ -1071,7 +1115,8 @@ run everything.
 nightly run is the only one on `master`, and a red one was found only by looking. The job
 `nightly-report` runs after a scheduled run in which `check`, `harness` or `ui` failed: it opens
 `Nightly CI failed: <date>` (label `bug`) with the run's URL, the jobs that did not
-succeed and the commits since the last successful scheduled run, or comments on the open
+succeed, the commits since the last successful scheduled run and what the search for the
+breaking commit found (#882), or comments on the open
 issue with that title if there is one. It is the only job with a write permission
 (`issues: write`, plus `actions: read` and `contents: read` for the run list and the compare
 request), checks out nothing, runs no repository code and uses only the run's own token. It

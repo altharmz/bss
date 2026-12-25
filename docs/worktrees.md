@@ -56,12 +56,11 @@ does not know and lists the ones it accepts.
    `master` into the branch; it is needed only when `push`, `create-pr` or `check-pr` asks
    for it (both sides change a path).
 3. **Commit** with `make commit`. It stages only the listed files and runs the pre-commit
-   hook, the one local verification run ([Hooks and checks](#hooks-and-checks)). Run
-   `make test` (`make test-all` adds the `migration_history` and `slow` tests) on the
-   finished work of a PR touching billing, migrations or the API, before `make commit`: the
-   pass is recorded for the content on disk, the hook runs no suite again on it and
-   `check-pr` reports it as `full_suite`
-   ([why](decisions/harness.md#one-full-run-per-change-and-an-import-check-first-2026-11-27-476)).
+   hook, the one local verification run ([Hooks and checks](#hooks-and-checks)). The full
+   suite runs nightly, not per PR
+   ([why](decisions/harness.md#the-full-suite-runs-nightly-not-per-pull-request-2026-12-25-882)).
+   For a change you judge risky, `make test` on the finished work, before `make commit`, is
+   optional: the pass is recorded for the content on disk and the hook runs no suite again.
    Run `make format` again after any edit, including a fix after a hook failure. If the
    change touches a shared test builder or factory (`tests/builders/**`,
    `tests/factories.py`), run every test file that imports it with `make test-files
@@ -71,7 +70,7 @@ does not know and lists the ones it accepts.
 5. **Merge.** `make merge-task` when ready. A human-gated PR stays blocked until the human
    approves that PR at its exact head in the conversation; then pass
    `HUMAN_APPROVAL=<PR-number>:<40-char-head-SHA>`. Ask the human only when `next_command`
-   asks for approval: while anything else is due (a sync, CI, a commit, `make test`), it
+   asks for approval: while anything else is due (a sync, CI, a commit), it
    names that first.
 6. **Finish.** After the merge, run `make finish-task SLOT=<slot>` from clean primary
    `master`. No human gate.
@@ -178,7 +177,7 @@ worktree's `scripts/pre-commit.sh` and `scripts/pre-push.sh`. What runs when, an
   ([rules](decisions/harness.md#tests-proportional-to-the-change-2026-11-15-369)).
 - **Tests while developing: only the suites of the change.** The hook is the one full local
   run, so do not run the whole `make runtime-check` or `make test` by hand before a commit
-  (except `make test` on finished billing, migration or API work, above). Run the suites
+  (except `make test` on a change you judge risky, above). Run the suites
   that cover the change: `make runtime-check RUNTIME_SUITES="scripts/test_task.py"` for
   harness scripts (include a suite whose fixtures copy the script), `make test-files
   TESTS=tests/a.py,tests/b.py` for backend tests.
@@ -215,9 +214,10 @@ matching open one; the title defaults to the latest commit subject (`PR_TITLE=` 
 commits behind base, `full_suite`, reason codes and `next_command`. Exit status: 0 ready, 1
 failed or invalid, 2 pending, 3 policy blocked. `WAIT=<seconds>` (capped at 1800) polls
 while GitHub is still working (CI, mergeability) and stops when the status is ready, failed
-or blocked or only a local step is left; it never changes state. A PR a backend test may
-depend on also needs a recorded full-suite pass (`full_suite`: `passed`, `stale`,
-`missing` or `not-required`).
+or blocked or only a local step is left; it never changes state. `full_suite` (`passed`,
+`stale`, `missing` or `not-required`) is information only. `master-red` means a
+`Nightly CI failed:` issue is open (`nightly_issue`): only its own task, or a PR that names
+it as `#<n>` in its body because it fixes it, merges until it is closed.
 
 Human gates: a `needs-human` label, or a changed path (or the old name of a renamed one)
 among CLAUDE.md, AGENTS.md, `.claude/settings.json`, `.claude/hooks/`, `.codex/`,

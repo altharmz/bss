@@ -112,6 +112,7 @@ class WorkflowLifecycleTests(unittest.TestCase):
             " out={'number':int(a[2]),'state':'CLOSED' if done else 'OPEN','labels':[],"
             "'projectItems':[{'title':'BSS','status':{'name':'Done' if done else 'Doing'}}]}\n"
             "elif '/files?' in a[-1]: out=[{'filename':'notes.md'}]\n"
+            "elif '/issues?' in a[-1]: out=[]\n"
             "elif '/compare/' in a[-1]: out={'behind_by':0}\n"
             "else: out={'allow_squash_merge':True,'allow_merge_commit':False,'allow_rebase_merge':False,'archived':False}\n"  # noqa: E501
             "print(json.dumps(out))\n"

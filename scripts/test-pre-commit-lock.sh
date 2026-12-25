@@ -71,7 +71,7 @@ said() {
   }
 }
 
-expect 0 "lint test-smoke test-changed" "a free lock runs the checks at once"
+expect 0 "lint test-changed" "a free lock runs the checks at once"
 # Without it the make targets, now locked themselves, would wait for the hook: a deadlock.
 if [[ "$(sort -u "${held}")" != 1 ]]; then
   printf 'FAIL the hook runs make with BSS_TEST_LOCK_HELD=1: saw [%s]\n' \
@@ -80,7 +80,6 @@ if [[ "$(sort -u "${held}")" != 1 ]]; then
 fi
 rm -f "${held}"
 
-# The smoke run passed on this backend content: it is not repeated from here on (#369).
 hold 1 "echo released >>${calls}"
 expect 0 "released lint test-changed" "a held lock: the checks run after it is released"
 grep -q 'waiting for them' "${tmp}/out" || {
@@ -101,10 +100,6 @@ echo a >"${repo}/frontend/src/a.ts"
 git -C "${repo}" add frontend
 expect 0 "lint test-changed test-files web-lint web-test" \
   "a UI source runs the backend tests that read it, not the whole suite"
-grep -qF 'test-smoke: passed on this content already; skipped' "${tmp}/out" || {
-  echo 'FAIL a smoke run on unchanged backend content: no skipped line' >&2
-  failed=$((failed + 1))
-}
 
 echo m >"${repo}/alembic/m.py"
 git -C "${repo}" add alembic
@@ -118,7 +113,7 @@ FAKE_MAKE_FAIL=test-recorded expect 1 "import-check lint test-recorded" \
 # The suite ran to its end (and failed): its testmon stamp, as make test-recorded writes it.
 mkdir -p "${repo}/.testmon"
 (cd "${repo}" && python3 -B "$(dirname "${hook}")/hook_selection.py" digest) >"${repo}/.testmon/full-suite"
-expect 0 "import-check lint test-smoke test-changed test-files docs-check web-lint web-test" \
+expect 0 "import-check lint test-changed test-files docs-check web-lint web-test" \
   "a retry on the content the whole suite ran on runs the failed and affected tests"
 
 echo fixed >"${repo}/alembic/m.py"
@@ -147,7 +142,7 @@ expect 0 "import-check lint docs-check" "make test on exactly the staged content
 said 'runtime-check: passed in the full run on this content; skipped' "a covered harness suite"
 echo y >"${repo}/app/x.py"
 git -C "${repo}" add app
-expect 0 "import-check lint test-smoke test-changed docs-check runtime-check hook-cases" \
+expect 0 "import-check lint test-changed docs-check runtime-check hook-cases" \
   "a change after make test runs the usual checks"
 commit -m covered
 
@@ -245,7 +240,8 @@ incoming two
 mkdir -p "${repo}/app/worker"
 echo task >"${repo}/app/worker/task.py"
 echo task >"${repo}/scripts/task.py"
-git -C "${repo}" add app scripts
+echo task >"${repo}/alembic/task.py"
+git -C "${repo}" add alembic app scripts
 commit -m task
 git -C "${repo}" -c user.name=t -c user.email=t@t merge -q --no-ff --no-commit "${trunk}" >/dev/null 2>&1
 expect 0 "import-check lint test-recorded docs-check runtime-check hook-cases" \
