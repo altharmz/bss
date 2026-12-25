@@ -87,6 +87,39 @@ rules:
     description: "A daily billing run is missing, failed or still running: bills and renewals are late. Check /billing-status and the latest runs; retry or catch up."
     runbook_url: https://github.com/altharmz/bss/blob/master/docs/runbooks.md#bssbillingrunstale
 
+  - uid: bss-billing-run-failed
+    title: BssBillingRunFailed
+    expr: bss_billing_runs_failed{kind="run"}
+    threshold: {gt: 0}
+    for: 10m
+    no_data: KeepLast
+    severity: critical
+    summary: "A billing run failed as a whole; no later date is billed until it succeeds."
+    description: "Not one account's error: the database, a lock timeout or a bug stopped the run. The worker retries after 5 min, 15 min, then hourly. Read the run's error."
+    runbook_url: https://github.com/altharmz/bss/blob/master/docs/runbooks.md#bssbillingrunfailed
+
+  - uid: bss-accounts-unbilled
+    title: BssAccountsUnbilled
+    expr: bss_billing_accounts_unbilled{reason="failed"}
+    threshold: {gt: 0}
+    for: 15m
+    no_data: KeepLast
+    severity: warning
+    summary: "Accounts failed in a billing run and are not billed."
+    description: "Each is blocked on every later date until its failed run is retried. Find the first failed run and the account's error, fix the cause, retry that run."
+    runbook_url: https://github.com/altharmz/bss/blob/master/docs/runbooks.md#bssaccountsunbilled
+
+  - uid: bss-accounts-unbilled-too-long
+    title: BssAccountsUnbilledTooLong
+    expr: bss_billing_oldest_unbilled_age_seconds
+    threshold: {gt: 259200}  # 3 days
+    for: 15m
+    no_data: KeepLast
+    severity: critical
+    summary: "An account has been left unbilled by the billing runs for more than 3 days."
+    description: "The nightly retry did not help, so the cause needs a fix. Find the earliest failed run and the account's error, fix the cause, retry that run."
+    runbook_url: https://github.com/altharmz/bss/blob/master/docs/runbooks.md#bssaccountsunbilledtoolong
+
   - uid: fa35f86b-ef9d-570d-bc62-8b0e28df3517
     title: BssQueueStuck
     expr: bss_queue_oldest_pending_age_seconds

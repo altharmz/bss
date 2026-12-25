@@ -217,7 +217,7 @@
     },
     {
       "id": 6,
-      "title": "Queue pending",
+      "title": "Accounts unbilled and failed runs",
       "type": "timeseries",
       "datasource": {
         "type": "prometheus",
@@ -240,14 +240,23 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "max by (queue) (bss_queue_pending)",
-          "legendFormat": "{{queue}}"
+          "expr": "max by (reason) (bss_billing_accounts_unbilled)",
+          "legendFormat": "{{reason}}"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "max by (kind) (bss_billing_runs_failed)",
+          "legendFormat": "failed runs: {{kind}}"
         }
       ]
     },
     {
       "id": 7,
-      "title": "Queue oldest pending age",
+      "title": "Oldest unbilled age",
       "type": "timeseries",
       "datasource": {
         "type": "prometheus",
@@ -272,14 +281,14 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "max by (queue) (bss_queue_oldest_pending_age_seconds)",
-          "legendFormat": "{{queue}}"
+          "expr": "max(bss_billing_oldest_unbilled_age_seconds)",
+          "legendFormat": "age"
         }
       ]
     },
     {
       "id": 8,
-      "title": "Queue failed",
+      "title": "Queue pending",
       "type": "timeseries",
       "datasource": {
         "type": "prometheus",
@@ -302,14 +311,14 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "max by (queue) (bss_queue_failed)",
+          "expr": "max by (queue) (bss_queue_pending)",
           "legendFormat": "{{queue}}"
         }
       ]
     },
     {
       "id": 9,
-      "title": "Worker CPU per pod",
+      "title": "Queue oldest pending age",
       "type": "timeseries",
       "datasource": {
         "type": "prometheus",
@@ -318,6 +327,68 @@
       "gridPos": {
         "x": 0,
         "y": 32,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "max by (queue) (bss_queue_oldest_pending_age_seconds)",
+          "legendFormat": "{{queue}}"
+        }
+      ]
+    },
+    {
+      "id": 10,
+      "title": "Queue failed",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 32,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "max by (queue) (bss_queue_failed)",
+          "legendFormat": "{{queue}}"
+        }
+      ]
+    },
+    {
+      "id": 11,
+      "title": "Worker CPU per pod",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 40,
         "w": 12,
         "h": 8
       },

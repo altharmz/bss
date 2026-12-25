@@ -139,6 +139,75 @@ or still not done. Bills, charges and prepaid renewals for that date are late.
 an account that keeps failing with the same error (a bug: open an issue with the run and
 account IDs).
 
+## BssBillingRunFailed
+
+**Means:** a daily billing run has been `failed` as a whole (failure kind `run`) for 10
+minutes: the database, a lock timeout or a bug stopped it, not one account's error. **No
+later date is billed** until it succeeds. The worker retries it after 5 min, 15 min, then
+hourly ([Failure kinds and backoff](billing-worker.md#failure-kinds-and-backoff)); the alert
+clears while a retry runs and comes back if that fails too.
+
+**Check:**
+1. The failed run (MCP `list_runs`, `get_run`): its `error`, `attempt` and date.
+2. The worker log around the time the run finished: the traceback behind that error.
+3. `BssDbDown` and `BssWorkerStalled`: a database that is gone or a statement holding a
+   lock is the usual cause.
+
+**Safe actions:** once the cause is gone, retry the run (MCP `retry`,
+`POST /internal/v1/billingRun/{id}/retry`): it does not wait for the backoff, and accounts
+already billed are left alone. The later dates follow on the next wake-up; more than one
+missed date may need a catch-up (MCP `catch_up`).
+
+**Escalate:** the same error on two attempts: a bug becomes an issue with the run's ID and
+error; a database or host fault is the human's.
+
+## BssAccountsUnbilled
+
+**Means:** for 15 minutes at least one account has had a `failed` outcome in some billing
+run, not only the latest. Everyone else is billed; this account is `blocked` on every later
+date, so it gets no charges or bills until its failed run is retried. The worker retries it
+once before each new date.
+
+**Check:**
+1. The first failed run: MCP `list_runs`, the earliest run whose status is `failed` (later
+   runs may show 0 failed accounts and only blocked ones).
+2. The account and its error, on the UI's Billing runs screen, with MCP `run_accounts` or
+   `GET /internal/v1/billingRun/{id}/accounts?status=failed`. In SQL, over every run:
+   `SELECT r.run_date, o.billing_account_id, o.attempts, o.error FROM billing_run_account o
+   JOIN billing_run r ON r.id = o.run_id WHERE o.status = 'failed' ORDER BY r.run_date`.
+3. One account, or many with the same error? Many point at an offering, a price or a
+   release, not at a customer.
+
+**Safe actions:** fix the cause through the API where the error names data an operator owns
+(a price, an offering), then retry that first run (MCP `retry`,
+`POST /internal/v1/billingRun/{id}/retry`). The same retry bills its blocked later dates in
+order, and nothing is billed twice. A retry before the cause is fixed only counts another
+attempt.
+
+**Escalate:** an error no operator action fixes (a bug): open an issue with the run and
+account IDs and the error text. A correction by hand in the database is the human's.
+
+## BssAccountsUnbilledTooLong
+
+**Means:** some account has been unbilled since a run date more than 3 days ago: the
+nightly retries failed each time. The age counts from 00:00 of the first unbilled date and
+does not restart on a retry.
+
+**Check:**
+1. The checks of [BssAccountsUnbilled](#bssaccountsunbilled): the first failed run, the
+   account, its error and `attempts`.
+2. Is an issue open for that error, and is its fix in the running build (`bss_build_info`)?
+3. No failed account, only blocked ones? A retry was interrupted between two dates; the
+   blocked runs are still `failed` (`run_accounts` with `status` `blocked`).
+
+**Safe actions:** as for `BssAccountsUnbilled`: fix the cause, then retry the first failed
+run.
+
+**Escalate:** at once when the cause is a bug or a fix that is not in the running build:
+every further day adds charges the customer sees late. Give the run and account IDs, the
+error and the first unbilled date. Blocked accounts with no failed one need the human too: a
+retry takes failed accounts only.
+
 ## BssQueueStuck
 
 **Means:** the queue named in the alert has had a pending row for over an hour: work the

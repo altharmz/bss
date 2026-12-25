@@ -633,3 +633,26 @@ ACCOUNTS_DUE = (
     "SELECT count(*) FROM billing_run_queue q JOIN billing_run r ON r.id = q.run_id"
     " WHERE r.status = 'running'"
 )
+
+# bss_billing_accounts_unbilled and bss_billing_oldest_unbilled_age_seconds (app/metrics.py,
+# #877): the distinct accounts failed, those blocked, and the earliest run date with an
+# outcome that is not ok, over every run. The outcomes come from the partial index
+# billing_run_account_unresolved (the condition must stay the index's own), so the read costs
+# what is unresolved, not what was billed. A retry replaces the outcome in place, so the date
+# does not move until the account is ok.
+ACCOUNTS_UNBILLED = """
+SELECT count(*) FILTER (WHERE u.status = 'failed'),
+       count(*) FILTER (WHERE u.status = 'blocked'), min(u.since)
+  FROM (SELECT o.billing_account_id, o.status, min(r.run_date) AS since
+          FROM billing_run_account o JOIN billing_run r ON r.id = o.run_id
+         WHERE r.kind = 'daily' AND o.status <> 'ok'
+         GROUP BY o.billing_account_id, o.status) u
+"""
+
+# bss_billing_runs_failed (app/metrics.py, #877): the daily runs that are failed now, those
+# with accounts left unbilled and those that failed as a whole (failure_kind).
+RUNS_FAILED = (
+    "SELECT count(*) FILTER (WHERE failure_kind = 'accounts'),"
+    " count(*) FILTER (WHERE failure_kind = 'run')"
+    " FROM billing_run WHERE kind = 'daily' AND status = 'failed'"
+)

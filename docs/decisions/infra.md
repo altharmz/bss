@@ -782,6 +782,28 @@ OpenMetrics check) scrapes `GET /metrics` on the app and on mcp; the kit is in
   (no room for the checks), runbook pages per alert (17 small files to keep in step), and
   `runbook_url` derived in the script from the title (the Prometheus file would still need
   its own, and the test reads both files the same way).
+- **Accounts left unbilled (2026-12-25, issue #877):** in #875 one account was unbilled for
+  six nights and nothing alerted: a failed run still finishes, so its age stays under
+  `BssBillingRunStale`, and the latest run showed 0 failed accounts. Three gauges read every
+  date, not the latest run: `bss_billing_accounts_unbilled{reason}` (distinct accounts),
+  `bss_billing_oldest_unbilled_age_seconds` and `bss_billing_runs_failed{kind}`. No account
+  ID or error text is a label. Decided:
+  - the age counts from 00:00 (BILLING_TZ) of the run date, not from the outcome's
+    `finished_at`, which every retry moves; and over `blocked` rows too: normally the
+    earliest is a failure, but a retry interrupted between two dates leaves only blocked
+    ones, which no retry picks up;
+  - failed runs are counted by kind over every date instead of describing the latest run: a
+    run that failed as a whole holds back the later dates whichever it is;
+  - three rules, not two: a stopped run and an account unbilled for 3 days need different
+    actions, so each has its own runbook. `BssBillingRunFailed` waits 10 minutes, so a
+    failure the first retry (5 min) cures pages nobody; `failure_kind` is cleared while a
+    retry runs, so the alert resolves then and returns if it fails;
+  - `BssAccountsUnbilled` watches `failed` only: the blocked accounts follow from it;
+  - the outcomes are read through the partial index `billing_run_account_unresolved`, so
+    the cost follows what is unresolved. Measured on a scratch copy of the two tables (100k
+    accounts, 20 nights, 300k prepaid command runs): 2-3 ms with one account failed and
+    five nights blocked, 0.55-0.7 s with every account so, against the scrape's 2 s.
+    `count(DISTINCT)` over a materialized list took 1.0-1.2 s in that worst case.
 
 ## Rollback on choice (2026-12-04)
 

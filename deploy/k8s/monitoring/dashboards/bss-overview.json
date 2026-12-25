@@ -619,6 +619,77 @@
           "legendFormat": "limit {{role}} {{host}}"
         }
       ]
+    },
+    {
+      "id": 20,
+      "title": "Accounts unbilled and failed runs",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 8,
+        "y": 48,
+        "w": 8,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "bss_billing_accounts_unbilled",
+          "legendFormat": "{{reason}}"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "bss_billing_runs_failed",
+          "legendFormat": "failed runs: {{kind}}"
+        }
+      ]
+    },
+    {
+      "id": 21,
+      "title": "Oldest unbilled age",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 16,
+        "y": 48,
+        "w": 8,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "bss_billing_oldest_unbilled_age_seconds",
+          "legendFormat": "age"
+        }
+      ]
     }
   ],
   "id": null
