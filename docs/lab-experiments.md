@@ -1,4 +1,4 @@
-# Lab experiments (#780, #782, #783, #784, #790, #824)
+# Lab experiments (#780, #782, #783, #784, #790, #824, #825)
 
 How the experiments are run and judged: [lab.md](lab.md#experiments). Each run's full
 report is `loadtest/out/lab-<name>-<time>/` (`report.md`, `report.json`, k6's CSV and log,
@@ -402,3 +402,34 @@ What the runs before found, each fixed in #824 and recorded in the decisions:
 0.0 s: `run_times` reads `finished_at - started_at`, which the worker writes on its pinned
 clock (the duration above is from the harness's events); and the dunning pass's 33 s on
 every wake-up at 100k.
+
+## rollout and node-stop (#825)
+
+The two experiments #790 left failing, run again on 25 December 2026 with `make
+lab-experiments DATASET=100k DATE=2026-12-20`, each from a copy of the settled template.
+Decisions: [platform.md](decisions/platform.md#k-16-k6-outside-the-cluster),
+"Implementation (#825)", and [infra.md](decisions/infra.md#warm-start-2026-12-25-825).
+
+**What made a cold api pod slow.** Measured on one process of the image: the first request
+took 0.9 s (FastAPI builds the routes of the included routers when a request first tries
+to match them; the second took 11 ms), and the first write of each API parsed its TMF
+spec, 2 to 500 ms each, 3 s for all 22; ten threads that needed the same eight specs
+parsed 14 files instead of 8. #790's requests on the new pods took 2 to 7 s, each second's
+arrivals longer than the last.
+
+**What made the rollout lose requests.** Its own sync put the autoscaler's minimum of git
+back, so the api went through it with 4 pods, not the 5 the experiment holds
+(`samples.jsonl` of #790's run), and the last old pods left cold pods with the peak. With
+the minimum held and the image unchanged the rollout passed
+(`lab-rollout-20261225T225656`: 7,435 requests in 134 s, none failed, mcp apart), but the
+cold pods still answered in up to 4.5 s.
+
+**What made node-stop lose requests.** Run again on the unchanged image and manifests
+(`lab-node-stop-20261225T220249`), with `pg_stat_activity`, `pg_blocking_pids` and every
+pod's log sampled: the standby worker held the billing lock 26 s after the stop, and no api
+request waited for a lock of the stopped worker. The 3 api pods left refused requests
+whenever the lab's one machine was busy (66 to 115 s after the stop, again after 210 s and
+from 310 s), until the replacements came after 412 s: 60 requests in flight are all that 3
+pods admit, 100 with 5. The sampling itself added load. This run has no report: the
+stopped node did not start again within 600 s, because the host was out of inotify
+instances ([Troubleshooting](lab.md#troubleshooting)).

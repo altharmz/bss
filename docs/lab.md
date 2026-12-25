@@ -1446,6 +1446,7 @@ Start with `make lab-status`, then look at the namespace in question
 | Symptom | Cause | What to do |
 |---|---|---|
 | `make lab-up` warns that Docker has less memory than the target | the WSL2 allocation is below 20 GB | set `memory=20GB` in `%UserProfile%\.wslconfig` and run `wsl --shutdown` ([Prerequisites](#prerequisites)); the lab may start below it, but the monitoring stack, Argo CD and a 100k dataset will not all fit |
+| `make lab-up` warns about `fs.inotify.max_user_instances`; a node keeps restarting and `docker logs k3d-bss-lab-agent-<n>` ends with `inotify_init: too many open files` | the four nodes share the host root's inotify instances, and the lab at rest holds about 112 of the default 128 | `sudo sysctl fs.inotify.max_user_instances=512` (keep it with a file in `/etc/sysctl.d/`). Without root: stop the lab's other containers, then `make lab-stop` and `make lab-start` |
 | `make lab-up` fails on a port | 5050, 8480 or 8443 is taken on 127.0.0.1 | `ss -ltnp` names the process; free the port and run `make lab-up` again |
 | `make lab-up` stops on an image pull | a flaky connection to a registry (it retries first) | run it again: the pulled images are kept |
 | `make lab-check` says "run make lab-tools" | the schemas are missing or older than the pins | `make lab-tools` |

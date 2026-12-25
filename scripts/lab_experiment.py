@@ -1564,6 +1564,7 @@ def cmd_experiment(name):
             # what they change (the autoscaler, the Cluster, a policy, an Application) Argo
             # CD would heal
             lab_reliability.hold_sync()
+            lab_reliability.ignore_minimum(True)
             least = api_at_peak(run)
         if reliability and reliability.prepare:
             reliability.prepare(run)
@@ -1587,6 +1588,8 @@ def cmd_experiment(name):
             if reliability and reliability.undo:
                 reliability.undo(run)
         finally:
+            if name in AT_PEAK:
+                lab_reliability.ignore_minimum(False)
             if least is not None:
                 hpa_minimum(least)
                 run.event(f"the api's autoscaler minimum back at {least}")

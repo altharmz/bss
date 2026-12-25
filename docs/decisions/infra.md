@@ -34,6 +34,7 @@ security fix or a new 3.12 patch release:
 
 ```
 app/main.py               FastAPI app: /healthz, /livez and a JSON status root
+app/warmup.py             what a process builds before it takes a request ("Warm start")
 app/config.py              settings from environment variables (pydantic-settings)
 app/db.py                  psycopg 3 connection + the liveness probe /healthz calls
 app/clock.py               Clock protocol, SystemClock, FixedClock; the only wall-clock reader
@@ -1075,6 +1076,34 @@ queue.
   since #694 in their own alert `BssOverloadRejections` ([Metrics](#metrics-2026-11-07)).
 - **Proof:** `make loadtest SCENARIO=prod-shaped` before and after, in
   [loadtest-results.md](../loadtest-results.md#prod-shaped).
+
+## Warm start (2026-12-25, #825)
+
+An app process builds what every request needs before it accepts its first connection:
+the lifespan calls `app/warmup.py`.
+
+- **Why.** On the Kubernetes lab a new api pod answered its first requests in 2 to 7 s and
+  refused others at the in-flight bound above (98 in a rollout). Two things were built by
+  the first request that needed them. FastAPI (0.142) builds the routes of an included
+  router when a request first tries to match them: about 0.9 s for ours, on the event
+  loop, so nothing else in the process moves. `specschema.schemas` parsed a vendored TMF
+  spec at the first write of its API: 2 to 500 ms each, about 3 s for all 22, holding the
+  GIL; several threads that met the same unparsed file each parsed it.
+- **Why readiness did not cover it.** `/healthz` builds the routes, but only of the process
+  that answers it. A pod runs `WEB_CONCURRENCY` processes behind one socket, so the second
+  one met its first request cold, whatever the probe said. The specs no probe touches.
+- **In the lifespan**, because uvicorn accepts connections in a process only after its
+  lifespan has started: a process that is not warm holds no request, and a pod whose
+  processes are all cold fails its startup probe. No probe, delay or `minReadySeconds` is
+  needed, and Compose gets the same.
+- **Every spec, not only the busy ones**: a list of the APIs that matter would go stale. The
+  parsed specs take about 20 MiB per process, which a long-running process held anyway.
+- **Cost:** about 4 s of CPU more per process start. In production (0.5 CPU) that lengthens
+  the restart of a deploy by several seconds; the same work used to fall on the first
+  requests instead. Rejected: a pre-parsed JSON written at image build (0.07 s to read),
+  a second source of the same schemas to keep equal to `spec/`, for a few seconds per
+  deploy.
+- `tests/ops/test_warmup.py` fails when a request still builds a route or parses a spec.
 
 ## Schema version check (2026-12-15, #722)
 

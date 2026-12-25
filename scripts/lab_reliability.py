@@ -400,6 +400,33 @@ def hold_sync(timeout=300):
     raise lab.LabError("Argo CD's automated sync could not be held off: an operation still runs")
 
 
+HELD_MINIMUM = {
+    "group": "autoscaling",
+    "kind": "HorizontalPodAutoscaler",
+    "name": "api",
+    "jsonPointers": ["/spec/minReplicas"],
+}
+
+
+def ignore_minimum(ignored):
+    """Let the syncs of the Application leave the api autoscaler's minimum alone (it
+    syncs with RespectIgnoreDifferences), or with False take it from git again. An
+    experiment raises that minimum to hold the api at the 1x peak's size; the sync that
+    rolled a release out put git's 2 back, and the api fell from 5 pods to 4 in the middle
+    of the rollout (#825)."""
+    app = gitops.application(APP)
+    if app is None:
+        return
+    before = app["spec"].get("ignoreDifferences") or []
+    after = [d for d in before if d != HELD_MINIMUM] + ([HELD_MINIMUM] if ignored else [])
+    if after == before:
+        return
+    gitops.kubectl(
+        "-n", gitops.NAMESPACE, "patch", "applications.argoproj.io", APP, "--type", "merge",
+        "-p", json.dumps({"spec": {"ignoreDifferences": after}}),
+    )  # fmt: skip
+
+
 class Release:
     """The release of git (the Application's images when the experiment starts) and the way
     back to it."""

@@ -187,6 +187,27 @@ class ReleaseTests(unittest.TestCase):
             patch["operation"]["sync"]["syncOptions"], ["RespectIgnoreDifferences=true"]
         )
 
+    def test_a_sync_leaves_the_held_minimum_of_the_api_alone_until_the_end(self):
+        """#825: the rollout's sync put the autoscaler's minimum of git back and the api
+        fell from the held 5 pods to 4."""
+        app = {"spec": {"ignoreDifferences": [{"kind": "Deployment", "name": "api"}]}}
+
+        def patch(*args):
+            app["spec"].update(json.loads(args[-1])["spec"])
+
+        with (
+            mock.patch.object(rel.gitops, "application", return_value=app),
+            mock.patch.object(rel.gitops, "kubectl", side_effect=patch) as kubectl,
+        ):
+            rel.ignore_minimum(True)
+            rel.ignore_minimum(True)
+            held = app["spec"]["ignoreDifferences"]
+            rel.ignore_minimum(False)
+        self.assertEqual(kubectl.call_count, 2)
+        self.assertEqual(held, [{"kind": "Deployment", "name": "api"}, rel.HELD_MINIMUM])
+        self.assertEqual(held[1]["jsonPointers"], ["/spec/minReplicas"])
+        self.assertEqual(app["spec"]["ignoreDifferences"], [{"kind": "Deployment", "name": "api"}])
+
     def test_only_an_operation_started_after_the_request_counts(self):
         app = {
             "status": {

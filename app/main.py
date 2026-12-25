@@ -5,7 +5,18 @@ from contextlib import asynccontextmanager
 from fastapi import Depends, FastAPI
 from fastapi.responses import JSONResponse
 
-from app import api, db, extensions, internal, logsetup, metrics, overload, schema_version, status
+from app import (
+    api,
+    db,
+    extensions,
+    internal,
+    logsetup,
+    metrics,
+    overload,
+    schema_version,
+    status,
+    warmup,
+)
 from app.auth import SelfcareCredentialMiddleware, authenticate
 from app.body_limits import BodyLimitMiddleware
 from app.clock import SystemClock
@@ -18,7 +29,10 @@ log = logging.getLogger("app")
 @asynccontextmanager
 async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
     """The runtime log level: a thread re-reads it every LOG_POLL_SECONDS (issue #274).
-    The schema version is read once here (#722); the gate reads it again while behind."""
+    The schema version is read once here (#722); the gate reads it again while behind.
+    What the first requests would build is built here (#825): uvicorn accepts connections
+    in this process only once the lifespan has started."""
+    warmup.run(_app)
     schema_version.GATE.reset()
     schema_version.GATE.refresh()
     poller = logsetup.start_db_poller(SystemClock().now)

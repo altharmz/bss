@@ -1042,8 +1042,8 @@ nine ([lab.md](../lab.md#experiments)). These details were decided here:
   that node first (the node cordoned, their pods deleted, uncordoned once their
   replacements are Ready elsewhere): the experiment is about bss's pods, and a cluster
   beyond the lab replicates both. Kubernetes notices the node after its grace period and
-  evicts its pods after the default 300 s toleration; nothing of the experiment's is
-  tuned. "Errors only from requests in flight on that node" is read as: every failed
+  evicts its pods after their toleration (300 s by default; 10 s for bss's since #825);
+  nothing of the experiment's is tuned. "Errors only from requests in flight on that node" is read as: every failed
   request started before Kubernetes took the node's api and web pods out of the
   endpoints (a request sent to them before that has nowhere else to go), or got no answer
   at all. The second kind went over a keep-alive connection through the stopped node: k3d's
@@ -1083,6 +1083,37 @@ nine ([lab.md](../lab.md#experiments)). These details were decided here:
   autoscaler's maximum (its minimum raised for the run): from 2 pods the autoscaler
   scaled out 80 s into the load and the in-flight bound answered 503s meanwhile, and a
   plain scale to 5 was taken back to 3 by the autoscaler's memory of idle minutes.
+
+**Implementation (#825): rollout and node-stop within the in-flight bound.** Both lost
+requests to the bound of the api ([infra.md](infra.md#request-bound-2026-11-19-341)); each
+had causes of its own ([results](../lab-experiments.md#rollout-and-node-stop-825)).
+
+- **A release's api pods are warm before they serve**: each process builds its routes and
+  parses the TMF specs in its lifespan ([infra.md](infra.md#warm-start-2026-12-25-825)). It
+  is in the application, not the manifests: a readiness probe reaches one of the pod's two
+  processes, and `minReadySeconds` waits without warming anything (30 s of it changed
+  nothing in #790).
+- **A sync leaves the held minimum alone.** The experiment raises the autoscaler's minimum
+  to 5 to hold the peak's size, and the rollout's own sync put git's 2 back: the api went
+  through the rollout with 4 pods. The harness now adds `/spec/minReplicas` to the
+  Application's `ignoreDifferences` for the run (its syncs carry
+  `RespectIgnoreDifferences`) and removes it at the end. Not in git: outside an experiment
+  the minimum is git's.
+- **A lost node**: `api`, `worker` and `web` leave a node 10 s after Kubernetes marks it
+  NotReady or unreachable (`tolerations`, `tolerationSeconds: 10`), not after the default
+  300 s. Until then the pods that are left carry the whole load: 3 of 5 api pods hold 60
+  requests in flight instead of 100, and every burst on the lab's one machine tripped the
+  bound for the five minutes. The node's 50 s grace period already filters a short blip,
+  and all three are safe to start twice: api and web hold no state, and a second worker is
+  a standby (the billing lock decides). mcp and the database keep the default; their
+  volumes are on the node. Rejected: more api pods (the connection budget, K-15, is
+  spent at 5) and a higher bound (it only moves the wait into the pool, #341).
+- **The stopped node's database sessions are not the cause.** Sampled every second, the
+  standby worker held the billing lock 26 s after the stop (its next try) and no api
+  request waited for a lock of the stopped worker. So the keepalives of K-06's cluster stay
+  as they are, and no `idle_in_transaction_session_timeout` is set on the coordinator or
+  the api. `docker stop` ends the node's processes, which close their connections; a node
+  that loses its power leaves them to the keepalives (about 90 s, #782).
 
 ## K-17: controlled measurements
 
