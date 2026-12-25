@@ -2,14 +2,3 @@
 # Each entry: a "# <reason>" line, then "<vulnerability id> exp:YYYY-MM-DD", at most 60 days
 # ahead. Trivy reports an entry again after its expiry date.
 # Decision: docs/decisions/harness.md, "Supply-chain scanning".
-
-# renewed 2026-12-11, #678: Debian libzstd1 1.5.7+dfsg-1, fix +deb13u1 not in python:3.12-slim 5b5fe805d367 (the newest, built 2026-11-24, now the Dockerfile base); retry the base-image bump when a 3.12-slim ships it
-CVE-2026-124851 exp:2027-02-09
-# renewed 2026-12-11, #678: Debian openssl 3.5.9-1~deb13u1 (QUIC-only DoS; the app uses no QUIC), fix 3.5.10-1~deb13u1 not in python:3.12-slim 5b5fe805d367 (the newest, now the Dockerfile base); retry the base-image bump when a 3.12-slim ships it
-CVE-2026-107494 exp:2027-02-09
-# renewed 2026-12-11, #678: same openssl QUIC-only DoS, same fix version and base-image state as CVE-2026-107494
-CVE-2026-124709 exp:2027-02-09
-# renewed 2026-12-11, #678 (accepted in #676, human's choice over an unpinned apt-get upgrade): Debian glibc libc6/libc-bin 2.41-12+deb13u5, fix 2.41-12+deb13u6 is in trixie-security but not in python:3.12-slim 5b5fe805d367 (the newest, now the Dockerfile base); retry the base-image bump when a 3.12-slim ships it
-CVE-2026-136270 exp:2027-02-09
-# accepted 2026-12-16, #758: Debian shadow-utils passwd/login.defs 1:4.17.4-2 (LPE via AccountsService; the runtime image has no AccountsService and runs as non-root appuser, useradd runs only at build), fix 1:4.17.5-0+deb13u1 is in trixie-security but not in python:3.12-slim 5b5fe805d367 (still the newest, the Dockerfile base); retry the base-image bump when a 3.12-slim ships it
-CVE-2026-150246 exp:2027-02-14
