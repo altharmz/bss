@@ -222,10 +222,21 @@ class SettledTests(unittest.TestCase):
             THIRD.replace("requests=[]", "requests=[UUID('r')]"),
             THIRD.replace("billed=[]", "billed=[datetime.date(2026, 11, 5)]"),
             THIRD.replace("reviewed=2", "reviewed=None"),
-            SECOND,  # quiet in kind but 34 s
+            SECOND,  # quiet in kind but its review passes took 34 s
         ):
             with self.subTest(tick):
                 self.assertEqual([w["quiet"] for w in lab_bench.wake_ups(wake_line(tick))], [False])
+
+    def test_the_dunning_pass_of_every_wake_up_does_not_keep_a_copy_unsettled(self):
+        """#824: at 100k every settled wake-up took about 37 s, 33 s of them the dunning
+        pass's restorations, and the settle waited for ever."""
+        tick = THIRD.replace(
+            "{'lifecycle': 0.014, 'notifications': 1.022}",
+            "{'lifecycle': 0.002, 'dunning': 33.391, 'notifications': 1.662}",
+        ).replace("reviewed=2", "reviewed=0")
+        [found] = lab_bench.wake_ups(wake_line(tick))
+        self.assertTrue(found["quiet"])
+        self.assertEqual(found["seconds"], 35.055)
 
     def test_the_settled_template_is_named_by_dataset_and_date(self):
         self.assertEqual(lab_bench.settled_template_name("100k", self.DAY), "bench_100k_20261220")

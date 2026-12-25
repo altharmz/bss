@@ -71,7 +71,8 @@ COMPONENT = "../../k8s/components/loadtest"  # as the Application bss names it
 K3D_NODES = "k3d-bss-lab-"  # the node containers' name prefix
 SETTLE_TIMEOUT = 4 * 3600  # SETTLED=1: the first wake-ups of a copy on the business date
 SETTLE_POLL = 60  # a settle reads the lock holder's whole log (a line per prepaid command)
-QUIET_SECONDS = 30.0  # a settled wake-up: no date billed, no request, no prepaid work, quick
+QUIET_SECONDS = 30.0  # a settled wake-up's per-account review passes, together
+REVIEW_PASSES = ("lifecycle", "entitlements", "notifications")  # the passes the marks drive
 WAKE_UP = re.compile(r"wake-up: Tick\((?P<tick>.*)\)$")
 
 
@@ -317,7 +318,9 @@ def wake_ups(log):
     """The whole wake-ups (not a back-off) in a worker's log, oldest first: the time, the
     step durations, the accounts the per-account passes reviewed (None: the date's full
     review) and whether it was quiet: no date billed, no request, no renewal or prepaid
-    command, not a full review, and under QUIET_SECONDS in all."""
+    command, not a full review, and its review passes under QUIET_SECONDS together. Not the
+    whole wake-up: at 100k the dunning pass's restorations take about 33 s on every
+    wake-up, settled or not (#824)."""
     found = []
     for line in log.splitlines():
         try:
@@ -346,7 +349,9 @@ def wake_ups(log):
                 "seconds": seconds,
                 "reviewed": None if full else int(reviewed.group(1)),
                 "durations": steps,
-                "quiet": idle and not full and seconds < QUIET_SECONDS,
+                "quiet": idle
+                and not full
+                and sum(steps.get(name, 0.0) for name in REVIEW_PASSES) < QUIET_SECONDS,
             }
         )
     return found
