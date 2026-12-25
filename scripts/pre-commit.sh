@@ -79,7 +79,7 @@ fi
 
 # Markdown only: nothing to lint or test. Not spec/ (tests read spec/README.md) or
 # scripts/docs/ (the API notes are sources of the generated docs).
-if [[ -n "$selected" ]] && ! grep -vE '\.md$' <<<"$selected" | grep -q . &&
+if [[ -n "$selected" ]] && ! grep -qvE '\.md$' <<<"$selected" &&
   ! grep -qE '^(spec|scripts/docs)/' <<<"$selected"; then
   echo "pre-commit: Markdown only - lint and tests skipped" | tee -a "$log"
   exit 0
