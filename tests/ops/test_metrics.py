@@ -17,7 +17,7 @@ from app.repository import billing, network_commands, ports, review_queue, usage
 from app.repository import prepaid_commands as commands
 from app.worker import db as worker_db
 from app.worker import memory
-from app.worker.process import mark_failed
+from app.worker.process import mark_failed, retry_run
 from app.worker.runs import start_run
 from tests import factories
 from tests.builders.prepaid.prepaid_commands import enqueue
@@ -25,7 +25,8 @@ from tests.builders.resources.number_persistence import number
 from tests.builders.worker import usage_feed
 from tests.builders.worker.sessions import wait_until_gone
 from tests.builders.worker.worker_failures import accounts_with_products
-from tests.builders.worker.worker_process import DEC1, at
+from tests.builders.worker.worker_process import DEC1, DEC3, at, scenario, set_currency
+from tests.timeline import TZ, midnight
 
 TOKEN = "scrape-token-for-tests"
 AUTH = {"Authorization": f"Bearer {TOKEN}"}
@@ -49,6 +50,9 @@ FAMILIES = (
     "bss_worker_connected",
     "bss_worker_active_statement_seconds",
     "bss_billing_accounts_due",
+    "bss_billing_accounts_unbilled",
+    "bss_billing_oldest_unbilled_age_seconds",
+    "bss_billing_runs_failed",
     "bss_review_accounts_due",
     "bss_worker_memory_rss_bytes",
     "bss_worker_memory_limit_bytes",
@@ -374,6 +378,65 @@ def test_accounts_due_counts_queued_and_claimed_accounts_until_commit(client, ap
     finally:
         worker.close()
         pool.close()
+
+
+def unbilled(text: str) -> dict[str, float | None]:
+    return {
+        "failed": sample(text, "bss_billing_accounts_unbilled", reason="failed"),
+        "blocked": sample(text, "bss_billing_accounts_unbilled", reason="blocked"),
+        "age": sample(text, "bss_billing_oldest_unbilled_age_seconds"),
+        "runs": sample(text, "bss_billing_runs_failed", kind="accounts"),
+        "whole": sample(text, "bss_billing_runs_failed", kind="run"),
+    }
+
+
+NOTHING_UNBILLED = {"failed": 0, "blocked": 0, "age": 0, "runs": 0, "whole": 0}
+
+
+def test_an_account_left_unbilled_shows_until_it_is_billed(client, api, migrated_db_url):
+    """#877: an account failed on Dec 1 and blocked on Dec 2 and 3 is one failed and one
+    blocked account, although the latest run has no failure of its own; the age counts from
+    Dec 1, also after a retry that fails again, and all of it ends once it is billed."""
+    assert unbilled(client.get("/metrics", headers=AUTH).text) == NOTHING_UNBILLED
+    worker = worker_db.connect(migrated_db_url)
+    try:
+        s = scenario(api, worker, broken=True)
+        assert (s["runs"][DEC3]["failed_count"], s["runs"][DEC3]["blocked_count"]) == (0, 1)
+
+        def left() -> dict[str, float]:
+            age = (client.clock.now() - midnight(DEC1)).total_seconds()
+            assert age > 2 * 24 * 3600
+            return {"failed": 1, "blocked": 1, "age": age, "runs": 3, "whole": 0}
+
+        text = fresh(client)
+        assert unbilled(text) == left()
+        assert str(s["ids"]["x"]) not in text
+
+        api.clock.set(at(DEC3, 12))
+        retry_run(worker, s["runs"][DEC1]["id"], clock=api.clock, tz=TZ)
+        retried = billing.get_run(worker, DEC1)
+        assert (retried["status"], retried["attempt"]) == ("failed", 2)
+        assert unbilled(fresh(client)) == left()
+
+        set_currency(worker, s["fragile"]["id"], "USD")
+        retry_run(worker, s["runs"][DEC1]["id"], clock=api.clock, tz=TZ)
+        assert unbilled(fresh(client)) == NOTHING_UNBILLED
+    finally:
+        worker.close()
+
+
+def test_a_run_that_failed_as_a_whole_is_not_an_unbilled_account(client, api, migrated_db_url):
+    """#877: a stopped run and a run with missed accounts are different series."""
+    accounts_with_products(api)
+    worker = worker_db.connect(migrated_db_url)
+    try:
+        api.clock.set(at(DEC1, 0, 30))
+        run = start_run(worker, DEC1, now=api.clock.now(), trigger="scheduled").run
+        assert unbilled(fresh(client)) == NOTHING_UNBILLED  # running
+        assert mark_failed(worker, run, RuntimeError("test"), api.clock)
+        assert unbilled(fresh(client)) == NOTHING_UNBILLED | {"whole": 1}
+    finally:
+        worker.close()
 
 
 def test_review_accounts_due_counts_queued_and_claimed_accounts_until_commit(

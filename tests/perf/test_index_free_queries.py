@@ -89,6 +89,16 @@ def test_a_metrics_queue_count_reads_its_partial_indexes(db_conn, queue):
     assert "Seq Scan" not in text, text
 
 
+def test_the_unbilled_accounts_are_read_from_the_unresolved_index(db_conn):
+    """#877: the outcomes hold a row per account and night; the scrape must read only those
+    not ok, and the daily runs without the prepaid command runs beside them."""
+    text = plan(db_conn, metrics.ACCOUNTS_UNBILLED, off=NO_SEQSCAN)
+    assert "billing_run_account_unresolved" in text, text
+    assert "Seq Scan" not in text, text
+    text = plan(db_conn, metrics.RUNS_FAILED, off=NO_SEQSCAN)
+    assert "billing_run_daily_date" in text, text
+
+
 def test_the_usage_feed_age_reads_each_partitions_created_index(db_conn):
     """#721: a scan of a month of usage would run past the scrape's 2 s timeout."""
     text = plan(db_conn, metrics.LAST_USAGE, off=NO_SEQSCAN)

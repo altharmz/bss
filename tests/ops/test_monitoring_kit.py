@@ -165,6 +165,31 @@ def test_worker_memory_alerts_in_both_files_at_80_percent_of_the_limit():
     assert '"expr": "bss_worker_memory_rss_bytes"' in dashboard
 
 
+def test_what_a_billing_run_left_unbilled_alerts_in_both_files():
+    """Issue #877: a failed run still finishes every night, so BssBillingRunStale never saw
+    one account unbilled for six nights."""
+    prometheus = {
+        r["alert"]: r
+        for r in yaml.safe_load((KIT / "alerts.yml").read_text())["groups"][0]["rules"]
+    }
+    grafana = {r["title"]: r for r in grafana_rules()}
+    failed = 'bss_billing_accounts_unbilled{reason="failed"}'
+    oldest = "bss_billing_oldest_unbilled_age_seconds"
+    whole = 'bss_billing_runs_failed{kind="run"}'
+    for name, series, limit, threshold, wait, severity in [
+        ("BssAccountsUnbilled", failed, "0", 0, "15m", "warning"),
+        ("BssAccountsUnbilledTooLong", oldest, "3 * 86400", 3 * 86400, "15m", "critical"),
+        ("BssBillingRunFailed", whole, "0", 0, "10m", "critical"),
+    ]:
+        alert, rule = prometheus[name], grafana[name]
+        assert alert["expr"] == f"{series} > {limit}"
+        assert (alert["for"], alert["labels"]["severity"]) == (wait, severity)
+        assert (rule["expr"], rule["threshold"]) == (series, {"gt": threshold})
+        assert (rule["for"], rule["severity"]) == (wait, severity)
+    dashboard = (KIT / "grafana-dashboard.json").read_text()
+    assert "bss_billing_accounts_unbilled" in dashboard and oldest in dashboard
+
+
 RUNBOOKS = KIT.parents[1] / "docs" / "runbooks.md"
 RUNBOOK_BASE = "https://github.com/altharmz/bss/blob/master/docs/runbooks.md#"
 

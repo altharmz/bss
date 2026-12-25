@@ -280,6 +280,19 @@ DASHBOARDS = {
                 [("max by (status) (bss_billing_last_run_status)", "{{status}}")],
             ),
             (
+                "Accounts unbilled and failed runs",
+                None,
+                [
+                    ("max by (reason) (bss_billing_accounts_unbilled)", "{{reason}}"),
+                    ("max by (kind) (bss_billing_runs_failed)", "failed runs: {{kind}}"),
+                ],
+            ),
+            (
+                "Oldest unbilled age",
+                "s",
+                [("max(bss_billing_oldest_unbilled_age_seconds)", "age")],
+            ),
+            (
                 "Queue pending",
                 None,
                 [("max by (queue) (bss_queue_pending)", "{{queue}}")],

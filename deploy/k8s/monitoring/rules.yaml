@@ -60,6 +60,36 @@ spec:
         description: 'A daily billing run is missing, failed or still running: bills and renewals are
           late. Check /billing-status and the latest runs; retry or catch up.'
         runbook_url: https://github.com/altharmz/bss/blob/master/docs/runbooks.md#bssbillingrunstale
+    - alert: BssBillingRunFailed
+      expr: bss_billing_runs_failed{kind="run"} > 0
+      for: 10m
+      labels:
+        severity: critical
+      annotations:
+        summary: A billing run failed as a whole; no later date is billed until it succeeds.
+        description: 'Not one account''s error: the database, a lock timeout or a bug stopped the run.
+          The worker retries after 5 min, 15 min, then hourly. Read the run''s error.'
+        runbook_url: https://github.com/altharmz/bss/blob/master/docs/runbooks.md#bssbillingrunfailed
+    - alert: BssAccountsUnbilled
+      expr: bss_billing_accounts_unbilled{reason="failed"} > 0
+      for: 15m
+      labels:
+        severity: warning
+      annotations:
+        summary: Accounts failed in a billing run and are not billed.
+        description: Each is blocked on every later date until its failed run is retried. Find the first
+          failed run and the account's error, fix the cause, retry that run.
+        runbook_url: https://github.com/altharmz/bss/blob/master/docs/runbooks.md#bssaccountsunbilled
+    - alert: BssAccountsUnbilledTooLong
+      expr: bss_billing_oldest_unbilled_age_seconds > 3 * 86400
+      for: 15m
+      labels:
+        severity: critical
+      annotations:
+        summary: An account has been left unbilled by the billing runs for more than 3 days.
+        description: The nightly retry did not help, so the cause needs a fix. Find the earliest failed
+          run and the account's error, fix the cause, retry that run.
+        runbook_url: https://github.com/altharmz/bss/blob/master/docs/runbooks.md#bssaccountsunbilledtoolong
     - alert: BssQueueStuck
       expr: bss_queue_oldest_pending_age_seconds > 3600
       for: 5m

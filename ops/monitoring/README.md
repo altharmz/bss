@@ -9,7 +9,7 @@ no registry exports.
 | File | What |
 |---|---|
 | `prometheus-scrape.example.yml` | two jobs, `bss-app` and `bss-mcp`, 60 s interval, bearer token from a file |
-| `alerts.yml` | Prometheus rule file: app down, database down, 5xx rate, slow requests, stale billing run, worker down, stalled or near its memory limit, stuck or failed queues, MCP errors, missing scrape telemetry |
+| `alerts.yml` | Prometheus rule file: app down, database down, 5xx rate, slow requests, stale or failed billing run, accounts left unbilled, worker down, stalled or near its memory limit, stuck or failed queues, MCP errors, missing scrape telemetry |
 | `grafana-cloud-rules.yaml` | the live Grafana Cloud rules: the same set with Grafana's no-data and error handling; `make grafana-rules-check` / `grafana-rules-apply` |
 | `grafana-dashboard.json` | importable dashboard; the data source is an import input |
 

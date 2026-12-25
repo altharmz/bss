@@ -45,7 +45,7 @@ from app.api.deps import get_clock
 from app.clock import Clock, SystemClock
 from app.config import settings
 from app.repository._sql import present
-from app.repository.billing import ACCOUNTS_DUE
+from app.repository.billing import ACCOUNTS_DUE, ACCOUNTS_UNBILLED, RUNS_FAILED
 from app.repository.review_queue import ACCOUNTS_DUE as REVIEW_ACCOUNTS_DUE
 from app.status import freshness
 from app.worker.db import CONNECTION as WORKER_CONNECTION
@@ -339,16 +339,22 @@ class DbCollector(Collector):
             )
             # the running run's queue: unclaimed plus claimed but not committed (#782)
             accounts_due = present(conn.execute(ACCOUNTS_DUE).fetchone())[0]
+            # what the runs left unbilled, over every date, not only the latest run (#877)
+            unbilled_failed, unbilled_blocked, unbilled_since = present(
+                conn.execute(ACCOUNTS_UNBILLED).fetchone()
+            )
+            failed_accounts, failed_whole = present(conn.execute(RUNS_FAILED).fetchone())
             # the full prepaid review's queue, counted the same way (#783)
             review_due = present(conn.execute(REVIEW_ACCOUNTS_DUE).fetchone())[0]
             worker_memory = conn.execute(WORKER_MEMORY).fetchall()
             conn.rollback()
 
         families = []
+        tz = ZoneInfo(settings.billing_tz)
         _, body = freshness(
             latest,
             now,
-            ZoneInfo(settings.billing_tz),
+            tz,
             time.fromisoformat(settings.billing_run_at),
         )
         status = GaugeMetricFamily(
@@ -366,6 +372,31 @@ class DbCollector(Collector):
             )
             age.add_metric([], body["ageSeconds"])
             families.append(age)
+
+        unbilled = GaugeMetricFamily(
+            "bss_billing_accounts_unbilled",
+            "Distinct accounts some billing run left unbilled: failed, or blocked behind an"
+            " earlier failure. An account can be in both; do not add them up.",
+            labels=["reason"],
+        )
+        unbilled.add_metric(["failed"], unbilled_failed)
+        unbilled.add_metric(["blocked"], unbilled_blocked)
+        unbilled_age = GaugeMetricFamily(
+            "bss_billing_oldest_unbilled_age_seconds",
+            "Seconds since 00:00 of the earliest run date an account is still unbilled for;"
+            " 0 when there is none.",
+        )
+        since = datetime.combine(unbilled_since, time(), tzinfo=tz) if unbilled_since else now
+        unbilled_age.add_metric([], max(0, now.timestamp() - since.timestamp()))
+        runs_failed = GaugeMetricFamily(
+            "bss_billing_runs_failed",
+            "Daily billing runs that are failed: accounts (some left unbilled, later dates go"
+            " on) or run (the whole run; no later date is billed until it succeeds).",
+            labels=["kind"],
+        )
+        runs_failed.add_metric(["accounts"], failed_accounts)
+        runs_failed.add_metric(["run"], failed_whole)
+        families += [unbilled, unbilled_age, runs_failed]
 
         pending = GaugeMetricFamily("bss_queue_pending", "Open rows per queue.", labels=["queue"])
         oldest = GaugeMetricFamily(
