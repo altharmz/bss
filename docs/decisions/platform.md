@@ -1278,6 +1278,14 @@ here:
   stopped starts them again at their counts first: the stopped settle had left the api at
   0 replicas (Argo CD leaves `replicas` to the autoscaler, which does not scale from 0),
   and mcp, which checks its identity against the api at start, in a crash loop.
+- **`.localhost` without the DNS server.** In the fifth suite run WSL's DNS server stopped
+  answering `bss.lab.localhost` ("Temporary failure in name resolution"; glibc asks it, as
+  `hosts: files dns` says), and worker-baseline failed on its first request. RFC 6761 makes
+  every `.localhost` name this machine, so `scripts/lab.py` answers those names itself for
+  every lab script (its `socket.getaddrinfo` sends them to `127.0.0.1`; TLS still checks
+  the name). Rejected: a `hosts` entry (a change to the workstation outside the repository,
+  needing root); URLs with `127.0.0.1` and a `Host` header (every call site, and the
+  certificate's name).
 - **The cost.** A settle per date and image, as long as the date's work (about two hours at
   100k), and a third copy of the dataset in the database volume (the template, the settled
   template and the run database: about 12.5 GB at 100k in the 20 GiB volume). `FRESH=1`

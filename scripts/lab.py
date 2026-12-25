@@ -35,6 +35,7 @@ import os
 import platform
 import re
 import shutil
+import socket
 import subprocess
 import sys
 import tarfile
@@ -61,6 +62,22 @@ DATA_HOME = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "sh
 CACHE_HOME = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache")
 KUBECONFIG = DATA_HOME / "bss" / "lab" / "kubeconfig"
 DOWNLOADS = CACHE_HOME / "bss" / "lab-tools"
+
+
+# RFC 6761: a name under .localhost is this machine. glibc's resolver leaves it to the DNS
+# server ("hosts: files dns"); WSL's answered it until 25 December 2026, then failed with
+# "Temporary failure in name resolution", and every request of the harness to
+# bss.lab.localhost failed with it (#824). The harness's own lookups answer it locally.
+_SYSTEM_GETADDRINFO = socket.getaddrinfo
+
+
+def _getaddrinfo(host, *args, **kwargs):
+    if isinstance(host, str) and (host == "localhost" or host.endswith(".localhost")):
+        host = "127.0.0.1"
+    return _SYSTEM_GETADDRINFO(host, *args, **kwargs)
+
+
+socket.getaddrinfo = _getaddrinfo
 
 
 @dataclass(frozen=True)

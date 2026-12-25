@@ -299,8 +299,10 @@ or the other; the imperative targets refuse a lab that Argo CD manages.
 
 Everything is served on one host, **`https://bss.lab.localhost:8443`**, by Traefik
 (`deploy/k8s/base/ingress.yaml`), with a certificate from the in-cluster CA ([TLS](#tls)).
-Names under `.localhost` mean this machine (RFC 6761): browsers, curl and the system
-resolver send them to `127.0.0.1` without any `hosts` entry. The routes follow the shared
+Names under `.localhost` mean this machine (RFC 6761): browsers and curl send them to
+`127.0.0.1` without any `hosts` entry. The system resolver leaves them to the DNS server,
+which in WSL may stop answering them (it did on 25 December 2026, #824), so the lab's
+scripts answer `.localhost` names themselves (`scripts/lab.py`). The routes follow the shared
 Caddy of production:
 
 | Path | Goes to | Security headers |
