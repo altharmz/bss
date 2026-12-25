@@ -88,3 +88,17 @@ migration case, the pinned offering requests in `tests/internal/test_ui_requests
 `Catalog.test.tsx`, and the read-only browser smoke. Negative proofs: removing the
 sidebar count failed its shell assertion; treating a week as one day failed the
 explicit weekly interval example. Both mutations were reverted.
+
+## Termination on or before a charged period (2026-12-25, issue #875)
+
+The termination day is not billed ([data-model.md](data-model.md), "Billable days"), but the
+run at 00:30 may have charged it before the termination was ordered. Every stored charge
+whose period starts on or after the termination date is refunded in full, tax lines
+included, once, by the first run that knows the termination. So the anniversary schedule
+(`_anniversary_abrs`) ends at the termination only when no stored charge is left to match;
+until then it goes on, up to the run's date, with nothing billable in the later periods.
+Before this, such a charge counted as off the schedule and the account's runs failed. A
+charge that starts on no period of the schedule is still refused.
+
+An account that failed this way needs no ledger change: a retry of its first failed run
+writes the refund and then completes its blocked later runs.
