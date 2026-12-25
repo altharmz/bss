@@ -32,9 +32,9 @@ call() {
   [[ -n "${body}" ]] && args+=(--data "${body}")
   smoke_retry "${method}" "${path}" curl "${args[@]}" "${BASE}${path}"
 }
-header() { grep -i "^$1:" "${HEADERS}" | head -1 | cut -d: -f2- | tr -d '\r' | sed 's/^ *//'; }
+header() { grep -i -m 1 "^$1:" "${HEADERS}" | cut -d: -f2- | tr -d '\r' | sed 's/^ *//'; }
 json() { python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))[sys.argv[2]])' "${OUT}" "$1" 2>/dev/null; }
-basic_challenge() { header WWW-Authenticate | grep -qi '^basic'; }
+basic_challenge() { grep -qi '^basic' <<<"$(header WWW-Authenticate)"; }
 
 # 1. protected-resource metadata (RFC 9728), at the path the 401 names
 code="$(call GET /.well-known/oauth-protected-resource/mcp)"

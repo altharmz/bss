@@ -42,7 +42,7 @@ request = \"${method}\""
   get_once() { curl -K <(printf '%s\n' "${config}") "${BASE}${path}"; }
   smoke_retry "${method}" "${path}" get_once
 }
-header() { grep -i "^$1:" "${HEADERS}" | head -1 | cut -d: -f2- | tr -d '\r' | sed 's/^ *//'; }
+header() { grep -i -m 1 "^$1:" "${HEADERS}" | cut -d: -f2- | tr -d '\r' | sed 's/^ *//'; }
 is_json() { python3 -c 'import json,sys; json.load(open(sys.argv[1]))' "${OUT}" 2>/dev/null; }
 # The security headers Caddy must send (#587): the file the e2e preview sends too.
 SECURITY_HEADERS="$(dirname "$0")/../frontend/security-headers.json"
@@ -66,7 +66,7 @@ grep -q "<meta name=\"bss-build\" content=\"${BUILD}\"" "${OUT}" \
 ok "GET / -> 200 text/html, bss-build ${BUILD}"
 security_headers "GET /"
 ok "GET / sends the security headers (HSTS, CSP, nosniff, Referrer-Policy, Permissions-Policy)"
-asset="$(grep -oE '/assets/[A-Za-z0-9._-]+\.js' "${OUT}" | head -1)"
+asset="$(grep -oE '/assets/[A-Za-z0-9._-]+\.js' "${OUT}" | sed -n 1p)"
 [[ -n "${asset}" ]] || fail "index.html references no /assets/*.js"
 
 # 2. a deep link is answered by index.html too (try_files), and a hashed asset is served

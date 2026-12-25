@@ -428,7 +428,7 @@ alembic_rev_of() { # <commit>
   local file
   file="$(git ls-tree --name-only "$1" alembic/versions/ | grep -E '/[0-9]+_[^/]*\.py$' | sort | tail -n 1)"
   [[ -n "${file}" ]] || return 0
-  git show "$1:${file}" | sed -nE 's/^revision(: *str)? *= *"([^"]+)".*/\2/p' | head -n 1
+  git show "$1:${file}" | sed -nE 's/^revision(: *str)? *= *"([^"]+)".*/\2/p' | sed -n 1p
 }
 
 # ~/bss/web is what Caddy serves (a bind mount holds the directory's inode: it is only

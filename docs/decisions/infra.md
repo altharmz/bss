@@ -1206,6 +1206,17 @@ review and secret scanning are paid on a private repository.
   bump PRs that do not compare against `.trivyignore` and would undo the deliberate pin.
   Budget: the check is about 20 seconds, billed as one minute a night (about 30 minutes a
   month); a new digest costs one build and scan (about 5 minutes) once, a few times a month.
+- **Under `pipefail` a pipe's reader reads to the end** (2026-12-25, #879). The first
+  scheduled `base-image` run failed with exit 255 and no message: `awk '{print $2; exit}'`
+  closed the pipe while `docker buildx imagetools inspect` was still writing, docker failed on
+  the write, and `pipefail` made that the step's status although the digest had been read. In
+  an `if` or after `!` the same mistake is silent: it only flips the answer. So a workflow
+  step with `pipefail` and every shell script take the first match with a reader that reads
+  on (`awk '... && !d {d=$2} END {print d}'`, `sed -n 1p`), or let `grep -q` or `grep -m 1`
+  read a file or a here-string, not a pipe; `|| true` after the pipeline is the explicit way
+  out where its status does not matter. Not chosen: dropping `pipefail`, which would hide a
+  real docker failure. `scripts/test_pipefail.py` looks for early-exit readers, and runs the
+  digest step with a docker that keeps writing and with one that fails.
 - **The first run's findings** were not upgraded in #241. They were accepted with review-by
   2026-12-08, and #263 fixed them: Python pins bumped, pip removed from the runtime venv
   ("No pip in the runtime venv", above), base image digest bumped. Only
