@@ -1,4 +1,4 @@
-# Lab experiments (#780, #782, #783, #784, #790)
+# Lab experiments (#780, #782, #783, #784, #790, #824)
 
 How the experiments are run and judged: [lab.md](lab.md#experiments). Each run's full
 report is `loadtest/out/lab-<name>-<time>/` (`report.md`, `report.json`, k6's CSV and log,
@@ -341,7 +341,64 @@ workstation was loaded), so it proved nothing and was not kept. The suite's bill
 experiments (worker-baseline, worker-failover, billing-autoscale) did not run under
 measurement mode: a copy's first wake-up on the day after the dump works through about
 100,000 prepaid commands for almost two hours, and worker-baseline's catch-up then did not
-start within 600 s ([#824](https://github.com/altharmz/bss/issues/824)).
+start within 600 s. Both are settled in [#824](#the-billing-experiments-under-measurement-mode-824)
+below: the start state is a template settled on the date, and the catch-up could not start
+under the pinned clock at all.
 
 Grafana: the suite's `suite.json` keeps, for each experiment, links to the API,
 PostgreSQL and billing pool dashboards over its window (no captures were taken).
+
+## The billing experiments under measurement mode (#824)
+
+Run on 25 December 2026 with `make lab-experiments DATASET=100k DATE=2026-12-20` (the
+suite's billing experiments: worker-baseline, worker-failover, billing-autoscale), each from
+`make lab-bench-prepare SETTLED=1`'s controlled state: Argo CD pinned to `14d1ff26`, the bss
+image `sha256:b4a899a1b13c` (built from `0b77e03e`), the same start state
+`b6f4efe448ccbcfd` (11,726,702 rows in 114 tables) for every copy of the settled template
+`bench_100k_20261220`. The suite's summary is
+`loadtest/out/lab-experiments-20261225T092246/suite.json`; copies of every #824 run
+(the settles, the failed runs and these) are in
+`~/projects/bss-agents/worker2/state/issue824/runs/` on the workstation. Decisions:
+[platform.md](decisions/platform.md#k-17-controlled-measurements), "Implementation (#824)".
+
+**The settle** (`bench-lab-100k-20261225T062250`, `settle-worker.log`): 6,621 s, three whole
+wake-ups of the lock holder on the date. The first 5,280 s (prepaid commands 4,448 s, every
+account's renewal in one pass under the pinned clock; notifications 698 s; dunning 43 s);
+the second reviewed 68,752 accounts in 1,137 s (lifecycle 331 s, entitlements 359 s,
+notifications 411 s); the third, quiet, 39.6 s, of which dunning 33.4 s (it is about 33 s on
+every wake-up at 100k, settled or not). Copying the template then takes 21 s, and each
+experiment's first wake-up ends within a minute of its start.
+
+| Experiment | Verdict | Failure window | Recovery |
+|---|---|---|---|
+| `worker-baseline` (0.2x) | pass | the catch-up of 5 November started 36 s after the request; 100,000 accounts in 855.5 s; 9,565 requests, none failed; no account billed twice | the run completed, attempt 1, 100,000 ok |
+| `worker-failover` (0.2x) | pass | the lock holder killed at 10,366 accounts; 10,212 requests, none failed; no account billed twice | the standby held the lock 18.6 s after the kill; the run completed in 1,103.4 s (attempt 2, 100,000 ok); its digest equals worker-baseline's |
+| `billing-autoscale` (no k6) | pass | scale-out from 0 (the first billing worker Ready 46.6 s after the request, then 4); the coordinator killed with 3 of 4 Ready at 2,453 accounts, the lock taken 11.5 s later; 3 of 4 billing workers scaled in with open transactions, each gone 5.0 to 6.1 s later (grace 60 s); Prometheus stopped: the fallback active after 50.2 s, the stale metric (37 probes, up to 298 s old) refused by the guard, never fewer than 4 workers | the run completed (attempt 2, 100,000 ok, 0 failed, none left in the queue), 1,049 s from the request to the end; the pool at 0 332 s later; slowest account 0.697 s; its digest equals worker-baseline's |
+
+Reports: `lab-worker-baseline-20261225T111804`, `lab-worker-failover-20261225T115404`,
+`lab-billing-autoscale-20261225T123337`. Every normal phase of the two k6 experiments was
+within #281's targets with no failed request (the highest p95, writes during the failover's
+window, 499 ms; p99 908 ms), and `make reconcile` passed before and after each.
+
+What the runs before found, each fixed in #824 and recorded in the decisions:
+
+- **The liveness probe killed the lock holder** in the date's notification pass (no
+  heartbeat while it queued events, sent messages or read accounts), so the first settle
+  looped for ever; the pass now beats ([notifications.md](decisions/notifications.md)).
+- **The settle never ended** while its quiet wake-up counted dunning's 33 s; it counts the
+  review passes now.
+- **A stopped prepare or a release left the lab broken** (KEDA paused, the api at 0
+  replicas, mcp crash-looping); both restore the workloads now.
+- **WSL's DNS server stopped resolving `*.localhost`**; the lab scripts resolve them
+  themselves (RFC 6761).
+- **The catch-up could never start under the pinned clock**: the worker marked a request
+  picked at its own time, days before the api's `requested_at`, which the table's check
+  refuses on every wake-up (`lab-worker-baseline-20261225T081851`,
+  `timeout-worker-7d48f6696d-l5sb4.log`; #790's 600 s timeout had this cause too). And
+  k6's payments, stamped on the system clock, made the worker decide a short renewal twice
+  at one instant, which failed the whole wake-up ("funding decision mismatch").
+
+**Open** ([#880](https://github.com/altharmz/bss/issues/880)): billing-autoscale's report gives the run's own duration as
+0.0 s: `run_times` reads `finished_at - started_at`, which the worker writes on its pinned
+clock (the duration above is from the harness's events); and the dunning pass's 33 s on
+every wake-up at 100k.

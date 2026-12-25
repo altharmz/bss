@@ -64,7 +64,10 @@ def test_a_broken_detector_does_not_stop_the_others(api, worker, db_conn, monkey
         patch.setattr(
             notify.events,
             "detectors",
-            lambda now, tz, accounts=None: [("broken", broken), *real(now, tz, accounts)],
+            lambda now, tz, accounts=None, heartbeat=None: [
+                ("broken", broken),
+                *real(now, tz, accounts, heartbeat),
+            ],
         )
         with caplog.at_level(logging.ERROR, logger="app.worker"):
             assert len(set(notify_pass(api, worker))) == 2  # queued, then sent
@@ -161,3 +164,34 @@ def test_a_bill_email_without_its_pdf_is_not_sent_and_is_retried(api, worker, db
     [sent] = log_sender.sent
     assert [name for name, _, _ in sent.attachments] == [f"{bill['billNo']}.pdf"]
     assert [m[2] for m in messages(db_conn, account)] == ["completed"]
+
+
+def test_each_event_and_each_send_gets_a_heartbeat(api, worker, db_conn, monkeypatch):
+    """#824: the first wake-up's full review at 100k queued events for minutes without a
+    heartbeat, and the liveness probe killed the worker in the notification pass."""
+    (first, _), (second, _) = billed(api, worker, db_conn, 310, 40)
+    day(api, worker, REMINDER)
+    beats = []
+    marks = []
+    real_notify, real_send = notify.service.notify, notify.send
+
+    def noted(name, real):
+        def wrapped(*args, **kwargs):
+            marks.append((name, len(beats)))
+            return real(*args, **kwargs)
+
+        return wrapped
+
+    with monkeypatch.context() as patch:
+        patch.setattr(notify.service, "notify", noted("event", real_notify))
+        patch.setattr(notify, "send", noted("send", real_send))
+        acted = notify_pass(api, worker, heartbeat=lambda: beats.append(1))
+    assert len(set(acted)) == 4  # two accounts' email and sms, queued then sent
+    events = [n for n, _ in marks if n == "event"]
+    sends = [n for n, _ in marks if n == "send"]
+    assert (len(events), len(sends)) == (2, 4)
+    # a beat after every event and every send, and before the next one starts
+    seen = [count for _, count in marks]
+    assert seen == sorted(seen) and len(set(seen)) == len(seen)
+    assert len(beats) >= len(marks)
+    assert messages(db_conn, first) == told(("dunning_reminder1", "completed", 1))

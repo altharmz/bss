@@ -325,6 +325,34 @@ def test_a_top_up_resumes_a_funding_suspended_renewal(api, db_conn, monkeypatch)
     ).fetchone() == (0,)
 
 
+def test_a_worker_clock_that_stands_still_decides_a_shortfall_once_per_instant(
+    api, db_conn, monkeypatch
+):
+    """Measurement mode pins the worker's clock while the api takes payments on the system
+    clock (#824): a top-up after the shortfall signals the renewal, but at the same instant
+    the worker has decided already, so it waits for its clock to move instead of recording
+    a second, different decision at that instant (which the table refuses)."""
+    monkeypatch.setattr(loop, "scheduled", lambda *args: SimpleNamespace(gap=None, dates=[]))
+    off, acc = prepaid(api, db_conn)
+    assert post(api, acc, 24).status_code == 201
+    purchase(api, off, acc)
+    tick(db_conn, api.clock.now())
+    due = db_conn.execute("SELECT max(upper(period)) FROM funded_interval").fetchone()[0]
+    at_due = api.clock.now().replace(year=due.year, month=due.month, day=due.day, hour=0, minute=5)
+    result = tick(db_conn, at_due)
+    pending = [c for c in result.prepaid_commands if commands.get(db_conn, c)["state"] == "pending"]
+    assert pending
+    decided = {c: commands.needs_topup(db_conn, c)["available"] for c in pending}
+    api.clock.set(at_due + timedelta(hours=2))
+    assert post(api, acc, 1).status_code == 201  # still short, and a credit signal
+
+    assert tick(db_conn, at_due).prepaid_commands == []
+    assert {c: commands.needs_topup(db_conn, c)["available"] for c in pending} == decided
+    later = tick(db_conn, at_due + timedelta(hours=2, minutes=1))
+    assert sorted(later.prepaid_commands) == sorted(pending)
+    assert all(commands.needs_topup(db_conn, c)["available"] > decided[c] for c in pending)
+
+
 def test_an_amount_out_of_range_stores_nothing(api, db_conn):
     _, acc = prepaid(api, db_conn)
     huge = post(api, acc, 10**10)

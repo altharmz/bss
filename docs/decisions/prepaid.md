@@ -253,6 +253,13 @@ hold, or a **funding source** with a later `available_at`. The funding source is
 credit signal added here: an adjustment credit, an incoming transfer and a debit's reversal each
 make one, so these credits retry the renewal in the same wake-up, not on the next date.
 
+**One decision per instant (#824).** A command whose latest shortfall was observed at the
+worker's `now` or later is not a candidate until the worker's clock moves past it. On the
+system clock that is always the case by the next wake-up. Under measurement mode's pinned
+clock (K-17, [platform.md](platform.md#k-17-controlled-measurements)) a credit the api stamps
+on the system clock signals the renewal on every wake-up, and a second attempt at the same
+instant would record another `available` where the table keeps one decision per instant.
+
 **A renewal due again only because the business date changed is decided in bulk.** The
 dispatcher (`_record_date_only_shortfalls` in app/worker/prepaid.py) reads those renewals
 (`prepaid_commands.date_only_retries`: pending renewals, no signal, product and account able to

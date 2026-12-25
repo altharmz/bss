@@ -42,6 +42,20 @@ def tarball(member, content):
     return buffer.getvalue()
 
 
+class LocalhostTests(unittest.TestCase):
+    def test_names_under_localhost_are_this_machine_without_the_dns_server(self):
+        """#824: WSL's DNS server stopped answering bss.lab.localhost, and every request of
+        the harness to the ingress failed with "Temporary failure in name resolution"."""
+        asked = []
+        with mock.patch.object(
+            lab, "_SYSTEM_GETADDRINFO", side_effect=lambda h, *a, **k: asked.append(h)
+        ):
+            for host in ("bss.lab.localhost", "localhost", "github.com", "evil-localhost"):
+                lab.socket.getaddrinfo(host, 443)
+        self.assertEqual(asked, ["127.0.0.1", "127.0.0.1", "github.com", "evil-localhost"])
+        self.assertIs(lab.socket.getaddrinfo, lab._getaddrinfo)
+
+
 class InstallerTests(unittest.TestCase):
     def setUp(self):
         directory = tempfile.TemporaryDirectory(prefix="bss-lab-")
@@ -289,8 +303,9 @@ class K3dHintTests(unittest.TestCase):
         self.assertNotIn("cluster-info", out.getvalue())
 
     def test_create_cluster_fails_when_k3d_fails(self):
-        with contextlib.redirect_stdout(io.StringIO()), self.assertRaises(
-            subprocess.CalledProcessError
+        with (
+            contextlib.redirect_stdout(io.StringIO()),
+            self.assertRaises(subprocess.CalledProcessError),
         ):
             lab.create_cluster(self.fake_k3d(exit_code=1))
 

@@ -5,10 +5,12 @@ stopped and started at their counts. No cluster: kubectl and git are replaced.
 The run manifest's format and the comparison are tests/ops/test_bench.py's.
 """
 
+import contextlib
 import io
 import json
 import sys
 import tarfile
+import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
@@ -164,6 +166,193 @@ class WorkloadTests(unittest.TestCase):
         self.assertEqual(waited, ["deployment/billing-worker"])
 
 
+def wake_line(tick, ts="2026-12-24T17:30:19.487Z"):
+    """A worker's wake-up log line as app/worker/__main__.py writes it."""
+    return json.dumps({"ts": ts, "level": "INFO", "msg": f"wake-up: Tick({tick})"})
+
+
+FIRST = (
+    "backed_off=False, gap=None, retried=[], billed=[datetime.date(2026, 12, 22)], requests=[],"
+    " prepaid_renewals=[UUID('a')], prepaid_commands=[UUID('b'), UUID('c')], dunning=[],"
+    " deliveries=0, reviewed=None, housekeeping=None, stopped=False,"
+    " durations={'billing': 121.484, 'prepaid_commands': 98.147}"
+)
+SECOND = (
+    "backed_off=False, gap=None, retried=[], billed=[], requests=[], prepaid_renewals=[],"
+    " prepaid_commands=[], dunning=[], deliveries=0, reviewed=1459, housekeeping=None,"
+    " stopped=False, durations={'lifecycle': 12.257, 'notifications': 22.157}"
+)
+THIRD = SECOND.replace("reviewed=1459", "reviewed=2").replace(
+    "{'lifecycle': 12.257, 'notifications': 22.157}", "{'lifecycle': 0.014, 'notifications': 1.022}"
+)
+BACKED_OFF = (
+    "backed_off=True, gap=None, retried=[], billed=[], requests=[], prepaid_renewals=[],"
+    " prepaid_commands=[], dunning=[], deliveries=0, reviewed=None, housekeeping=None,"
+    " stopped=False, durations={}"
+)
+
+
+class SettledTests(unittest.TestCase):
+    """SETTLED=1 (#824): a template settled on the business date, so a copy's first wake-up
+    is not the two hours of the day after the dump."""
+
+    BASE = {"dataset": "100k", "dump": "seed", "dump_sha256": "d" * 64, "frozen_at": "t1"}
+    DAY = lab_bench.bench.business_date("2026-12-20")
+
+    def test_wake_ups_tell_the_settled_one_from_the_work_of_the_date(self):
+        log = "\n".join(
+            [
+                wake_line(BACKED_OFF),
+                wake_line(FIRST),
+                '{"ts": "x", "msg": "prepaid command 1 needs top-up"}',
+                "not json",
+                wake_line(SECOND),
+                wake_line(THIRD),
+            ]
+        )
+        found = lab_bench.wake_ups(log)
+        self.assertEqual([w["reviewed"] for w in found], [None, 1459, 2])
+        self.assertEqual([w["quiet"] for w in found], [False, False, True])
+        self.assertEqual(found[0]["seconds"], 219.631)
+        self.assertEqual(found[2]["durations"], {"lifecycle": 0.014, "notifications": 1.022})
+
+    def test_a_quick_wake_up_with_prepaid_work_or_a_full_review_is_not_settled(self):
+        for tick in (
+            THIRD.replace("prepaid_commands=[]", "prepaid_commands=[UUID('b')]"),
+            THIRD.replace("requests=[]", "requests=[UUID('r')]"),
+            THIRD.replace("billed=[]", "billed=[datetime.date(2026, 11, 5)]"),
+            THIRD.replace("reviewed=2", "reviewed=None"),
+            SECOND,  # quiet in kind but its review passes took 34 s
+        ):
+            with self.subTest(tick):
+                self.assertEqual([w["quiet"] for w in lab_bench.wake_ups(wake_line(tick))], [False])
+
+    def test_the_dunning_pass_of_every_wake_up_does_not_keep_a_copy_unsettled(self):
+        """#824: at 100k every settled wake-up took about 37 s, 33 s of them the dunning
+        pass's restorations, and the settle waited for ever."""
+        tick = THIRD.replace(
+            "{'lifecycle': 0.014, 'notifications': 1.022}",
+            "{'lifecycle': 0.002, 'dunning': 33.391, 'notifications': 1.662}",
+        ).replace("reviewed=2", "reviewed=0")
+        [found] = lab_bench.wake_ups(wake_line(tick))
+        self.assertTrue(found["quiet"])
+        self.assertEqual(found["seconds"], 35.055)
+
+    def test_the_settled_template_is_named_by_dataset_and_date(self):
+        self.assertEqual(lab_bench.settled_template_name("100k", self.DAY), "bench_100k_20261220")
+
+    def test_a_settled_template_is_kept_only_for_its_template_date_and_image(self):
+        comment = json.dumps(
+            {**self.BASE, "settled": {"date": "2026-12-20", "image": "bss@sha256:a"}}
+        )
+        self.assertTrue(lab_bench.settled_usable(comment, self.BASE, self.DAY, "bss@sha256:a"))
+        other_day = lab_bench.bench.business_date("2026-12-21")
+        for base, day, image in (
+            ({**self.BASE, "frozen_at": "t2"}, self.DAY, "bss@sha256:a"),  # template renewed
+            (self.BASE, other_day, "bss@sha256:a"),
+            (self.BASE, self.DAY, "bss@sha256:b"),
+        ):
+            with self.subTest(base=base, day=day, image=image):
+                self.assertFalse(lab_bench.settled_usable(comment, base, day, image))
+        self.assertFalse(lab_bench.settled_usable(json.dumps(self.BASE), self.BASE, self.DAY, "x"))
+        self.assertFalse(lab_bench.settled_usable("", self.BASE, self.DAY, "x"))
+
+    def test_settle_waits_for_a_quiet_wake_up_and_keeps_the_holder_s_log(self):
+        logs = iter(
+            [
+                wake_line(FIRST),
+                "\n".join([wake_line(FIRST), wake_line(SECOND)]),
+                "\n".join(
+                    [wake_line(FIRST), '{"msg": "prepaid command"}', wake_line(SECOND),
+                     wake_line(THIRD)]
+                ),
+            ]
+        )  # fmt: skip
+        import lab_experiment as ex
+
+        with (
+            tempfile.TemporaryDirectory() as temporary,
+            patch.object(ex, "lock_address", return_value="10.0.0.1"),
+            patch.object(ex, "pods", return_value=[]),
+            patch.object(ex, "holder_pod", return_value="worker-a"),
+            patch.object(ex, "psql", return_value=[["0"]]),
+            patch.object(
+                lab_bench, "kubectl", side_effect=lambda *a, **k: SimpleNamespace(stdout=next(logs))
+            ),
+            patch.object(lab_bench.time, "sleep") as sleep,
+        ):
+            found, _ = lab_bench.settle(Path(temporary))
+            kept = (Path(temporary) / "settle-worker.log").read_text()
+        self.assertEqual(len(found), 3)
+        self.assertEqual(sleep.call_count, 2)
+        self.assertEqual(kept.count("wake-up: "), 3)
+        self.assertNotIn("prepaid command", kept)
+
+    def test_settle_times_out_naming_the_kept_log(self):
+        import lab_experiment as ex
+
+        with (
+            tempfile.TemporaryDirectory() as temporary,
+            patch.object(ex, "lock_address", return_value=None),
+            patch.object(ex, "pods", return_value=[]),
+            patch.object(ex, "holder_pod", return_value=None),
+            patch.object(ex, "psql", return_value=[["0"]]),
+            patch.object(lab_bench.time, "sleep"),
+            patch.object(lab_bench.time, "monotonic", side_effect=[0, 10, 20]),
+            self.assertRaisesRegex(lab.LabError, r"did not settle within 15 s: 0 whole wake-ups"),
+        ):
+            lab_bench.settle(Path(temporary), timeout=15)
+
+    def test_an_existing_settled_template_is_copied_without_settling_again(self):
+        comment = json.dumps(
+            {**self.BASE, "settled": {"date": "2026-12-20", "image": "bss@sha256:a"}}
+        )
+        with (
+            patch.object(lab_bench, "psql", return_value=[[comment]]) as psql,
+            patch.object(lab_bench, "settle") as settle,
+        ):
+            identity, name = lab_bench.ensure_settled(
+                "db-1", "100k", self.DAY, self.BASE, "bss@sha256:a", SHA, [], False, ({}, False),
+                Path("/nowhere"),
+            )  # fmt: skip
+        settle.assert_not_called()
+        self.assertEqual(name, "bench_100k_20261220")
+        self.assertEqual(identity["settled"]["date"], "2026-12-20")
+        self.assertEqual(psql.call_count, 1)
+
+    def test_a_stale_settled_template_is_settled_again_and_frozen(self):
+        stale = json.dumps({**self.BASE, "settled": {"date": "2026-12-19", "image": "x"}})
+        sql = []
+
+        def psql(pod, text, database="postgres"):
+            sql.append(text)
+            return [[stale]] if "shobj_description" in text else []
+
+        quiet = [{"ts": "t", "seconds": 1.0, "reviewed": 2, "durations": {}, "quiet": True}]
+        with (
+            patch.object(lab_bench, "psql", side_effect=psql),
+            patch.object(lab_bench.workloads, "migrate") as migrate,
+            patch.object(lab_bench, "start_database_users") as start,
+            patch.object(lab_bench, "stop_database_users") as stop,
+            patch.object(lab_bench, "settle", return_value=(quiet, 7000.0)),
+        ):
+            identity, name = lab_bench.ensure_settled(
+                "db-1", "100k", self.DAY, self.BASE, "bss@sha256:a", SHA, ["job"], False,
+                ({"worker": 2}, True), Path("/nowhere"),
+            )  # fmt: skip
+        self.assertTrue(any('DROP DATABASE "bench_100k_20261220"' in t for t in sql))
+        self.assertTrue(any('TEMPLATE "bench_100k"' in t for t in sql))
+        self.assertIn('RENAME TO "bench_100k_20261220"', sql[-1])
+        migrate.assert_called_once_with(["job"])
+        start.assert_called_once_with({"worker": 2}, True)
+        stop.assert_called_once_with()
+        self.assertEqual(identity["settled"]["seconds"], 7000.0)
+        self.assertEqual(identity["settled"]["image"], "bss@sha256:a")
+        self.assertEqual(identity["dump_sha256"], "d" * 64)
+        self.assertTrue(lab_bench.settled_usable(json.dumps(identity), self.BASE, self.DAY,
+                                                 "bss@sha256:a"))  # fmt: skip
+
+
 class CommandTests(unittest.TestCase):
     def test_prepare_and_release_are_lab_targets_outside_the_sync_pause(self):
         for name in ("bench-prepare", "bench-release"):
@@ -171,6 +360,68 @@ class CommandTests(unittest.TestCase):
         text = (ROOT / "mk" / "lab.mk").read_text()
         self.assertIn("lab-bench-prepare: ## [lab]", text)
         self.assertIn("lab-bench-release: ## [lab]", text)
+
+    def test_release_gives_the_pool_back_to_keda_before_waiting_for_argo_cd(self):
+        """#824: a settle stopped by a signal left KEDA paused; Argo CD reported the
+        ScaledObject Suspended and the release waited for Healthy forever."""
+        order = []
+        with (
+            patch.object(lab_bench.workloads, "require_cluster"),
+            patch.object(lab_bench.gitops, "application", return_value={"spec": {}}),
+            patch.object(lab_bench, "saved_state", return_value={"previous": "master"}),
+            patch.object(lab_bench, "patch_root"),
+            patch.object(
+                lab_bench.lab_autoscaling, "resume", side_effect=lambda: order.append("resume")
+            ),
+            patch.object(
+                lab_bench.gitops, "wait_settled", side_effect=lambda: order.append("settled")
+            ),
+            patch.object(lab_bench, "kubectl"),
+            patch.object(lab_bench, "STATE", Path(tempfile.mkdtemp()) / "bench.json"),
+            patch("builtins.print"),
+        ):
+            self.assertEqual(lab_bench.cmd_release(), 0)
+        self.assertEqual(order, ["resume", "settled"])
+
+    def test_a_prepare_stopped_after_stopping_the_workloads_starts_them_again(self):
+        """#824: a settle stopped by a signal left the api at 0 replicas, and mcp, which
+        checks its identity against the api, in a crash loop after the release."""
+        out = Path(tempfile.mkdtemp())
+        root = {"spec": {"source": {"targetRevision": "master"}}}
+        environ = {"DATASET": "100k", "DATE": "2026-12-20", "SETTLED": "1"}
+        replaced = {
+            (lab_bench.workloads, "dump_path"): Path("/x.dump"),
+            (lab_bench.workloads, "require_cluster"): None,
+            (lab_bench.gitops, "application"): root,
+            (lab_bench, "pinned_revision"): SHA,
+            (lab_bench, "ensure_commit"): None,
+            (lab_bench.gitops, "deployed_images"): IMAGES,
+            (lab_bench.bench, "file_sha256"): "d" * 64,
+            (lab_bench.workloads, "apply"): None,
+            (lab_bench, "patch_root"): None,
+            (lab_bench.gitops, "wait_settled"): {},
+            (lab_bench, "pin_findings"): [],
+            (lab_bench.gitops, "pause"): None,
+            (lab_bench, "pinned_docs"): [],
+            (lab_bench.workloads, "phases"): ([], [], []),
+            (lab_bench, "manifests_sha256"): "h",
+            (lab_bench, "primary"): "db-1",
+            (lab_bench, "stop_database_users"): ({"api": 2}, True),
+        }
+        with contextlib.ExitStack() as stack:
+            stack.enter_context(patch.dict(lab_bench.os.environ, environ))
+            stack.enter_context(patch.object(lab_bench.bench, "OUT", out))
+            stack.enter_context(patch.object(lab_bench, "STATE", out / "bench.json"))
+            stack.enter_context(patch("builtins.print"))
+            for (owner, name), value in replaced.items():
+                stack.enter_context(patch.object(owner, name, return_value=value))
+            stack.enter_context(
+                patch.object(lab_bench, "copy_run_database", side_effect=KeyboardInterrupt)
+            )
+            start = stack.enter_context(patch.object(lab_bench, "start_database_users"))
+            with self.assertRaises(KeyboardInterrupt):
+                lab_bench.cmd_prepare()
+        start.assert_called_once_with({"api": 2}, True)
 
     def test_prepare_refuses_a_lab_argo_cd_does_not_manage(self):
         environ = {"DATASET": "10k", "DATE": "2026-12-21"}

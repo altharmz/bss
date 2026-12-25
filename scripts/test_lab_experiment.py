@@ -609,5 +609,79 @@ class BillingIdleTests(unittest.TestCase):
         self.assertTrue(self.idle(log=self.LIFECYCLE + "\n" + self.COMMANDS))
 
 
+class WorkerWaitTests(unittest.TestCase):
+    """#824: the catch-up's date and the worker's log when a wait on it times out."""
+
+    def test_today_is_the_business_date_in_measurement_mode(self):
+        pinned = mock.Mock(returncode=0, stdout="2026-12-20T00:31:00+03:00")
+        with mock.patch.object(experiment, "kubectl", return_value=pinned):
+            self.assertEqual(experiment.business_today(), date(2026, 12, 20))
+        late = mock.Mock(returncode=0, stdout="2026-12-20T22:30:00+00:00")  # 01:30 in Istanbul
+        with mock.patch.object(experiment, "kubectl", return_value=late):
+            self.assertEqual(experiment.business_today(), date(2026, 12, 21))
+        absent = mock.Mock(returncode=1, stdout="")
+        with mock.patch.object(experiment, "kubectl", return_value=absent):
+            self.assertIsInstance(experiment.business_today(), date)
+
+    def test_a_timeout_keeps_the_lock_holder_s_log_and_names_it(self):
+        log = "\n".join(
+            [
+                '{"level": "INFO", "msg": "prepaid command 1 needs top-up"}',
+                '{"level": "WARNING", "msg": "slow worker step lifecycle: 812.4 s"}',
+                '{"level": "INFO", "msg": "wake-up: Tick(backed_off=False, gap=None)"}',
+            ]
+        )
+        with (
+            tempfile.TemporaryDirectory() as temporary,
+            mock.patch.object(experiment, "ROOT", Path(temporary)),
+            mock.patch.object(experiment, "lock_address", return_value="10.0.0.1"),
+            mock.patch.object(experiment, "pods", return_value=[]),
+            mock.patch.object(experiment, "holder_pod", return_value="worker-1"),
+            mock.patch.object(experiment, "kubectl", return_value=mock.Mock(stdout=log)),
+            mock.patch.object(experiment.time, "sleep"),
+            mock.patch.object(experiment.time, "monotonic", side_effect=[0, 1, 700]),
+        ):
+            run = mock.Mock(dir=Path(temporary))
+            with self.assertRaisesRegex(
+                lab.LabError,
+                r"the run of 2026-11-05 to start: not within 600 s; the worker's log:"
+                r" timeout-worker-1\.log",
+            ):
+                experiment.wait_for_worker(run, lambda: None, 600, "the run of 2026-11-05 to start")
+            kept = (Path(temporary) / "timeout-worker-1.log").read_text()
+        self.assertIn("slow worker step lifecycle", kept)
+        self.assertIn("wake-up: Tick", kept)
+        self.assertNotIn("prepaid command", kept)
+
+    def test_without_a_holder_every_worker_s_log_is_kept(self):
+        workers = [
+            {"name": "worker-a", "component": "worker"},
+            {"name": "api-b", "component": "api"},
+        ]
+        with (
+            tempfile.TemporaryDirectory() as temporary,
+            mock.patch.object(experiment, "lock_address", return_value=None),
+            mock.patch.object(experiment, "pods", return_value=workers),
+            mock.patch.object(experiment, "holder_pod", return_value=None),
+            mock.patch.object(experiment, "kubectl", return_value=mock.Mock(stdout="")),
+        ):
+            kept = experiment.keep_holder_log(mock.Mock(dir=Path(temporary)), "timeout")
+        self.assertEqual([p.name for p in kept], ["timeout-worker-a.log"])
+
+    def test_the_billing_experiments_wait_on_the_worker_with_its_log_kept(self):
+        """The waits that timed out in #790's suite go through wait_for_worker."""
+        import inspect
+
+        import lab_billing_autoscale
+
+        for function in (experiment.billing_experiment, experiment.cmd_experiment,
+                         lab_billing_autoscale.cmd_billing_autoscale):  # fmt: skip
+            source = inspect.getsource(function)
+            with self.subTest(function.__name__):
+                self.assertIn("wait_for_worker(", source)
+                if "catch_up(" in source:  # the date a catch-up asks for
+                    self.assertIn("business_today()", source)
+
+
 if __name__ == "__main__":
     unittest.main()

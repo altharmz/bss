@@ -244,6 +244,10 @@ def has_bundle_quote(conn: psycopg.Connection, command_id: UUID) -> bool:
 
 
 _EARLIER_DATE = "(s.observed_at AT TIME ZONE %(tz)s)::date < %(today)s"
+# A command decided (short of funds) at `now` or later waits for the worker's clock to move
+# on: a clock that stands still (measurement mode, K-17) meets credits the api stamps with
+# the system clock, which signal it on every wake-up; a second decision at the same
+# instant would differ from the first, and the table keeps one per instant (#824).
 _DUE = (
     " FROM prepaid_command c LEFT JOIN funded_interval f"
     " ON f.id = (c.request->>'previous_interval_id')::uuid"
@@ -252,6 +256,7 @@ _DUE = (
     + " WHERE c.state <> 'completed'"
     " AND c.kind IN ('order', 'renewal') AND c.due_date <= %(today)s"
     " AND (c.next_retry_at IS NULL OR c.next_retry_at <= %(now)s)"
+    " AND (s.observed_at IS NULL OR s.observed_at < %(now)s)"
 )
 
 

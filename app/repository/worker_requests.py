@@ -53,17 +53,23 @@ def next_pending(conn: psycopg.Connection) -> Row | None:
 
 
 def mark_picked(conn: psycopg.Connection, request_id: UUID, now: datetime) -> Row:
+    """`now` is the worker's clock and requested_at the api's: a worker clock behind the
+    api's (measurement mode's pinned business date, K-17) records the pick at the request's
+    time, never before it (#824)."""
     return returning(
         conn,
-        "UPDATE worker_request SET picked_at = %s, updated_at = now() WHERE id = %s RETURNING *",
+        "UPDATE worker_request SET picked_at = GREATEST(%s, requested_at), updated_at = now()"
+        " WHERE id = %s RETURNING *",
         (now, request_id),
     )
 
 
 def mark_done(conn: psycopg.Connection, request_id: UUID, now: datetime) -> Row:
+    """Done no earlier than picked, for the same reason as mark_picked."""
     return returning(
         conn,
-        "UPDATE worker_request SET done_at = %s, updated_at = now() WHERE id = %s RETURNING *",
+        "UPDATE worker_request SET done_at = GREATEST(%s, picked_at), updated_at = now()"
+        " WHERE id = %s RETURNING *",
         (now, request_id),
     )
 

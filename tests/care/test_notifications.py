@@ -172,6 +172,21 @@ def test_an_event_another_worker_told_first_is_not_told_again(
     assert counts(api)["low_balance"] == 2  # this episode's message, the other worker's
 
 
+def test_the_accounts_detector_beats_after_each_account_it_reads(api, db_conn, numbered):
+    """#824: at 100k the full pass read the untold accounts for minutes without a heartbeat,
+    and the liveness probe killed the worker in it."""
+    top_up(api, db_conn, numbered.acc, "1", api.clock.today(), ticks=0)  # still low: 3.00
+    beats = []
+    now = api.clock.now()
+    for only in (None, [numbered.acc["id"]]):
+        beats.clear()
+        run = dict(notify_events.detectors(now, timeline.TZ, only, lambda: beats.append(1)))
+        events = run["accounts"](db_conn)
+        db_conn.commit()
+        assert [e.type for e in events if e.type == "low_balance"] == ["low_balance"]
+        assert len(beats) >= 1  # one per account read, the low one among them
+
+
 def test_a_failed_renewal_and_the_renewal_after_a_top_up_are_each_told_once(api, db_conn, numbered):
     due = numbered.due
     go(api, db_conn, due)

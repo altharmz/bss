@@ -1067,7 +1067,7 @@ nine ([lab.md](../lab.md#experiments)). These details were decided here:
   so the database experiments require every failed request (mcp apart) to be a 503:
   the ingress's for an unready api, or the api's own.
 - **The suite.** Every experiment starts from `make lab-bench-prepare`'s controlled state
-  (K-17; a copy of the frozen template, minutes instead of a restore). `worker-failover`
+  (K-17; a copy of the template settled on DATE since #824, minutes instead of a restore). `worker-failover`
   and `billing-autoscale` compare their digest with an uninterrupted run from the same
   start, so the suite runs `worker-baseline` first unless `EXPECT=` names a reference;
   `billing-autoscale` runs without its own restore. A failed experiment does not stop
@@ -1223,3 +1223,97 @@ details were decided here:
   the mean of the middle two for an even count); scaling efficiency is throughput with N
   over N times the throughput with the smallest N. The copies under `docs/review/data/`
   replace the names of the workstation's other containers with their count and CPU.
+
+**Implementation (#824): the template settled on the business date.** `make
+lab-bench-prepare SETTLED=1` copies from `bench_<dataset>_<date>` instead of the dataset's
+template, and `make lab-experiments` always does ([lab.md](../lab.md#measurement-mode)). The
+human delegated the approval of this task in the conversation; these details were decided
+here:
+
+- **Why the catch-up waited (#790's suite).** Under `WORKER_FAKE_NOW` the worker's clock
+  stands still (`FixedClock`). The prepaid pass's time budget (`COMMAND_BUDGET`, 60 s,
+  [prepaid.md](prepaid.md)) is measured on that clock, so it never runs out: the first
+  wake-up of a copy on the day after the dump attempts the date's renewal of every prepaid
+  account in one go (about 100,000 commands, one account per transaction, almost two hours
+  at 100k), where on the system clock it would stop after a minute and leave the rest to
+  the next wake-ups. Then, at 100k, the date's full review reaches the notification pass,
+  which queued its events for minutes without a heartbeat: the liveness probe (the file
+  touched by the heartbeat, older than 3 minutes three times) killed the lock holder
+  there, found when the first settle at 100k looped (killed at 19:44 and 20:02 UTC on
+  24 December, exit 137). Its restart takes the review again from the start (the date's
+  review is finished only by a whole wake-up): lifecycle about 300 s, entitlements about
+  360 s, then killed in the notifications again, about every 18 minutes, for ever. A
+  catch-up requested meanwhile is taken only by a restart's wake-up, so #790's 600 s wait
+  ended first, and the lock holder's log went with each killed container. The
+  notification pass now beats after each event and each message sent, and its
+  `accounts` detector after each account it reads under its lock (the second settle,
+  with only the first, was killed the same way: the liveness file last touched at the
+  end of the dunning step while the detector read accounts) ([notifications.md](notifications.md)), as every other per-account pass does; the
+  lab's image is rebuilt with it (`make lab-build lab-gitops`). At 10k the second wake-up
+  reviews the 1,459 accounts the first one changed (#292's marks) in 36 to 43 s and the
+  third about a second.
+- **A template per business date, settled once.** The prepare copies the dataset's
+  template into `bss`, starts the workloads on the date (the pool with KEDA), waits until
+  the worker that holds the billing lock logs a *quiet* wake-up (no date billed, no request,
+  no renewal or prepaid command, not the date's full review, under 30 s in all) with the
+  review queue empty, stops the workloads and freezes `bss` as `bench_<dataset>_<date>`.
+  Its comment records the dataset template's identity, the date, the bss image's digest,
+  the pinned revision and every wake-up of the settle (time, step durations, accounts
+  reviewed); the lock holder's wake-up lines and warnings are kept beside the run manifest
+  (`settle-worker.log`). It is kept while the dataset template, the date and the bss image
+  are the same: the image is the code that did the date's work; a revision that changes only
+  manifests does not change what the worker wrote. A copy's first wake-up then reviews no
+  account and takes about a second (measured at 10k: 1.5 s), so every experiment starts at
+  once and the nine run in one sitting. Rejected: `WORKER_FAKE_CLOCK=running` in the
+  component (the budgets would run out, but the clock would move with the harness's own
+  timing, so two copies would not do the same work, and the two hours of commands would
+  still run under every experiment); running the billing experiments outside measurement
+  mode from a restore on the system clock, as #780 did (no pinned revision, no shared
+  start state, a 9-minute restore per experiment, against K-17); a longer wait for the
+  catch-up (each copy would still spend two hours first).
+- **A release gives the pool back to KEDA.** A prepare that fails or is stopped after it
+  stopped the workloads leaves the ScaledObject paused; Argo CD reports it Suspended, and
+  the release waited for Healthy until it was killed. `make lab-bench-release` now resumes
+  KEDA before it waits, and a prepare that fails or is stopped while the workloads are
+  stopped starts them again at their counts first: the stopped settle had left the api at
+  0 replicas (Argo CD leaves `replicas` to the autoscaler, which does not scale from 0),
+  and mcp, which checks its identity against the api at start, in a crash loop.
+- **`.localhost` without the DNS server.** In the fifth suite run WSL's DNS server stopped
+  answering `bss.lab.localhost` ("Temporary failure in name resolution"; glibc asks it, as
+  `hosts: files dns` says), and worker-baseline failed on its first request. RFC 6761 makes
+  every `.localhost` name this machine, so `scripts/lab.py` answers those names itself for
+  every lab script (its `socket.getaddrinfo` sends them to `127.0.0.1`; TLS still checks
+  the name). Rejected: a `hosts` entry (a change to the workstation outside the repository,
+  needing root); URLs with `127.0.0.1` and a `Host` header (every call site, and the
+  certificate's name).
+- **The cost.** A settle per date and image, as long as the date's work (about two hours at
+  100k), and a third copy of the dataset in the database volume (the template, the settled
+  template and the run database: about 12.5 GB at 100k in the 20 GiB volume). `FRESH=1`
+  settles again; `make lab-bench-release DROP_TEMPLATES=1` drops both templates.
+- **The catch-up's date is the workers' date.** The billing experiments ask for the first
+  unbilled date before the business date of measurement mode (the ConfigMap's
+  `WORKER_FAKE_NOW`), not before the system's date: a catch-up past the workers' date
+  would never start.
+- **A timed-out wait on the worker keeps its log.** The waits for the worker's first
+  wake-up, for the billing work to end and for a catch-up's run to start keep the lock
+  holder's wake-up lines and warnings (every worker's when no pod holds the lock) in the
+  report directory (`timeout-<pod>.log`) and name the file in the error: #790's timeout
+  left nothing to say what the worker was doing.
+- **The worker's clock behind the api's.** Measurement mode pins only the workers' clock;
+  the api keeps the system clock, days after the business date. The sixth suite run's
+  worker-baseline found two places where the two clocks meet (kept log
+  `timeout-worker-7d48f6696d-l5sb4.log`): the worker marked a request picked at its own
+  time, before the api's `requested_at`, so the check `worker_request_picked_after_requested`
+  refused it and the catch-up could never start (#790's 600 s wait had this cause too);
+  and k6's payments, stamped on the system clock, signal a short renewal on every wake-up
+  while the worker's clock stands at its first decision, so it decided again at the same
+  instant with another available amount and `prepaid_funding_shortfall`'s one decision per
+  instant failed the whole wake-up ("funding decision mismatch"). Now a request is marked
+  picked and done no earlier than its previous step (`GREATEST(now, requested_at)`,
+  `GREATEST(now, picked_at)`: a no-op when the clocks agree), and a command decided at the
+  worker's `now` or later is not a candidate until the clock moves on (on the system clock
+  it always has). Under a fixed clock a top-up therefore does not complete a short renewal
+  during the run, which no billing experiment measures. Rejected: the pinned clock in the
+  api (every record the load writes would carry one instant); a running worker clock (see
+  above: the settled start state needs a clock that stands still); dropping the
+  constraint or the one-decision rule, which hold on the system clock.
