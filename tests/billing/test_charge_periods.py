@@ -78,6 +78,56 @@ def test_partial_termination_refund_is_exact_and_idempotent(unit, length):
     assert book.run([product(start, end)], end).is_empty
 
 
+@pytest.mark.parametrize(
+    "unit,length,ends_after,known_after,refunded",
+    [
+        ("daily", 1, 3, 3, [3]),  # ordered on the charged day, effective that day
+        ("daily", 1, 0, 3, [0, 1, 2, 3]),
+        ("daily", 1, 1, 3, [1, 2, 3]),
+        ("daily", 1, 3, 2, []),  # the last charged day is the day before
+        ("weekly", 1, 7, 7, [7]),
+        ("weekly", 1, 7, 15, [7, 14]),
+        ("monthly", 2, 61, 61, [61]),  # 2026-12-15, the start of the second interval
+    ],
+)
+def test_a_termination_on_or_before_charged_periods_refunds_each_in_full_once(
+    unit, length, ends_after, known_after, refunded
+):
+    """#875: the periods from the termination day on were charged before it was known."""
+    start = date(2026, 10, 15)
+    book = Ledger(account(), (recurring(unit, length, "3.25", taxes=(("VAT", "20"),)),))
+    known = start + timedelta(days=known_after)
+    for i in range(known_after + 1):
+        book.run([product(start)], start + timedelta(days=i))
+    charges = {c.period.start: c for c in book.charges()}
+    ended = product(start, start + timedelta(days=ends_after))
+    refunds = book.run([ended], known + timedelta(days=1)).abrs
+    expected = [charges[start + timedelta(days=i)] for i in refunded]
+    assert [(r.kind, r.refunds_id, r.period, r.amount) for r in refunds] == [
+        ("refund", c.id, c.period, Decimal("-3.25")) for c in expected
+    ]
+    assert all([t.amount for t in r.taxes] == [Decimal("-0.65")] for r in refunds)
+    assert book.run([ended], known + timedelta(days=1)).abrs == ()
+    assert book.run([ended], known + timedelta(days=40)).abrs == ()
+
+
+def test_a_termination_before_charged_periods_after_an_offering_change_refunds_them():
+    start, change = date(2026, 10, 15), date(2026, 10, 18)
+    book = Ledger(
+        account(),
+        (recurring("daily", amount="1.00"), recurring("daily", amount="2.00", offering=OFFERING_B)),
+    )
+    changes = ((change, OFFERING_B),)
+    for i in range(8):  # charged through October 22
+        book.run([product(start, changes=changes)], start + timedelta(days=i))
+    ended = product(start, date(2026, 10, 20), changes=changes)
+    refunds = book.run([ended], date(2026, 10, 23)).abrs
+    assert [(r.period.start, r.amount) for r in refunds] == [
+        (date(2026, 10, day), Decimal("-2.00")) for day in (20, 21, 22)
+    ]
+    assert book.run([ended], date(2026, 10, 24)).is_empty
+
+
 def test_switch_from_yearly_to_weekly_refunds_old_period_and_starts_new_schedule():
     a = recurring("yearly", amount="365.00")
     b = recurring("weekly", amount="7.00", offering=OFFERING_B)

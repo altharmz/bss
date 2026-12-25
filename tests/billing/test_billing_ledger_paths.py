@@ -7,10 +7,11 @@ from uuid import UUID
 import pytest
 from psycopg.types.range import Range
 
+from app.billing import adapter
 from app.billing.model import AppliedTax, DateRange, InconsistentState
 from app.repository import billing, products
 from app.worker import db as worker_db
-from app.worker.process import bill_date
+from app.worker.process import bill_date, retry_run
 from tests import apidata
 from tests.builders.billing.billing_db import add, at, bill, delete
 from tests.builders.catalog.api_catalog import make_offering, make_price, price_refs
@@ -225,6 +226,68 @@ def test_worker_replays_a_prorated_charge_with_fractional_jsonb_tax(api, migrate
         )
         assert next_charge.offering_id == UUID(successor["id"])
         assert next_charge.amount == D("70.00") and next_charge.period.start == change_day
+
+
+@pytest.mark.parametrize("failed_before", [False, True])
+def test_a_daily_product_terminated_on_its_charged_day_is_refunded(
+    api, migrated_db_url, monkeypatch, failed_before
+):
+    """#875: charged at 00:30, terminated the same day effective that day; not on its first
+    day, whose period the schedule always reaches. An account the
+    old code failed on recovers through a retry of its first failed run alone."""
+    account = apidata.account(api)
+    account_id = UUID(account["id"])
+    daily_plan, weekly_plan = plan(api, "daily", value=1), plan(api, "weekly", value=7)
+    daily = add(api, account, daily_plan, START, on=at(START - timedelta(days=1)))
+    weekly = add(api, account, weekly_plan, START, on=at(START - timedelta(days=1)))
+
+    with worker_db.connect(migrated_db_url) as worker:
+
+        def run(day):
+            api.clock.set(at(day, 1))
+            return bill_date(worker, day, clock=api.clock, tz=TZ, trigger="scheduled")
+
+        ends = START + timedelta(days=1)
+        for day in (START, ends):
+            assert run(day)["status"] == "completed"
+        delete(api, account, daily, ends, on=at(ends, 18))
+        days = [ends + timedelta(days=i) for i in range(1, 9)]
+        if failed_before:
+
+            def refuse(*args):
+                raise InconsistentState("charges or refunds outside its schedule")
+
+            with monkeypatch.context() as patch:
+                patch.setattr(adapter, "compute", refuse)
+                runs = [run(day) for day in days]
+            assert {r["status"] for r in runs} == {"failed"}
+            assert [billing.outcomes(worker, r["id"])[account_id]["status"] for r in runs] == [
+                "failed",
+                *["blocked"] * 7,
+            ]
+            retry_run(worker, runs[0]["id"], clock=api.clock, tz=TZ)
+        else:
+            for day in days:
+                run(day)
+        assert {billing.get_run(worker, day)["status"] for day in days} == {"completed"}
+
+        abrs = billing.load_abrs(worker, account_id)
+        of_daily = [a for a in abrs if a.product_id == UUID(daily["id"])]
+        [kept, charge] = sorted(
+            (a for a in of_daily if a.kind == "recurring"), key=lambda a: a.period.start
+        )
+        [refund] = [a for a in of_daily if a.kind == "refund"]
+        assert (kept.amount, kept.period) == (D("1.00"), DateRange(START, ends))
+        assert (charge.amount, charge.period) == (D("1.00"), DateRange(ends, days[0]))
+        assert (refund.kind, refund.refunds_id) == ("refund", charge.id)
+        assert (refund.amount, refund.period) == (D("-1.00"), charge.period)
+        assert refund.taxes == (AppliedTax("VAT", D("20"), D("-0.20")),)
+        assert refund.run_date == days[0]
+        # the account's other product kept its schedule
+        assert [a.period.start for a in abrs if a.product_id == UUID(weekly["id"])] == [
+            START,
+            START + timedelta(days=7),
+        ]
 
 
 def test_a_cancelled_weekly_product_leaves_no_charge_or_bill(api, db_conn):

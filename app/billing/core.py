@@ -409,7 +409,8 @@ def _anniversary_abrs(
             )
             if abr is not None:
                 out.append(abr)
-            if product.termination_date is not None and period.end >= product.termination_date:
+            ended = product.termination_date is not None and period.end >= product.termination_date
+            if ended and not charges:  # a period charged before the end was known is refunded
                 break
             period = charge_period(period.end, anchor, price, state.account.bill_cycle_day)
     if charges or refunds:
