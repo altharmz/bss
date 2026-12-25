@@ -45,7 +45,7 @@ SMS/email provider (placeholders today); vouchers and PIN cards; self-care; real
 online charging; extending postpaid (dunning, external bill delivery)
 ([docs/overview.md](docs/overview.md#scope)).
 
-## Quick start (WSL2)
+## Quick start
 
 Everything runs in containers; Node never runs on the host. Keep the repository in the
 Linux filesystem (not under `/mnt/c`), or hot reload breaks. These targets run in a linked
@@ -80,10 +80,8 @@ the runbook: [docs/lab.md](docs/lab.md); the decisions:
 [docs/decisions/platform.md](docs/decisions/platform.md). Docker Compose and production
 are unchanged by it.
 
-**Prerequisites.** Linux on amd64, natively or in WSL2; Docker running for your user;
-**20 GB of memory for Docker** (on WSL2, `memory=20GB` in the `[wsl2]` section of
-`%UserProfile%\.wslconfig`, then `wsl --shutdown`; `make lab-up` warns below the target and
-never changes it); the local ports 5050, 8480 and 8443 free (bound to 127.0.0.1 only);
+**Prerequisites.** Linux on amd64, natively; Docker running for your user;
+**20 GB of memory for Docker** the local ports 5050, 8480 and 8443 free (bound to 127.0.0.1 only);
 network access to GitHub and the public image and chart registries. No `sudo`, no
 account, token or key is needed.
 
