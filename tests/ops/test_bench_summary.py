@@ -153,6 +153,16 @@ def test_the_copied_k6_summary_holds_no_session(tmp_path):
     assert json.loads(copied) == {"metrics": {}}
 
 
+def test_the_copied_report_has_no_trailing_spaces(tmp_path):
+    # `git diff --check` in `make commit` refuses them
+    run = write_run(tmp_path, "compose", "steady-1", report(1.0, 1.0, 1.0))
+    (run / "report.md").write_text("# steady\n\n30|1.0|SELECT a, \nend")
+    out = tmp_path / "out"
+    summary.main(["--name", "x", "--out", str(out), str(run)])
+    copied = next(out.glob("runs/*/*/report.md")).read_text()
+    assert copied == "# steady\n\n30|1.0|SELECT a,\nend\n"
+
+
 def k6_csv(path, rows, milli=False):
     """k6's CSV output with one http_req_duration and http_req_failed row per request."""
     lines = ["metric_name,timestamp,metric_value,extra_tags"]

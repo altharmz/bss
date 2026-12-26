@@ -480,8 +480,10 @@ def copy_runs(runs, out):
                 summary.pop("setup_data", None)
                 (target / name).write_text(json.dumps(summary, indent=1) + "\n")
             elif name == "report.md":
-                text = path.read_text()
-                (target / name).write_text(text if text.endswith("\n") else text + "\n")
+                # the statements are cut at a fixed length, often after a space, which
+                # `git diff --check` (make commit) refuses
+                lines = [line.rstrip() for line in path.read_text().splitlines()]
+                (target / name).write_text("\n".join(lines).rstrip("\n") + "\n")
             else:
                 shutil.copyfile(path, target / name)
         for name in MANIFEST_COPIED:

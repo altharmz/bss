@@ -1,0 +1,247 @@
+{
+ "scenario": "steady",
+ "mult": "1",
+ "manifest": "bench-lab-100k-20261226T204247",
+ "started": "2026-12-26T20:50:34+00:00",
+ "ended": "2026-12-26T21:21:54+00:00",
+ "seconds": 1880,
+ "sut_cpuset": "4-7",
+ "k6_cpuset": "8-9",
+ "groups": {
+  "read": {
+   "count": 45001,
+   "rps": 23.94,
+   "p50": 24.0,
+   "p95": 67.5,
+   "p99": 128.6,
+   "max": 2415.1,
+   "error_rate": 0.00013,
+   "pass": true
+  },
+  "list": {
+   "count": 9001,
+   "rps": 4.79,
+   "p50": 44.1,
+   "p95": 108.1,
+   "p99": 187.3,
+   "max": 1948.8,
+   "error_rate": 0,
+   "pass": true
+  },
+  "write": {
+   "count": 16174,
+   "rps": 8.6,
+   "p50": 47.1,
+   "p95": 149.7,
+   "p99": 239.9,
+   "max": 2387.3,
+   "error_rate": 0.00025,
+   "pass": true
+  },
+  "auth": {
+   "count": 20,
+   "rps": 0.01,
+   "p50": 74.6,
+   "p95": 110.0,
+   "p99": 119.6,
+   "max": 122.0,
+   "error_rate": 0,
+   "pass": true
+  },
+  "ui": {
+   "count": 17822,
+   "rps": 9.48,
+   "p50": 43.1,
+   "p95": 111.0,
+   "p99": 193.9,
+   "max": 2261.4,
+   "error_rate": 0.00056,
+   "pass": true
+  },
+  "mcp": {
+   "count": 3601,
+   "rps": 1.92,
+   "p50": 35.3,
+   "p95": 86.8,
+   "p99": 143.1,
+   "max": 2223.7,
+   "error_rate": 0,
+   "pass": true
+  },
+  "usage-post": {
+   "count": 9001,
+   "rps": 4.79,
+   "p50": 36.0,
+   "p95": 85.7,
+   "p99": 153.6,
+   "max": 1694.3,
+   "error_rate": 0.00022,
+   "pass": true
+  }
+ },
+ "containers": {
+  "api": {
+   "cpu_avg": 86.9,
+   "cpu_max": 106.1,
+   "mem_avg_mb": 1534.0,
+   "mem_max_mb": 1544.0,
+   "mem_growth": 0.026
+  },
+  "db": {
+   "cpu_avg": 62.1,
+   "cpu_max": 113.6,
+   "mem_avg_mb": 2655.4,
+   "mem_max_mb": 2862.0,
+   "mem_growth": 0.068
+  },
+  "ingress": {
+   "cpu_avg": 8.8,
+   "cpu_max": 10.7,
+   "mem_avg_mb": 93.0,
+   "mem_max_mb": 99.0,
+   "mem_growth": 0.144
+  },
+  "mcp": {
+   "cpu_avg": 1.9,
+   "cpu_max": 18.0,
+   "mem_avg_mb": 146.0,
+   "mem_max_mb": 146.0,
+   "mem_growth": 0.0
+  },
+  "platform: argocd": {
+   "cpu_avg": 2.6,
+   "cpu_max": 18.9,
+   "mem_avg_mb": 525.2,
+   "mem_max_mb": 649.0,
+   "mem_growth": -0.033
+  },
+  "platform: cert-manager": {
+   "cpu_avg": 0.5,
+   "cpu_max": 0.8,
+   "mem_avg_mb": 125.7,
+   "mem_max_mb": 128.0,
+   "mem_growth": 0.039
+  },
+  "platform: cnpg-system": {
+   "cpu_avg": 0.5,
+   "cpu_max": 0.8,
+   "mem_avg_mb": 58.8,
+   "mem_max_mb": 60.0,
+   "mem_growth": 0.023
+  },
+  "platform: keda": {
+   "cpu_avg": 1.0,
+   "cpu_max": 1.3,
+   "mem_avg_mb": 156.9,
+   "mem_max_mb": 159.0,
+   "mem_growth": 0.024
+  },
+  "platform: kube-system": {
+   "cpu_avg": 1.4,
+   "cpu_max": 1.8,
+   "mem_avg_mb": 114.8,
+   "mem_max_mb": 118.0,
+   "mem_growth": 0.037
+  },
+  "platform: monitoring": {
+   "cpu_avg": 8.1,
+   "cpu_max": 20.7,
+   "mem_avg_mb": 1124.2,
+   "mem_max_mb": 1159.0,
+   "mem_growth": -0.019
+  },
+  "web": {
+   "cpu_avg": 0.2,
+   "cpu_max": 0.2,
+   "mem_avg_mb": 9.0,
+   "mem_max_mb": 9.0,
+   "mem_growth": 0.0
+  },
+  "worker": {
+   "cpu_avg": 2.4,
+   "cpu_max": 11.9,
+   "mem_avg_mb": 193.0,
+   "mem_max_mb": 194.0,
+   "mem_growth": 0.0
+  }
+ },
+ "platform_total": {
+  "cpu_avg": 220.0,
+  "cpu_max": 443.4,
+  "mem_avg_mb": 9312.2,
+  "mem_max_mb": 9482.1,
+  "mem_growth": 0.016
+ },
+ "scale": {
+  "replicas": 5,
+  "autoscaler": "held",
+  "api_pods_min": 5,
+  "api_pods_max": 5
+ },
+ "api_replicas": 5,
+ "idle": {
+  "cpu_avg": 85.2,
+  "cpu_max": 186.8,
+  "mem_avg_mb": 8828.5,
+  "mem_max_mb": 8910.0,
+  "mem_growth": 0.004
+ },
+ "reconcile_failures": [],
+ "events": [
+  {
+   "t": "2026-12-26T20:45:16+00:00",
+   "event": "node containers on cpuset 4-7 (k6 on 8-9)"
+  },
+  {
+   "t": "2026-12-26T20:45:35+00:00",
+   "event": "the first wake-up's review done and the billing pool idle"
+  },
+  {
+   "t": "2026-12-26T20:46:03+00:00",
+   "event": "api held at its autoscaler's maximum, 5 pods (the 1x peak's size)"
+  },
+  {
+   "t": "2026-12-26T20:48:03+00:00",
+   "event": "idle cost sampled for 120 s"
+  },
+  {
+   "t": "2026-12-26T20:50:27+00:00",
+   "event": "21 throwaway operators created"
+  },
+  {
+   "t": "2026-12-26T20:50:34+00:00",
+   "event": "k6 steady started (image ghcr.io/grafana/k6:1.3.0, cpuset 8-9)"
+  },
+  {
+   "t": "2026-12-26T21:21:54+00:00",
+   "event": "k6 steady ended"
+  },
+  {
+   "t": "2026-12-26T21:21:54+00:00",
+   "event": "k6 stopped"
+  },
+  {
+   "t": "2026-12-26T21:21:55+00:00",
+   "event": "the api's autoscaler back at 2 to 5 pods"
+  },
+  {
+   "t": "2026-12-26T21:23:10+00:00",
+   "event": "node containers back on their own cpusets"
+  },
+  {
+   "t": "2026-12-26T21:23:55+00:00",
+   "event": "make reconcile (after): passed"
+  }
+ ],
+ "checks": {
+  "k6 summary collected": true,
+  "requests": 100623,
+  "error_rate": 0.00022,
+  "all endpoint groups measured": true,
+  "every group meets the targets": true,
+  "no dropped iterations": true,
+  "reconciles": true
+ },
+ "error_rate": 0.00022,
+ "pass": true
+}
