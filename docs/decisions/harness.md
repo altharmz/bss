@@ -646,6 +646,13 @@ fail because of the task. The rules now:
 - **The shell cases left `make test-smoke`.** `test-billing-status-check.sh` and
   `test-pre-commit-lock.sh` are `make hook-cases`: in the hook when `scripts/` changes
   (with a stamp), in the CI harness job, and in `make test`.
+  The lock cases hold a throwaway lock until the hook says it is waiting, or has finished,
+  never for a fixed time: on a loaded machine a one-second hold was over between the hook's
+  first look at the tree and its try for the lock, so it never waited, and the case failed
+  at the end of a whole commit run (#885). A hook that started later still refused the
+  changed tree at its first look: the case passed without testing the second check, so it
+  now also requires the waiting line. `START_DELAY=<seconds> scripts/test-pre-commit-lock.sh` starts every run late,
+  to check that no case depends on the machine's speed.
 - **Only the harness suites that depend on the change.** `hook_selection.py suites` reads
   the sources under `scripts/`: a suite depends on every file its source names (a file
   name, an imported module, a quoted module name such as the ones fixtures copy in a loop)

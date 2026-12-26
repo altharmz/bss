@@ -36,18 +36,43 @@ lock="${tmp}/primary/.git/pre-commit.lock"
 total=0
 failed=0
 
-# hold <seconds> [command]: hold the lock in the background, then run the command
+# hold <waiting|finished> [command]: hold the lock in the background until the next run (expect
+# or wrapped) says it is waiting for it, or has finished; then run the command and release.
+# Never for a fixed time: on a loaded machine a one-second hold was over before the hook tried
+# the lock, so it never waited, and the case failed (#885). HOLD_LIMIT ends a hold whose event
+# never comes; the case then fails.
+HOLD_LIMIT=120
 hold() {
-  flock "${lock}" sh -c "sleep $1; ${2:-true}" &
+  local event="$1" command="${2:-true}"
+  rm -f "${tmp}/finished"
+  : >"${tmp}/out" # the last run may have printed the waiting line too
+  (
+    exec 8>>"${lock}"
+    flock 8
+    deadline=$((SECONDS + HOLD_LIMIT))
+    until [[ -e "${tmp}/finished" ]] ||
+      { [[ "${event}" == waiting ]] && grep -qF -- '- waiting' "${tmp}/out"; }; do
+      if ((SECONDS >= deadline)); then
+        echo "hold: the run was not ${event} after ${HOLD_LIMIT} s; lock released" >&2
+        break
+      fi
+      sleep 0.05
+    done
+    eval "${command}"
+  ) &
   while flock -n "${lock}" true; do sleep 0.05; done
 }
 
+# START_DELAY=<seconds> starts the hook or the wrapper later, as a loaded machine does; set
+# for the whole script, it delays every case.
 # expect <exit code> <make targets, space separated> <case>
 expect() {
   local want="$1" targets="$2" name="$3" got
   touch "${calls}"
+  sleep "${START_DELAY:-0}"
   (cd "${repo}" && bash "${hook}") >"${tmp}/out" 2>&1 </dev/null
   got=$?
+  touch "${tmp}/finished"
   wait
   total=$((total + 1))
   local seen
@@ -80,18 +105,21 @@ if [[ "$(sort -u "${held}")" != 1 ]]; then
 fi
 rm -f "${held}"
 
-hold 1 "echo released >>${calls}"
+hold waiting "echo released >>${calls}"
 expect 0 "released lint test-changed" "a held lock: the checks run after it is released"
 grep -q 'waiting for them' "${tmp}/out" || {
   echo 'FAIL a held lock: no waiting message' >&2
   failed=$((failed + 1))
 }
 
-hold 1 "echo two >${repo}/tracked.txt"
-expect 1 "" "a tree changed during the wait is checked again"
+# The hook must have waited: a tree changed before it first looks also exits 1, without the
+# second check. The late start makes a hold that does not follow the hook fail here.
+hold waiting "echo two >${repo}/tracked.txt"
+START_DELAY=2 expect 1 "" "a tree changed during the wait is checked again"
+said 'waiting for them' "a tree changed during the wait"
 git -C "${repo}" checkout -q -- tracked.txt
 
-hold 3
+hold finished
 PRE_COMMIT_LOCK_WAIT=1 expect 1 "" "a lock held past the wait limit fails the commit"
 
 # The test runs planned for the staged files (scripts/hook_selection.py, #344).
@@ -254,8 +282,10 @@ wrapped() {
   local want="$1" lines="$2" name="$3" got seen
   shift 3
   touch "${calls}"
+  sleep "${START_DELAY:-0}"
   (cd "${repo}" && "${wrapper}" "$@") >"${tmp}/out" 2>&1 </dev/null
   got=$?
+  touch "${tmp}/finished"
   wait
   total=$((total + 1))
   seen="$(tr '\n' ' ' <"${calls}" | sed 's/ $//')"
@@ -274,7 +304,7 @@ wrapped 3 "ran" "test lock: the command's exit status is returned" sh -c "${reco
 wrapped 0 "1" "test lock: the command runs with BSS_TEST_LOCK_HELD=1" \
   sh -c "echo \"\${BSS_TEST_LOCK_HELD}\" >>${calls}"
 
-hold 1 "echo released >>${calls}"
+hold waiting "echo released >>${calls}"
 wrapped 0 "released ran" "test lock: a held lock runs the command after its release" \
   sh -c "${record}"
 grep -q 'test lock: another test run is in progress - waiting' "${tmp}/out" || {
@@ -282,11 +312,12 @@ grep -q 'test lock: another test run is in progress - waiting' "${tmp}/out" || {
   failed=$((failed + 1))
 }
 
-hold 3
+hold finished
 BSS_TEST_LOCK_WAIT=1 wrapped 1 "" "test lock: a lock held past the wait limit fails, command not run" \
   sh -c "${record}"
 
-hold 2 "echo released >>${calls}"
+# A wrapper that waits here gets the lock at its waiting line: "released ran", a failure.
+hold waiting "echo released >>${calls}"
 BSS_TEST_LOCK_HELD=1 wrapped 0 "ran released" \
   "test lock: BSS_TEST_LOCK_HELD=1 runs the command at once beside the holder" sh -c "${record}"
 
