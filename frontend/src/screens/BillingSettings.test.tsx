@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { App } from '../app/App';
+import { clickEnabled } from '../test/clickEnabled';
 import { expectUi } from '../test/expectUi';
 import { CONTEXT, json, NAV_RUNS, noRuns, stubFetch, tmfError, type Handler } from '../test/fetch';
 
@@ -379,10 +380,14 @@ describe('dunning settings', () => {
     minimumOverdue: 5,
     updatedAt: null,
   };
+  // The answer comes after the page is on screen, as on a loaded host: Edit is there, disabled,
+  // until then (#867).
+  const lateSettings = () =>
+    new Promise<Response>((resolve) => setTimeout(() => resolve(json(settings)), 50));
 
   it('shows the steps and the minimum, and saves only what changed, the amount exact', async () => {
     const { fetchMock } = backend({
-      [`GET ${path}`]: () => json(settings),
+      [`GET ${path}`]: lateSettings,
       [`PATCH ${path}`]: () => json({ ...settings, reminder1Days: 0, minimumOverdue: 7.5 }),
     });
     await open('Dunning');
@@ -409,9 +414,9 @@ describe('dunning settings', () => {
   });
 
   it('shows each validation error at its field and blocks Save', async () => {
-    backend({ [`GET ${path}`]: () => json(settings) });
+    backend({ [`GET ${path}`]: lateSettings });
     await open('Dunning');
-    fireEvent.click(await screen.findByRole('button', { name: 'Edit dunning settings' }));
+    await clickEnabled('Edit dunning settings');
     const dialog = await screen.findByRole('dialog', { name: 'Edit dunning settings' });
     const save = within(dialog).getByRole('button', { name: 'Save' }) as HTMLButtonElement;
     const field = (label: string) =>
@@ -455,11 +460,11 @@ describe('dunning settings', () => {
 
   it('keeps the values and shows the server refusal', async () => {
     backend({
-      [`GET ${path}`]: () => json(settings),
+      [`GET ${path}`]: lateSettings,
       [`PATCH ${path}`]: () => tmfError(422, 'the steps must be increasing'),
     });
     await open('Dunning');
-    fireEvent.click(await screen.findByRole('button', { name: 'Edit dunning settings' }));
+    await clickEnabled('Edit dunning settings');
     const dialog = await screen.findByRole('dialog', { name: 'Edit dunning settings' });
     fireEvent.change(within(dialog).getByLabelText('Suspension'), { target: { value: '20' } });
     fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
@@ -483,12 +488,12 @@ describe('dunning settings', () => {
     const { fetchMock } = backend({
       [`GET ${path}`]: () => {
         reads += 1;
-        return json(settings);
+        return lateSettings();
       },
       [`PATCH ${path}`]: () => tmfError(503, 'Service Unavailable'),
     });
     await open('Dunning');
-    fireEvent.click(await screen.findByRole('button', { name: 'Edit dunning settings' }));
+    await clickEnabled('Edit dunning settings');
     let dialog = await screen.findByRole('dialog', { name: 'Edit dunning settings' });
     fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
     expect(screen.queryByRole('dialog')).toBeNull();

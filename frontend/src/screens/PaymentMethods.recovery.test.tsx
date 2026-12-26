@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { toAccount } from '../api/accounts';
+import { clickEnabled } from '../test/clickEnabled';
 import { json, pending, stubFetch } from '../test/fetch';
 import { accountBody } from '../test/fixtures';
 import { ToastProvider } from '../ui/kit';
@@ -199,7 +200,7 @@ describe('Top up by card: refused, uncertain and cancelled', () => {
       [`POST ${TOPUPS}`]: () => (answers.shift() as () => Response)(),
     });
     show();
-    fireEvent.click(await screen.findByRole('button', { name: 'Top up by card' }));
+    await clickEnabled('Top up by card');
     const dialog = screen.getByRole('dialog', { name: 'Top up by card' });
     await within(dialog).findByText('No card charges yet.');
     // the operator picks the other card
@@ -237,7 +238,7 @@ describe('Top up by card: refused, uncertain and cancelled', () => {
         refused(409, 'the charge is no longer exhausted'),
     });
     show();
-    fireEvent.click(await screen.findByRole('button', { name: 'Top up by card' }));
+    await clickEnabled('Top up by card');
     const dialog = screen.getByRole('dialog', { name: 'Top up by card' });
     fireEvent.click(await within(dialog).findByRole('button', { name: 'Retry' }));
     expect(await problem(dialog)).toBe('Refused. the charge is no longer exhausted');
@@ -255,7 +256,7 @@ describe('Top up by card: refused, uncertain and cancelled', () => {
       [`GET ${TOPUPS}?limit=10`]: () => json([]),
     });
     show(onChanged);
-    fireEvent.click(await screen.findByRole('button', { name: 'Top up by card' }));
+    await clickEnabled('Top up by card');
     const dialog = screen.getByRole('dialog', { name: 'Top up by card' });
     await within(dialog).findByText('No card charges yet.');
     fireEvent.click(within(dialog).getAllByRole('button', { name: 'Close' }).at(-1) as HTMLElement);
@@ -277,7 +278,7 @@ describe('Auto top-up: refused and cancelled', () => {
       [`PATCH ${AUTO}`]: () => answer(),
     });
     show();
-    fireEvent.click(await screen.findByRole('button', { name: 'Edit' }));
+    await clickEnabled('Edit');
     const dialog = screen.getByRole('dialog', { name: 'Auto top-up' });
     // the saved rule is loaded and a default card exists: no warning
     expect(within(dialog).getByLabelText('Threshold')).toHaveProperty('value', '5.00');
@@ -306,7 +307,7 @@ describe('Auto top-up: refused and cancelled', () => {
       [`GET ${AUTO}`]: () => json(RULE),
     });
     show();
-    fireEvent.click(await screen.findByRole('button', { name: 'Edit' }));
+    await clickEnabled('Edit');
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(screen.queryByRole('dialog')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Edit' }));

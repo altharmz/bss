@@ -1009,6 +1009,14 @@ self-hosted (`@fontsource`), no CDN at runtime. Every dependency needs a stated 
   caught). Then 20/20 `npm test` runs (UTC and New York each) with four busy loops on
   the 4 cores. The timeout is a hang guard, not a speed assertion: no test waits for it
   to expire.
+- **A button that waits for a read is clicked with `clickEnabled`** (`src/test/clickEnabled.ts`,
+  #867), not `fireEvent.click(await screen.findByRole(...))`. The dunning settings' Edit is on
+  screen, disabled, until its read answers; `findByRole` returns it at once, the click on a
+  disabled button does nothing, and the wait for the dialog runs out after 5 s. It looked
+  like slowness ("times out at 5.1 s under load", gone on a retry) but was a lost click: an
+  answer 40 ms late reproduced both reported failures, and the timeouts stay as they were
+  because no longer wait would have helped. `BillingSettings.test.tsx` answers that read 50 ms
+  late on purpose, so a direct click fails every time instead of now and then.
 - **Polling tests** fake only `setTimeout`/`clearTimeout` and wait with an `until` helper
   (`BillingRuns.test.tsx`): Testing Library's `findBy`/`waitFor` hang under a fake
   `setTimeout`.

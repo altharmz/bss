@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { App } from '../app/App';
+import { clickEnabled } from '../test/clickEnabled';
 import { expectUi } from '../test/expectUi';
 import { CONTEXT, json, NAV_RUNS, noRuns, stubFetch, tmfError, type Handler } from '../test/fetch';
 import { minutesLeft } from './LoggingSettings';
@@ -67,29 +68,30 @@ describe('logging settings', () => {
     });
     await open();
     await screen.findByText('Default (INFO)', { selector: 'dd' });
+    // the buttons are disabled while the write before is under way (#867)
     for (const [label, body] of [
       ['Debug 15 min', { debugMinutes: 15 }],
       ['Debug 30 min', { debugMinutes: 30 }],
       ['Debug 60 min', { debugMinutes: 60 }],
     ] as const) {
-      fireEvent.click(screen.getByRole('button', { name: label }));
+      await clickEnabled(label);
       await waitFor(() => expect(writes(fetchMock).at(-1)?.[2]).toBe(JSON.stringify(body)));
     }
     state = { ...base, effectiveLevel: 'DEBUG', debugUntil: inMinutes(23) };
-    fireEvent.click(screen.getByRole('button', { name: 'Debug 15 min' }));
-    fireEvent.click(await screen.findByRole('button', { name: 'Stop debug' }));
+    await clickEnabled('Debug 15 min');
+    await clickEnabled('Stop debug');
     await waitFor(() =>
       expect(writes(fetchMock).at(-1)?.[2]).toBe(JSON.stringify({ debugMinutes: 0 })),
     );
     state = { ...base, baseLevel: 'WARNING', effectiveLevel: 'WARNING' }; // what the re-read returns
     fireEvent.change(screen.getByLabelText('Base level'), { target: { value: 'WARNING' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await clickEnabled('Save');
     await waitFor(() =>
       expect(writes(fetchMock).at(-1)?.[2]).toBe(JSON.stringify({ baseLevel: 'WARNING' })),
     );
     await screen.findByText('WARNING', { selector: 'dd' });
     fireEvent.change(screen.getByLabelText('Base level'), { target: { value: '' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await clickEnabled('Save');
     await waitFor(() =>
       expect(writes(fetchMock).at(-1)?.[2]).toBe(JSON.stringify({ baseLevel: null })),
     );
