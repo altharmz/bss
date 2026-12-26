@@ -666,7 +666,13 @@ fail because of the task. The rules now:
   harness job, which runs every suite on a pull request, and by the nightly run.
   `.github/workflows/` and `compose.prod.yaml` became trigger paths (hook and CI): a suite
   reads each (`test_ci_workflow.py`, `test_compose_prod.py`), and a change to only that
-  file ran the suite nowhere before the nightly run.
+  file ran the suite nowhere before the nightly run. The data files of `ops/monitoring/`
+  (`*.yaml`, `*.yml`, `*.json`) joined them for the same reason (#886):
+  `test_grafana_rules.py` reads the Grafana Cloud rules, `test_lab_monitoring.py` the
+  alerts, the dashboard and the scrape example. A case of `scripts/test_hook_selection.py`
+  names the suite that reads each file, so a new file there needs its reader. The README
+  there is left out: no harness suite but the link check reads it, and that check
+  has its own step in the hook and in CI.
 - **Of the `Makefile`, the deploy suite follows one recipe.** `scripts/test_deploy_rollback.py`
   reads only the `deployed` recipe, so `make deploy-check` (41 s) runs on a `Makefile`
   change only when that recipe differs from the commit's parent (on a merge, from the
@@ -1093,8 +1099,9 @@ database password, reads no repository secret (`contents: read`), never touches 
 pins actions to commit SHAs. The dev image is built with the Actions layer cache. A second job, `harness` (no
 Docker, 15 minutes at most), runs `make docs-links` on every run and
 `make runtime-check`, `make deploy-check` and `make hook-cases` on pull requests that change
-`scripts/`, `.claude/`, `.codex/`, `.github/workflows/`, the `Makefile` or `compose.prod.yaml`
-(a changed-files step); it is the backstop for the local commit
+one of the hook's `runtime-check` paths (`SUITES` in `scripts/hook_selection.py`: `scripts/`,
+`deploy/`, the workflows, the `Makefile`, the data files of `ops/monitoring/` and a few more;
+a changed-files step); it is the backstop for the local commit
 hook, and the nightly full run covers the harness tests through `make test`. A third job,
 `ui`, runs nightly and on demand only (below). `web-e2e` runs weekly in its own workflow
 (below). Branch protection is the human's.

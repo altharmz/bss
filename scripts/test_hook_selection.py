@@ -519,6 +519,12 @@ class SuiteStampTests(unittest.TestCase):
             "scripts/mcp-smoke.sh": ["runtime-check", "deploy-check"],
             "compose.prod.yaml": ["runtime-check", "deploy-check"],
             "compose.yaml": ["deploy-check"],
+            # read by test_grafana_rules.py and test_lab_monitoring.py (#886)
+            "ops/monitoring/grafana-cloud-rules.yaml": ["runtime-check"],
+            "ops/monitoring/alerts.yml": ["runtime-check"],
+            "ops/monitoring/grafana-dashboard.json": ["runtime-check"],
+            "ops/monitoring/prometheus-scrape.example.yml": ["runtime-check"],
+            "ops/monitoring/README.md": [],
             "app/main.py": [],
             "docs/Makefile": [],
         }
@@ -658,6 +664,26 @@ class HarnessSuiteTests(unittest.TestCase):
         chosen = hook_selection.harness_suites(["deploy/k3d/cluster.yaml"], root)
         self.assertIn("scripts/test_lab.py", chosen)
         self.assertIsNone(hook_selection.harness_suites(["mk/lab.mk"], root))
+
+    def test_in_this_repository_every_monitoring_file_runs_the_suite_that_reads_it(self):
+        """#886: the Grafana Cloud rules changed and their suite ran nowhere before the
+        nightly run. A new data file here needs its reader in this list."""
+        root = SCRIPT.parent.parent
+        readers = {
+            "alerts.yml": "test_lab_monitoring.py",
+            "grafana-cloud-rules.yaml": "test_grafana_rules.py",
+            "grafana-dashboard.json": "test_lab_monitoring.py",
+            "prometheus-scrape.example.yml": "test_lab_monitoring.py",
+        }
+        kit = {path.name for path in (root / "ops/monitoring").iterdir() if path.suffix != ".md"}
+        self.assertEqual(kit, set(readers))
+        for name, suite in readers.items():
+            with self.subTest(name):
+                chosen = hook_selection.harness_suites([f"ops/monitoring/{name}"], root)
+                self.assertIsNotNone(chosen, "every suite")
+                self.assertIn(f"scripts/{suite}", chosen)
+        chosen = hook_selection.harness_suites(["ops/monitoring/grafana-cloud-rules.yaml"], root)
+        self.assertLess(len(chosen), 5)
 
 
 class CiCheckTests(unittest.TestCase):
