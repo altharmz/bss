@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import { signIn } from '../e2e/auth';
 
 test('capture the admin pages at both design widths', async ({ page }) => {
@@ -82,6 +82,7 @@ test('capture the admin pages at both design widths', async ({ page }) => {
       });
       if (dark) {
         expect(await page.locator('html').getAttribute('data-theme')).toBe('dark');
+        if (name === 'billing-runs') await captureRunsWithErrors(page, width, dark);
         continue;
       }
       if (name === 'balances') {
@@ -147,6 +148,7 @@ test('capture the admin pages at both design widths', async ({ page }) => {
             fullPage: true,
           });
         }
+        await captureRunsWithErrors(page, width, dark);
       }
       if (name === 'subscribers' && width >= 1536) {
         // R15: a click selects the row and opens the inspector beside the list.
@@ -500,3 +502,64 @@ test('capture the admin pages at both design widths', async ({ page }) => {
     }
   }
 });
+
+/** The seed has no failed run: the newest runs are answered as one account failed on the
+ * fourth-newest date (InconsistentState) and blocked on the three after it (#876), with a
+ * run that stopped as a whole before them. */
+async function captureRunsWithErrors(page: Page, width: number, dark: boolean) {
+  const RUNS = /\/internal\/v1\/billingRun(\?|\/)/;
+  let runs: Record<string, unknown>[] = [];
+  await page.route(RUNS, async (route) => {
+    const url = new URL(route.request().url());
+    const [, id, accounts] = /billingRun\/([^/]+)(\/accounts)?/.exec(url.pathname) ?? [];
+    if (id === undefined) {
+      const response = await route.fetch();
+      const body = (await response.json()) as Record<string, unknown>[];
+      const failed = (n: number, blocked: number) => ({
+        status: 'failed',
+        failureKind: 'accounts',
+        accounts: { total: 222, ok: 221, failed: n, blocked },
+        error: `1 of 222 accounts not billed (1 ${n ? 'failed' : 'blocked'})`,
+      });
+      const edited = body.map((run, i) => {
+        if (i < 3) return { ...run, ...failed(0, 1) };
+        if (i === 3) return { ...run, ...failed(1, 0), attempt: 8, trigger: 'retry' };
+        if (i === 4)
+          return { ...run, status: 'failed', failureKind: 'run', error: 'OperationalError: gone' };
+        return run;
+      });
+      if (edited.length > runs.length) runs = edited; // the sidebar reads one run
+      await route.fulfill({ response, json: edited });
+    } else if (accounts === undefined) {
+      await route.fulfill({ json: runs.find((run) => run.id === id) });
+    } else {
+      const origin = runs[3];
+      const isOrigin = id === origin?.id;
+      await route.fulfill({
+        headers: { 'X-Total-Count': '1', 'X-Result-Count': '1' },
+        json: [
+          {
+            billingAccount: { id: 'aaaa0001-0000-4000-8000-000000000001', name: 'Olga Kuznetsova' },
+            status: isOrigin ? 'failed' : 'blocked',
+            error: isOrigin
+              ? 'InconsistentState: refunds 12.00 exceed the charge 10.00 of the product'
+              : null,
+            waitsFor: isOrigin ? null : { id: origin?.id, runDate: origin?.runDate },
+            attempts: isOrigin ? 8 : 1,
+            finishedAt: '2026-10-01T00:00:00Z',
+          },
+        ],
+      });
+    }
+  });
+  await page.reload();
+  const latest = page.getByRole('region', { name: 'Latest run', exact: true });
+  await latest.locator('[data-ui="ui.billingRuns.waitsFor"]').click();
+  await expect(page.getByText(/^A retry gives the same result/)).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+  await page.screenshot({
+    path: `/web/.shots/billing-runs-errors-${width}${dark ? '-dark' : ''}.png`,
+    fullPage: true,
+  });
+  await page.unroute(RUNS);
+}

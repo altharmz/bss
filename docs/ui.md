@@ -978,7 +978,7 @@ will not use) shows in the dialog. The System panel (`ui.system`, `ui.system.hea
 reads `/healthz` and `/billing-status` (a 503 body is shown) and links the BssBillingAccount schema
 in a new tab.
 
-### Billing runs (`ui.billingRuns.list`, `ui.billingRuns.catchUp`, `ui.billingRuns.retry`, `ui.billingRuns.previous|next`) - `screens/BillingRuns.tsx`
+### Billing runs (`ui.billingRuns.list`, `ui.billingRuns.catchUp`, `ui.billingRuns.retry`, `ui.billingRuns.previous|next`, `ui.billingRuns.waitsFor`) - `screens/BillingRuns.tsx`
 
 Ledger v2 slice 3b2b2b2: inline information, warning and validation messages use shared Notes with their existing text and markers.
 
@@ -994,22 +994,29 @@ bills; this screen reads runs and queues requests** for it.
   2026-09-30"), or says nothing was due.
 - **Gap warning** (Q4): when the latest run is older than the day before the due date, a
   note says the worker will not bill the gap on its own and which dates a catch-up bills.
-- **Failure Note** in the latest band: why - N of M accounts not billed, or the run
-  itself failed (no later date until it succeeds). The header owns the primary retry.
+- **Two kinds of `failed`** (#876): with `failureKind` `accounts` the run shows **Completed
+  with errors** in the warning tone with "221 of 222 billed", in the latest band and the
+  history; with `run` it stays a red **Failed**.
+- **Note** in the latest band: N of M accounts not billed, or the run itself failed (no
+  later date until it succeeds). The header owns the primary retry. A run with only waiting
+  accounts left offers no Retry anywhere: the band and its history row say how many wait and
+  for which run date, a link that opens that run's outcomes (`ui.billingRuns.waitsFor`).
 - **Latest run** panel: date, status, trigger (catch-up / retry) and attempt tags, short
   run id, Start / End / Duration (times in BILLING_TZ) / Charges / Amount in the UI
   currency; a progress bar ("N of M accounts") while running; the error when failed;
   **Accounts** opens the run. The panel remains while older history pages are viewed.
 - **Run history** (`GET /billingRun?offset=0&limit=20`, newest first): date, status, trigger,
-  duration, failed count, charged amount and quiet **Retry** on every failed row (Q3).
+  duration, failed count, charged amount and quiet **Retry** on every failed row that has
+  something to retry (Q3).
   Raw error stays in the trigger tooltip. The footer shows the current range and 20-row
   Previous / Next pages. A row selects outcomes; the selection clears after a page change
-  unless its run is on the new page. Queueing a retry or catch-up returns to the first page
+  unless its run is on the new page (a poll never clears it). Queueing a retry or catch-up returns to the first page
   so polling can observe the resulting run.
 - **One run** (inline section): started / finished / last progress, account counts, charges per
   currency and the error in Run details; per-account outcomes filtered by Failed / Waiting / Billed /
   All (the first non-empty of failed, blocked), each account linking to its card, with
-  the error or the earlier run a blocked account waits for; secondary Retry for an older failed selection.
+  the error or a link to the earlier run a blocked account waits for (an `InconsistentState`
+  account also says a retry gives the same result until the data or the code is fixed); secondary Retry for an older failed selection.
 - **Polling**: every 5 s while a run is running, or while a request queued from this
   screen has not been carried out - i.e. until a run started at or after the request's
   `requestedAt` (server clock) has finished. After 3 minutes it stops waiting and says the
@@ -1037,7 +1044,7 @@ API: `GET /internal/v1/billingRun?offset=0&limit=20`, `GET .../billingRun/{id}`,
 | Deactivate = PATCH product status | a TMF622 delete order | orders are the only way to end products |
 | Proration in the browser | the backend's dry run (`firstCharge`) | the UI never computes a charge |
 | Billing runs: "Run manually" for a cycle date | **Catch up to** a date: the worker runs every missing date up to it, in order | the stage 4 note wins over the handoff (Q11): a date is never billed out of order |
-| Billing runs: "Re-run" (latest run) | **Retry**, on every failed run (banner, row, run dialog) | Q3: any failed run can be retried |
+| Billing runs: "Re-run" (latest run) | **Retry**, on every failed run with something to retry (header, row, outcomes) | Q3: any failed run can be retried; one with only waiting accounts has nothing to retry (#876) |
 | Billing runs: "Scheduled daily at 02:00", "Cycle date", "last 14 days" | `BILLING_RUN_AT` (00:30) from the context, "Run date", "last 14 runs" | the run time is configuration; the list is the 14 newest runs |
 | Billing runs: "manual" tag | "catch-up" / "retry" trigger tags and "attempt N" | the API reports the trigger and the attempt |
 | Billing runs: per-account detail | a run dialog with failed / blocked / ok accounts | stage 4: isolation is per account |

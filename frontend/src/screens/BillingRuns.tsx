@@ -3,6 +3,7 @@ import { Note } from '../ui/Note';
 import { Amount } from '../ui/Amount';
 import { Id } from '../ui/Id';
 import {
+  Fragment,
   useEffect,
   useRef,
   useState,
@@ -19,6 +20,7 @@ import {
   RUN_HISTORY,
   type BillingRun,
   type Queued,
+  type RunAccount,
   type RunOutcome,
 } from '../api/billingRuns';
 import { explain, type Page } from '../api/client';
@@ -70,8 +72,8 @@ function carriedOut(request: Pending, data: Page<BillingRun>): boolean {
 export function columns(currency: string): Column[] {
   return [
     { key: 'date', label: 'Date', width: '100px', mono: true },
-    { key: 'status', label: 'Status', width: '100px' },
-    { key: 'trigger', label: 'Trigger', width: 'minmax(60px, 1fr)' },
+    { key: 'status', label: 'Status', width: '184px' }, // "Completed with errors" (#876)
+    { key: 'trigger', label: 'Trigger', width: 'minmax(88px, 1fr)' }, // the "scheduled" tag
     { key: 'duration', label: 'Took', width: '90px', mono: true },
     { key: 'failed', label: 'Failed', width: '60px', align: 'right', mono: true }, // the label (#617)
     { key: 'amount', label: `Charged, ${currency}`, width: '112px', align: 'right' },
@@ -123,14 +125,125 @@ function Tags({ run, latest }: { run: BillingRun; latest?: boolean }) {
   );
 }
 
-/** Why a failed run failed, in the operator's words. */
-function failureText(run: BillingRun): string {
-  if (run.failureKind === 'run') {
-    return 'The run itself failed; no later date is billed until it succeeds.';
-  }
-  const missing = run.accounts.failed + run.accounts.blocked;
-  return `${formatInt(missing)} of ${plural(run.accounts.total, 'account')} ${missing === 1 ? 'was' : 'were'} not billed; charges are incomplete.`;
+// A run the API reports `failed` is one of two things (#876; decisions/frontend.md): with
+// failureKind `run` it stopped, with `accounts` it billed every account it could.
+const withErrors = (run: BillingRun) => run.status === 'failed' && run.failureKind === 'accounts';
+const stopped = (run: BillingRun) => run.status === 'failed' && !withErrors(run);
+
+/** Only waiting accounts are left: the worker's retry of this run does nothing
+ * (`retry_run`), the earlier run they wait for has to be retried. */
+const onlyWaiting = (run: BillingRun) =>
+  withErrors(run) && run.accounts.failed === 0 && run.accounts.blocked > 0;
+
+const canRetry = (run: BillingRun) => stopped(run) || (withErrors(run) && run.accounts.failed > 0);
+
+function RunStatus({ run }: { run: BillingRun }) {
+  return <StatusPill kind={withErrors(run) ? 'runWithErrors' : 'run'} status={run.status} />;
 }
+
+const billedText = (run: BillingRun) =>
+  `${formatInt(run.accounts.ok)} of ${formatInt(run.accounts.total)} billed`;
+
+type RunLink = NonNullable<RunAccount['waitsFor']>;
+
+/** The earlier runs a run's waiting accounts wait for, oldest first; `more`: the run has
+ * more waiting accounts than the page read. */
+interface Blockers {
+  runs: RunLink[];
+  more: boolean;
+}
+
+function blockersOf(page: Page<RunAccount>): Blockers {
+  const runs = new Map(
+    page.items.flatMap(({ waitsFor }) => (waitsFor === null ? [] : [[waitsFor.id, waitsFor]])),
+  );
+  return {
+    runs: [...runs.values()].sort((a, b) => a.runDate.localeCompare(b.runDate)),
+    more: page.more,
+  };
+}
+
+/** The blockers of every run in `runs` that has only waiting accounts left, by run id. The
+ * list does not name them, so each such run costs one read; a failed read leaves its run
+ * out (the text then says "an earlier run"). A retry can move the accounts to a later
+ * blocker without touching this run, so a newer start of any run reads them again. */
+function useBlockers(runs: BillingRun[]): Map<string, Blockers> {
+  const waiting = [...new Map(runs.filter(onlyWaiting).map((run) => [run.id, run])).values()];
+  const newest = Math.max(0, ...runs.map((run) => Date.parse(run.startedAt)));
+  const key = waiting.map((run) => `${run.id}:${run.attempt}:${run.accounts.blocked}`).join();
+  const read = useResource(
+    waiting.length === 0 ? 'blockers' : `blockers:${newest}:${key}`,
+    async (signal) => {
+      const found = new Map<string, Blockers>();
+      await Promise.all(
+        waiting.map((run) =>
+          loadRunAccounts(run.id, 'blocked', signal).then(
+            (page) => found.set(run.id, blockersOf(page)),
+            () => undefined,
+          ),
+        ),
+      );
+      return found;
+    },
+    true,
+  );
+  return read.status === 'ok' ? read.data : new Map<string, Blockers>();
+}
+
+function RunDateLink({
+  run,
+  onOpen,
+  children,
+}: {
+  run: RunLink;
+  onOpen: (run: RunLink) => void;
+  children?: ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      className="bss-link"
+      data-ui="ui.billingRuns.waitsFor"
+      onClick={(event: MouseEvent) => {
+        event.stopPropagation(); // a history row opens its own run
+        onOpen(run);
+      }}
+    >
+      {children ?? run.runDate}
+    </button>
+  );
+}
+
+/** "the run of 2026-12-19", each date a link that opens that run's outcomes. */
+function BlockerLinks({
+  blockers,
+  onOpen,
+  short = false,
+}: {
+  blockers: Blockers | undefined;
+  onOpen: (run: RunLink) => void;
+  short?: boolean;
+}) {
+  if (blockers === undefined || blockers.runs.length === 0) return <>an earlier run</>;
+  const { runs, more } = blockers;
+  return (
+    <>
+      {!short && (runs.length === 1 ? 'the run of ' : 'the runs of ')}
+      {runs.map((run, i) => (
+        <Fragment key={run.id}>
+          {i > 0 && ', '}
+          <RunDateLink run={run} onOpen={onOpen} />
+        </Fragment>
+      ))}
+      {more && ' and maybe others'}
+    </>
+  );
+}
+
+const RETRY_EARLIER =
+  'Retry the earlier run: an account it bills is then billed for its later dates, in order.';
+
+const waitVerb = (n: number) => (n === 1 ? 'waits' : 'wait');
 
 export function BillingRunsScreen() {
   useSetCrumbs([{ label: 'Billing runs' }], 'billingRuns');
@@ -144,6 +257,7 @@ export function BillingRunsScreen() {
   const [offset, setOffset] = useState(0);
   const [open, setOpen] = useState<BillingRun | null>(null);
   const [latest, setLatest] = useState<BillingRun | null>(null);
+  const listedOffset = useRef(0); // the history page last read
   const cols = columns(context.currency);
   const [until, setUntil] = useState(() => Date.now() + POLL_CAP_MS); // the poll cap, epoch ms
 
@@ -155,7 +269,12 @@ export function BillingRunsScreen() {
       loadRuns(signal, RUN_HISTORY, offset).then((data) => {
         const current = data.items.find((run) => run.isLatest);
         if (current) setLatest(current);
-        if (open !== null && !data.items.some((run) => run.id === open.id)) setOpen(null);
+        // only a page change clears the selection: a run opened by its link may be older
+        // than this page, and a poll must not close it
+        if (listedOffset.current !== offset) {
+          listedOffset.current = offset;
+          if (open !== null && !data.items.some((run) => run.id === open.id)) setOpen(null);
+        }
         return data;
       }),
     (data) => waitingOn(data) !== null || data.items.some(isRunning),
@@ -169,6 +288,21 @@ export function BillingRunsScreen() {
     queued !== null && timedOut === queued && page !== null && !carriedOut(queued, page)
       ? queued
       : null;
+
+  const listed = page?.items ?? [];
+  const blockers = useBlockers(latest === null ? listed : [latest, ...listed]);
+  const openLinked = (target: RunLink) => {
+    const shown = listed.find((run) => run.id === target.id);
+    if (shown !== undefined) {
+      setOpen(shown);
+      return;
+    }
+    loadRun(target.id, new AbortController().signal).then(
+      // unless another run was selected in the meantime
+      (run) => setOpen((current) => (current === open ? run : current)),
+      (error: unknown) => toast(explain(error)),
+    );
+  };
 
   useEffect(() => {
     if (queued === null) return;
@@ -269,7 +403,7 @@ export function BillingRunsScreen() {
             >
               Catch up
             </Button>
-            {latest?.status === 'failed' && (
+            {latest !== null && canRetry(latest) && (
               <Button
                 variant="primary"
                 data-ui="ui.billingRuns.retry"
@@ -279,7 +413,7 @@ export function BillingRunsScreen() {
                   retry(latest);
                 }}
               >
-                {latest.failureKind === 'run'
+                {stopped(latest)
                   ? 'Retry run'
                   : `Retry ${formatInt(latest.accounts.failed)} failed`}
               </Button>
@@ -320,7 +454,13 @@ export function BillingRunsScreen() {
 
       {latest === null && runs.status === 'loading' && <LatestSkeleton />}
       {latest !== null && (
-        <LatestRun run={latest} context={context} onOpen={() => setOpen(latest)} />
+        <LatestRun
+          run={latest}
+          context={context}
+          blockers={blockers.get(latest.id)}
+          onOpen={() => setOpen(latest)}
+          onOpenLinked={openLinked}
+        />
       )}
 
       <div className="run-tables">
@@ -346,6 +486,7 @@ export function BillingRunsScreen() {
               key={open.id}
               run={open}
               busy={disabled}
+              onOpenLinked={openLinked}
               onRetry={(run) => {
                 setOpen(null);
                 retry(run);
@@ -393,7 +534,9 @@ export function BillingRunsScreen() {
                       context={context}
                       busy={disabled}
                       selected={run.id === (open ?? latest)?.id}
+                      blockers={blockers.get(run.id)}
                       onOpen={() => setOpen(run)}
+                      onOpenLinked={openLinked}
                       onRetry={() => retry(run)}
                     />
                   ))}
@@ -448,25 +591,30 @@ function LatestSkeleton() {
 function LatestRun({
   run,
   context,
+  blockers,
   onOpen,
+  onOpenLinked,
 }: {
   run: BillingRun;
   context: SystemContext;
+  blockers: Blockers | undefined;
   onOpen: () => void;
+  onOpenLinked: (run: RunLink) => void;
 }) {
-  const failed = run.status === 'failed';
+  const missing = run.accounts.failed + run.accounts.blocked;
   const done = run.accounts.ok + run.accounts.failed + run.accounts.blocked;
   const pct = run.accounts.total === 0 ? 0 : Math.round((done / run.accounts.total) * 100);
   return (
     <section
-      className={`bss-run-latest${failed ? ' failed' : ''}`}
+      className={`bss-run-latest${stopped(run) ? ' failed' : withErrors(run) ? ' with-errors' : ''}`}
       aria-label="Latest run"
       data-ui="ui.billingRuns.latest"
     >
       <header>
         <span className="label">Latest run</span>
         <span className="date">{run.runDate}</span>
-        <StatusPill kind="run" status={run.status} />
+        <RunStatus run={run} />
+        {withErrors(run) && <span className="bss-secondary">{billedText(run)}</span>}
         <Tags run={run} />
         <span className="id" title={run.id}>
           {shortId(run.id)}
@@ -522,13 +670,32 @@ function LatestRun({
           </span>
         </div>
       )}
-      {failed && (
+      {stopped(run) && (
         <Note tone="negative" lead={`Latest run for ${run.runDate} failed.`}>
-          <span>{failureText(run)}</span>
+          <span>The run itself failed; no later date is billed until it succeeds.</span>
           <span>
             {formatInt(run.accounts.failed)} failed · {formatInt(run.accounts.blocked)} waiting
           </span>
           {run.error !== null && <span className="bss-run-error-text">{run.error}</span>}
+        </Note>
+      )}
+      {withErrors(run) && (
+        <Note tone="warning" lead={`Latest run for ${run.runDate} completed with errors.`}>
+          <span>
+            {formatInt(missing)} of {plural(run.accounts.total, 'account')}{' '}
+            {missing === 1 ? 'was' : 'were'} not billed; charges are incomplete.
+          </span>
+          {onlyWaiting(run) ? (
+            <span>
+              {plural(run.accounts.blocked, 'account')} {waitVerb(run.accounts.blocked)} for{' '}
+              <BlockerLinks blockers={blockers} onOpen={onOpenLinked} />. {RETRY_EARLIER}
+            </span>
+          ) : (
+            <span>
+              {formatInt(run.accounts.failed)} failed · {formatInt(run.accounts.blocked)} waiting
+            </span>
+          )}
+          {run.error !== null && <span className="bss-mono bss-text-2">{run.error}</span>}
         </Note>
       )}
       <div className="run-next">{nextRunText(run, context)}</div>
@@ -574,28 +741,42 @@ function HistoryRow({
   context,
   busy,
   selected,
+  blockers,
   onOpen,
+  onOpenLinked,
   onRetry,
 }: {
   run: BillingRun;
   context: SystemContext;
   busy: boolean;
   selected: boolean;
+  blockers: Blockers | undefined;
   onOpen: () => void;
+  onOpenLinked: (run: RunLink) => void;
   onRetry: () => void;
 }) {
-  const failed = run.status === 'failed';
   return (
     <TableRow
       columns={columns(context.currency)}
       onClick={onOpen}
       density="compact"
       selected={selected}
-      className={`run-history-row${run.isLatest ? ' is-latest' : ''}${failed ? ' is-failed' : ''}`}
+      className={`run-history-row${run.isLatest ? ' is-latest' : ''}${stopped(run) ? ' is-failed' : ''}`}
       cells={{
         date: run.runDate,
         duration: <span className="bss-text-2">{duration(run) ?? 'running…'}</span>,
-        status: <StatusPill kind="run" status={run.status} />,
+        status: (
+          <span className="run-status-cell">
+            <RunStatus run={run} />
+            {withErrors(run) && <span className="bss-secondary">{billedText(run)}</span>}
+            {onlyWaiting(run) && (
+              <span className="bss-secondary">
+                {formatInt(run.accounts.blocked)} {waitVerb(run.accounts.blocked)} for{' '}
+                <BlockerLinks blockers={blockers} onOpen={onOpenLinked} short />
+              </span>
+            )}
+          </span>
+        ),
         trigger: (
           <span className="bss-run-note-cell" title={run.error ?? undefined}>
             {run.trigger === 'scheduled' && <span className="bss-run-tag">scheduled</span>}
@@ -603,12 +784,12 @@ function HistoryRow({
           </span>
         ),
         failed: (
-          <span className={failed ? 'bss-run-error-text' : 'bss-secondary'}>
+          <span className={run.accounts.failed > 0 ? 'bss-run-error-text' : 'bss-secondary'}>
             {formatInt(run.accounts.failed)}
           </span>
         ),
         amount: <Amount cents={amountIn(run, context.currency)} />,
-        actions: failed && (
+        actions: canRetry(run) && (
           <Button
             small
             variant="quiet"
@@ -638,9 +819,9 @@ const FILTER_LABELS: Record<OutcomeFilter, string> = {
 };
 
 const ACCOUNT_COLUMNS: Column[] = [
-  { key: 'account', label: 'Account', width: 'minmax(190px, 1fr)' },
+  { key: 'account', label: 'Account', width: 'minmax(180px, 1fr)' },
   { key: 'status', label: 'Outcome', width: '100px' },
-  { key: 'note', label: 'Reason', width: 'minmax(180px, 1.2fr)' },
+  { key: 'note', label: 'Reason', width: 'minmax(150px, 1.2fr)' },
   { key: 'attempts', label: 'Tries', width: '64px', align: 'right', mono: true },
   { key: 'finished', label: 'Finished', width: '100px', mono: true },
 ];
@@ -654,10 +835,12 @@ function firstFilter(run: BillingRun): OutcomeFilter {
 function RunOutcomes({
   run: initial,
   busy,
+  onOpenLinked,
   onRetry,
 }: {
   run: BillingRun;
   busy: boolean;
+  onOpenLinked: (run: RunLink) => void;
   onRetry: (run: BillingRun) => void;
 }) {
   const context = useSystemContext();
@@ -683,7 +866,7 @@ function RunOutcomes({
       <header className="run-section-header">
         <h2>Outcomes</h2>
         <span className="bss-secondary">run {run.runDate}</span>
-        {run.status === 'failed' && !run.isLatest && (
+        {canRetry(run) && !run.isLatest && (
           <Button data-ui="ui.billingRuns.retry" disabled={busy} onClick={() => onRetry(run)}>
             Retry
           </Button>
@@ -777,13 +960,23 @@ function RunOutcomes({
                       status: <StatusPill kind="runOutcome" status={outcome.status} />,
                       note:
                         outcome.status === 'failed' ? (
-                          <span className="bss-run-error-text ellipsis" title={outcome.error ?? ''}>
-                            {outcome.error}
+                          <span className="run-reason-cell">
+                            <span
+                              className="bss-run-error-text ellipsis"
+                              title={outcome.error ?? ''}
+                            >
+                              {outcome.error}
+                            </span>
+                            {outcome.error?.startsWith('InconsistentState:') && (
+                              <span className="bss-secondary">
+                                A retry gives the same result until the data or the code is fixed.
+                              </span>
+                            )}
                           </span>
                         ) : outcome.waitsFor !== null ? (
-                          <span className="bss-secondary">
+                          <RunDateLink run={outcome.waitsFor} onOpen={onOpenLinked}>
                             Waits for the run of {outcome.waitsFor.runDate}
-                          </span>
+                          </RunDateLink>
                         ) : (
                           '—'
                         ),
@@ -804,8 +997,9 @@ function RunOutcomes({
         </Panel>
       </div>
       <Note tone="info">
-        Retry re-bills only the failed accounts for {run.runDate}. Billed accounts are not charged
-        twice.
+        {onlyWaiting(run)
+          ? `Nothing to retry in this run: its accounts wait for an earlier one. ${RETRY_EARLIER}`
+          : `Retry re-bills only the failed accounts for ${run.runDate}. Billed accounts are not charged twice.`}
       </Note>
     </section>
   );

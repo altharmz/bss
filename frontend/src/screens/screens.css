@@ -817,6 +817,10 @@
   background: var(--color-negative-tint);
   border-color: var(--color-negative);
 }
+.billing-runs .bss-run-latest.with-errors {
+  background: var(--color-warning-tint);
+  border-color: var(--color-warning-border);
+}
 .billing-runs .bss-run-latest header {
   padding: 0 0 12px;
   border: 0;
@@ -878,15 +882,15 @@
   display: flex;
   flex-wrap: wrap;
   flex-direction: row-reverse;
-  gap: 32px;
+  gap: 32px 24px;
   align-items: flex-start;
 }
 .run-outcomes {
-  flex: 999 1 640px;
+  flex: 999 1 600px;
   min-width: 0;
 }
 .run-history {
-  flex: 1 1 606px;
+  flex: 1 1 686px; /* its columns' widths; both tables fit side by side at 1600 */
   min-width: 0;
 }
 .run-section-header {
@@ -946,6 +950,19 @@
 .billing-runs .bss-run-error-text {
   font: var(--type-code);
   color: var(--color-negative);
+}
+/* a status with its billed count, a reason with its advice: one line each */
+.run-status-cell,
+.run-reason-cell {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding-block: 4px;
+  font: var(--type-label);
+}
+.run-reason-cell > .ellipsis {
+  max-width: 100%;
 }
 .run-details {
   color: var(--color-ink-2);
