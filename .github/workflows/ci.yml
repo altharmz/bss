@@ -144,7 +144,7 @@ jobs:
           BASE: ${{ github.event.pull_request.base.sha }}
           HEAD: ${{ github.event.pull_request.head.sha }}
         run: |
-          if git diff --name-only "$BASE" "$HEAD" | grep -Eq '^(scripts/|mk/|deploy/|docker/|\.claude/|\.codex/|\.github/workflows/|Makefile$|compose\.prod\.yaml$|frontend/security-headers\.json$)'; then
+          if git diff --name-only "$BASE" "$HEAD" | grep -Eq '^(scripts/|mk/|deploy/|docker/|\.claude/|\.codex/|\.github/workflows/|Makefile$|compose\.prod\.yaml$|frontend/security-headers\.json$|ops/monitoring/[^/]+\.(ya?ml|json)$)'; then
             echo "changed=true" >> "$GITHUB_OUTPUT"
           fi
       - run: make runtime-check

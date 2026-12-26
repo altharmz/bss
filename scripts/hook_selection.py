@@ -130,7 +130,8 @@ def backend(path):
 SUITES = {
     "runtime-check": re.compile(
         r"^(scripts/|mk/|deploy/|docker/|\.claude/|\.codex/|\.github/workflows/|Makefile$"
-        r"|compose\.prod\.yaml$|frontend/security-headers\.json$)"
+        r"|compose\.prod\.yaml$|frontend/security-headers\.json$"
+        r"|ops/monitoring/[^/]+\.(ya?ml|json)$)"
     ),
     # Of the Makefile the deploy suite reads one recipe (DEPLOY_RECIPE): only a change to
     # it runs the suite, not every Makefile change (#369).
