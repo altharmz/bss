@@ -11,8 +11,9 @@ resumes only the products dunning suspended, once the account owes less than
 
 The steps follow the business date, so the full pass runs on the worker's full sweep (the
 first tick of a business date, or after a settings change: app/repository/account_review.py);
-every other tick looks only at the accounts with a dunning suspension, so a payment restores
-the lines within a minute.
+every other tick looks only at the accounts with a dunning suspension that are no longer in
+dunning, found in one statement (#880), so a payment restores the lines within a minute and a
+tick with nothing to restore costs that statement.
 """
 
 import logging

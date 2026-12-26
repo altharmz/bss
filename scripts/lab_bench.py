@@ -319,8 +319,8 @@ def wake_ups(log):
     step durations, the accounts the per-account passes reviewed (None: the date's full
     review) and whether it was quiet: no date billed, no request, no renewal or prepaid
     command, not a full review, and its review passes under QUIET_SECONDS together. Not the
-    whole wake-up: at 100k the dunning pass's restorations take about 33 s on every
-    wake-up, settled or not (#824)."""
+    whole wake-up: the other steps' time does not say the date's work is left (until #880
+    the dunning pass took about 33 s of every wake-up at 100k, settled or not, #824)."""
     found = []
     for line in log.splitlines():
         try:

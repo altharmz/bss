@@ -1285,7 +1285,8 @@ separate criteria:
    the lab database through a port-forward. Every check that passed before must pass
    after. A check that failed before must not have more violations: on `seed100k` that is
    `line_tax`, the legacy refund lines of #797. For `worker-failover` the digest of the
-   run's date must equal the `worker-baseline` report's (`EXPECT=` names another); for
+   run's date must equal the `worker-baseline` report's (`EXPECT=` names another,
+   inside the checkout); for
    `db-failover` and `db-outage` the digest of the latest daily run must be the one before.
 
 The experiment passes when every phase does. Two runs of one billing date bill the same
@@ -1323,7 +1324,8 @@ file that holds one of the run's secrets and fails.
 restores `DUMP` (default `seed100k-lab-settled-20261219`), scales `billing-worker` to the
 count less one, waits for the worker's first wake-up, runs `make reconcile`, requests the
 operator's catch-up of the first unbilled date as a throwaway admin, times the run on the
-database's clock (`started_at` to `finished_at`) and runs `make reconcile` again with
+harness's clock (from its first sight to its end, read every 2 s; the worker's `started_at`
+and `finished_at` are equal under measurement mode, #880) and runs `make reconcile` again with
 the first count's report as `EXPECT=`. It passes when every run completed, reconciled as
 the experiments do, and has the first count's digest. `billing-worker` goes back to
 git's count at the end. The report is `loadtest/out/lab-billing-scale-<time>/`, with a

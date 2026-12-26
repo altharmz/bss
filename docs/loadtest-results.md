@@ -488,6 +488,33 @@ Phases are seconds / statements. The scripts and JSON results are in
   issue's) and `process_commands` within its 60 s budget. The usage feed now runs 4.4 to
   5.5 minutes into the first wake-up of a date instead of about 11.
 
+### the idle dunning pass (#880)
+
+26 December 2026, `make loadtest-restore NAME=seed100k-lab-settled-20261219`, then
+`process_dunning` alone (`full=False`, the tick that is no full sweep) on the business date
+2026-12-20 in `lt-tools`, the query before #880 and the new one alternated in one process on
+the same database, nothing else running. 7,189 accounts have a dunning suspension, and all of
+them still owe at least the 5.00 minimum.
+
+| Pass | Before | After |
+|---|---|---|
+| Accounts evaluated under their lock | 7,189 | 0 |
+| Idle pass, first round | 29.1 s | **0.13 s** |
+| Idle pass, second round | 27.9 s | **0.17 s** |
+| Pass with 144 accounts to restore (72 exempted, 72 with their bills held; rolled back) | 21.3 s | 5.8 s |
+
+- **The time was not one slow query.** Listing the suspended accounts took 40 ms; then each was
+  locked and its overdue amount read in its own transaction, about 4 ms each, to find that it
+  still owes.
+- **The new statement** takes 150 ms (`EXPLAIN ANALYZE`; 82,610 buffers, all cached): the
+  suspended accounts through `product_dunning_suspended_idx` (38 ms), less those in dunning
+  through `customer_bill_open_due_idx` and `bill_allocation_customer_bill_id_idx` (101 ms). It
+  grows with the suspended accounts and the open bills past due, not with all accounts' bills.
+- **The same result.** The new candidates are exactly the accounts the per-account rule finds
+  out of dunning, for a `minimumOverdue` of 0, 5, 20 (none) and 50 (4,189 accounts); in the
+  pass with work both took the same 144 restorations and left the same product states.
+- The full pass (the first tick of a business date) is unchanged: 24.2 s here.
+
 ### worker memory (#683)
 
 `worker-soak-20261220T141635` (`make loadtest-worker-soak NAME=seed100k-lab-settled-20261219

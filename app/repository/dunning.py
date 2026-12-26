@@ -35,8 +35,8 @@ _OVERDUE = """
       AND a.rating_type = 'postpaid' AND a.state = 'Active' AND NOT a.dunning_exempt
 """
 _GROUP = " GROUP BY b.billing_account_id, a.currency"
-# The accounts a dunning pass looks at (`candidates`): with a dunning suspension to lift, and
-# (the full pass) with a bill past due.
+# The accounts a dunning pass looks at (`candidates`): with a dunning suspension, and (the full
+# pass) with a bill past due.
 _SUSPENDED_ACCOUNTS = (
     "SELECT DISTINCT p.billing_account_id AS id FROM product p"
     " JOIN billing_account a ON a.id = p.billing_account_id"
@@ -48,6 +48,16 @@ _OVERDUE_ACCOUNTS = (
     " JOIN billing_account a ON a.id = b.billing_account_id"
     " WHERE b.state IN ('sent', 'partiallyPaid') AND b.amount_due > 0"
     " AND b.payment_due_date < %(today)s AND a.rating_type = 'postpaid' AND a.state = 'Active'"
+)
+
+# Taken off the suspended accounts on every other tick: those still in dunning
+# (app/billing/dunning.py `in_dunning`), whose suspensions stay. One statement for all of them,
+# not a transaction each: at 100k that took 33 s of every idle wake-up (#880).
+_STILL_IN_DUNNING = (
+    " EXCEPT SELECT o.billing_account_id FROM ("  # noqa: S608 - fixed SQL
+    + _OVERDUE
+    + _GROUP
+    + ") o WHERE o.amount > 0 AND o.amount >= (SELECT minimum_overdue FROM dunning_setting)"
 )
 
 
@@ -113,9 +123,13 @@ def overdue_of(conn: psycopg.Connection, account_id: UUID, today: date) -> Row |
 
 def candidates(conn: psycopg.Connection, today: date, *, full: bool) -> list[UUID]:
     """The accounts a dunning pass looks at: with `full`, every Active postpaid account with a
-    bill past due or a dunning suspension to lift; otherwise only the latter (a payment
-    restores the lines within a tick, while the steps follow the business date)."""
-    query = _SUSPENDED_ACCOUNTS + (_OVERDUE_ACCOUNTS if full else "") + " ORDER BY id"
+    bill past due or a dunning suspension; otherwise only those with a suspension to lift: a
+    suspended account no longer in dunning (a payment restores the lines within a tick, while
+    the steps follow the business date). Read without the account locks: the pass decides
+    again under each account's lock, and a payment that lands later is found on the next
+    tick."""
+    query = _SUSPENDED_ACCOUNTS + (_OVERDUE_ACCOUNTS if full else _STILL_IN_DUNNING)
+    query += " ORDER BY id"
     return [row["id"] for row in fetch_all(conn, query, {"today": today})]
 
 

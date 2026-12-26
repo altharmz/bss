@@ -13,7 +13,15 @@ from app.worker import dunning
 from app.worker.dunning import process_dunning
 from tests.builders.billing.billing_completion import worker  # noqa: F401 - fixtures
 from tests.builders.billing.billing_db import at
-from tests.builders.billing.dunning import OVERDUE, billed, day, pay, product_row, steps
+from tests.builders.billing.dunning import (
+    OVERDUE,
+    bill_of,
+    billed,
+    day,
+    pay,
+    product_row,
+    steps,
+)
 from tests.builders.orders.api_suspension import change
 from tests.builders.worker.logs import worker_lines
 from tests.timeline import TZ
@@ -133,3 +141,47 @@ def test_a_failing_restoration_order_is_tried_again_on_the_next_pass(
         (account["id"], "restore")
     ]
     assert product_row(db_conn, product) == ("active", False)
+
+
+def test_a_tick_with_nothing_to_restore_evaluates_no_suspended_account(api, worker, db_conn):
+    """#880: every suspended account was locked and read on every wake-up (33 s at 100k). Only
+    one that is no longer in dunning is a candidate now, at the rule's own boundaries."""
+    pairs = billed(api, worker, db_conn, 310, 310, 310, 310, 310)
+    owing, at_minimum, below, held, exempt = (account for account, _ in pairs)
+    assert len(day(api, worker, OVERDUE + timedelta(days=14))) == 5
+    next_day = OVERDUE + timedelta(days=15)
+    beats = []
+
+    def restorations():
+        api.clock.set(at(next_day, 9))
+        found = dunning.repo.candidates(worker, next_day, full=False)
+        beats.clear()
+        taken = process_dunning(
+            worker, clock=api.clock, tz=TZ, full=False, heartbeat=lambda: beats.append(1)
+        )
+        assert len(beats) == len(found)
+        return sorted(str(a) for a in found), sorted(str(a) for a, _ in taken)
+
+    assert restorations() == ([], [])  # all five suspended, all still in dunning
+    api.clock.set(at(next_day, 8))
+    pay(api, at_minimum, 305)  # 5.00 left, the minimum: still in dunning
+    pay(api, below, 306)  # 4.00 left
+    bill = bill_of(api, held)
+    assert (
+        api.patch(
+            f"/tmf-api/customerBillManagement/v5/customerBill/{bill['id']}", {"state": "onHold"}
+        ).status_code
+        == 200
+    )
+    assert (
+        api.patch(
+            f"/internal/v1/billingAccount/{exempt['id']}/dunning", {"exempt": True}
+        ).status_code
+        == 200
+    )
+    lifted = sorted(account["id"] for account in (below, held, exempt))
+    assert restorations() == (lifted, lifted)
+    assert restorations() == ([], [])
+    # the full pass still looks at every account with a bill past due
+    full = {str(a) for a in dunning.repo.candidates(worker, next_day, full=True)}
+    assert {owing["id"], at_minimum["id"], below["id"], exempt["id"]} <= full

@@ -74,9 +74,26 @@ observation, before the notifications. Per account, under its row lock, in its o
 postpaid account with a bill past due or a dunning suspension) runs on the worker's **full sweep**
 (the first tick of a business date, or after a settings change: `account_review.settings_key` now
 includes the dunning settings). Every other tick looks only at accounts with a dunning-suspended
-product, so a payment restores the lines within a minute without scanning bills every minute. A
-rejected order is logged; a suspension refused for a product is not retried (the step is taken),
-a restoration is tried again on the next pass.
+product, so a payment restores the lines within a minute without scanning bills every minute;
+since #880 only at those of them no longer in dunning (below). A rejected order is logged; a
+suspension refused for a product is not retried (the step is taken), a restoration is tried
+again on the next pass.
+
+**The idle tick (2026-12-26, #880).** At 100k 7,189 accounts were suspended and still owed;
+every wake-up locked and read each of them, one transaction an account, to restore none: 28 to
+34 s. Now `repo.candidates` leaves out, in the same statement, the accounts still in dunning
+(`_STILL_IN_DUNNING`: the overdue amount above zero and at least `minimumOverdue`, the rule of
+`in_dunning`, from the `_OVERDUE` query the pass and the list already use). As the full review's
+finding queries (#404, [worker.md](worker.md)) it reads without the account locks and the
+per-account code still decides under them; a payment that lands after it is found on the next
+tick. An account that is paid but cannot be resumed yet (its status changed today, an order in
+flight, a rejected order) stays a candidate on every tick, as before. No index or schema change.
+Measured on `seed100k-lab-settled-20261219`, business date 2026-12-20, the idle pass 29.1 and
+27.9 s before, 0.13 and 0.17 s after; the same accounts and product states where there was work
+([loadtest-results.md](../loadtest-results.md#the-idle-dunning-pass-880)). Rejected: evaluating
+only the accounts marked in `account_review` (a restoration that waits for the next date or
+failed has no new mark, so it would no longer be tried again on the next pass). The full pass,
+once a business date, still takes each overdue account in its own transaction (24 s at 100k).
 
 ## Notifications
 
@@ -117,6 +134,8 @@ restoring; an exempt account (no step, suspension lifted, audit, no alert); an o
 suspension next to a dunning one (only the latter restored); no suspension notice when nothing
 was suspended; an operator's resumption; Suspended accounts skipped; a settings change mid-way;
 settings validation; the list with its filters, paging and candidates; prepaid and unknown
-accounts. Negative proof, made once and reverted: restoration without the `dunning_suspended`
-check (the operator test failed). **TEST-CHANGE:** the table count is 101 (`test_migrations.py`,
+accounts. `test_dunning_paths.py` (#880): a tick evaluates no suspended account that is still in
+dunning, and exactly those paid below the minimum, held or exempt. Negative proof, made once
+and reverted: restoration without the `dunning_suspended` check (the operator test failed);
+the candidates before #880 (the new test failed). **TEST-CHANGE:** the table count is 101 (`test_migrations.py`,
 `test_nonsuperuser_migration.py`); the MCP tests know the five new tools.

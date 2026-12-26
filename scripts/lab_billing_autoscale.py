@@ -615,6 +615,7 @@ def cmd_billing_autoscale(restore=True):
     report = {"experiment": NAME, "started": ex.iso(time.time()), "dump": dump, "environment": {}}
     sampler = Sampler(run.dir)
     phases = {}
+    watch = None
     started = time.time()
     try:
         if restore:
@@ -645,9 +646,12 @@ def cmd_billing_autoscale(restore=True):
             date.fromisoformat(latest) if latest else None, ex.business_today()
         )
         report["day"] = run.day = str(day)
-        status, _ = ex.catch_up(run.admin_session(), day)
+        cookie = run.admin_session()
+        watch = ex.RunWatch(day)
+        status, _ = ex.catch_up(cookie, day)
         if status != 202:
             raise lab.LabError(f"the catch-up of {day} answered {status}")
+        watch.start()  # on its own thread: the run may end during a phase below
         state = ex.wait_for_worker(
             run, lambda: ex.billing_run(day), ex.RUN_START_TIMEOUT, f"the run of {day} to start"
         )
@@ -661,11 +665,12 @@ def cmd_billing_autoscale(restore=True):
         (run.dir / "probes.json").write_text(json.dumps(loss["probes"], indent=1))
         phases["metric missing, then stale"] = ex.phase_report({}, loss["criteria"], loss["facts"])
         final = wait_for(
-            lambda: (s := ex.billing_run(day)) and s["status"] != "running" and s,
-            ex.SCALE_RUN_TIMEOUT, f"the run of {day} to end", every=5,
-        )  # fmt: skip
-        t_end = run.event(f"run of {day} {final['status']}: attempt {final['attempt']},"
-                          f" {final['ok']} ok, {final['failed']} failed")  # fmt: skip
+            lambda: watch.final, ex.SCALE_RUN_TIMEOUT, f"the run of {day} to end", every=1
+        )
+        watch.close()
+        t_end = watch.ended
+        run.event(f"run of {day} {final['status']} at {ex.iso(t_end)}: attempt {final['attempt']},"
+                  f" {final['ok']} ok, {final['failed']} failed")  # fmt: skip
         outcomes, bills = (int(v) for v in ex.psql(ex.DUPLICATES_SQL.format(run=final["id"]))[0])
         queued = int(
             ex.psql(f"SELECT count(*) FROM billing_run_queue WHERE run_id = '{final['id']}'")[0][0]
@@ -682,7 +687,7 @@ def cmd_billing_autoscale(restore=True):
         )  # fmt: skip
         t_zero = run.event("recovery: the pool is back at 0")
         run.clean_up()
-        seconds, members, ok, attempt = ex.run_times(day)
+        members, ok, attempt = (final[key] for key in ("members", "ok", "attempt"))
         logs = sampler.logs()
         logs["workers"] = ex.component_logs("worker")
         (run.dir / "worker-logs.txt").write_text(logs["workers"])
@@ -694,7 +699,9 @@ def cmd_billing_autoscale(restore=True):
         since = max(t_end, t_back)
         cooldown = spec["cooldownPeriod"]
         recovery_facts = {
-            "run took (s)": round(seconds, 1),
+            # from the request, as worker-baseline's fact of the same name
+            "run took (s)": round(watch.seconds_from_request, 1),
+            "run took from its start (s)": round(watch.seconds, 1),
             "status": final["status"],
             "attempt": attempt,
             "accounts ok": ok,
@@ -718,6 +725,8 @@ def cmd_billing_autoscale(restore=True):
         }
         phases["recovery"] = ex.phase_report({}, recovery, recovery_facts)
     finally:
+        if watch is not None:
+            watch.close()
         sampler.close()
         run.clean_up()
         restore_monitoring()
