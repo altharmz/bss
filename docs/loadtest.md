@@ -178,8 +178,8 @@ make lab-bench-api SCENARIO=steady DATASET=10k DATE=2026-12-22 RUNS=3 REVISION=<
 make bench-summary NAME=api-steady-10k RUNS="loadtest/out/bench-*-10k-*/steady-*"
 ```
 
-**`make loadtest-bench-api SCENARIO=steady|stress|smoke DATASET= DATE= [RUNS=3]
-[DURATION=]`** (`loadtest/run.py --bench-dataset`) runs, RUNS times:
+**`make loadtest-bench-api SCENARIO=steady|stress|smoke|soak|billing-night DATASET= DATE=
+[DUMP=] [RUNS=3] [DURATION=]`** (`loadtest/run.py --bench-dataset`) runs, RUNS times:
 
 1. `make loadtest-bench-prepare` ([controlled runs](#controlled-runs)): a fresh copy of
    the dataset's template, the start state measured, lt-app, lt-worker and lt-mcp started
@@ -195,6 +195,15 @@ make bench-summary NAME=api-steady-10k RUNS="loadtest/out/bench-*-10k-*/steady-*
    whole stack's CPU and memory (`platform_total`) and the idle cost beside the groups and
    the containers.
 
+`soak` and `billing-night` (#862) are the whole system's, so they keep the usage feed of
+`make loadtest` (the peak, and the night's rate). The worker's clock then starts at 01:00 on
+DATE and runs, as in [usage ingestion](#usage-ingestion), and the wait before k6 includes a
+feed that has caught up. The night's daily run is timed on the host's clock.
+
+`DUMP=` starts both platforms from another dump of the dataset. At `100k` use one settled on
+DATE (`make lab-bench-prepare SETTLED=1`, then `make lab-dump`): from the default dump the
+first wake-up on a pinned clock renews every prepaid account, about 90 minutes per run.
+
 Run nothing else on the machine meanwhile, and keep the lab's node containers off the
 stack's and k6's CPUs (`docker update --cpuset-cpus 0-3 <node>` for each `k3d-bss-lab-*`
 container but the registry, and back to `0-11` afterwards), or stop the lab
@@ -208,7 +217,10 @@ The lab's side, `make lab-bench-api`, is in [lab.md](lab.md#api-benchmark).
 runs of p50, p95 and p99 per request group, the requests a second, the errors, and the CPU
 and memory per component, the whole system and its idle cost. With `BY=` (a number each
 run's report records under `scale`, such as the api's replicas) it adds the scaling
-efficiency: the throughput with N divided by N times the throughput with the smallest N.
+efficiency: the throughput with N divided by N times the throughput with the smallest N,
+counting answered requests only (an overloaded api's instant 503 is no throughput) or, for
+`make lab-bench-scale`, accounts a second. A stress run adds a row per load step. When every
+set is one run, the summary says that no figure has a measured spread.
 A steady run's groups are computed from k6's CSV over the steady window, from 60 s after
 the first paced request to the last (the cold start and the sign-ins left out, on both
 platforms alike); its verdict is the window's targets and the reconciliation, with the
@@ -220,7 +232,7 @@ their count. What is there: [review/data/README.md](review/data/README.md).
 ## Usage ingestion
 
 `make loadtest-ingest RATE=<records/s> [MINUTES=60] [BACKLOG=<seconds>] [DATASET=100k]
-[DATE=2026-12-19] [AT=19:00]` (#789, `loadtest/ingest.py`, run on the host) measures how much of the
+[DUMP=<dump>] [DATE=2026-12-19] [AT=19:00]` (#789, `loadtest/ingest.py`, run on the host) measures how much of the
 network's usage feed the worker stores, on a [controlled run](#controlled-runs):
 
 1. It prepares the run with `loadtest/bench.py prepare` (the database copied from the

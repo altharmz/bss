@@ -200,3 +200,70 @@ def test_a_steady_run_passes_without_its_sign_ins_in_the_window(tmp_path):
     loaded = summary.load_run(run)
     assert set(loaded["groups"]) == set(groups)
     assert loaded["pass"] is True
+
+
+def test_a_single_run_says_it_has_no_spread(tmp_path):
+    one = write_run(tmp_path, "lab", "1", report(50.0, 40.0, 80.0))
+    two = write_run(tmp_path, "lab", "2", report(60.0, 40.0, 80.0))
+    single = summary.markdown("x", summary.summarize([summary.load_run(one)]))
+    assert summary.SINGLE_RUN in single
+    assert "1 run (" in single
+    pair = summary.markdown("x", summary.summarize([summary.load_run(d) for d in (one, two)]))
+    assert summary.SINGLE_RUN not in pair
+
+
+def test_efficiency_counts_only_answered_requests(tmp_path):
+    """An overloaded api refuses with an instant 503: more requests, no more throughput."""
+    small = report(50.0, 100.0, 80.0, scale={"replicas": 1})
+    small["groups"] = {"read": {**small["groups"]["read"], "error_rate": 0.5}}
+    large = report(50.0, 100.0, 80.0, scale={"replicas": 2})
+    large["groups"] = {"read": large["groups"]["read"]}
+    runs = [
+        summary.load_run(write_run(tmp_path, "lab", str(n), doc))
+        for n, doc in ((1, small), (2, large))
+    ]
+    found = summary.summarize(runs, "replicas")
+    assert [s["throughput"]["median"] for s in found["sets"]] == [100.0, 100.0]
+    assert [s["answered"]["median"] for s in found["sets"]] == [50.0, 100.0]
+    assert found["efficiency"] == {"lab 10k": {"1": 1.0, "2": 1.0}}
+
+
+def test_a_stress_run_has_a_row_per_load_step(tmp_path):
+    group = {"p50": 5.0, "p95": 20.0, "p99": 40.0, "rps": None, "error_rate": 0.0, "pass": True}
+    doc = report(50.0, 40.0, 80.0, passed=None)
+    doc.update(
+        scenario="stress",
+        seconds=200,
+        steps={
+            "1": {"read": {**group, "count": 1000}},
+            "5": {
+                "read": {**group, "count": 3000, "error_rate": 0.5, "p95": 2000.0, "pass": False},
+                "write": {**group, "count": 1000},
+            },
+        },
+    )
+    found = summary.summarize([summary.load_run(write_run(tmp_path, "lab", "1", doc))])
+    steps = found["sets"][0]["steps"]
+    assert steps["1"]["answered"]["median"] == 10.0  # 1,000 requests in a 100 s step
+    assert steps["5"]["answered"]["median"] == 25.0
+    assert steps["5"]["error_rate"]["median"] == 0.375
+    assert steps["5"]["missed"] == ["read"]
+    assert "| 5x | 25.00 | 37.500 % | 2000.0 | 40.0 | read |" in summary.markdown("x", found)
+
+
+def test_a_worker_scaling_run_is_measured_in_accounts(tmp_path):
+    runs = []
+    for workers, seconds in ((1, 1000.0), (4, 400.0)):
+        doc = report(1.0, 1.0, 80.0, scale={"workers": workers, "autoscaler": "held"})
+        doc.update(
+            scenario="billing-scale",
+            groups={},
+            throughput=100000 / seconds,
+            work={"what": "Daily run", "count": 100000, "seconds": seconds},
+        )
+        runs.append(summary.load_run(write_run(tmp_path, "lab", str(workers), doc)))
+    found = summary.summarize(runs, "workers")
+    assert found["efficiency"] == {"lab 10k": {"1": 1.0, "4": 0.625}}
+    text = summary.markdown("x", found)
+    assert "Daily run: 100000 accounts in 400.0 s, 250.00 accounts/s." in text
+    assert "| Group |" not in text

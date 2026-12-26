@@ -116,9 +116,7 @@ class ReplicasTests(unittest.TestCase):
 
     def test_the_autoscaler_is_held_at_n_or_at_its_maximum(self):
         self.assertEqual(api.hpa_hold(self.SPEC, None), {"spec": {"minReplicas": 5}})
-        self.assertEqual(
-            api.hpa_hold(self.SPEC, 1), {"spec": {"minReplicas": 1, "maxReplicas": 1}}
-        )
+        self.assertEqual(api.hpa_hold(self.SPEC, 1), {"spec": {"minReplicas": 1, "maxReplicas": 1}})
         self.assertEqual(  # above the autoscaler's maximum, too
             api.hpa_hold(self.SPEC, 7), {"spec": {"minReplicas": 7, "maxReplicas": 7}}
         )
@@ -158,7 +156,8 @@ class ReplicasTests(unittest.TestCase):
         runs = [
             {"platform": "lab", "dataset": "100k", "run": f"r{n}", "manifest": "m",
              "revision": "abc", "start_state": "s", "pass": True, "reconciled": True,
-             "throughput": tput, "error_rate": 0.0, "window": None, "groups": {},
+             "throughput": tput, "answered": tput, "steps": {}, "work": None,
+             "error_rate": 0.0, "window": None, "groups": {},
              "whole_run": {"pass": True, "error_rate": 0.0}, "components": {},
              "platform_total": None, "idle": None,
              "scale": api.scale_of(self.SPEC, n, [{"pods": {"api": n}}])}

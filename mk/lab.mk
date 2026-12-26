@@ -2,7 +2,7 @@
 ## scripts/lab.py. Every target here is in the `lab` group, none in `ops`
 ## (scripts/test_make_help.py). Guide: docs/lab.md; decisions: docs/decisions/platform.md.
 
-.PHONY: lab-tools lab-up lab-stop lab-start lab-down lab-status lab-build lab-secrets lab-apply lab-restore lab-dump lab-smoke lab-e2e lab-check lab-netcheck lab-monitoring lab-monitoring-generate lab-monitoring-check lab-autoscaling lab-tls lab-ca lab-gitops lab-experiment lab-experiments lab-bench-prepare lab-bench-release lab-bench-api lab-logs-on lab-logs-off lab-logs-check
+.PHONY: lab-tools lab-up lab-stop lab-start lab-down lab-status lab-build lab-secrets lab-apply lab-restore lab-dump lab-smoke lab-e2e lab-check lab-netcheck lab-monitoring lab-monitoring-generate lab-monitoring-check lab-autoscaling lab-tls lab-ca lab-gitops lab-experiment lab-experiments lab-bench-prepare lab-bench-release lab-bench-api lab-bench-scale lab-logs-on lab-logs-off lab-logs-check
 
 lab-tools: ## [lab] Install the pinned, SHA-256-verified lab tools into ~/.local/bin (kubectl, k3d, kustomize, helm, kubeconform, kube-linter); no sudo
 	@python3 -B -u "$(HARNESS_DIR)scripts/lab.py" tools
@@ -121,6 +121,12 @@ lab-bench-release: ## [lab] End measurement mode: Argo CD back at the revision i
 
 lab-bench-api: ## [lab] The API benchmark on the lab (#791): RUNS controlled runs (make lab-bench-prepare each), the node containers on the load-test stack's cpuset (LAB_SUT_CPUS, default 4-7), the api at its autoscaler's maximum (REPLICAS=N: held at N pods, recorded as scale.replicas for make bench-summary BY=replicas; REPLICAS=hpa: left to its autoscaler), the idle cost, k6's scenario through the ingress, CPU and memory per component, make reconcile after each; ends with make lab-bench-release (SCENARIO=steady|stress|smoke DATASET=10k|100k DATE=YYYY-MM-DD [RUNS=3] [REVISION=<commit SHA>] [DURATION=] [REPLICAS=N|hpa])
 	@SCENARIO="$(SCENARIO)" DATASET="$(DATASET)" DATE="$(DATE)" RUNS="$(RUNS)" REVISION="$(REVISION)" DURATION="$(DURATION)" DUMP="$(DUMP)" REPLICAS="$(REPLICAS)" python3 -B -u "$(HARNESS_DIR)scripts/lab.py" bench-api
+
+# The worker scaling benchmarks (#862), run by scripts/lab_bench_scale.py: the daily run and
+# the full prepaid review per worker count, each count a controlled run.
+
+lab-bench-scale: ## [lab] The worker scaling benchmarks as controlled runs (#862): per count of WORKERS a make lab-bench-prepare with the worker held, the node containers on LAB_SUT_CPUS, then one daily billing run (NAME=billing-scale) or the date's full prepaid review (NAME=review-scale), timed, make reconcile, the digest compared with the first count's; keda leaves the pool to KEDA; a report beside each run manifest for make bench-summary BY=workers; ends with make lab-bench-release (NAME=billing-scale|review-scale DATASET=10k|100k DATE=YYYY-MM-DD [WORKERS="1 2 4 keda"] [DUMP=<dump>] [REVISION=<commit SHA>])
+	@DATASET="$(DATASET)" DATE="$(DATE)" WORKERS="$(WORKERS)" DUMP="$(DUMP)" REVISION="$(REVISION)" python3 -B -u "$(HARNESS_DIR)scripts/lab.py" bench-scale "$(NAME)"
 
 # The optional logs profile (#788), run by scripts/lab_logs.py: Loki and Alloy as the Argo CD
 # Application logs, with Grafana's Loki data source, only while it is on.

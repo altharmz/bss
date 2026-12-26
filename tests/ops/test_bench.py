@@ -5,6 +5,7 @@ comparison that refuses runs differing in more than the variable under test."""
 import copy
 import json
 from datetime import date
+from types import SimpleNamespace
 
 import pytest
 
@@ -107,6 +108,16 @@ def test_a_dataset_names_its_dump_and_template():
         bench.dataset_dump("1m")
     with pytest.raises(ValueError, match="not a dump name"):
         bench.dataset_dump("10k", "../etc/passwd")
+
+
+def test_prepare_takes_the_dump_of_the_make_target(monkeypatch, tmp_path):
+    """#862: DUMP= of make loadtest-bench-api and make loadtest-ingest reaches the prepare
+    they start through the environment."""
+    monkeypatch.setenv("DUMP", "seed100k-settled-other")
+    monkeypatch.setattr(bench, "DUMPS", tmp_path)
+    args = SimpleNamespace(dataset="100k", date="2026-12-20", dump=None, fresh=False, at=None)
+    with pytest.raises(RuntimeError, match="seed100k-settled-other"):
+        bench.cmd_prepare(args)
 
 
 def test_a_template_is_reused_only_when_frozen_from_the_same_dump():

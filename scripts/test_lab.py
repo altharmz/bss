@@ -355,6 +355,7 @@ class MakefileTests(unittest.TestCase):
                 "lab-gitops",
                 *("lab-experiment", "lab-experiments"),
                 *("lab-bench-prepare", "lab-bench-release", "lab-bench-api"),
+                "lab-bench-scale",
                 *("lab-logs-on", "lab-logs-off", "lab-logs-check"),
             ],
         )
@@ -362,7 +363,7 @@ class MakefileTests(unittest.TestCase):
             with self.subTest(target):
                 command = target.removeprefix("lab-")
                 self.assertIn(command, lab.COMMANDS)
-                argument = ' "$(NAME)"' if command in ("restore", "dump", "experiment") else ""
+                argument = ' "$(NAME)"' if command in lab.ARGUMENTS else ""
                 self.assertTrue(recipe.endswith(f'scripts/lab.py" {command}{argument}'), recipe)
 
     def test_unknown_command_is_usage(self):
@@ -381,7 +382,8 @@ class MakefileTests(unittest.TestCase):
         )
 
     def test_restore_needs_its_name_and_the_others_take_none(self):
-        for argv in (["restore"], ["apply", "x"], ["restore", "a", "b"], ["experiment"], ["dump"]):
+        for argv in (["restore"], ["apply", "x"], ["restore", "a", "b"], ["experiment"], ["dump"],
+                     ["bench-scale"]):  # fmt: skip
             with self.subTest(argv):
                 self.assertEqual(lab.main(["lab.py", *argv]), 2)
 

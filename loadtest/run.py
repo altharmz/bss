@@ -58,7 +58,12 @@ RUN_LIMIT = 90 * 60.0  # the 100k daily run, seconds
 DUMP_AFTER = 105 * 60.0  # the 02:15 backup's slot after the 00:30 run start
 RSS_GROWTH = 0.20
 # the scenarios of a controlled run (--bench-dataset, #791): the API benchmarks
-BENCH_SCENARIOS = ("smoke", "steady", "stress")
+BENCH_SCENARIOS = ("smoke", "steady", "stress", "soak", "billing-night")
+# ... of which these keep the usage feed on (the night and the soak are the whole system's,
+# #862): the generator needs a worker's clock that runs, from BENCH_AT on the business date
+BENCH_WITH_FEED = ("soak", "billing-night")
+BENCH_AT = "01:00"
+WATCH_SECONDS = 5  # how often billing-night reads the run
 IDLE_SECONDS = 120  # a controlled run's idle sample before k6 starts
 MANIFEST_LINE = re.compile(r"bench-prepare: run manifest (\S+)")
 # today's production limits (compose.prod.yaml), for the prod-shaped scenario
@@ -316,9 +321,13 @@ def write_markdown(path: Path, report: dict) -> None:
 # ---------- billing night ----------
 
 
-def billing_watch(run_date: date, result: dict, stop: threading.Event) -> None:
+def billing_watch(
+    run_date: date, result: dict, stop: threading.Event, every: float = WATCH_SECONDS
+) -> None:
     """Wait for the catch-up run of run_date, time it, and start a pg_dump -Fc of the
-    database DUMP_AFTER after the run's start (the 02:15 backup's slot)."""
+    database DUMP_AFTER after the run's start (the 02:15 backup's slot). Timed on the
+    host's clock, within `every` seconds: the worker writes started_at and finished_at on
+    its own, which a controlled run sets to the business date (#862, as #880 on the lab)."""
     started = None
     while not stop.is_set():
         row = psql(
@@ -328,14 +337,15 @@ def billing_watch(run_date: date, result: dict, stop: threading.Event) -> None:
         ).strip()
         if row:
             status, s, f, members, ok, failed = (row.split("|") + [""] * 6)[:6]
+            now = time.time()
             if started is None and s:
-                started = time.time()
-                result["run_started"] = datetime.fromtimestamp(float(s), UTC).isoformat()
+                started = now
+                result["run_started"] = datetime.fromtimestamp(now, UTC).isoformat()
                 log(f"billing run of {run_date} started")
             result.update(status=status, members=members, ok=ok, failed=failed)
             if f and "run_seconds" not in result:
-                result["run_seconds"] = round(float(f) - float(s), 1)
-                result["run_finished"] = datetime.fromtimestamp(float(f), UTC).isoformat()
+                result["run_seconds"] = round(now - started, 1)
+                result["run_finished"] = datetime.fromtimestamp(now, UTC).isoformat()
                 log(f"billing run finished: {status} in {result['run_seconds']} s")
         due = started is not None and time.time() - started >= DUMP_AFTER
         if due and "dump_seconds" not in result:
@@ -350,7 +360,7 @@ def billing_watch(run_date: date, result: dict, stop: threading.Event) -> None:
             result["dump_started"] = datetime.now(UTC).isoformat(timespec="seconds")
             log(f"pg_dump done in {result['dump_seconds']} s")
             return
-        stop.wait(10)
+        stop.wait(every)
 
 
 def window_latency(csv_gz: Path, start: str, end: str) -> dict:
@@ -456,14 +466,35 @@ def worker_started() -> str:
     return info["State"]["StartedAt"][:19] + "Z"
 
 
-def prepare_bench(dataset: str, day: str) -> Path:
+def bench_feed(scenario: str) -> tuple[float, int]:
+    """A controlled run's usage feed: off for the API benchmarks (the API alone, #791), the
+    scenario's own for the night and the soak (#862)."""
+    return feed_of(scenario) if scenario in BENCH_WITH_FEED else (0.0, -1)
+
+
+def bench_settings(scenario: str) -> tuple[list[str], dict[str, str]]:
+    """What a controlled run's prepare gets beside the dataset and the date: the clock's
+    time of day and the worker's environment. With the feed on, the worker's clock runs
+    from BENCH_AT (it refuses a feed on a clock that stands still)."""
+    if scenario not in BENCH_WITH_FEED:
+        return [], {}
+    rate, hour = bench_feed(scenario)
+    return ["--at", BENCH_AT], {
+        "LOADTEST_STUB_USAGE_RATE": str(rate),
+        "LOADTEST_STUB_USAGE_HOUR": str(hour),
+        "LOADTEST_WORKER_FAKE_CLOCK": "running",
+    }
+
+
+def prepare_bench(dataset: str, day: str, scenario: str) -> Path:
     """loadtest/bench.py prepare (K-17): a fresh copy of the dataset's template, the start
-    state measured, the stack started on the business date with the usage feed off; the
-    run manifest's directory."""
+    state measured, the stack started on the business date with the scenario's usage feed;
+    the run manifest's directory."""
+    options, environment = bench_settings(scenario)
     result = subprocess.run(
         ["python3", "-B", "-u", "loadtest/bench.py", "prepare", "--dataset", dataset,
-         "--date", day],
-        capture_output=True, text=True, check=False,
+         "--date", day, *options],
+        env={**os.environ, **environment}, capture_output=True, text=True, check=False,
     )  # fmt: skip
     sys.stdout.write(result.stdout)
     sys.stderr.write(result.stderr)
@@ -525,7 +556,7 @@ def main() -> int:
     worst = 0
     for number in range(1, args.runs + 1):
         log(f"controlled run {number} of {args.runs}: {args.scenario}, {args.bench_dataset}")
-        manifest = prepare_bench(args.bench_dataset, args.bench_date)
+        manifest = prepare_bench(args.bench_dataset, args.bench_date, args.scenario)
         worst = max(worst, measure(args, manifest))
     return worst
 
@@ -560,8 +591,8 @@ def measure(args: argparse.Namespace, manifest: Path | None) -> int:
         env.pop(key, None)
     if args.scenario == "prod-shaped":
         env.update(PROD_SHAPED)
-    # a controlled run keeps the stack its prepare started: the usage feed off (#791)
-    rate, hour = (0.0, -1) if manifest else feed_of(args.scenario)
+    # a controlled run keeps the stack its prepare started, with its feed
+    rate, hour = (bench_feed if manifest else feed_of)(args.scenario)
     env["LOADTEST_STUB_USAGE_RATE"] = str(rate)
     env["LOADTEST_STUB_USAGE_HOUR"] = str(hour)
     metrics_token = secrets.token_urlsafe(24)
@@ -573,7 +604,7 @@ def measure(args: argparse.Namespace, manifest: Path | None) -> int:
     settled_after = 0.0
     if manifest:
         log("waiting for the prepared worker's first wake-up")
-        settled_after = settle(worker_started(), args.settle_timeout, False)
+        settled_after = settle(worker_started(), args.settle_timeout, bool(rate))
         log(f"worker settled after {settled_after:.0f} s")
     elif not args.reuse:
         subprocess.run([*LT, "up", "-d", "--wait", "lt-db"], env=env, check=True)
@@ -609,7 +640,7 @@ def measure(args: argparse.Namespace, manifest: Path | None) -> int:
     }
     extra = ["--out", f"csv=/out/{k6_run}/k6.csv.gz"] if manifest else []
     if args.scenario == "billing-night":
-        extra = ["-e", f"CATCHUP_DATE={run_date}", "--out", f"csv=/out/{name}/k6.csv.gz"]
+        extra = ["-e", f"CATCHUP_DATE={run_date}", "--out", f"csv=/out/{k6_run}/k6.csv.gz"]
         billing["run_date"] = str(run_date)
 
     psql("CREATE EXTENSION IF NOT EXISTS pg_stat_statements; SELECT pg_stat_statements_reset();")

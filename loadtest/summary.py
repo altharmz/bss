@@ -18,7 +18,11 @@ platform, the dataset, the revision and the images. It
    make reconcile's. The whole k6 run's verdict and errors stay beside it;
 3. with `--by <field>` (a number each run's report records, such as the api's replicas),
    the scaling efficiency: throughput with N divided by N times the throughput with the
-   smallest N, from the medians;
+   smallest N, from the medians. The throughput there is the answered requests a second: an
+   overloaded api refuses with an instant 503, which is no throughput (#862);
+   A worker scaling run (`make lab-bench-scale`, #862) has no request groups: its
+   throughput is the accounts a second of its `work`. A stress run adds a row per load
+   step. One run per set has no measured spread, and the summary says so;
 4. writes `summary.json` and `summary.md` to `--out`, and copies each run's manifest,
    report, k6 summary and reconciliations under `<out>/runs/` with the names of other
    containers on the host replaced by their count and k6's setup data (the operators'
@@ -149,6 +153,34 @@ def window_groups(durations, failures, warmup=WARMUP):
     return groups, window
 
 
+def answered(groups):
+    """Requests a second that were answered: each group's rate less its errors."""
+    return round(
+        sum((g.get("rps") or 0) * (1 - (g.get("error_rate") or 0)) for g in groups.values()), 2
+    )
+
+
+def step_rows(report):
+    """A stress run's load steps, {step: row}: the answered requests a second, the error
+    rate, the slowest group's p95 and p99 and the groups that missed #281's targets."""
+    steps = report.get("steps") or {}
+    seconds = (report.get("seconds") or 0) / len(steps) if steps else 0
+    rows = {}
+    for step, groups in steps.items():
+        total = sum(g["count"] for g in groups.values())
+        if not total or not seconds:
+            continue
+        failed = sum(g["count"] * (g.get("error_rate") or 0) for g in groups.values())
+        rows[step] = {
+            "answered": round((total - failed) / seconds, 2),
+            "error_rate": round(failed / total, 5),
+            "p95": max(g["p95"] for g in groups.values()),
+            "p99": max(g["p99"] for g in groups.values()),
+            "missed": sorted(name for name, g in groups.items() if not g["pass"]),
+        }
+    return rows
+
+
 def load_run(directory):
     """One run: its report and its manifest's identity, in one flat document."""
     directory = Path(directory)
@@ -192,7 +224,12 @@ def load_run(directory):
         "groups": groups,
         "window": window,
         "whole_run": whole,
-        "throughput": round(sum(g.get("rps") or 0 for g in groups.values()), 2),
+        "throughput": round(sum(g.get("rps") or 0 for g in groups.values()), 2)
+        if groups
+        else report.get("throughput"),
+        "answered": answered(groups) if groups else report.get("throughput"),
+        "steps": step_rows(report),
+        "work": report.get("work"),
         "error_rate": error_rate,
         "components": report.get("containers") or {},
         "platform_total": report.get("platform_total"),
@@ -226,6 +263,7 @@ def summarize(runs, by=None):
             "passed": sum(1 for r in members if r["pass"]),
             "reconciled": sum(1 for r in members if r["reconciled"]),
             "throughput": spread([r["throughput"] for r in members]),
+            "answered": spread([r["answered"] for r in members]),
             "error_rate": spread([r["error_rate"] for r in members]),
             "window": spread([(r["window"] or {}).get("seconds") for r in members]),
             "whole_run": {
@@ -254,6 +292,27 @@ def summarize(runs, by=None):
         idle = [r["idle"] for r in members if r["idle"]]
         if idle:
             entry["idle"] = {m: spread([i.get(m) for i in idle]) for m in ("cpu_avg", "mem_avg_mb")}
+        steps = sorted({s for r in members for s in r["steps"]}, key=float)
+        if steps:
+            entry["steps"] = {
+                step: {
+                    **{
+                        m: spread([(r["steps"].get(step) or {}).get(m) for r in members])
+                        for m in ("answered", "error_rate", "p95", "p99")
+                    },
+                    "missed": sorted(
+                        {g for r in members for g in (r["steps"].get(step) or {}).get("missed", [])}
+                    ),
+                }
+                for step in steps
+            }
+        work = [r["work"] for r in members if r["work"]]
+        if work:
+            entry["work"] = {
+                "what": work[0]["what"],
+                "count": spread([w["count"] for w in work]),
+                "seconds": spread([w["seconds"] for w in work]),
+            }
         if by is not None:
             entry[by] = key[2]
         sets.append(entry)
@@ -262,14 +321,17 @@ def summarize(runs, by=None):
         result["efficiency"] = {}
         for platform, dataset in sorted({(s["platform"], s["dataset"]) for s in sets}):
             tput = {
-                s[by]: s["throughput"]["median"]
+                s[by]: s["answered"]["median"]
                 for s in sets
-                if s["platform"] == platform and s["dataset"] == dataset and s["throughput"]
+                if s["platform"] == platform and s["dataset"] == dataset and s["answered"]
             }
             result["efficiency"][f"{platform} {dataset}"] = {
                 str(n): e for n, e in efficiency(tput).items()
             }
     return result
+
+
+SINGLE_RUN = "**One run of each: no figure here has a measured spread** (#862)."
 
 
 def cell(value, digits=1):
@@ -300,34 +362,58 @@ def markdown(name, summary):
         "throughput in requests a second, CPU in % of one CPU, memory in MiB.",
         "",
     ]
+    if all(len(s["runs"]) == 1 for s in summary["sets"]):
+        lines += [SINGLE_RUN, ""]
     for s in summary["sets"]:
         title = f"{s['platform']}, {s['dataset']}"
         for key in s:
             if key not in (
                 "platform", "dataset", "runs", "manifests", "revisions", "start_states",
                 "passed", "reconciled", "throughput", "error_rate", "groups", "components",
-                "platform_total", "idle", "window", "whole_run",
+                "platform_total", "idle", "window", "whole_run", "answered", "steps", "work",
             ):  # fmt: skip
                 title += f", {key} {s[key]}"
         lines += [
             f"## {title}",
             "",
-            f"{len(s['runs'])} runs ({', '.join(s['runs'])}); passed {s['passed']},"
-            f" reconciled {s['reconciled']}; revision {', '.join(r[:12] for r in s['revisions'])};"
+            f"{len(s['runs'])} run{'s' if len(s['runs']) > 1 else ''} ({', '.join(s['runs'])});"
+            f" passed {s['passed']}, reconciled {s['reconciled']};"
+            f" revision {', '.join(r[:12] for r in s['revisions'])};"
             f" start state {', '.join(x[:8] for x in s['start_states'])}.",
-            f"Throughput {cell(s['throughput'], 2)} requests/s, errors {percent(s['error_rate'])}.",
         ]
+        if "work" in s:
+            lines.append(
+                f"{s['work']['what']}: {cell(s['work']['count'], 0)} accounts in"
+                f" {cell(s['work']['seconds'])} s, {cell(s['throughput'], 2)} accounts/s."
+            )
+        else:
+            lines.append(
+                f"Throughput {cell(s['throughput'], 2)} requests/s ({cell(s['answered'], 2)}"
+                f" answered), errors {percent(s['error_rate'])}."
+            )
         if s["window"]:
             lines.append(
                 f"Measured over the steady window, the first {WARMUP} s of load left out"
                 f" ({cell(s['window'], 0)} s); over the whole k6 run {s['whole_run']['passed']}"
                 f" of {len(s['runs'])} runs passed, errors {percent(s['whole_run']['error_rate'])}."
             )
-        lines += [
-            "",
-            "| Group | p50 | p95 | p99 | Requests/s | Errors |",
-            "|---|---|---|---|---|---|",
-        ]
+        if "steps" in s:
+            lines += [
+                "",
+                "| Load step | Answered/s | Errors | Slowest group's p95 | p99 | Missed targets |",
+                "|---|---|---|---|---|---|",
+            ]
+            lines += [
+                f"| {step}x | {cell(row['answered'], 2)} | {percent(row['error_rate'])} |"
+                f" {cell(row['p95'])} | {cell(row['p99'])} | {', '.join(row['missed']) or 'none'} |"
+                for step, row in s["steps"].items()
+            ]
+        if s["groups"]:
+            lines += [
+                "",
+                "| Group | p50 | p95 | p99 | Requests/s | Errors |",
+                "|---|---|---|---|---|---|",
+            ]
         for g, row in s["groups"].items():
             lines.append(
                 f"| {g} | {cell(row['p50'])} | {cell(row['p95'])} | {cell(row['p99'])} |"

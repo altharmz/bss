@@ -423,6 +423,48 @@ class CommandTests(unittest.TestCase):
                 lab_bench.cmd_prepare()
         start.assert_called_once_with({"api": 2}, True)
 
+    def test_a_held_deployment_stays_at_0_after_the_prepare(self):
+        """#862: the worker scaling benchmarks start the worker themselves, so the prepare
+        must not (and cannot ask a pod for its clock)."""
+        with contextlib.ExitStack() as stack:
+            out = Path(stack.enter_context(tempfile.TemporaryDirectory()))
+            stack.enter_context(
+                patch.dict(lab_bench.os.environ, {"DATASET": "10k", "DATE": "2026-12-21"})
+            )
+            stack.enter_context(patch.object(lab_bench.bench, "OUT", out))
+            stack.enter_context(patch.object(lab_bench, "STATE", out / "bench.json"))
+            stack.enter_context(patch("builtins.print"))
+            root = {"spec": {"source": {"targetRevision": "master"}}}
+            for owner, name, value in (
+                (lab_bench.workloads, "dump_path", Path("/x.dump")),
+                (lab_bench.workloads, "require_cluster", None),
+                (lab_bench.gitops, "application", root),
+                (lab_bench, "pinned_revision", SHA),
+                (lab_bench, "ensure_commit", None),
+                (lab_bench.gitops, "deployed_images", IMAGES),
+                (lab_bench.bench, "file_sha256", "d" * 64),
+                (lab_bench.workloads, "apply", None),
+                (lab_bench, "patch_root", None),
+                (lab_bench.gitops, "wait_settled", {}),
+                (lab_bench, "pin_findings", []),
+                (lab_bench.gitops, "pause", None),
+                (lab_bench, "pinned_docs", []),
+                (lab_bench.workloads, "phases", ([], [], [])),
+                (lab_bench, "manifests_sha256", "h"),
+                (lab_bench, "primary", "db-1"),
+                (lab_bench, "stop_database_users", ({"api": 2, "worker": 2}, True)),
+                (lab_bench, "copy_run_database", ({}, "t", 1.0, 1.0, {}, {"sha256": "s"})),
+            ):
+                stack.enter_context(patch.object(owner, name, return_value=value))
+            start = stack.enter_context(patch.object(lab_bench, "start_database_users"))
+            asked = stack.enter_context(patch.object(lab_bench.workloads, "in_pod"))
+            # the pods' digests are checked next: far enough
+            stack.enter_context(patch.object(lab_bench, "wrong_digests", return_value=["x: y"]))
+            with self.assertRaisesRegex(lab.LabError, "other images"):
+                lab_bench.cmd_prepare(held=("worker",))
+        start.assert_called_once_with({"api": 2, "worker": 0}, True)
+        asked.assert_not_called()
+
     def test_prepare_refuses_a_lab_argo_cd_does_not_manage(self):
         environ = {"DATASET": "10k", "DATE": "2026-12-21"}
         with (

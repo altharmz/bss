@@ -629,7 +629,8 @@ def saved_state():
         return None
 
 
-def cmd_prepare():
+def cmd_prepare(held=()):
+    """`held`: Deployments left at 0 replicas, for a benchmark that starts them itself (#862)."""
     environ = os.environ
     try:
         day = bench.business_date(environ.get("DATE"))
@@ -691,8 +692,10 @@ def cmd_prepare():
         print("lab-bench-prepare: stopped; the workloads started again at their counts")
         start_database_users(counts, keda)
         raise
-    start_database_users(counts, keda)
-    shown = workloads.in_pod("worker", "printenv", bench.CLOCK, check=False).stdout.strip()
+    start_database_users({n: 0 if n in held else c for n, c in counts.items()}, keda)
+    shown = clock[bench.CLOCK]
+    if "worker" not in held:  # no pod to ask otherwise
+        shown = workloads.in_pod("worker", "printenv", bench.CLOCK, check=False).stdout.strip()
     if shown != clock[bench.CLOCK]:
         raise lab.LabError(
             f"the worker runs with {bench.CLOCK}={shown!r}, not {clock[bench.CLOCK]}"

@@ -934,6 +934,11 @@ def reviewed(log):
     return settled(log) or "of the lifecycle pass" in log
 
 
+def review_queue_empty():
+    """No account waits for a review pass."""
+    return psql("SELECT count(*) FROM review_queue")[0][0] == "0"
+
+
 def billing_idle():
     """The first wake-up's review done, its queue empty and the billing pool back at 0:
     the 1x experiments measure the api without the billing work (#790). In the suite each
@@ -1434,6 +1439,30 @@ def component_logs(component):
     )
 
 
+def review_result(run, label):
+    """The full review the worker's first whole wake-up did: its business date, the step
+    durations, the review passes' seconds, the accounts each drainer reviewed and the review
+    digest. The workers' logs are kept as worker-logs-<label>.txt."""
+    holder = holder_pod(lock_address(), pods())
+    durations = wake_up_durations(kubectl("-n", NAMESPACE, "logs", holder, "-c", "worker").stdout)
+    if durations is None:
+        raise lab.LabError(f"no wake-up line with durations in {holder}'s log")
+    (day,) = psql("SELECT swept_on FROM account_review_sweep")[0]
+    logs = component_logs("worker") + "\n" + component_logs("billing-worker")
+    (run.dir / f"worker-logs-{label}.txt").write_text(logs)
+    shares = reviewed_counts(logs)
+    return {
+        "day": day,
+        "durations": durations,
+        "review": round(sum(durations.get(name, 0.0) for name in REVIEW_PASSES), 1),
+        "accounts": {
+            name: {who: shares.get((who, name), 0) for who in ("coordinator", "pool")}
+            for name in REVIEW_PASSES
+        },
+        "digest": review_digest(day),
+    }
+
+
 def review_markdown(report):
     lines = [
         f"# lab review-scale ({report['started']})",
@@ -1486,19 +1515,9 @@ def cmd_review_scale():
             run.event(f"{count} workers: {count - 1} billing workers Ready; starting the worker")
             kubectl("-n", NAMESPACE, "scale", "deployment/worker", f"--replicas={worker_replicas}")
             wait_for(worker_settled, SETTLE_TIMEOUT, "the worker's first wake-up", every=15)
-            holder = holder_pod(lock_address(), pods())
-            durations = wake_up_durations(
-                kubectl("-n", NAMESPACE, "logs", holder, "-c", "worker").stdout
-            )
-            if durations is None:
-                raise lab.LabError(f"no wake-up line with durations in {holder}'s log")
-            (swept,) = psql("SELECT swept_on FROM account_review_sweep")[0]
-            report["day"] = run.day = swept
-            digest = review_digest(swept)
-            logs = component_logs("worker") + "\n" + component_logs("billing-worker")
-            (run.dir / f"worker-logs-{count}.txt").write_text(logs)
-            shares = reviewed_counts(logs)
-            seconds = round(sum(durations.get(name, 0.0) for name in REVIEW_PASSES), 1)
+            found = review_result(run, str(count))
+            report["day"] = run.day = found["day"]
+            durations, digest, seconds = found["durations"], found["digest"], found["review"]
             run.event(
                 f"{count} workers: lifecycle {durations.get('lifecycle')} s, entitlements"
                 f" {durations.get('entitlements')} s, wake-up {sum(durations.values()):.0f} s"
@@ -1517,13 +1536,7 @@ def cmd_review_scale():
                     "speedup": round(first / seconds, 2) if seconds else None,
                     "wake_up": round(sum(durations.values()), 1),
                     "durations": durations,
-                    "accounts": {
-                        name: {
-                            "coordinator": shares.get(("coordinator", name), 0),
-                            "pool": shares.get(("pool", name), 0),
-                        }
-                        for name in REVIEW_PASSES
-                    },
+                    "accounts": found["accounts"],
                     "digest": digest,
                     "reconciled": all(criteria.values()),
                     "digest_equal": all(

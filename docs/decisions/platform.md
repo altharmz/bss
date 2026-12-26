@@ -1362,3 +1362,34 @@ here:
   it on a thread, so a run that ends during a later phase is still timed to its own end. A
   run taken over counts from its first attempt, where `started_at` is the last attempt's.
   Rejected: a timestamp on the database's clock (a new column, for the lab only).
+
+**Implementation (#862): the campaign's runners.** The benchmark campaign at 10k and 100k
+runs once per benchmark, not three times (the human's decision, 26 December 2026: about 30
+hours of machine time instead of 40 and more). These details were decided here:
+
+- **A single run is said to be one.** `make bench-summary` writes that no figure has a
+  measured spread when every set is one run; a run is repeated only when it is invalid (a
+  loaded host, a failed reconcile, a harness error) or plainly contradicts its neighbours, and
+  a missed target is a result. Rejected: a spread borrowed from #791's three runs (another
+  dataset and load).
+- **100k starts from a dump settled on the business date, on both platforms.** From the
+  19 December dump the first wake-up under a pinned clock renews every prepaid account (75
+  minutes of commands, #824); the lab's API benchmark does not wait for it and Compose's
+  does, so the two would measure different states. The lab settles once with the campaign's
+  image, `make lab-dump` saves it, and `DUMP=` gives it to both. Rejected: settling on
+  Compose as well (two settles are two states); a business date on the dump's own day (its
+  history ends in the evening, after the pinned clock).
+- **The worker scaling benchmarks are controlled runs of their own**
+  (`make lab-bench-scale`): a prepare and a manifest per count, on the API benchmark's four
+  CPUs, reports the summary reads. `make lab-experiment`'s versions keep restoring a dump on
+  the system clock, for a lab without Argo CD. Rejected: an adapter over their reports (one
+  start state for no count, and no manifest).
+- **The full review runs on a clock that starts at DATE and runs.** The entitlement pass comes
+  after the prepaid commands, whose 60 s budget never ends on a clock that stands still:
+  each count would spend 75 minutes there. The start state and the date stay pinned.
+- **The horizontal scaling benchmark offers more than one pod can answer** (`stress`, not
+  `steady`): at a fixed 1x arrival rate the throughput is the offered load at any count, and
+  the efficiency would say nothing. It counts answered requests, since an overloaded api's
+  503 is instant.
+- **The night and the soak keep the usage feed**, on a running clock as #789's ingestion runs:
+  they measure the whole system, where the API benchmarks measure the API alone.
