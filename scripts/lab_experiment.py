@@ -1232,13 +1232,63 @@ def release_pool(count):
         kubectl("-n", NAMESPACE, "scale", "deployment/billing-worker", f"--replicas={count}")
 
 
-def run_times(day):
-    """The run's start, end (database clock) and outcomes: (seconds, members, ok)."""
-    (row,) = psql(
-        "SELECT extract(epoch FROM finished_at - started_at), member_count, ok_count, attempt"
-        f" FROM billing_run WHERE kind = 'daily' AND run_date = '{day}'"
-    )
-    return float(row[0]), int(row[1]), int(row[2]), int(row[3])
+class RunWatch:
+    """The daily run of `day` timed on the harness's clock, never by `billing_run`'s
+    started_at and finished_at: the worker writes those on its own clock, which measurement
+    mode pins (K-17), so their difference is 0 there (#880). Create it when the catch-up is
+    requested, then call `observe` until it returns the ended run (`wait`), or follow the
+    run on a thread (`start`, `close`) while the experiment does something else."""
+
+    def __init__(self, day, every=2.0):
+        self.day = day
+        self.every = every
+        self.requested = time.time()
+        self.started = self.ended = None
+        self.final = None
+        self.stop = threading.Event()
+        self.thread = threading.Thread(target=self._follow, daemon=True)
+
+    def observe(self):
+        """Read the run once: its last state when it has ended, else None."""
+        state = billing_run(self.day)
+        now = time.time()
+        if state is None:
+            return None
+        self.started = self.started or now
+        if state["status"] == "running":  # also a run started again after it had ended
+            self.ended = self.final = None
+        elif self.ended is None:
+            self.ended, self.final = now, state
+        return self.final
+
+    def wait(self, timeout):
+        return wait_for(self.observe, timeout, f"the run of {self.day} to end", self.every)
+
+    @property
+    def seconds(self):
+        """From the run's first sight to its end, within `every` seconds."""
+        return self.ended - self.started
+
+    @property
+    def seconds_from_request(self):
+        """From the request to the end: with the wait for the worker's next wake-up."""
+        return self.ended - self.requested
+
+    def _follow(self):
+        while not self.stop.is_set():
+            try:
+                self.observe()
+            except Exception as error:  # noqa: BLE001 - read again: the run goes on
+                print(f"lab-experiment: reading the run failed: {error}", flush=True)
+            self.stop.wait(self.every)
+
+    def start(self):
+        self.thread.start()
+
+    def close(self):
+        self.stop.set()
+        if self.thread.ident is not None:  # started
+            self.thread.join(timeout=60)
 
 
 def scale_markdown(report):
@@ -1292,15 +1342,14 @@ def cmd_billing_scale():
             today = datetime.now(ZoneInfo(TZ)).date()
             day = run_date_to_bill(date.fromisoformat(latest) if latest else None, today)
             report["day"] = run.day = str(day)
-            status, _ = catch_up(run.admin_session(), day)
+            cookie = run.admin_session()
+            watch = RunWatch(day)
+            status, _ = catch_up(cookie, day)
             if status != 202:
                 raise lab.LabError(f"the catch-up of {day} answered {status}")
             run.event(f"{count} workers: catch-up of {day} requested")
-            final = wait_for(
-                lambda day=day: (st := billing_run(day)) and st["status"] != "running" and st,
-                SCALE_RUN_TIMEOUT, f"the run of {day} to end", every=5,
-            )  # fmt: skip
-            seconds, members, ok, attempt = run_times(day)
+            final = watch.wait(SCALE_RUN_TIMEOUT)
+            seconds, members = watch.seconds, final["members"]
             run.event(f"{count} workers: run of {day} {final['status']} in {seconds:.0f} s")
             run.clean_up()
             after = reconcile(run, f"workers-{count}", day, expect)
@@ -1313,10 +1362,11 @@ def cmd_billing_scale():
                 {
                     "workers": count,
                     "status": final["status"],
-                    "attempt": attempt,
+                    "attempt": final["attempt"],
                     "seconds": round(seconds, 1),
+                    "seconds_from_request": round(watch.seconds_from_request, 1),
                     "members": members,
-                    "ok": ok,
+                    "ok": final["ok"],
                     "per_second": round(members / seconds, 1) if seconds else None,
                     "speedup": round(first / seconds, 2) if seconds else None,
                     # as the experiments judge it: what passed before passes, a known

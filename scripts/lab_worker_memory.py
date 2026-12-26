@@ -231,15 +231,14 @@ def measure(run, variant, dump, pool, steady):
         day = ex.run_date_to_bill(date.fromisoformat(latest) if latest else None, today)
         run.users, run.token_ids = [], []
         run.create_operators(0)
-        status, _ = ex.catch_up(run.admin_session(), day)
+        cookie = run.admin_session()
+        watch = ex.RunWatch(day)
+        status, _ = ex.catch_up(cookie, day)
         if status != 202:
             raise lab.LabError(f"the catch-up of {day} answered {status}")
         run.event(f"{variant}: catch-up of {day} requested")
-        final = ex.wait_for(
-            lambda: (st := ex.billing_run(day)) and st["status"] != "running" and st,
-            RUN_TIMEOUT, f"the run of {day} to end", every=5,
-        )  # fmt: skip
-        seconds, _, _, _ = ex.run_times(day)
+        final = watch.wait(RUN_TIMEOUT)
+        seconds = watch.seconds
         marks["steady"] = run.event(f"{variant}: run of {day} {final['status']} in {seconds:.0f} s")
         run.clean_up()
         time.sleep(steady)

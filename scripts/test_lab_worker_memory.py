@@ -4,6 +4,7 @@ workers' memory reports. No cluster."""
 import sys
 import unittest
 from pathlib import Path
+from unittest import mock
 
 SCRIPTS = Path(__file__).resolve().parent
 sys.path.insert(0, str(SCRIPTS))
@@ -111,6 +112,40 @@ class SummaryTests(unittest.TestCase):
         self.assertIn("## trim", text)
         self.assertIn("| coordinator | worker-a | 1024.0 |  |  |  |  | 150.0 | 150.0 |", text)
         self.assertIn("/d/bss-lab-memory?from=100000&to=400000", text)
+
+
+class MeasureTests(unittest.TestCase):
+    def test_the_runs_duration_does_not_come_from_the_workers_pinned_clock(self):
+        """#880: under measurement mode the run's started_at equals its finished_at."""
+        now = [1000.0]
+
+        def sleep(seconds):
+            now[0] += seconds
+
+        def psql(query):
+            return [["2026-11-04"]] if "max(run_date)" in query else [["0.0", "9", "9", "1"]]
+
+        state = {"id": "r", "attempt": 1, "members": 9, "ok": 9, "failed": 0, "done": 9}
+        states = [None, *[state | {"status": "running"}] * 10, state | {"status": "completed"}]
+        run = mock.Mock(event=lambda message: now[0])
+        with (
+            mock.patch.multiple(
+                wm.ex,
+                psql=psql,
+                billing_run=mock.Mock(side_effect=states),
+                catch_up=mock.Mock(return_value=(202, b"")),
+                scale_pool=mock.Mock(),
+                worker_settled=lambda: True,
+            ),
+            mock.patch.multiple(wm, set_env=mock.Mock(), memory_rows=lambda: []),
+            mock.patch.object(wm.workloads, "cmd_restore"),
+            mock.patch.object(wm.time, "time", lambda: now[0]),
+            mock.patch.object(wm.time, "monotonic", lambda: now[0]),
+            mock.patch.object(wm.time, "sleep", sleep),
+        ):
+            result = wm.measure(run, "default", "a-dump", 3, 0)
+        self.assertEqual(result["run_status"], "completed")
+        self.assertEqual(result["run_seconds"], 20.0)  # ten reads, 2 s apart
 
 
 if __name__ == "__main__":

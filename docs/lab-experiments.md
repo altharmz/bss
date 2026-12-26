@@ -365,9 +365,9 @@ image `sha256:b4a899a1b13c` (built from `0b77e03e`), the same start state
 wake-ups of the lock holder on the date. The first 5,280 s (prepaid commands 4,448 s, every
 account's renewal in one pass under the pinned clock; notifications 698 s; dunning 43 s);
 the second reviewed 68,752 accounts in 1,137 s (lifecycle 331 s, entitlements 359 s,
-notifications 411 s); the third, quiet, 39.6 s, of which dunning 33.4 s (it is about 33 s on
-every wake-up at 100k, settled or not). Copying the template then takes 21 s, and each
-experiment's first wake-up ends within a minute of its start.
+notifications 411 s); the third, quiet, 39.6 s, of which dunning 33.4 s (it was about 33 s on
+every wake-up at 100k, settled or not, until #880). Copying the template then takes 21 s, and
+each experiment's first wake-up ends within a minute of its start.
 
 | Experiment | Verdict | Failure window | Recovery |
 |---|---|---|---|
@@ -398,10 +398,24 @@ What the runs before found, each fixed in #824 and recorded in the decisions:
   k6's payments, stamped on the system clock, made the worker decide a short renewal twice
   at one instant, which failed the whole wake-up ("funding decision mismatch").
 
-**Open** ([#880](https://github.com/altharmz/bss/issues/880)): billing-autoscale's report gives the run's own duration as
-0.0 s: `run_times` reads `finished_at - started_at`, which the worker writes on its pinned
-clock (the duration above is from the harness's events); and the dunning pass's 33 s on
-every wake-up at 100k.
+**Left open here, done in #880** (26 December 2026). The report above gives the run's own
+duration as 0.0 s: `run_times` read `finished_at - started_at`, which the worker writes on
+its pinned clock (the 1,049 s are from the harness's events). The harness times the run
+itself now. `billing-autoscale` again from the same settled state (start state
+`b6f4efe448ccbcfd`, `lab-billing-autoscale-20261226T072426`): the run took 863.7 s from the
+request and 773.6 s from its start (attempt 2, 100,000 ok, none billed twice, the pool at 0
+346.8 s after the run). That run's verdict is **FAIL**, for two reasons that are not the
+billing's: all four billing workers became Ready within the 4 s before the coordinator was
+killed, so it was not killed "while the pool was scaling out"
+([#894](https://github.com/altharmz/bss/issues/894)); and its `EXPECT=` named a file outside
+the checkout, which the reconciliation's container cannot see, so `make reconcile` wrote no
+report. Run again by hand on the same database after the release, with the file inside, it
+passed with worker-baseline's digest. Copies: `~/projects/bss-agents/worker1/state/issue880/`.
+
+The dunning pass's 33 s on every wake-up at 100k are gone too: 28 to 29 s before and 0.13 to
+0.17 s after on the load-test stack
+([loadtest-results.md](loadtest-results.md#the-idle-dunning-pass-880)); the lab's bss image
+is still the one built before it.
 
 ## rollout and node-stop (#825)
 

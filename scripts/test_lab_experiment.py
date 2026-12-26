@@ -683,5 +683,72 @@ class WorkerWaitTests(unittest.TestCase):
                     self.assertIn("business_today()", source)
 
 
+class RunWatchTests(unittest.TestCase):
+    """#880: a run's duration comes from the harness's clock. The worker writes started_at
+    and finished_at on its own clock, which measurement mode pins: always equal there."""
+
+    def state(self, status, attempt=1):
+        return {"id": "r", "status": status, "attempt": attempt, "members": 100, "ok": 100,
+                "failed": 0, "done": 100}  # fmt: skip
+
+    def observed(self, readings):
+        """A watch created at 1000 s that reads (time, state) each; psql answers a pinned
+        clock's times (0 seconds apart) to whoever asks for them."""
+        times = [1000, *(t for t, _ in readings)]
+        with (
+            mock.patch.object(experiment, "psql", return_value=[["0.0", "100", "100", "1"]]),
+            mock.patch.object(
+                experiment, "billing_run", side_effect=[state for _, state in readings]
+            ),
+            mock.patch.object(experiment.time, "sleep"),
+            mock.patch.object(experiment.time, "time", side_effect=times),
+        ):
+            watch = experiment.RunWatch("2026-11-05")
+            final = watch.wait(3600)
+        return watch, final
+
+    def test_a_pinned_clocks_equal_start_and_end_still_give_the_duration(self):
+        watch, final = self.observed(
+            [
+                (1002, None),  # the worker is asleep: no run yet
+                (1036, self.state("running")),
+                (1040, self.state("running")),
+                (1136, self.state("completed")),
+            ]
+        )
+        self.assertEqual(final["status"], "completed")
+        self.assertEqual(watch.seconds, 100)
+        self.assertEqual(watch.seconds_from_request, 136)
+        self.assertIsNotNone(watch.final)
+
+    def test_a_run_resumed_after_a_failure_ends_with_its_last_attempt(self):
+        watch, _ = self.observed([(1010, self.state("failed"))])
+        with (
+            mock.patch.object(
+                experiment, "billing_run",
+                side_effect=[self.state("running", 2), self.state("completed", 2),
+                             self.state("completed", 2)],
+            ),
+            mock.patch.object(experiment.time, "time", side_effect=[1020, 1030, 1040]),
+        ):  # fmt: skip
+            self.assertIsNone(watch.observe())
+            self.assertEqual(watch.observe()["attempt"], 2)
+            watch.observe()  # reading on does not move the end
+        self.assertEqual((watch.started, watch.ended), (1010, 1030))
+
+    def test_the_thread_keeps_watching_after_a_failed_read(self):
+        readings = [lab.LabError("the database fails over"), self.state("running"),
+                    self.state("completed")]  # fmt: skip
+        with mock.patch.object(
+            experiment, "billing_run", side_effect=[*readings, *[readings[-1]] * 1000]
+        ):
+            watch = experiment.RunWatch("2026-11-05", every=0.01)
+            watch.start()
+            experiment.wait_for(lambda: watch.final, 5, "the run to end", every=0.01)
+            watch.close()
+        self.assertFalse(watch.thread.is_alive())
+        self.assertGreater(watch.seconds, 0)
+
+
 if __name__ == "__main__":
     unittest.main()

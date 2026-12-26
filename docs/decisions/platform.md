@@ -1352,3 +1352,13 @@ here:
   api (every record the load writes would carry one instant); a running worker clock (see
   above: the settled start state needs a clock that stands still); dropping the
   constraint or the one-decision rule, which hold on the system clock.
+- **A run's duration is the harness's (#880).** `billing_run`'s `started_at` and
+  `finished_at` are written on the workers' clock, so under measurement mode they are equal
+  and billing-autoscale reported a run of 0.0 s. `RunWatch` (`scripts/lab_experiment.py`)
+  reads the run's status every 2 s and times it on the harness's clock: from the request to
+  the end (billing-autoscale's "run took", as worker-baseline's), and from its first sight to
+  its end (billing-scale's seconds, accounts per second and speed-up, and worker-memory's
+  run, which do not count the wait for the worker's next wake-up). billing-autoscale follows
+  it on a thread, so a run that ends during a later phase is still timed to its own end. A
+  run taken over counts from its first attempt, where `started_at` is the last attempt's.
+  Rejected: a timestamp on the database's clock (a new column, for the lab only).
