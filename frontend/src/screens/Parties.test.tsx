@@ -12,6 +12,7 @@ import {
   tmfError,
   type Handler,
 } from '../test/fetch';
+import { clickEnabled } from '../test/clickEnabled';
 import { expectUi } from '../test/expectUi';
 
 const PARTY = '/tmf-api/partyManagement/v5';
@@ -528,7 +529,7 @@ describe('party and customer dialogs', () => {
     expect(partyDialog).toBe(expectUi('ui.parties.organization'));
     const newCustomer = within(partyDialog).getByRole('button', { name: 'New customer' });
     expect(newCustomer).toBe(expectUi('ui.parties.newCustomer'));
-    fireEvent.click(newCustomer);
+    await clickEnabled('New customer', partyDialog);
     const dialog = await screen.findByRole('dialog', { name: 'New customer' });
     expectUi('ui.parties.newCustomerForm');
     expect((within(dialog).getByLabelText('Customer name') as HTMLInputElement).value).toBe(
@@ -717,7 +718,7 @@ describe('billing accounts of a customer', () => {
     });
     const dialog = await customerDialog();
     expectUi('ui.parties.addAccount');
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Add billing account' }));
+    await clickEnabled('Add billing account', dialog);
     const add = await screen.findByRole('dialog', { name: 'Add billing account' });
     expectUi('ui.account.new');
     fireEvent.change(within(add).getByLabelText('Billing cycle day (1-28)'), {
@@ -746,7 +747,7 @@ describe('billing accounts of a customer', () => {
       [`GET ${CUSTOMERS}/${C_IVAN}`]: () => json(CUSTOMER_ROWS[0]),
     });
     const dialog = await customerDialog();
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Add billing account' }));
+    await clickEnabled('Add billing account', dialog);
     const add = await screen.findByRole('dialog', { name: 'Add billing account' });
     fireEvent.click(within(add).getByRole('radio', { name: 'Prepaid' }));
     expect(within(add).queryByLabelText('Billing cycle day (1-28)')).toBeNull();
@@ -865,7 +866,7 @@ describe('party and customer dialogs: cancel, refusal and unknown outcome', () =
     expect(screen.queryByRole('dialog')).toBeNull();
     tab('Organizations');
     const org = await dialogOf('Lone Ltd');
-    fireEvent.click(within(org).getByRole('button', { name: 'New customer' }));
+    await clickEnabled('New customer', org);
     const created = await screen.findByRole('dialog', { name: 'New customer' });
     fireEvent.click(within(created).getByRole('button', { name: 'Cancel' }));
     // back to the party it came from
@@ -909,7 +910,7 @@ describe('party and customer dialogs: cancel, refusal and unknown outcome', () =
     await open();
     tab('Organizations');
     const org = await dialogOf('Lone Ltd');
-    fireEvent.click(within(org).getByRole('button', { name: 'New customer' }));
+    await clickEnabled('New customer', org);
     const dialog = await screen.findByRole('dialog', { name: 'New customer' });
     fireEvent.change(within(dialog).getByLabelText('Customer name'), {
       target: { value: 'Lone Retail' },
@@ -974,7 +975,7 @@ describe('party and customer dialogs: cancel, refusal and unknown outcome', () =
     expect(within(dialog).queryByRole('alert')).toBeNull();
     expect(within(dialog).getByText('Engaged party')).toBeTruthy();
 
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Add billing account' }));
+    await clickEnabled('Add billing account', dialog);
     const add = await screen.findByRole('dialog', { name: 'Add billing account' });
     fireEvent.click(within(add).getByRole('button', { name: 'Cancel' }));
     expect(screen.queryByRole('dialog', { name: 'Add billing account' })).toBeNull();
