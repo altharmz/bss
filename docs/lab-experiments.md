@@ -333,9 +333,9 @@ one is up (125 of 196 in rollout, 150 of 323 in rollback).
 - **node-stop found no agent** in the first suite: the database's primary (moved by
   db-failover), mcp and Prometheus held one each. Prometheus's agent may be stopped now.
 
-**Open** ([#825](https://github.com/altharmz/bss/issues/825)): rollout and node-stop lose
-requests to the api's in-flight bound, on new pods at the rollout's end and on the
-surviving pods about 135 s after the node stops. A rerun of rollout with the api's
+**Left open here**: rollout and node-stop lost requests to the api's in-flight bound, on
+new pods at the rollout's end and on the surviving pods about 135 s after the node stops;
+both pass since [#825](#rollout-and-node-stop-825). A rerun of rollout with the api's
 `minReadySeconds: 30` lost 108 requests, but its normal phase before failed too (the
 workstation was loaded), so it proved nothing and was not kept. The suite's billing
 experiments (worker-baseline, worker-failover, billing-autoscale) did not run under
@@ -405,31 +405,63 @@ every wake-up at 100k.
 
 ## rollout and node-stop (#825)
 
-The two experiments #790 left failing, run again on 25 December 2026 with `make
-lab-experiments DATASET=100k DATE=2026-12-20`, each from a copy of the settled template.
-Decisions: [platform.md](decisions/platform.md#k-16-k6-outside-the-cluster),
-"Implementation (#825)", and [infra.md](decisions/infra.md#warm-start-2026-12-25-825).
+The two experiments #790 left failing, run again on 25 and 26 December 2026 with `make
+lab-experiments DATASET=100k DATE=2026-12-20`, each from a copy of the settled template
+(start state `b6f4efe448ccbcfd`). Decisions:
+[platform.md](decisions/platform.md#k-16-k6-outside-the-cluster), "Implementation (#825)",
+and [infra.md](decisions/infra.md#warm-start-2026-12-25-825). "Before" is the bss image
+`sha256:b4a899a1b13c` and the manifests of `1fcc57f2`; "after" is `sha256:8d530c5ec229`,
+built from `29aa02e5`, whose manifests Argo CD was pinned to.
 
-**What made a cold api pod slow.** Measured on one process of the image: the first request
-took 0.9 s (FastAPI builds the routes of the included routers when a request first tries
-to match them; the second took 11 ms), and the first write of each API parsed its TMF
-spec, 2 to 500 ms each, 3 s for all 22; ten threads that needed the same eight specs
-parsed 14 files instead of 8. #790's requests on the new pods took 2 to 7 s, each second's
-arrivals longer than the last.
+| Experiment | Verdict | Failure window | Recovery |
+|---|---|---|---|
+| `rollout`, before, the minimum held | pass | 7,435 requests in 134 s, none failed | synced in 37 s; every bss pod on the new digest after 134 s |
+| `rollout`, after | pass | 8,764 requests in 157 s, none failed | synced in 44 s; every bss pod on the new digest after 157 s |
+| `node-stop`, before | **fail**, no report | 503s from the 3 surviving api pods 66 to 115 s after the stop, again after 210 s and from 310 s | every pod replaced after 412 s |
+| `node-stop`, after | pass | 12,086 requests in 240 s; of the 827 failed (mcp apart) 816 started before the node's pods left the endpoints and 11 had no answer (a connection through the stopped node); no 503 | the node NotReady and its api pods out of the endpoints after 62.6 s; every pod replaced after 92.6 s |
+
+mcp is judged apart, as in #790.
 
 **What made the rollout lose requests.** Its own sync put the autoscaler's minimum of git
 back, so the api went through it with 4 pods, not the 5 the experiment holds
-(`samples.jsonl` of #790's run), and the last old pods left cold pods with the peak. With
-the minimum held and the image unchanged the rollout passed
-(`lab-rollout-20261225T225656`: 7,435 requests in 134 s, none failed, mcp apart), but the
-cold pods still answered in up to 4.5 s.
+(`samples.jsonl` of #790's run), and cold pods met the peak when the last old ones left.
+The minimum held was enough for a pass (`lab-rollout-20261225T225656`).
 
-**What made node-stop lose requests.** Run again on the unchanged image and manifests
-(`lab-node-stop-20261225T220249`), with `pg_stat_activity`, `pg_blocking_pids` and every
-pod's log sampled: the standby worker held the billing lock 26 s after the stop, and no api
-request waited for a lock of the stopped worker. The 3 api pods left refused requests
-whenever the lab's one machine was busy (66 to 115 s after the stop, again after 210 s and
-from 310 s), until the replacements came after 412 s: 60 requests in flight are all that 3
-pods admit, 100 with 5. The sampling itself added load. This run has no report: the
-stopped node did not start again within 600 s, because the host was out of inotify
-instances ([Troubleshooting](lab.md#troubleshooting)).
+**What a cold process builds.** Measured on one process of the image: the first request
+took 0.9 s (FastAPI builds the routes of the included routers when a request first tries
+to match them; the second took 11 ms), and the first write of each API parsed its TMF
+spec, 2 to 500 ms each, 3 s for all 22; ten threads that needed the same eight specs
+parsed 14 files, not 8. Both now happen before the process takes a request.
+
+**What that did not change.** The new pods of the rollout still answered some requests in up
+to 4.0 s (4.5 s before). The first seconds of k6's load, on api pods that had served
+nothing, still met the bound: 16 requests refused, 57 before (one run each, outside the
+measured phases). What is left is not the size of the pool: a process with all 10
+connections open from the start answered a burst no faster than one that opens them on
+demand, so the pool still starts at 1. A new connection costs about 30 ms, and the first
+queries on it 30 to 50 ms more; the pods start together, on one 12-thread machine that
+also runs the database and k6.
+
+**What made node-stop lose requests.** Sampled every second (`pg_stat_activity`,
+`pg_blocking_pids`, every pod's log; `lab-node-stop-20261225T220249`), the standby worker
+held the billing lock 26 s after the stop, and no api request waited for a lock of the
+stopped worker. The 3 api pods left refused requests whenever the machine was busy: 60
+requests in flight are all that 3 pods admit, 100 with 5. The sampling added load of its
+own; #790's run had none and lost 109. The run has no report: the stopped node did not
+start again within 600 s, because the host was out of inotify instances
+([Troubleshooting](lab.md#troubleshooting)).
+
+**The window of node-stop is at least 240 s.** The first run with the 10 s toleration
+(`lab-node-stop-20261226T022032`) replaced every pod after 88 s and answered no request with
+503, but failed the normal phase after: a client's keep-alive connection through the
+stopped node hangs for k6's 60 s, and the last such request ended 187 s after the stop,
+where the 395 s window of #790 had covered them. The harness now waits for them and judges
+the whole window: an answered error after the pods left the endpoints still fails it.
+
+The run after passed (`lab-node-stop-20261226T024720`), the rollout's is
+`lab-rollout-20261226T013239`. Copies of the reports are in
+`~/projects/bss-agents/worker1/state/issue825-experiments/` on the workstation.
+
+**For both node-stop runs with the toleration**, cert-manager, Grafana, kube-state-metrics and the
+Prometheus operator were scaled to 0 once Argo CD was paused, to leave the stopped node
+inotify instances to start with; Argo CD put them back.

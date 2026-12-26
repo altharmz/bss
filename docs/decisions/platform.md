@@ -1088,17 +1088,16 @@ nine ([lab.md](../lab.md#experiments)). These details were decided here:
 requests to the bound of the api ([infra.md](infra.md#request-bound-2026-11-19-341)); each
 had causes of its own ([results](../lab-experiments.md#rollout-and-node-stop-825)).
 
-- **A release's api pods are warm before they serve**: each process builds its routes and
-  parses the TMF specs in its lifespan ([infra.md](infra.md#warm-start-2026-12-25-825)). It
-  is in the application, not the manifests: a readiness probe reaches one of the pod's two
-  processes, and `minReadySeconds` waits without warming anything (30 s of it changed
-  nothing in #790).
 - **A sync leaves the held minimum alone.** The experiment raises the autoscaler's minimum
   to 5 to hold the peak's size, and the rollout's own sync put git's 2 back: the api went
   through the rollout with 4 pods. The harness now adds `/spec/minReplicas` to the
   Application's `ignoreDifferences` for the run (its syncs carry
   `RespectIgnoreDifferences`) and removes it at the end. Not in git: outside an experiment
   the minimum is git's.
+- **A release's api pods build their routes and specs before they serve**, in the lifespan
+  ([infra.md](infra.md#warm-start-2026-12-25-825)). It is in the application, not the
+  manifests: a readiness probe reaches one of the pod's two processes, and
+  `minReadySeconds` waits without building anything (30 s of it changed nothing in #790).
 - **A lost node**: `api`, `worker` and `web` leave a node 10 s after Kubernetes marks it
   NotReady or unreachable (`tolerations`, `tolerationSeconds: 10`), not after the default
   300 s. Until then the pods that are left carry the whole load: 3 of 5 api pods hold 60
@@ -1108,6 +1107,11 @@ had causes of its own ([results](../lab-experiments.md#rollout-and-node-stop-825
   a standby (the billing lock decides). mcp and the database keep the default; their
   volumes are on the node. Rejected: more api pods (the connection budget, K-15, is
   spent at 5) and a higher bound (it only moves the wait into the pool, #341).
+- **node-stop's failure window lasts at least 240 s.** With the pods replaced after about
+  90 s, requests that hung on a connection through the stopped node (k6 gives up after
+  60 s) ended in the normal phase after. The longer window is judged whole: an answered
+  error after the pods left the endpoints still fails it. Rejected: leaving requests with
+  no answer out of the normal phase, which would hide them in every experiment.
 - **The stopped node's database sessions are not the cause.** Sampled every second, the
   standby worker held the billing lock 26 s after the stop (its next try) and no api
   request waited for a lock of the stopped worker. So the keepalives of K-06's cluster stay

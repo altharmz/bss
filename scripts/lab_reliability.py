@@ -62,6 +62,11 @@ RELEASE_READY = 90  # rollback: a release's api pod not Ready after this is a fa
 RECOVERY_LIMIT = 180  # rollback: the release of git back, every api pod Ready, after this
 API_READY_LIMIT = 30  # the db experiments: every api pod Ready again within this
 OUTAGE_SECONDS = 120  # db-outage: how long the database stays cut off
+# node-stop: the least its failure window lasts. A client's keep-alive connection through
+# the stopped node (k3d's load balancer) hangs until k6 gives up after 60 s, and it is found
+# when the client next uses it: the last such request ended 187 s after the stop. With the
+# pods replaced after 88 s (#825; 395 s before) they fell into the normal phase after.
+HUNG_CONNECTIONS = 240
 NODE_LIMIT = 900  # node-stop: the wait for every pod of the stopped node to be replaced
 REPLICA_TIMEOUT = 1800  # db-failover: the second instance's base backup of the dataset
 WATCH_SECONDS = 1.0
@@ -762,6 +767,12 @@ def node_stop_judge(requests, t0, t1, out):
     )
 
 
+def node_stop_end(t0, replaced):
+    """When node-stop's failure window ends: the pods replaced and no hung connection left.
+    Every second of it is judged, so an answered error after the replacement still fails."""
+    return max(replaced, t0 + HUNG_CONNECTIONS)
+
+
 def node_stop(run):
     node = run.node
     mine = [
@@ -775,7 +786,9 @@ def node_stop(run):
         ex.wait_for(
             lambda: replaced_elsewhere(node), NODE_LIMIT, "node-stop: every pod replaced", every=3
         )
-        t1 = run.event(f"node-stop: every pod of {node} replaced on another node")
+        replaced = run.event(f"node-stop: every pod of {node} replaced on another node")
+        t1 = node_stop_end(t0, replaced)
+        time.sleep(max(0.0, t1 - time.time()))
     not_ready = first_time(watch.samples, lambda v: not v["ready"], t0)
     out = first_time(watch.samples, lambda v: not v["endpoints"], t0)
     # the pods of the stopped node stay listed, being deleted, until it is back
@@ -803,7 +816,7 @@ def node_stop(run):
             "its api and web pods out of the endpoints after (s)": round(out - t0, 1)
             if out
             else None,
-            "every pod replaced after (s)": round(t1 - t0, 1),
+            "every pod replaced after (s)": round(replaced - t0, 1),
             "placement after": ", ".join(f"{k} {v}" for k, v in sorted(placement.items())),
         },
         {
