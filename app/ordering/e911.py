@@ -49,8 +49,8 @@ def problems(conn, request, account, locked, start: date) -> list[tuple[str, str
     default = None if service is None else e911.from_service_address(service)
     for item in request.items:
         given = e911.requested(item.details)
-        if item.action == "add" and network_orders.add_on_parent(item) is not None:
-            parent = network_orders.add_on_parent(item)
+        parent = network_orders.add_on_parent(item) if item.action == "add" else None
+        if parent is not None:
             if given is not None:
                 found.append(
                     (item.item_id, "e911NotApplicable", "an add-on's line keeps its own address")

@@ -313,6 +313,8 @@ def post_payment(
     # the billing account's row lock first, as bill_account and PATCH customerBill take it:
     # a payment and a run (or two payments) never allocate the same credit
     billing.load_account(conn, account["id"])
+    method = data.payment_method.name or data.payment_method.at_type
+    assert method is not None  # PaymentMethod refuses one with neither
     try:
         row = payments.insert_payment(
             conn,
@@ -321,7 +323,7 @@ def post_payment(
             tax_amount=data.tax,
             currency=data.total_amount.unit,
             received_at=now,
-            payment_method=data.payment_method.name or data.payment_method.at_type,
+            payment_method=method,
             method_name=data.payment_method.name,
             method_type=data.payment_method.at_type,
             details=documents,

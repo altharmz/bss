@@ -23,7 +23,7 @@ from app.billing.model import (
     Tax,
 )
 from app.config import settings
-from app.repository._sql import Row, fetch_all, fetch_one
+from app.repository._sql import Row, fetch_all, fetch_one, present
 
 # A product whose termination order is not visible yet is passed with the status it had
 # before that order: a cancellation only ever happens to a product that has not started.
@@ -34,8 +34,13 @@ STATUS_BEFORE_TERMINATION = {
 }
 
 
+def _status_before_termination(status: str) -> str:
+    return STATUS_BEFORE_TERMINATION.get(status, status)
+
+
 def _date_range(value: Range) -> DateRange:
-    return DateRange(value.lower, value.upper)
+    """The stored period; both of its bounds are always set."""
+    return DateRange(present(value.lower, "period start"), present(value.upper, "period end"))
 
 
 def _daterange(value: DateRange) -> Range:
@@ -161,7 +166,7 @@ def load_products(
             offering_id=row["product_offering_id"],
             status=row["status"]
             if row["termination_known"]
-            else STATUS_BEFORE_TERMINATION.get(row["status"], row["status"]),
+            else _status_before_termination(row["status"]),
             start_date=row["start_date"],
             termination_date=row["termination_date"] if row["termination_known"] else None,
             changes=changes.get(row["id"], ()),

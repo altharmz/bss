@@ -23,7 +23,7 @@ the tree together. Number, device and E911 changes of a member stay its own.
 from collections import Counter, defaultdict
 from dataclasses import dataclass, replace
 from datetime import date
-from typing import Any, Protocol
+from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
 import psycopg
@@ -32,20 +32,10 @@ from app.network import kind as offering_kind
 from app.repository import catalog, products
 from app.repository._sql import Row, fetch_one, present
 
+if TYPE_CHECKING:  # process.py imports this module
+    from app.ordering.process import ItemRequest
+
 ENDED = frozenset({"terminated", "cancelled", "aborted"})
-
-
-class _Item(Protocol):  # app/ordering/process.py ItemRequest (imported there, not here)
-    item_id: str
-    action: str
-    product_offering_id: UUID | None
-    product_id: UUID | None
-    parent_item_id: str | None
-    product_status: str | None
-    lifecycle: bool
-    dunning: bool
-    bundled: bool
-    details: dict[str, Any] | None
 
 
 @dataclass(frozen=True)
@@ -416,7 +406,7 @@ def expand(
     return tuple(_flatten(children[None], children)), problems
 
 
-def membership_only(item: _Item) -> bool:
+def membership_only(item: "ItemRequest") -> bool:
     return item.action == "modify" and bool((item.details or {}).get("bundleMembership"))
 
 
@@ -454,7 +444,7 @@ def pending_membership(conn, product_id, today):
     )
 
 
-def member_problem(item: _Item, product: Row) -> tuple[str, str] | None:
+def member_problem(item: "ItemRequest", product: Row) -> tuple[str, str] | None:
     """A delete, status or offering change of a member that does not come with the same
     change of its bundle."""
     if product.get("bundle_product_id") is None or item.bundled:

@@ -119,8 +119,7 @@ would attach the prod container to both `lab` and `shared`).
     569 entries: about 240 a repository row read as `Row | None` where the caller knows it
     exists, about 85 a base class made by `documents_model` (mypy cannot follow
     `create_model`), about 160 in app/billing/ under the strict flags (missing
-    annotations); `make mypy-baseline` prints the current count. Shrinking it is board
-    work, one slice per PR.
+    annotations); it was shrunk one slice per PR and is empty since #873.
   - **Row reads (#845, 2026-12-24)**: the `Row | None` entries are gone (569 to 328). A
     row the caller knows exists goes through `_sql.present(row, what)`, generic since then
     so that a tuple row (`conn.execute(...).fetchone()`, an aggregate that always yields
@@ -160,7 +159,22 @@ would attach the prod container to both `lab` and `shared`).
     instead of sending None to the engine; `_sql.jsonb` takes a list as well (the tax
     lines carry decimals, which `jsonb_list` would not encode). tests/ops/
     test_mypy_baseline.py keeps app/billing/ out of the baseline. The rest (type
-    mismatches outside billing) is #873.
+    mismatches outside billing) was #873.
+  - **Baseline empty (#873, 2026-12-26)**: the last 112 entries are fixed, none ignored,
+    and tests/ops/test_mypy_baseline.py keeps the file empty (one test instead of one per
+    slice). The file and its tool stay: an empty baseline makes `make lint` fail on any
+    error, and a mypy upgrade is judged by the same comparison. A value an earlier check
+    guarantees is read through one name that says so: `ItemRequest.named_product` and
+    `named_offering` (what the item's action requires; the order is refused without it),
+    `present(...)` for a period's bounds. Where the check is "sent and not null", the code
+    tests the value (`data.start_date is not None`), not `model_fields_set`: mypy follows
+    the first only. A parameter that is only read takes `Sequence`/`Mapping`, and
+    app/ordering/bundles.py names the real `ItemRequest` (imported for the type checker)
+    instead of a protocol copy of it. Two entries were live bugs, each with a test now:
+    with `LOG_LEVEL=debug`, clearing the base level ended the level poller (the log line
+    printed the end of a debug period that did not exist), and a billing worker whose
+    schema check failed on a connection that stayed open stepped a pool it never built,
+    again and again.
   - **Fixed, not baselined**: the real mismatches the first run named (the order item
     checks on an optional product, a discount read on a `None` path, the prepaid batch
     order id, `used_many` and `parse_documented` returning other than they said, six

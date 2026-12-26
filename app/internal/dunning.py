@@ -113,7 +113,7 @@ def patch_dunning_settings(
     with tx() as conn:
         row = repo.get_row(conn, lock=True)
         days = [
-            changes.get(key, row[name])
+            changes[key] if key in changes else row[name]
             for key, name in (
                 ("reminder1Days", "reminder1_days"),
                 ("reminder2Days", "reminder2_days"),

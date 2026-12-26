@@ -255,7 +255,7 @@ def list_privacy_agreements(request: Request, tx: Tx) -> TmfJSONResponse:
             conn,
             agreement_id=query.where.get("id"),
             customer_id=query.where.get("customer_id"),
-            channel=CHANNELS.get(purpose),
+            channel=None if purpose is None else CHANNELS[purpose],
             offset=query.offset,
             limit=query.limit,
         )
@@ -315,7 +315,7 @@ def create_privacy_agreement(
         )
         agreement = _agreement(conn, inserted["id"])
         emit.created(conn, API, AGREEMENT_RES, agreement, at=now)
-        if old_agreement is not None:
+        if superseded is not None and old_agreement is not None:
             new = _agreement(conn, superseded)
             emit.changed(conn, API, AGREEMENT_RES, old_agreement, new, at=now, kind=STATUS)
         if not current:

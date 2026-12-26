@@ -350,8 +350,9 @@ def patch_offering(
             _change_specification(conn, current, data.product_specification)
             spec_ref = data.product_specification
             changes["product_specification_id"] = None if spec_ref is None else spec_ref.id
+        details: dict[str, Any] = current["details"]
         if documents:
-            details = merge_documents(current["details"], documents)
+            details = merge_documents(details, documents)
             if "externalIdentifier" in documents:
                 changes["code"] = _offering_code(details)
             changes["details"] = details
@@ -359,9 +360,9 @@ def patch_offering(
             _network_offering(
                 conn,
                 changes.get("product_specification_id", current["product_specification_id"]),
-                changes.get("details", current["details"]),
+                details,
             )
-            new_kind = kind.kind_of(changes.get("details", current["details"]))
+            new_kind = kind.kind_of(details)
             if new_kind != kind.PLAN and any(
                 p["price_type"] == "recurring" for p in catalog.prices_of_offering(conn, uid)
             ):
@@ -377,9 +378,7 @@ def patch_offering(
             spec_id = changes.get("product_specification_id", current["product_specification_id"])
             spec = None if spec_id is None else catalog.get_product_specification(conn, spec_id)
             if spec is not None and profile.is_line(spec["details"]):
-                written = profile.effective(
-                    spec["details"], changes.get("details", current["details"])
-                )
+                written = profile.effective(spec["details"], details)
                 _check_pool(
                     conn,
                     uid,

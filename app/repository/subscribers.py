@@ -2,6 +2,7 @@
 by prefix on the server (#314; no counts, #312)."""
 
 import re
+from collections.abc import Sequence
 from contextlib import nullcontext
 from datetime import date
 from typing import Any
@@ -31,12 +32,16 @@ def id_range(prefix: str) -> tuple[str, str]:
 MATCH_CAP = 1000
 
 
+# (source, condition), or with the page's own condition (see `matching`)
+Match = tuple[str, str] | tuple[str, str, str]
+
+
 def matching(
     conn: psycopg.Connection,
     *,
     alias: str,
     conds: list[str],
-    matches: list[tuple[str, str] | tuple[str, str, str]],
+    matches: Sequence[Match],
     params: dict[str, Any],
     offset: int,
     limit: int,
@@ -138,7 +143,7 @@ def search(
         rows = fetch_all(conn, query, params)
         return rows[:limit], len(rows) > limit
     source = "billing_account a JOIN customer c ON c.id = a.customer_id"
-    matches = [
+    matches: list[Match] = [
         ("billing_account a", "lower(a.name) LIKE %(name)s"),
         (source, "lower(c.name) LIKE %(name)s"),
     ]

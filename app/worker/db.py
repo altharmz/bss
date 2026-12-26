@@ -8,6 +8,8 @@ is what makes a takeover safe (docs/archive/stage4-design.md, section 2; docs/de
 "Decided (stage 4 planning)").
 """
 
+from typing import Any
+
 import psycopg
 
 from app.config import settings
@@ -20,7 +22,7 @@ OWNERSHIP_KEY = 0x62737301
 
 # W1: fail fast on a stalled connect, notice a half-open connection within ~60 s instead of
 # hanging on it forever, and never wait more than 30 s for a row lock.
-CONNECTION = {
+CONNECTION: dict[str, Any] = {
     "connect_timeout": settings.db_connect_timeout,
     "keepalives": 1,
     "keepalives_idle": 30,

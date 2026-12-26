@@ -17,7 +17,7 @@ docs/decisions/catalog.md ("Import and export jobs").
 import base64
 import binascii
 from datetime import datetime
-from typing import Any, Literal
+from typing import Any, Final, Literal
 from uuid import UUID
 
 import psycopg
@@ -74,7 +74,7 @@ from app.repository._sql import Row, fetch_all
 
 router = APIRouter(prefix=BASE)
 
-CONTENT_TYPE = "application/json"
+CONTENT_TYPE: Final = "application/json"
 DATA_PREFIX = f"data:{CONTENT_TYPE};base64,"
 DOCUMENT_TYPE = "BssCatalogDocument"
 DOCUMENT_VERSION = 1
@@ -309,7 +309,7 @@ def _current(conn: psycopg.Connection, kind: str, uid: UUID) -> dict[str, Any] |
     if kind == "productOffering":
         row = catalog.get_product_offering(conn, uid)
         return offering_body(conn, row) if row else None
-    table = "category" if kind == "category" else "product_catalog"
+    table: classification.Table = "category" if kind == "category" else "product_catalog"
     row = classification.get(conn, table, uid)
     return organization_body(conn, row, kind == "category") if row else None
 

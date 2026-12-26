@@ -71,7 +71,7 @@ def create_order(
         (id, billing_account_id, state, order_date, requested_start_date),
     )
     given = {"requested_initial_state": requested_initial_state, "details": details}
-    changes = {column: value for column, value in given.items() if value}
+    changes: dict[str, Any] = {column: value for column, value in given.items() if value}
     if changes:
         if "details" in changes:
             changes["details"] = _jsonb(changes["details"])

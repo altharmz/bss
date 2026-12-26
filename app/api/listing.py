@@ -10,7 +10,7 @@ Lists always answer 200, including partial pages: none of the vendored specs dec
 for a list operation.
 """
 
-from collections.abc import Callable, Collection
+from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass
 from typing import Any
 from urllib.parse import urlencode
@@ -117,7 +117,7 @@ def parse_fields(request: Request, attributes: Collection[str]) -> frozenset[str
 def parse_list_query(
     request: Request,
     *,
-    filters: dict[str, tuple[str, Converter]],
+    filters: Mapping[str, tuple[str, Converter]],
     attributes: Collection[str],
 ) -> ListQuery:
     """`filters` maps a query parameter to (database column, converter). Any other query

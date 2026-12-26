@@ -18,8 +18,10 @@ takeover (attempt 2), the same in every case.
 import re
 import signal
 import subprocess
+import threading
 import time
 import uuid
+from types import SimpleNamespace
 
 import psycopg
 import pytest
@@ -27,6 +29,7 @@ import pytest
 from app import db as app_db
 from app.repository import billing
 from app.worker import db as worker_db
+from app.worker import pool as pool_loop
 from app.worker.runs import start_run
 from loadtest import reconcile
 from tests import apidata, scratch_db, timeline
@@ -324,3 +327,49 @@ def test_the_pool_refuses_an_unknown_role(migrated_db_url, tmp_path):
     code, output = finish(start(migrated_db_url, tmp_path, "--role", "other"))
     assert code == 2
     assert "invalid choice" in output
+
+
+def test_a_schema_check_that_failed_is_repeated_on_the_open_connection(monkeypatch, tmp_path):
+    """The check can fail (a lock timeout) while its connection stays open: the worker checks
+    again and works, rather than step a pool it never built."""
+    stop = threading.Event()
+    checked, stepped = [], []
+
+    def check(conn):
+        checked.append(conn)
+        if len(checked) == 1:
+            raise psycopg.errors.LockNotAvailable("locked")
+        return SimpleNamespace(status="ok")
+
+    class FakePool:
+        def __init__(self, conn, **kwargs) -> None:
+            self.conn = conn
+
+        def step(self) -> bool:
+            stepped.append(self.conn)
+            stop.set()
+            return False
+
+        def finish(self) -> None:
+            pass
+
+        def finish_review(self) -> None:
+            pass
+
+    ticks = iter(range(5))
+
+    def wait(timeout=None) -> bool:
+        return stop.is_set() or next(ticks, None) is None  # the bug would loop for ever
+
+    monkeypatch.setattr(stop, "wait", wait)
+    monkeypatch.setattr(pool_loop, "Pool", FakePool)
+    monkeypatch.setattr(pool_loop.schema_version, "check", check)
+    opened = []
+
+    def connect():
+        opened.append(SimpleNamespace(closed=False, broken=False, close=lambda: None))
+        return opened[-1]
+
+    alive = tmp_path / "alive"
+    assert pool_loop.run(clock=None, tz=None, stop=stop, liveness=alive, connect=connect) == 0
+    assert len(opened) == 1 and checked == opened * 2 and stepped == opened

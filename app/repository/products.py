@@ -50,7 +50,7 @@ def create_product(
     documents are written only when given: tests create products on schemas before
     0028."""
     new = new or NewProduct()
-    columns = {
+    columns: dict[str, Any] = {
         "id": new.id,
         "billing_account_id": billing_account_id,
         "product_offering_id": product_offering_id,
@@ -222,7 +222,7 @@ def list_products(
     number_id = where.pop("realizingResource.id", None)
     if number_id is None:
         return _page_with_inventory(conn, where=where, offset=offset, limit=limit)
-    conditions = [
+    conditions: list[sql.Composable] = [
         sql.SQL(
             """EXISTS (SELECT 1 FROM number_assignment a WHERE a.product_id = product.id
             AND a.subscriber_number_id = %s AND a.cancelled_at IS NULL

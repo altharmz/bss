@@ -192,7 +192,7 @@ def process_network(
                     network.accept(
                         conn,
                         cmd["id"],
-                        reference=status.reference,
+                        reference=present(status.reference, "network reference"),  # _checked
                         provider_state=status.state,
                         now=now,
                     )
@@ -368,7 +368,8 @@ def sync_pools(conn: psycopg.Connection, today: date, now: datetime) -> list[UUI
     keys, pools = data_pool.pools(conn, [(account, today) for account in accounts], profile_of)
     made = []
     for account in accounts:
-        pool = pools.get(keys.get((account, today)))
+        key = keys.get((account, today))
+        pool = None if key is None else pools.get(key)
         if pool is None:
             continue
         wanted = pool_fields(pool, today)

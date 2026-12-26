@@ -9,6 +9,7 @@ import psycopg_pool
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from pydantic import ValidationError
+from pydantic_core import ErrorDetails
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.api.tmfjson import TmfJSONResponse
@@ -87,7 +88,7 @@ def error_response(
 Problem = tuple[str, str, bool]
 
 
-def validation_problems(errors: list[dict]) -> list[Problem]:
+def validation_problems(errors: list[ErrorDetails]) -> list[Problem]:
     problems = []
     for err in errors:
         loc = ".".join(str(p) for p in err["loc"] if p != "body")

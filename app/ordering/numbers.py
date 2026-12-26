@@ -1,6 +1,7 @@
 """Order-owned effective-dated MSISDN claims. Caller locks products before numbers."""
 
 from dataclasses import replace
+from functools import partial
 from typing import Any
 from uuid import UUID
 
@@ -256,9 +257,7 @@ def before(conn, locked, today):
     from app.api.resource_inventory import resource_body
 
     return {
-        uid: emit.before(
-            conn, "TMF639", "resource", lambda row=row: resource_body(conn, row, today)
-        )
+        uid: emit.before(conn, "TMF639", "resource", partial(resource_body, conn, row, today))
         for uid, row in locked.items()
     }
 

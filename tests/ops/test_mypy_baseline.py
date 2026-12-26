@@ -7,8 +7,8 @@ that a fix is recorded at once (`make mypy-baseline` drops it). The update write
 entries that are in both, so no tool path adds one: a new error is fixed, or suppressed in
 the code with `# type: ignore[code]` and a reason. Entries carry no line numbers, which
 move with every edit: an entry is the file, the message and the code, and the baseline
-holds it as often as it occurs. The tests below cover the comparison and the slices
-already shrunk out of the baseline; running mypy is make lint's (15 s, too slow for the
+holds it as often as it occurs. It is empty since #873. The tests below cover the
+comparison and keep the baseline empty; running mypy is make lint's (15 s, too slow for the
 hook's smoke run). docs/decisions/infra.md, "Type checking"."""
 
 import re
@@ -191,31 +191,10 @@ def test_new_errors_are_shown_with_their_line_numbers():
     ]
 
 
-# a repository row read as optional where the caller knows it exists (#845): `_sql.present`
-# or a narrowed return type, never a baseline entry again
-ROW_READ_AS_OPTIONAL = re.compile(
-    r'"(dict\[str, Any\]|tuple\[Any, \.\.\.\]) \| None"|"None" object is not iterable'
-)
-
-
-def test_the_baseline_holds_no_row_read_as_optional():
-    assert [e for e in parse_baseline(BASELINE.read_text()) if ROW_READ_AS_OPTIONAL.search(e)] == []
-
-
-# a base class made by `documents_model` (#859): the call site names `DocumentsModel` for
-# mypy (`if TYPE_CHECKING:`), never a baseline entry again
-DYNAMIC_BASE_CLASS = re.compile(
-    r"Invalid base class|is not valid as a type|Unsupported dynamic base class"
-)
-
-
-def test_the_baseline_holds_no_dynamic_base_class():
-    assert [e for e in parse_baseline(BASELINE.read_text()) if DYNAMIC_BASE_CLASS.search(e)] == []
-
-
-# app/billing/ under its strict flags (#860): annotated, never a baseline entry again
-def test_the_baseline_holds_no_billing_entry():
-    assert [e for e in parse_baseline(BASELINE.read_text()) if e.startswith("app/billing/")] == []
+# Every accepted error is gone (#845, #859, #860, #873). An error mypy cannot follow is
+# suppressed at its line, with a reason; the file stays for the tool that compares.
+def test_the_baseline_is_empty():
+    assert parse_baseline(BASELINE.read_text()) == Counter()
 
 
 def test_a_documents_model_is_a_documents_model_with_any_document_fields():

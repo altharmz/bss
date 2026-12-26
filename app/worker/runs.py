@@ -65,6 +65,7 @@ def start_run(
     only: list[UUID] | None = None,
 ) -> Started | AlreadyCompleted:
     ensure_ownership(conn)  # before anything is read
+    how: Literal["new", "reopened", "takenOver"]
     with conn.transaction():
         run = billing.lock_run(conn, run_date)
         if run is None:
