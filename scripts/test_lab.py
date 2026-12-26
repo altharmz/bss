@@ -159,6 +159,14 @@ class MemoryCheckTests(unittest.TestCase):
     def test_an_unreadable_allocation_warns(self):
         self.assertIn("could not read", lab.memory_warning(None))
 
+    def test_the_kernel_s_default_inotify_limit_warns(self):
+        """#825: at 128 the node node-stop had stopped did not start again."""
+        warning = lab.inotify_warning(128)
+        self.assertIn("max_user_instances is 128", warning)
+        self.assertIn("Nothing was changed", warning)
+        self.assertIsNone(lab.inotify_warning(lab.INOTIFY_WARN_BELOW))
+        self.assertIsNone(lab.inotify_warning(None))
+
     def test_the_check_only_reads(self):
         """The memory check runs `docker info` and nothing else: no workstation setting."""
         calls = []

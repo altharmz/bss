@@ -49,6 +49,12 @@ spec:
             matchLabels:
               app.kubernetes.io/name: bss
               app.kubernetes.io/component: web
+      # Off a lost node 10 s after it is NotReady, not after the default 300 s (#825): until
+      # then the pods left carry the whole load
+      # (docs/decisions/platform.md, K-16, "A lost node").
+      tolerations:
+        - {key: node.kubernetes.io/not-ready, operator: Exists, effect: NoExecute, tolerationSeconds: 10}
+        - {key: node.kubernetes.io/unreachable, operator: Exists, effect: NoExecute, tolerationSeconds: 10}
       terminationGracePeriodSeconds: 30
       securityContext:
         runAsNonRoot: true

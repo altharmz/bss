@@ -647,6 +647,20 @@ class AvailabilityTests(Rendered):
             self.assertEqual(spread["labelSelector"]["matchLabels"], labels)
             self.assertNotIn("podAntiAffinity", spec["affinity"])
 
+    def test_a_lost_node_s_pods_are_replaced_after_10_s_not_300(self):
+        """#825: with the default toleration 3 of 5 api pods carried the 1x peak for five
+        minutes and refused requests at the in-flight bound."""
+        for name in self.SPREAD:
+            tolerations = self.deployment(name)["spec"]["template"]["spec"]["tolerations"]
+            self.assertEqual(
+                {t["key"]: (t["effect"], t["tolerationSeconds"]) for t in tolerations},
+                {
+                    "node.kubernetes.io/not-ready": ("NoExecute", 10),
+                    "node.kubernetes.io/unreachable": ("NoExecute", 10),
+                },
+                name,
+            )
+
     def test_mcp_stays_where_its_volume_is(self):
         spec = self.deployment("mcp")["spec"]["template"]["spec"]
         self.assertNotIn("topologySpreadConstraints", spec)

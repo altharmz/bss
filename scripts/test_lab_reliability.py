@@ -187,6 +187,27 @@ class ReleaseTests(unittest.TestCase):
             patch["operation"]["sync"]["syncOptions"], ["RespectIgnoreDifferences=true"]
         )
 
+    def test_a_sync_leaves_the_held_minimum_of_the_api_alone_until_the_end(self):
+        """#825: the rollout's sync put the autoscaler's minimum of git back and the api
+        fell from the held 5 pods to 4."""
+        app = {"spec": {"ignoreDifferences": [{"kind": "Deployment", "name": "api"}]}}
+
+        def patch(*args):
+            app["spec"].update(json.loads(args[-1])["spec"])
+
+        with (
+            mock.patch.object(rel.gitops, "application", return_value=app),
+            mock.patch.object(rel.gitops, "kubectl", side_effect=patch) as kubectl,
+        ):
+            rel.ignore_minimum(True)
+            rel.ignore_minimum(True)
+            held = app["spec"]["ignoreDifferences"]
+            rel.ignore_minimum(False)
+        self.assertEqual(kubectl.call_count, 2)
+        self.assertEqual(held, [{"kind": "Deployment", "name": "api"}, rel.HELD_MINIMUM])
+        self.assertEqual(held[1]["jsonPointers"], ["/spec/minReplicas"])
+        self.assertEqual(app["spec"]["ignoreDifferences"], [{"kind": "Deployment", "name": "api"}])
+
     def test_only_an_operation_started_after_the_request_counts(self):
         app = {
             "status": {
@@ -317,6 +338,17 @@ class NodeTests(unittest.TestCase):
         self.assertEqual(facts["of them, answered"], {"503": 1})
         # never out of the endpoints: never judged a pass
         self.assertFalse(rel.node_stop_judge(requests(), 0, 200, None)[0][key])
+
+    def test_the_window_lasts_until_the_hung_connections_are_gone(self):
+        """#825: with the pods replaced after 88 s, requests hung on the stopped node ended
+        in the normal phase after. An answered error in the longer window still fails."""
+        end = rel.node_stop_end(0, 88)
+        self.assertEqual(end, rel.HUNG_CONNECTIONS)
+        self.assertEqual(rel.node_stop_end(0, 395), 395)
+        hung = requests((187, "read", 0, 60_000.0))
+        self.assertTrue(all(rel.node_stop_judge(hung, 0, end, 64)[0].values()))
+        refused = requests((187, "read", 503, 5.0))
+        self.assertFalse(all(rel.node_stop_judge(refused, 0, end, 64)[0].values()))
 
     def test_the_lab_s_single_replica_services_are_moved_first(self):
         found = rel.singletons_on(self.pods(), "agent-0")

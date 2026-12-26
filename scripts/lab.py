@@ -273,6 +273,34 @@ def docker_memory():
     return parse_mem_total(result.stdout) if result.returncode == 0 else None
 
 
+# --- inotify -------------------------------------------------------------------------
+
+INOTIFY = Path("/proc/sys/fs/inotify/max_user_instances")
+# Every node runs as the host's root and they share its instances: the lab at rest holds
+# about 112 of the kernel's default 128 (two per pod, about ten per node).
+INOTIFY_WARN_BELOW = 256
+
+
+def inotify_warning(limit):
+    """The warning for a host with `limit` inotify instances per user (None: unknown), or
+    None when the lab has room. Out of them, a stopped node does not start again: its
+    kubelet fails (#825)."""
+    if limit is None or limit >= INOTIFY_WARN_BELOW:
+        return None
+    return (
+        f"lab-up: warning: fs.inotify.max_user_instances is {limit}, about what the lab "
+        f"holds at rest; a node may fail to start (make lab-experiment NAME=node-stop). "
+        f"Raise it yourself (docs/lab.md, Troubleshooting). Nothing was changed."
+    )
+
+
+def inotify_instances():
+    try:
+        return int(INOTIFY.read_text())
+    except (OSError, ValueError):
+        return None
+
+
 # --- lifecycle -----------------------------------------------------------------------
 
 
@@ -446,9 +474,9 @@ def create_cluster(args):
 
 def cmd_up():
     require_docker()
-    warning = memory_warning(docker_memory())
-    if warning:
-        print(warning, file=sys.stderr)
+    for warning in (memory_warning(docker_memory()), inotify_warning(inotify_instances())):
+        if warning:
+            print(warning, file=sys.stderr)
     started = time.monotonic()
     state = cluster_state()
     if state is None:
