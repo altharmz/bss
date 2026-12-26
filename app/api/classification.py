@@ -211,7 +211,7 @@ def save(
     `uid`: the entry to PATCH; `new_id`: the id of a new one (an import's source id);
     `documents`: a catalog's relatedParty, as sent."""
     repo.lock(conn)
-    table = "category" if category else "product_catalog"
+    table: repo.Table = "category" if category else "product_catalog"
     current = repo.get(conn, table, uid) if uid else None
     if uid and current is None:
         raise not_found("category" if category else "productCatalog", str(uid))
@@ -279,7 +279,11 @@ def save(
         values["name"] = current["name"]
     if not current and new_id is not None:
         values["id"] = new_id
-    row = repo.update(conn, table, uid, values) if current else repo.create(conn, table, values)
+    row = (
+        repo.update(conn, table, current["id"], values)
+        if current
+        else repo.create(conn, table, values)
+    )
     row = with_meta(conn, table, row, data)
     if ids is not None:
         repo.replace(conn, "offering" if category else "catalog", row["id"], ids, reverse=category)
@@ -315,7 +319,7 @@ def get_category(category_id: str, request: Request, tx: Tx) -> TmfJSONResponse:
         return TmfJSONResponse(listing.select_fields(organization_body(conn, row, True), fields))
 
 
-def _resource(category: bool) -> tuple[str, str]:
+def _resource(category: bool) -> tuple[str, repo.Table]:
     return ("category", "category") if category else ("productCatalog", "product_catalog")
 
 

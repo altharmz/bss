@@ -161,7 +161,8 @@ def run(
             worked = False
             try:
                 if conn is None or conn.closed:
-                    conn = connect()
+                    conn, pool = connect(), None
+                if pool is None:  # also after a check that failed on an open connection
                     schema = schema_version.check(conn)
                     if schema.status == "behind":
                         print(f"worker: {schema.describe()}: run the migration", file=sys.stderr)

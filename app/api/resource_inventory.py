@@ -162,16 +162,19 @@ ATTRIBUTES = (
 )
 
 
-class ResourceCreate(ResourceDocuments):
+class ResourceFields(ResourceDocuments):
     id: str | None = None
     href: str | None = None
     name: str | None = Field(default=None, min_length=1)
     value: str | None = None
     description: str | None = None
+
+
+class ResourceCreate(ResourceFields):
     administrative_state: Literal["locked", "unlocked"] = "unlocked"
 
 
-class ResourcePatch(ResourceCreate):
+class ResourcePatch(ResourceFields):
     administrative_state: Literal["locked", "unlocked"] | None = None
 
 

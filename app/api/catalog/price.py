@@ -68,6 +68,7 @@ from app.repository import catalog
 from app.repository._sql import (
     Row,
     count_references,
+    present,
 )
 
 router = APIRouter(prefix=BASE)
@@ -162,7 +163,7 @@ def insert_price(
     except ValueError as error:
         raise unprocessable(str(error)) from None
     valid_for = Range(now, None, "[)") if data.valid_for is None else data.valid_for.to_range()
-    if valid_for.lower < now:
+    if present(valid_for.lower, "validFor start") < now:
         raise conflict(
             "validFor.startDateTime is in the past; a price can only take effect from now on"
         )
@@ -211,7 +212,7 @@ def _charge_changes(
     if not sent and not tax_changed:
         return {}
     not_null(data, "price_type")
-    price_type = data.price_type if "price_type" in sent else current["price_type"]
+    price_type = current["price_type"] if data.price_type is None else data.price_type
     period = (
         data.recurring_charge_period_type
         if "recurring_charge_period_type" in sent

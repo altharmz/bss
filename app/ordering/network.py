@@ -29,8 +29,8 @@ class Planned:
 
 def offering_profile(conn, offering_id: UUID | None) -> dict[str, Any] | None:
     """The effective profile of a network line's offering; None for any other (and for no
-    offering: the lookup of None finds none)."""
-    offering = catalog_repo.get_product_offering(conn, offering_id)
+    offering)."""
+    offering = None if offering_id is None else catalog_repo.get_product_offering(conn, offering_id)
     if offering is None or offering["product_specification_id"] is None:
         return None
     spec = catalog_repo.get_product_specification(conn, offering["product_specification_id"])

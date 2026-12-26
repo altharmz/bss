@@ -51,7 +51,7 @@ from app.api.tmfjson import TmfJSONResponse, equal
 from app.events import emit
 from app.events.types import BASES
 from app.repository import care as repo
-from app.repository._sql import Row, jsonb, rows_by_id
+from app.repository._sql import Row, jsonb, present, rows_by_id
 
 API = "TMF683"
 BASE = BASES[API]
@@ -356,7 +356,8 @@ def _items(
             created_at, updated_at = now, now
         else:
             unchanged = _same_item(link, old) and not texts
-            created_at, updated_at = old.created_at, old.updated_at if unchanged else now
+            created_at = present(old.created_at, "item creationDate")
+            updated_at = present(old.updated_at, "item lastUpdate") if unchanged else now
         for name, value, current in (
             ("creationDate", item.creation_date, now if old is None else old.created_at),
             ("lastUpdate", item.last_update, now if old is None else old.updated_at),

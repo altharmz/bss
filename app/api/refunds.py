@@ -2,6 +2,7 @@
 
 from decimal import Decimal
 from typing import Any
+from uuid import UUID
 
 from fastapi import APIRouter, Request
 from pydantic import model_validator
@@ -158,7 +159,7 @@ def create_refund(body: JsonBody, request: Request, tx: Tx, clock: ClockDep) -> 
         now = clock.now()
         settle_account(conn, account, now=now, cause="payment")
         bills, payments = billing.load_settlement(conn, account.id)
-        sources = [
+        sources: list[tuple[UUID | None, UUID | None, Decimal]] = [
             (p.id, None, p.left)
             for p in payments
             if data.payment is None or p.id == data.payment.id

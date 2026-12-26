@@ -268,16 +268,21 @@ class Provider:
     ) -> OAuthToken:
         access = "bss_at_" + secrets.token_urlsafe(32)
         refresh = "bss_rt_" + secrets.token_urlsafe(32)
-        common = {
-            "grant_id": grant_id,
-            "client_id": client_id,
-            "subject": principal,
-            "scopes": scopes,
-            "resource": resource,
-            "credential_version": credential_version,
-        }
-        self.store.save_token(access, kind="access", ttl=self.settings.mcp_access_ttl, **common)
-        self.store.save_token(refresh, kind="refresh", ttl=self.settings.mcp_refresh_ttl, **common)
+        for token, kind, ttl in (
+            (access, "access", self.settings.mcp_access_ttl),
+            (refresh, "refresh", self.settings.mcp_refresh_ttl),
+        ):
+            self.store.save_token(
+                token,
+                kind=kind,
+                ttl=ttl,
+                grant_id=grant_id,
+                client_id=client_id,
+                subject=principal,
+                scopes=scopes,
+                resource=resource,
+                credential_version=credential_version,
+            )
         self.store.prune()  # keeps the store bounded: every refresh adds a pair
         return OAuthToken(
             access_token=access,

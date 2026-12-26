@@ -26,13 +26,13 @@ class Sent:
 
 class LogNotify:
     def __init__(self) -> None:
+        self.reset()
+
+    def reset(self) -> None:
         self.sent: list[Sent] = []
         self.attempts: list[tuple[str, str]] = []  # (channel, to) of every call
         self._refs: dict[str, str] = {}
         self._recovered: set[str] = set()
-
-    def reset(self) -> None:
-        self.__init__()
 
     def recover(self, to: str) -> None:
         self._recovered.add(to)

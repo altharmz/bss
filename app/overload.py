@@ -44,7 +44,8 @@ class InFlightLimitMiddleware:
         if scope["type"] != "http" or scope["path"] in EXEMPT:
             await self.app(scope, receive, send)
             return
-        if self.state.count >= settings.bss_max_in_flight:
+        limit = settings.bss_max_in_flight  # unset: the pool size, filled by app/config.py
+        if limit is not None and self.state.count >= limit:
             metrics.REJECTED_OVERLOAD.inc()
             response = error_response(
                 503, MESSAGE, headers={"Retry-After": RETRY_AFTER}, code="overloaded"

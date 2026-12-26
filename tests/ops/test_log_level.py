@@ -313,6 +313,21 @@ def test_each_change_is_logged_once_at_warning(levels, caplog):
     assert lines[1] == "log level DEBUG -> WARNING"
 
 
+@pytest.mark.smoke
+@pytest.mark.parametrize("until", [None, AT - timedelta(minutes=5)], ids=["never", "over"])
+def test_a_debug_environment_without_a_debug_period_names_no_end(levels, caplog, until):
+    """Clearing the base with LOG_LEVEL=debug: DEBUG again, with no period to print."""
+    caplog.set_level(logging.WARNING, logger="app.logsetup")
+    poller = LevelPoller(lambda: AT, "debug", Source())
+    poller.observe("INFO", until)
+    poller.observe(None, until)
+    assert our_levels() == {logging.DEBUG}
+    assert [r.getMessage() for r in caplog.records] == [
+        "log level DEBUG -> INFO",
+        "log level INFO -> DEBUG",
+    ]
+
+
 def test_the_thread_polls_until_stopped(levels):
     source = Source()
     source.value = (None, AT + timedelta(hours=1))

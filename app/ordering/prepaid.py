@@ -17,6 +17,7 @@ command, due that day, has the billing owner credit the unused dates
 from dataclasses import replace
 from datetime import datetime, time, timedelta
 from decimal import Decimal
+from typing import Any
 from uuid import uuid4
 from zoneinfo import ZoneInfo
 
@@ -384,7 +385,7 @@ def accept_bundle_change(conn, order, request, rows, start, today, now, command_
 
     root = request.items[0]
     bundle_changes.stage(conn, order, request, rows, start, now, today)
-    payload = {"order_id": str(order["id"]), "bundle_membership": "standalone"}
+    payload: dict[str, Any] = {"order_id": str(order["id"]), "bundle_membership": "standalone"}
     if root.product_offering_id is not None:
         products.change_offering(
             conn,
@@ -655,8 +656,12 @@ def change_statuses(conn, order, request, rows, renewals, today, now):
         products.set_product_status(conn, item.product_id, status)
         grant = entitlement.latest_grant(conn, item.product_id)
         resumed = item.product_status == "active"
-        renewal = None if grant is None else commands.renewal_id(grant["id"])
-        if resumed and grant is not None and grant["period"].upper <= today and renewal in renewals:
+        if (
+            resumed
+            and grant is not None
+            and grant["period"].upper <= today
+            and (renewal := commands.renewal_id(grant["id"])) in renewals
+        ):
             commands.enqueue(
                 conn,
                 renewal,
@@ -683,13 +688,14 @@ def prepare(conn, request, account, quotes, start, now, *, future=False):
         p.id: p
         for p in billing.load_recurring_prices(conn, [i.product_offering_id for i in request.items])
     }
-    accepted = {}
+    accepted: dict[str, tuple[products.NewProduct, IntervalQuote | None]] = {}
     # a bundle's members are bought with it: the bundle's interval is quoted and held, the
     # members have none of their own and their offerings' fees are not charged (#544)
     priced = [item for item in request.items if not item.bundled]
     for item in request.items:
         new = item.new_product or products.NewProduct(details=(item.details or {}).get("product"))
-        new = replace(new, id=new.id or uuid4())
+        product_id = new.id or uuid4()
+        new = replace(new, id=product_id)
         if future or item.bundled:
             accepted[item.item_id] = (new, None)
             continue
@@ -707,7 +713,7 @@ def prepare(conn, request, account, quotes, start, now, *, future=False):
         )
         taxes, tax_quote_id = _taxes(conn, core, price, start, tz, net)
         quote = IntervalQuote(
-            product_id=new.id,
+            product_id=product_id,
             offering_id=item.product_offering_id,
             price_id=price.id,
             currency=account["currency"],
@@ -751,7 +757,8 @@ def _prepare_charges(conn, request, account, core, start, now):
     accepted = {}
     for item in request.items:
         new = item.new_product or products.NewProduct(details=(item.details or {}).get("product"))
-        new = replace(new, id=new.id or uuid4())
+        product_id = new.id or uuid4()
+        new = replace(new, id=product_id)
         parent = network.add_on_parent(item)
         ends = None
         if parent is not None:
@@ -762,7 +769,7 @@ def _prepare_charges(conn, request, account, core, start, now):
         accepted[item.item_id] = (
             new,
             Charge(
-                product_id=new.id,
+                product_id=product_id,
                 offering_id=item.product_offering_id,
                 fees=_fees(conn, core, item.product_offering_id, start, tz),
                 parent_product_id=parent,

@@ -15,6 +15,7 @@ removal is an ordinary product change: the TMF637 attribute-value-change event i
 import argparse
 import json
 from datetime import date
+from functools import partial
 from typing import Any
 
 import psycopg
@@ -57,8 +58,7 @@ def remove(conn: psycopg.Connection, found: list[dict[str, Any]], now, today: da
     for product_id, number_ids in by_product.items():
         current = products.get_product(conn, product_id)
         assert current is not None
-        before = product_body(conn, current, today)
-        old = emit.before(conn, API, "product", lambda before=before: before)
+        old = emit.before(conn, API, "product", partial(product_body, conn, current, today))
         details = dict(current["details"])
         kept = [r for r in details.get("realizingResource") or [] if r.get("id") not in number_ids]
         if kept:

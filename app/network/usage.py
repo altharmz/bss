@@ -254,7 +254,8 @@ def _pooled_records(
     keys, found = data_pool.pools(conn, places, profiles(conn))
     out = []
     for row in records:
-        pool = found.get(keys.get((row["billing_account_id"], row["event_date"])))
+        key = keys.get((row["billing_account_id"], row["event_date"]))
+        pool = None if key is None else found.get(key)
         if pool is not None and row["product_id"] in pool.members:
             out.append((row, pool))
     return out

@@ -1,6 +1,6 @@
 """TMF666 bill formats and presentation media used by billing accounts."""
 
-from typing import Literal
+from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, Request, Response
 from psycopg.errors import UniqueViolation
@@ -99,7 +99,7 @@ def resource_body(row, resource):
 
 def structure_from(pref):
     """A bill structure from an account's preferences (repo.preferences / preferences_of)."""
-    body = {}
+    body: dict[str, Any] = {}
     if pref["format"]:
         f = pref["format"]
         body["format"] = ref("BillFormat", f"{BASE}/billFormat/{f['id']}", f["id"], f["name"])

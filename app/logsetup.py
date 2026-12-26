@@ -212,7 +212,10 @@ class LevelPoller:
         level = effective_level(self.base_level, self.debug_until, self.env_level, self.now())
         if level == self.level:
             return
-        until = f" until {self.debug_until.isoformat()}" if level == "DEBUG" else ""
+        # LOG_LEVEL may be DEBUG itself: then no debug period, or one that is over
+        until = ""
+        if self.debug_until is not None and self.now() < self.debug_until:
+            until = f" until {self.debug_until.isoformat()}"
         # one WARNING per change and process, logged while the old level still applies to it
         self.log.warning("log level %s -> %s%s", self.level, level, until)
         self.level = level

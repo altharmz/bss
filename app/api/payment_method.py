@@ -292,7 +292,7 @@ def patch_payment_method(
         parties.get_billing_account(conn, found["billing_account_id"], "update")
         if repo.active(conn, uid) is None:
             raise not_found(RESOURCE, method_id)
-        changes = {
+        changes: dict[str, Any] = {
             column: getattr(data, column)
             for column in ("name", "description", "is_preferred")
             if column in data.model_fields_set

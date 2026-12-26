@@ -167,7 +167,9 @@ def set_descriptive(
     """Edit `reason` and `description`, the only columns a PATCH may change besides status,
     and `meta`: the `@baseType`/`@schemaLocation` keys of `request` (None removes one), the
     only part of the request the trigger lets change (0116)."""
-    assignments = [sql.SQL("{} = %s").format(sql.Identifier(column)) for column in changes]
+    assignments: list[sql.Composable] = [
+        sql.SQL("{} = %s").format(sql.Identifier(column)) for column in changes
+    ]
     values = list(changes.values())
     if meta:
         assignments.append(sql.SQL("request = (request - %s::text[]) || %s"))

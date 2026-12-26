@@ -88,6 +88,16 @@ class ItemRequest:
     e911: dict[str, Any] = field(default_factory=dict, compare=False)
 
     @property
+    def named_product(self) -> UUID:
+        """The product a modify, delete or noChange item names: _process refuses one without."""
+        return present(self.product_id, "the item's product")
+
+    @property
+    def named_offering(self) -> UUID:
+        """The offering an add item orders."""
+        return present(self.product_offering_id, "the item's productOffering")
+
+    @property
     def needs_active_account(self) -> bool:
         """Adding a product or changing its offering; not ending, suspending or resuming
         one (C9)."""
@@ -547,7 +557,7 @@ def _item_problems(
                 )
             ]
         if item.product_offering_id is None and number_orders.references(item) is not None:
-            product = locked[item.product_id]
+            product = locked[item.named_product]
             if product["billing_account_id"] != account["id"]:
                 return [("productOfOtherAccount", "the product belongs to another billing account")]
             if product["status"] in ENDED or (
@@ -572,7 +582,7 @@ def _unchanged_problems(
 ) -> list[tuple[str, str]]:
     """A noChange item names a product of the order's account that has not ended (the
     context of the other items, e.g. a bundle's member that stays)."""
-    product = locked[item.product_id]
+    product = locked[item.named_product]
     if product["billing_account_id"] != account["id"]:
         return [("productOfOtherAccount", "the product belongs to another billing account")]
     if product["status"] in ENDED:
@@ -583,7 +593,7 @@ def _unchanged_problems(
 def _membership_problems(conn, item, account, start, today, locked):
     if problems := _unchanged_problems(item, account, locked):
         return problems
-    product = locked[item.product_id]
+    product = locked[item.named_product]
     if product["termination_date"] is not None:
         return [("productAlreadyEnded", "the bundle already has a termination date")]
     if start < product["start_date"]:
@@ -602,7 +612,7 @@ def _device_problems(
 ) -> list[tuple[str, str]]:
     """A device or E911 address change names a product of the order's account that has not
     ended."""
-    product = locked[item.product_id]
+    product = locked[item.named_product]
     if product["billing_account_id"] != account["id"]:
         return [("productOfOtherAccount", "the product belongs to another billing account")]
     if product["status"] in ENDED or (
@@ -626,7 +636,7 @@ def _modify_problems(
     waits to take effect, it must come before any known termination, and not into the
     billing period that termination cuts short: together with the delete rule
     (openModifyItem) a charge is never cut short twice."""
-    product = locked[item.product_id]
+    product = locked[item.named_product]
     if product["billing_account_id"] != account["id"]:
         return [("productOfOtherAccount", "the product belongs to another billing account")]
     ends = product["termination_date"]
@@ -704,7 +714,7 @@ def _status_problems(
     the product from `start` on. Status changes come one at a time and in date order, on
     a product that has started by then and has no end set: an end decides its status
     (pendingTerminate, then terminated)."""
-    product = locked[item.product_id]
+    product = locked[item.named_product]
     if product["billing_account_id"] != account["id"]:
         return [("productOfOtherAccount", "the product belongs to another billing account")]
     ends = product["termination_date"]
@@ -747,7 +757,7 @@ def _add_problems(
     start: date,
     quotes: dict[str, Row],
 ) -> list[tuple[str, str]]:
-    offering = catalog.get_product_offering(conn, item.product_offering_id)
+    offering = catalog.get_product_offering(conn, item.named_offering)
     assert offering is not None  # checked before the order was stored
     at = _midnight(start)
     if not offering["is_sellable"] or offering["lifecycle_status"] != "Active":
@@ -799,7 +809,7 @@ def _term_problems(
         if (item.details or {}).get("itemTerm"):
             return [("termUnknown", "a bundle's member takes no term: the bundle does")]
         return []
-    offering = catalog.get_product_offering(conn, item.product_offering_id)
+    offering = catalog.get_product_offering(conn, item.named_offering)
     assert offering is not None  # checked before the order was stored
     term, problem = terms.choose(offering["details"], item.details)
     if problem is not None:
@@ -812,7 +822,7 @@ def _term_problems(
 def _create_term(conn: psycopg.Connection, item: ItemRequest, product: Row, currency: str) -> None:
     """Snapshot the term the item took (validated by _term_problems) and the offering's
     penalty price valid at the product's start that applies to it."""
-    offering = catalog.get_product_offering(conn, item.product_offering_id)
+    offering = catalog.get_product_offering(conn, item.named_offering)
     assert offering is not None
     term, _ = terms.choose(offering["details"], item.details)
     if term is None:
@@ -877,7 +887,7 @@ def _delete_problems(
     today: date,
     locked: dict[UUID, Row],
 ) -> list[tuple[str, str]]:
-    product = locked[item.product_id]
+    product = locked[item.named_product]
     if product["billing_account_id"] != account["id"]:
         return [("productOfOtherAccount", "the product belongs to another billing account")]
     if product["status"] in ENDED or product["termination_date"] is not None:
@@ -957,14 +967,18 @@ def _execute(
             product = products.create_product(
                 conn,
                 billing_account_id=order["billing_account_id"],
-                product_offering_id=item.product_offering_id,
+                product_offering_id=item.named_offering,
                 created_by_item_id=row["id"],
                 start_date=start,
                 # a future start stays `created` until the stage 4 worker activates it;
                 # billing is driven by the dates, not by this status
                 status="active" if start <= today else "created",
                 new=new_product,
-                bundle_product_id=resolved[item.parent_item_id] if item.bundled else None,
+                bundle_product_id=(
+                    resolved[present(item.parent_item_id, "the bundle's item")]
+                    if item.bundled
+                    else None
+                ),
             )
             resolved[item.item_id] = product["id"]
             orders.set_order_item_product(conn, row["id"], product["id"])
@@ -978,7 +992,7 @@ def _execute(
         elif item.action == "modify" and item.product_status is not None:
             products.change_status(
                 conn,
-                item.product_id,
+                item.named_product,
                 change_date=start,
                 status=item.product_status,
                 changed_by_item_id=row["id"],
@@ -987,25 +1001,25 @@ def _execute(
                 cause="dunning" if item.dunning else "manual",
             )
             if start <= today:
-                emit.product(conn, item.product_id, "StateChange", at=now, today=today)
+                emit.product(conn, item.named_product, "StateChange", at=now, today=today)
         elif item.action == "modify":
             if item.product_offering_id is not None:
                 products.change_offering(
                     conn,
-                    item.product_id,
+                    item.named_product,
                     change_date=start,
                     product_offering_id=item.product_offering_id,
                     changed_by_item_id=row["id"],
                     # in effect today: announced now; else by the worker's run of the day
                     announced_at=now if start <= today else None,
                 )
-            number_orders.execute(conn, item, item.product_id, row["id"], start, now)
-            device_orders.execute(conn, item, item.product_id, row["id"], now)
-            e911_orders.execute(conn, item, item.product_id)
+            number_orders.execute(conn, item, item.named_product, row["id"], start, now)
+            device_orders.execute(conn, item, item.named_product, row["id"], now)
+            e911_orders.execute(conn, item, item.named_product)
             if start <= today or device_orders.device_only(item) or e911_orders.address_only(item):
-                emit.product(conn, item.product_id, "AttributeValueChange", at=now, today=today)
+                emit.product(conn, item.named_product, "AttributeValueChange", at=now, today=today)
         else:
-            product = locked[item.product_id]
+            product = locked[item.named_product]
             number_orders.execute(conn, item, product["id"], row["id"], start, now)
             if product["start_date"] > today and start <= product["start_date"]:
                 # never activated: cancelled, with zero billable days

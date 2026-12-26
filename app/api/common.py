@@ -39,7 +39,7 @@ from app.api.errors import (
 )
 from app.api.tmfjson import TmfJSONResponse
 from app.config import settings
-from app.repository._sql import Row, select_by_id, update_by_id
+from app.repository._sql import Row, present, select_by_id, update_by_id
 
 
 def _indexed_text(value: Any, handler: ValidatorFunctionWrapHandler, info: ValidationInfo) -> str:
@@ -336,7 +336,7 @@ def money(amount: Decimal, currency: str) -> dict[str, Any]:
 
 
 def time_period(value: Range) -> dict[str, Any]:
-    body = {"startDateTime": utc(value.lower)}
+    body = {"startDateTime": utc(present(value.lower, "period start"))}
     if value.upper is not None:
         body["endDateTime"] = utc(value.upper)
     return body
@@ -360,8 +360,8 @@ def from_billing_date(value: date) -> datetime:
 def date_period(value: Range) -> dict[str, Any]:
     """A daterange [start, end) as a TimePeriod of BILLING_TZ midnights."""
     return {
-        "startDateTime": from_billing_date(value.lower),
-        "endDateTime": from_billing_date(value.upper),
+        "startDateTime": from_billing_date(present(value.lower, "period start")),
+        "endDateTime": from_billing_date(present(value.upper, "period end")),
     }
 
 

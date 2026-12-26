@@ -1,7 +1,7 @@
 """TMF620 catalog: the shared constants, references and request models."""
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Any, Final, Literal
 from uuid import UUID
 
 from pydantic import Field, model_validator
@@ -112,7 +112,7 @@ OFFERING_ATTRIBUTES = (
     *OFFERING_DOCUMENTS,
 )
 CODE_TYPE = "offeringCode"
-CODE_OWNER = "bss"
+CODE_OWNER: Final = "bss"
 # A price's percentage and popRelationship are records - except a discount's percentage
 # with its relyOn/discountedBy links, a percentage discount (_percentage_of,
 # _sync_discounts) - billing charges `price`, and adds `tax` on top of it (tax_problems).

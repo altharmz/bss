@@ -1032,14 +1032,17 @@ def _patch_problems(data: ProductPatch) -> None:
 
 
 def _check_fixed(data: ProductPatch, current: Row) -> None:
-    """billingAccount and startDate may only repeat the stored value."""
-    sent = data.model_fields_set
-    if "billing_account" in sent and data.billing_account.id != current["billing_account_id"]:
+    """billingAccount and startDate may only repeat the stored value (_patch_problems
+    refused a null)."""
+    if (
+        data.billing_account is not None
+        and data.billing_account.id != current["billing_account_id"]
+    ):
         raise conflict(
             "billingAccount: a product's account never changes (billing follows it); order"
             " a product on the other account and end this one"
         )
-    if "start_date" in sent and to_billing_date(data.start_date) != current["start_date"]:
+    if data.start_date is not None and to_billing_date(data.start_date) != current["start_date"]:
         raise conflict(
             "startDate: a start date moves by cancelling the order that created the product"
             " (cancelProductOrder) and placing a new one"
@@ -1108,12 +1111,12 @@ def patch_product(
             row = products.describe(
                 conn,
                 uid,
-                name=data.name if "name" in sent else current["name"],
+                name=current["name"] if data.name is None else data.name,
                 details=merge_documents(current["details"], documents),
             )
         row = with_meta(conn, "product", row, data)
         emit.changed(conn, API, "product", old, product_body(conn, row, today), at=now)
-        if "termination_date" in sent:
+        if data.termination_date is not None:
             _end(
                 conn, uid, product_id, to_billing_date(data.termination_date), now=now, today=today
             )

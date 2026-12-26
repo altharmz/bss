@@ -85,7 +85,9 @@ def _decimal(raw: str, where: str, *, places: int | None, negative: bool) -> Dec
     value = Decimal(raw)  # DECIMAL matched: a finite decimal literal
     if not negative and value < 0:
         raise InvoiceError(f"{where}: must not be negative")
-    if places is not None and -value.as_tuple().exponent > places:
+    exponent = value.as_tuple().exponent
+    assert isinstance(exponent, int)  # a letter only for NaN and infinities
+    if places is not None and -exponent > places:
         raise InvoiceError(f"{where}: at most {places} decimal places")
     return value
 

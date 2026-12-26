@@ -231,7 +231,7 @@ def _characteristics(documents: list[dict[str, Any]]) -> dict[str, Any]:
     """The usage characteristics of a POST by name, with their type checked."""
     found: dict[str, Any] = {}
     for item in documents:
-        name = item.get("name")
+        name = item["name"]  # required by the spec
         if name in found:
             raise unprocessable(f"usageCharacteristic {name} is given twice")
         found[name] = item.get("value")

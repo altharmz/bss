@@ -35,6 +35,7 @@ from mcp.server.streamable_http_manager import (
     StreamableHTTPASGIApp,
     StreamableHTTPSessionManager,
 )
+from pydantic import AnyHttpUrl
 from starlette.applications import Starlette
 from starlette.middleware import Middleware
 from starlette.middleware.authentication import AuthenticationMiddleware
@@ -391,7 +392,7 @@ def build_app(
                 resource_metadata_url=metadata_url,
             ),
             required_scopes=[],
-            resource_metadata_url=metadata_url,
+            resource_metadata_url=AnyHttpUrl(metadata_url),
         )
 
     mcp_endpoint = mcp_route(provider.resource)
