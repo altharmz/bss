@@ -45,6 +45,14 @@ const FAILED_LATEST = {
   accounts: { total: 3, ok: 1, failed: 1, blocked: 1 },
   error: '2 of 3 accounts not billed (1 failed, 1 blocked)',
 };
+// #875: one account failed on an earlier date and is blocked since
+const BLOCKED_LATEST = {
+  ...RUN,
+  status: 'failed',
+  failureKind: 'accounts',
+  accounts: { total: 222, ok: 221, failed: 0, blocked: 1 },
+  error: '1 of 222 accounts not billed (1 blocked)',
+};
 const RUNNING = {
   ...RUN,
   status: 'running',
@@ -178,7 +186,9 @@ describe('billing runs: latest run and history', () => {
     ]);
     expect(within(rowOf('2026-10-01') as HTMLElement).getByText('latest')).toBeTruthy();
     const failed = rowOf('2026-09-29') as HTMLElement;
-    expect(within(failed).getByText('Failed')).toBeTruthy();
+    expect(within(failed).getByText('Completed with errors').className).toContain('pill-pending');
+    expect(within(failed).getByText('2 of 3 billed')).toBeTruthy();
+    expect(within(failed).queryByText('Failed')).toBeNull();
     expect(within(failed).getByTitle('1 of 3 accounts not billed (1 failed)')).toBeTruthy();
     expect(within(failed).getByRole('button', { name: 'Retry' })).toBeTruthy();
     expect(within(rowOf('2026-09-30') as HTMLElement).queryByRole('button')).toBeNull();
@@ -284,7 +294,7 @@ describe('billing runs: latest run and history', () => {
 });
 
 describe('billing runs: a failed run and retry (Q3: any failed run)', () => {
-  it('shows the red banner and retries the latest run from it', async () => {
+  it('shows a run with unbilled accounts as completed with errors and retries it', async () => {
     const { calls, fetchMock } = backend(
       sequence(
         () => page([FAILED_LATEST, SEP30]),
@@ -310,8 +320,17 @@ describe('billing runs: a failed run and retry (Q3: any failed run)', () => {
       },
     );
     await open();
-    const banner = await screen.findByRole('alert');
-    expect(within(banner).getByText('Latest run for 2026-10-01 failed.')).toBeTruthy();
+    const banner = (
+      await screen.findByText('Latest run for 2026-10-01 completed with errors.')
+    ).closest('.bss-note') as HTMLElement;
+    expect(banner.className).toContain('bss-note-warning');
+    expect(within(banner).getByText('1 failed · 1 waiting')).toBeTruthy();
+    const pill = within(latestPanel()).getByText('Completed with errors');
+    expect(pill.className).toContain('pill-pending');
+    expect(pill.title).toBe('Completed with errors (failed)'); // the API's status
+    expect(within(latestPanel()).getByText('1 of 3 billed')).toBeTruthy();
+    expect(latestPanel().className).toBe('bss-run-latest with-errors');
+    expect(screen.queryByRole('alert')).toBeNull();
     expect(
       within(banner).getByText('2 of 3 accounts were not billed; charges are incomplete.'),
     ).toBeTruthy();
@@ -345,7 +364,17 @@ describe('billing runs: a failed run and retry (Q3: any failed run)', () => {
     expect(
       within(banner).getByText('The run itself failed; no later date is billed until it succeeds.'),
     ).toBeTruthy();
+    expect(within(banner).getByText('Latest run for 2026-10-01 failed.')).toBeTruthy();
     expect(within(latestPanel()).getByText('OperationalError: gone')).toBeTruthy();
+    expect(latestPanel().className).toBe('bss-run-latest failed');
+    const row = rowOf('2026-10-01') as HTMLElement;
+    for (const place of [latestPanel(), row]) {
+      expect(within(place).getByText('Failed', { selector: '.status-pill' }).className).toContain(
+        'pill-failed',
+      );
+      expect(within(place).queryByText(/Completed with errors| billed$/)).toBeNull();
+    }
+    expect(within(row).getByRole('button', { name: 'Retry' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Retry run' }).classList.contains('primary')).toBe(
       true,
     );
@@ -389,7 +418,14 @@ describe('billing runs: a failed run and retry (Q3: any failed run)', () => {
       id: id(index + 1),
       runDate: new Date(Date.UTC(2026, 9, 1 - index)).toISOString().slice(0, 10),
       isLatest: index === 0,
-      ...(index === 21 ? { status: 'failed', failureKind: 'accounts', error: '1 failed' } : {}),
+      ...(index === 21
+        ? {
+            status: 'failed',
+            failureKind: 'accounts',
+            accounts: { total: 3, ok: 2, failed: 1, blocked: 0 },
+            error: '1 failed',
+          }
+        : {}),
     }));
     const secondPage = `GET ${RUNS}?offset=20&limit=20`;
     const { calls } = backend(() => page(runs.slice(0, 20), 23), {
@@ -651,7 +687,7 @@ describe('billing runs: polling', () => {
     expect(count(calls, LIST)).toBe(4);
     await until(() => within(latestPanel()).getByText('Completed'));
     expect(screen.queryByText(/Queued:/)).toBeNull();
-    expect(screen.queryByRole('alert')).toBeNull(); // the banner is gone with the failure
+    expect(screen.queryByText(/completed with errors\./)).toBeNull(); // gone with the failure
 
     await advance(POLL_MS * 4);
     expect(count(calls, LIST)).toBe(4); // carried out: polling stopped
@@ -787,10 +823,11 @@ describe('billing runs: one run and its accounts', () => {
     finishedAt: '2026-09-30T21:30:41Z',
   };
 
-  it('selects an older run with its own lazy queries, waiting default and secondary Retry', async () => {
-    const older = { ...SEP29_FAILED, accounts: { total: 3, ok: 2, failed: 0, blocked: 1 } };
+  it('selects an older run with its own lazy queries and secondary Retry', async () => {
+    const older = { ...SEP29_FAILED, accounts: { total: 3, ok: 1, failed: 1, blocked: 1 } };
     const { calls, fetchMock } = backend(() => page([LATEST, older]), {
       [`GET ${RUNS}/${older.id}`]: () => json(older),
+      [`GET ${RUNS}/${older.id}/accounts?status=failed&limit=100`]: () => page([FAILED_ACCOUNT]),
       [`GET ${RUNS}/${older.id}/accounts?status=blocked&limit=100`]: () => page([BLOCKED_ACCOUNT]),
       [`POST ${RUNS}/${older.id}/retry`]: () =>
         json(
@@ -814,8 +851,11 @@ describe('billing runs: one run and its accounts', () => {
     expect(calls).not.toContain(`GET ${RUNS}/${older.id}`);
     fireEvent.click(rowOf(older.runDate) as HTMLElement);
     const outcomes = await screen.findByRole('region', { name: `Run for ${older.runDate}` });
-    expect(await within(outcomes).findByText('Ivan Petrov main')).toBeTruthy();
+    expect(await within(outcomes).findByText('Olga Kuznetsova main')).toBeTruthy();
     expect(calls).toContain(`GET ${RUNS}/${older.id}`);
+    expect(calls).not.toContain(`GET ${RUNS}/${older.id}/accounts?status=blocked&limit=100`);
+    fireEvent.click(within(outcomes).getByRole('button', { name: /Waiting/ }));
+    expect(await within(outcomes).findByText('Ivan Petrov main')).toBeTruthy();
     expect(calls).toContain(`GET ${RUNS}/${older.id}/accounts?status=blocked&limit=100`);
     expect(
       within(outcomes)
@@ -919,5 +959,141 @@ describe('billing runs: one run and its accounts', () => {
     const dialog = await screen.findByRole('region', { name: 'Run for 2026-10-01' });
     expect(await within(dialog).findByText('Ivan Petrov main')).toBeTruthy();
     expect(within(dialog).queryByRole('button', { name: /Retry/ })).toBeNull();
+  });
+
+  // #876: a run that billed everyone except accounts blocked by an earlier failure
+  const blockedAccounts = `GET ${RUNS}/${RUN.id}/accounts?status=blocked&limit=100`;
+  const OLD_FAILED = { ...SEP29_FAILED, id: id(40), runDate: '2026-08-20' };
+  const waitingFor = (run: { id: string; runDate: string }, n = 2) => ({
+    ...BLOCKED_ACCOUNT,
+    billingAccount: { id: `aaaa000${n}-0000-4000-8000-000000000002`, name: `Waiting ${n}` },
+    waitsFor: { id: run.id, runDate: run.runDate },
+  });
+
+  it('names the run a blocked-only run waits for, links to it and offers no Retry', async () => {
+    const { calls } = backend(() => page([BLOCKED_LATEST, SEP30, SEP29_FAILED]), {
+      [blockedAccounts]: () => page([BLOCKED_ACCOUNT]),
+      [`GET ${RUNS}/${RUN.id}`]: () => json(BLOCKED_LATEST),
+      [`GET ${RUNS}/${id(3)}`]: () => json(SEP29_FAILED),
+      [`GET ${RUNS}/${id(3)}/accounts?status=failed&limit=100`]: () => page([FAILED_ACCOUNT]),
+    });
+    await open();
+    const link = await within(await screen.findByRole('region', { name: 'Latest run' })).findByRole(
+      'button',
+      { name: '2026-09-29' },
+    );
+    expect(link).toBe(expectUi('ui.billingRuns.waitsFor'));
+    expect(link.parentElement?.textContent).toBe(
+      '1 account waits for the run of 2026-09-29. Retry the earlier run: an account it bills is' +
+        ' then billed for its later dates, in order.',
+    );
+    const row = rowOf('2026-10-01') as HTMLElement;
+    expect(within(row).getByText('221 of 222 billed')).toBeTruthy();
+    expect(within(row).getByRole('button', { name: '2026-09-29' }).parentElement?.textContent).toBe(
+      '1 waits for 2026-09-29',
+    );
+    expect(count(calls, blockedAccounts)).toBe(1); // one read serves the panel and the row
+    // no Retry for the run itself; the earlier run's row keeps its own
+    expect(screen.queryByRole('button', { name: /Retry \d+ failed|Retry run/ })).toBeNull();
+    expect(within(row).queryByRole('button', { name: 'Retry' })).toBeNull();
+
+    // the row's link opens the earlier run, not the row's
+    fireEvent.click(within(row).getByRole('button', { name: '2026-09-29' }));
+    const earlier = await screen.findByRole('region', { name: 'Run for 2026-09-29' });
+    expect(await within(earlier).findByText('Olga Kuznetsova main')).toBeTruthy();
+    expect(within(earlier).getByRole('button', { name: 'Retry' })).toBeTruthy();
+
+    // the run's own outcomes: no Retry, and the waiting account links there too
+    fireEvent.click(within(latestPanel()).getByRole('button', { name: 'Accounts' }));
+    const own = await screen.findByRole('region', { name: 'Run for 2026-10-01' });
+    const waits = await within(own).findByRole('button', {
+      name: 'Waits for the run of 2026-09-29',
+    });
+    expect(within(own).queryByRole('button', { name: 'Retry' })).toBeNull();
+    expect(within(own).getByText(/^Nothing to retry in this run/)).toBeTruthy();
+    fireEvent.click(waits);
+    expect(await screen.findByRole('region', { name: 'Run for 2026-09-29' })).toBeTruthy();
+  });
+
+  it('opens a blocker older than the history page, and a poll keeps it open', async () => {
+    const { calls } = backend(
+      sequence(
+        () =>
+          page([{ ...RUNNING, id: id(9), runDate: '2026-10-02', isLatest: false }, BLOCKED_LATEST]),
+        () => page([BLOCKED_LATEST]),
+      ),
+      {
+        [blockedAccounts]: () => page([waitingFor(OLD_FAILED), waitingFor(SEP30, 3)], 120),
+        [`GET ${RUNS}/${OLD_FAILED.id}`]: () => json(OLD_FAILED),
+        [`GET ${RUNS}/${OLD_FAILED.id}/accounts?status=failed&limit=100`]: () =>
+          page([FAILED_ACCOUNT]),
+      },
+    );
+    await openWithFakeTimers();
+    await until(latestPanel);
+    const link = await until(() =>
+      within(latestPanel()).getByRole('button', { name: '2026-08-20' }),
+    );
+    expect(link.parentElement?.textContent).toMatch(
+      /^1 account waits for the runs of 2026-08-20, 2026-09-30 and maybe others\. /,
+    );
+    fireEvent.click(link);
+    await until(() => screen.getByRole('region', { name: 'Run for 2026-08-20' }));
+    await advance(POLL_MS);
+    await until(() => expect(count(calls, LIST)).toBe(2));
+    await until(() => expect(rowOf('2026-10-02')).toBeUndefined());
+    expect(screen.getByRole('region', { name: 'Run for 2026-08-20' })).toBeTruthy();
+  });
+
+  it('says "an earlier run" when the waiting accounts cannot be read, and why a link failed', async () => {
+    backend(
+      () =>
+        page([
+          BLOCKED_LATEST,
+          { ...BLOCKED_LATEST, id: id(2), runDate: '2026-09-30', isLatest: false },
+        ]),
+      {
+        [blockedAccounts]: () => tmfError(503, 'Service Unavailable'),
+        [`GET ${RUNS}/${id(2)}/accounts?status=blocked&limit=100`]: () =>
+          page([waitingFor(OLD_FAILED)]),
+        [`GET ${RUNS}/${OLD_FAILED.id}`]: () => tmfError(502, 'Bad Gateway'),
+      },
+    );
+    await open();
+    await screen.findByRole('region', { name: 'Latest run' });
+    const row = rowOf('2026-09-30') as HTMLElement;
+    const link = await within(row).findByRole('button', { name: '2026-08-20' });
+    expect(
+      within(latestPanel()).getByText(
+        /^1 account waits for an earlier run\. Retry the earlier run/,
+      ),
+    ).toBeTruthy();
+    fireEvent.click(link);
+    expect(await screen.findByText(/502 Bad Gateway/)).toBeTruthy();
+    expect(screen.queryByRole('region', { name: /^Run for/ })).toBeNull();
+  });
+
+  it('says a retry cannot help an InconsistentState account, and still offers it', async () => {
+    const advice = 'A retry gives the same result until the data or the code is fixed.';
+    const error = 'InconsistentState: refunds exceed the charge';
+    backend(() => page([LATEST, SEP29_FAILED]), {
+      [`GET ${RUNS}/${id(3)}`]: () => json(SEP29_FAILED),
+      [`GET ${RUNS}/${id(3)}/accounts?status=failed&limit=100`]: () =>
+        page([
+          { ...FAILED_ACCOUNT, error, attempts: 8 },
+          { ...FAILED_ACCOUNT, billingAccount: { id: A2, name: 'Ivan Petrov main' } },
+        ]),
+    });
+    await open();
+    await screen.findByRole('region', { name: 'Latest run' });
+    fireEvent.click(rowOf('2026-09-29') as HTMLElement);
+    const outcomes = await screen.findByRole('region', { name: 'Run for 2026-09-29' });
+    expect((await within(outcomes).findByText(error)).parentElement?.textContent).toBe(
+      error + advice,
+    );
+    expect(within(outcomes).getAllByText(advice)).toHaveLength(1); // not for MissingPrice
+    expect(
+      (within(outcomes).getByRole('button', { name: 'Retry' }) as HTMLButtonElement).disabled,
+    ).toBe(false);
   });
 });

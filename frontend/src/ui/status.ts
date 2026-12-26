@@ -58,6 +58,10 @@ export const STATUS_MAP = {
     completed: ['live', 'Completed'],
     failed: ['failed', 'Failed'],
   },
+  // a run the API calls `failed` with failureKind `accounts` (#876)
+  runWithErrors: {
+    failed: ['pending', 'Completed with errors'],
+  },
   runOutcome: {
     ok: ['live', 'Billed'],
     blocked: ['pending', 'Waiting'],

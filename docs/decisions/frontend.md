@@ -687,8 +687,8 @@ Index: [README.md](README.md). Screen-level detail:
   details in `docs/ui.md`). The stage 4 note wins over the handoff (Q11): "Run manually
   for a cycle date" is **Catch up to** a date (default and max = the due date: today
   from `BILLING_RUN_AT` on, else yesterday - Q5), "Re-run" is **Retry**, offered on
-  **every** failed run (Q3: banner, history row, run dialog). A gap the worker will not
-  bill on its own (latest run older than the day before the due date, Q4) gets a note.
+  **every** failed run (Q3: banner, history row, run dialog; not a run with only waiting
+  accounts, #876). A gap the worker will not bill on its own (latest run older than the day before the due date, Q4) gets a note.
   The run time shown is `BILLING_RUN_AT` (00:30) from the context. A run opens a dialog
   with its per-account outcomes (failed / blocked / ok). The list polls every 5 s while
   a run is running or a request queued from the screen is not carried out yet -
@@ -1754,3 +1754,37 @@ more.
 - **Tests:** `src/app/lazyScreen.test.tsx` (the reload-once rule) and `src/app/App.lazy.test.tsx`
   (the shell and skeleton while a chunk loads; a failed chunk shows the screen fallback). Tests
   that opened a screen and read it in the same tick now wait for it.
+
+## Billing runs: completed with errors is not failed (2026-12-26, issue #876)
+
+One account that failed on 19 December and was blocked on the next five dates (#875) showed as
+six red "Failed" runs, although each billed the other 221 of 222 accounts. The run rules
+([worker.md](worker.md)), the API's `status` values, the freshness check and its alerts are
+unchanged; only the screen's wording is new.
+
+- **`failed` + `failureKind` `accounts` reads "Completed with errors"**, warning tone, with "221
+  of 222 billed"; `failureKind` `run` stays a red "Failed". The first has billed every account it
+  could and later dates go ahead; the second stopped and holds every later date back. They need
+  different reactions, so they do not share a word or a colour. The pill is its own status kind
+  (`runWithErrors`), so its tooltip still gives the API's `failed`. The note is a `note`, not an
+  `alert`. The sidebar's red "failed" badge still follows the API's status: accounts are unbilled
+  and somebody has to look.
+- **No Retry on a run with only waiting accounts.** The worker's `retry_run` returns at once when
+  a run has no failed account, so the button did nothing. The latest band and the history row
+  name the run the accounts wait for instead, as a link that opens its outcomes, where Retry is.
+  A blocked row always waits for the account's earliest failure, so one step reaches the origin.
+- **Read from the runs' accounts, not a new API field.** `GET /billingRun` does not name the
+  blocker, so the screen reads the first 100 blocked accounts of each such run on the page (one
+  read serves the band and the row) and again when any run starts. At most 21 small reads, and
+  none when no run has only waiting accounts. A failed read says "an earlier run"; more than 100
+  waiting accounts adds "and maybe others".
+- **A linked run may be older than the history page**, so it is loaded by id, and only a page
+  change clears the selection; a poll used to clear any run that was not on the page.
+- **Widths**: the history's Status column fits "Completed with errors" without an ellipsis
+  (184 px); the outcomes table gives up the difference, so both still sit side by side at 1600.
+  `make web-shots` captures these states (`billing-runs-errors-*`) from answered requests, as the
+  seed has no failed run.
+- **`InconsistentState`** gets a line under the error: a retry gives the same result until the
+  data or the code is fixed. The account was retried eight times with the same error. Retry
+  stays, as it is needed after the fix. Other errors (a missing price) get no such line: the
+  operator can fix those in the catalog.

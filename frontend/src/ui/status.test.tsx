@@ -47,6 +47,7 @@ const cases: [StatusKind, string, string, string][] = [
   ['run', 'running', 'moving', 'Running'],
   ['run', 'completed', 'live', 'Completed'],
   ['run', 'failed', 'failed', 'Failed'],
+  ['runWithErrors', 'failed', 'pending', 'Completed with errors'],
   ['runOutcome', 'ok', 'live', 'Billed'],
   ['runOutcome', 'blocked', 'pending', 'Waiting'],
   ['runOutcome', 'failed', 'failed', 'Failed'],
