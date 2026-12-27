@@ -39,6 +39,9 @@ their count.
 | [api-stress-100k](api-stress-100k/summary.md) | k6's `stress` steps 1x, 2x, 3x and 5x (`SCENARIO=stress`), otherwise as `api-steady-100k` | 1 Compose, 1 lab | the same |
 | [api-steady-100k-disturbed](api-steady-100k-disturbed/summary.md) | two earlier Compose runs, left out: the lab's worker was busy during the first; the workstation was in use around the second and its state was not recorded. Both missed the error target | 2 Compose | "Set-aside runs", below |
 | [api-stress-100k-disturbed](api-stress-100k-disturbed/summary.md) | four Compose runs, left out by the validity rule | 4 Compose | the same |
+| [billing-scale-100k](billing-scale-100k/summary.md) | one daily billing run of 100,000 accounts (the catch-up of 5 November 2026) with 1, 2 and 4 workers held (`make lab-bench-scale NAME=billing-scale`); no k6 | 3 lab, one per count | "#862's campaign", below |
+| [billing-keda-100k](billing-keda-100k/summary.md) | the same run with the pool left to KEDA, from 0; summarized apart, as KEDA chooses the count | 1 lab | the same |
+| [review-scale-100k](review-scale-100k/summary.md) | the full prepaid review of 21 December 2026 with 1, 2 and 4 workers held (`make lab-bench-scale NAME=review-scale`): the lifecycle and entitlement passes, 2,313 accounts; no k6 | 3 lab, one per count | the same |
 
 ## #862's campaign
 
