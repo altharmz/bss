@@ -123,7 +123,10 @@ describe('usage tab', () => {
     expect(expectUi('ui.subscriber.usage.previous').hasAttribute('disabled')).toBe(true);
     fireEvent.click(expectUi('ui.subscriber.usage.next'));
     expect(await screen.findByText('Showing 26–26')).toBeTruthy();
-    expect(expectUi('ui.subscriber.usage.next').hasAttribute('disabled')).toBe(true);
+    // the first page's rows stay on screen until the second page answers
+    await waitFor(() =>
+      expect(expectUi('ui.subscriber.usage.next').hasAttribute('disabled')).toBe(true),
+    );
     expect(expectUi('ui.subscriber.usage.previous').hasAttribute('disabled')).toBe(false);
   });
 

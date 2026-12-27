@@ -84,7 +84,7 @@ describe('SIM stock', () => {
     fireEvent.change(screen.getByLabelText('Type'), { target: { value: 'physical' } });
     fireEvent.change(screen.getByLabelText('Batch'), { target: { value: 'B1' } });
     await waitFor(() => expect(screen.queryByText('001010000000001')).toBeNull());
-    expect(screen.getByText('001010000000002')).toBeTruthy();
+    expect(await screen.findByText('001010000000002')).toBeTruthy();
     expect(calls.some((c) => c.includes('simState=in_stock&simType=physical&batchNumber=B1'))).toBe(
       true,
     );

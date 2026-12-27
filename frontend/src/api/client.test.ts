@@ -132,10 +132,9 @@ describe('reads under the request bound', () => {
     await settle();
     expect(calls).toEqual(Array.from({ length: READ_SLOTS }, (_, i) => `GET ${PATH}/${i}`));
     answers[1]?.(json({ id: 1 }));
-    await settle();
-    expect(calls.at(-1)).toBe(`GET ${PATH}/${READ_SLOTS}`);
+    await vi.waitFor(() => expect(calls.at(-1)).toBe(`GET ${PATH}/${READ_SLOTS}`));
     answers.forEach((answer, i) => answer(json({ id: i })));
-    await settle();
+    await vi.waitFor(() => expect(answers).toHaveLength(READ_SLOTS + 2));
     answers.forEach((answer, i) => answer(json({ id: i })));
     expect(await Promise.all(reads)).toEqual(reads.map((_, i) => ({ id: i })));
     expect(calls).toHaveLength(READ_SLOTS + 2);
