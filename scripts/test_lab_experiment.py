@@ -405,15 +405,17 @@ class K6CommandTests(unittest.TestCase):
         self.assertEqual(command[command.index("--add-host") + 1], "bss.lab.localhost:127.0.0.1")
         self.assertIn("csv=/out/lab-pod-kill-20261219T100000/k6.csv.gz", command)
 
-    def test_the_billing_experiments_run_at_the_billing_night_share(self):
-        self.assertEqual(experiment.load_multiplier("pod-kill"), 1)
-        self.assertEqual(experiment.load_multiplier("drain"), 1)
-        self.assertEqual(experiment.load_multiplier("worker-baseline"), 0.2)
-        self.assertEqual(experiment.load_multiplier("worker-failover"), 0.2)
-        self.assertEqual(experiment.load_multiplier("worker-coordinator-failover"), 0.2)
-        run = SimpleNamespace(k6="k", label="l", stamp="20261219T100000", admin="a",
-                              prefix="p", mult=0.2)  # fmt: skip
-        self.assertIn("MULT=0.2", experiment.k6_command(run, "grafana/k6@sha256:0", "steady"))
+    def test_every_experiment_runs_at_the_1x_peak(self):
+        """#806: the peak during the daily billing run is a requirement, so the billing
+        experiments no longer run at the billing night's 0.2x."""
+        with mock.patch.object(
+            experiment, "OUT", Path(self.enterContext(tempfile.TemporaryDirectory()))
+        ):
+            for name in ("pod-kill", "worker-baseline", *experiment.FAILOVERS):
+                run = experiment.Run(name)
+                self.assertIn(
+                    "MULT=1", experiment.k6_command(run, "grafana/k6@sha256:0", "steady"), name
+                )
 
     def test_the_coordinator_variant_kills_the_lock_holder_with_the_pool_running(self):
         """#782: a failover (the lock holder killed, compared with the worker-baseline
@@ -547,12 +549,48 @@ class SettledTests(unittest.TestCase):
         self.assertTrue(experiment.settled(missed + "\n" + whole))
 
 
+class DailyRunTests(unittest.TestCase):
+    """#806: a worker-failover passed with 1 % of the requests failed in the daily run
+    before the kill, which no phase judged."""
+
+    def test_the_whole_run_is_judged_but_for_the_takeover(self):
+        self.assertEqual(experiment.daily_run_windows(10, 90), {"daily run": (10, 90)})
+        self.assertEqual(
+            list(experiment.daily_run_windows(10, 90, (30, 45)).values()), [(10, 30), (45, 90)]
+        )
+
+    def test_a_billing_experiment_hands_its_windows_to_the_run(self):
+        ticks = iter(range(100, 200, 10))
+        run = SimpleNamespace(
+            admin_session=lambda: "c", event=lambda _t: next(ticks), under_peak={}, day=None
+        )
+        state = {"id": "r", "status": "completed", "attempt": 1, "members": 5, "ok": 5,
+                 "failed": 0, "done": 5}  # fmt: skip
+        with (
+            mock.patch.object(experiment, "psql", side_effect=[[["2026-11-04"]], [["0", "0"]]]),
+            mock.patch.object(experiment, "business_today", return_value=date(2026, 12, 20)),
+            mock.patch.object(experiment, "catch_up", return_value=(202, b"")),
+            mock.patch.object(experiment, "billing_run", return_value=state),
+        ):
+            experiment.billing_experiment(run, kill=False)
+        self.assertEqual(run.under_peak, {"daily run": (110, 120)})
+
+
 class AtPeakTests(unittest.TestCase):
     def test_the_1x_experiments_hold_the_api_at_its_maximum(self):
         """#790: from 2 pods the autoscaler scaled out 80 s into the load, and the in-flight
         bound answered 503s in the first normal phase; a plain scale to 5 was taken back to
         3 by the autoscaler, so its minimum is raised."""
-        self.assertEqual(set(experiment.AT_PEAK), {"pod-kill", "drain", *experiment.RELIABILITY})
+        self.assertEqual(
+            set(experiment.AT_PEAK),
+            {
+                "pod-kill",
+                "drain",
+                "worker-baseline",
+                *experiment.FAILOVERS,
+                *experiment.RELIABILITY,
+            },
+        )
         self.assertNotIn("autoscale", experiment.AT_PEAK)  # it starts at the minimum
         calls = []
 

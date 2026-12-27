@@ -962,7 +962,8 @@ details were decided here:
   and write p99 reached 1.9 s in the 5 minutes after it. Rejected: 1x with the
   normal-operation targets waived for these two (the targets are the rule for every
   phase), and a larger in-flight bound in the lab (it would hide the overload Compose
-  shows). Whether the 1x peak during a daily run is a requirement is #806.
+  shows). Since #806 the 1x peak during a daily run is a requirement and both run at 1x
+  (below, "Implementation (#806)").
 - **Phases from k6's own clock.** One k6 run covers the whole experiment; its CSV output
   (millisecond timestamps) is cut into the phases afterwards, so a phase boundary never
   restarts the load. A failure window is at least 60 seconds, so a fast recovery is not
@@ -1118,6 +1119,30 @@ had causes of its own ([results](../lab-experiments.md#rollout-and-node-stop-825
   as they are, and no `idle_in_transaction_session_timeout` is set on the coordinator or
   the api. `docker stop` ends the node's processes, which close their connections; a node
   that loses its power leaves them to the keepalives (about 90 s, #782).
+
+**Implementation (#806): the 1x peak during the daily billing run.**
+
+- **It is a requirement** (the human, 26 December 2026), though not one of #281's scenarios.
+  `worker-baseline`, `worker-failover` and `worker-coordinator-failover` run k6 at 1x with
+  the api held at its autoscaler's maximum, as every other experiment.
+- **The database's CPU limit is 4, not 2.** With the billing pool running the database was
+  throttled in about every CFS period at 2 CPUs. The peak then just fitted (write p99 1.2 s in
+  quiet minutes), and a burst of load on the host was enough for the rest: the sessions kept
+  their pooled connections, the api's processes reached `BSS_MAX_IN_FLIGHT` and answered 503,
+  and in the end the liveness probe, served in the same container, timed out and the kubelet
+  restarted the database ([measurements](../lab-experiments.md#the-1x-peak-during-the-daily-run-806)). At 4
+  it uses about 3. The load-test stack's database has no CPU limit inside its 4-CPU cpuset,
+  so the lab was the stricter of the two. The LimitRange's largest container and the quota
+  follow; the request stays 500m.
+- **Rejected:** a higher `BSS_MAX_IN_FLIGHT` (out of scope, and it only moves the wait into
+  the pool, #341); fewer billing workers during the day (a longer run for a
+  limit the reference stack does not have); larger checkpoints (`max_wal_size`: the
+  first suspicion, but in the stalls little WAL was written and few sessions waited for I/O).
+- **The daily run itself is judged by the targets**, but for the takeover in the failovers.
+  Before, no phase covered the run before the kill, and a `worker-failover` with 1 % of its
+  requests failed there passed.
+- **Not solved by this:** an overload beyond the peak can still starve the database until its
+  liveness probe fails (#899).
 
 ## K-17: controlled measurements
 

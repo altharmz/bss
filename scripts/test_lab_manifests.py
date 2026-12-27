@@ -716,6 +716,16 @@ class NamespaceLimitTests(Rendered):
             self.assertLessEqual(biggest[resource], manifests.quantity(cap), resource)
             self.assertLessEqual(manifests.quantity(database[resource]), manifests.quantity(cap))
 
+    def test_the_database_may_use_the_cpus_the_load_test_stack_gives_it(self):
+        """#806: at a limit of 2 CPUs the database was throttled in every period of the daily
+        run under the 1x peak and had no headroom left: 503s, then a liveness kill. The
+        load-test stack's database has its whole cpuset."""
+        stack = yaml.safe_load((ROOT / "compose.loadtest.yaml").read_text())["services"]["lt-db"]
+        first, last = stack["cpuset"].split(":-")[1].rstrip("}").split("-")
+        self.assertNotIn("cpus", stack)
+        database = manifests.find(self.local, "Cluster", "bss-db")["spec"]["resources"]["limits"]
+        self.assertGreaterEqual(manifests.quantity(database["cpu"]), int(last) - int(first) + 1)
+
     def test_quantities(self):
         self.assertEqual(manifests.quantity("250m"), 0.25)
         self.assertEqual(manifests.quantity("2"), 2.0)

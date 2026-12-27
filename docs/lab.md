@@ -768,11 +768,11 @@ it reads every pod's log through the API server, which a measurement should not 
   `mcp` stays where its local volume is. The database is placed by its operator.
 - **LimitRange and ResourceQuota.** A container that names no resources (a pod the operator
   or a tool creates) gets 50m and 64 MiB requested and 250m and 256 MiB as limits; no
-  container may ask for more than 2 CPUs or 3 GiB. The quota of the namespace is what it
+  container may ask for more than 4 CPUs or 3 GiB, the database's size. The quota of the namespace is what it
   holds at its most: every Deployment at its maximum with a rollout's pod, two database
   instances (the failover experiment, K-06) and the operator's Job pod, the migration
   Job and `make lab-netcheck`'s probe pods, with the billing workers at their maximum (4
-  and a rollout's fifth), about 24 pods, 6.3 CPUs and 11.3 GiB requested and 28.7 CPUs
+  and a rollout's fifth), about 24 pods, 6.3 CPUs and 11.3 GiB requested and 34.7 CPUs
   and 20.1 GiB as limits. `scripts/test_lab_manifests.py` computes that from the rendered manifests
   and fails when the quota is below it.
 
@@ -1264,11 +1264,9 @@ a restored dataset (`make lab-restore NAME=seed100k`). Each takes 20 to 75 minut
 | `db-outage` (#790) | the NetworkPolicy `bss-db` without its rule for the workloads, then every session of the `bss` role terminated; for 120 s | no app session in `pg_stat_activity` (sampled every 2 s); every api pod unready; every failed request (mcp apart) answered 503 | no liveness restart, the workers retried without crashing; every api pod Ready within 30 s after the cut, the worker holding the billing lock again; the billing digest unchanged |
 
 **The phases.** Every failure experiment runs k6's `steady` mix (`loadtest/k6/main.js`,
-as `make loadtest SCENARIO=steady`) from start to end: at 1x, the peak, for `pod-kill`,
-`drain` and the five of #790; at 0.2x, #281's `billing-night` share, for the two worker experiments, whose
-daily run is the night's work (at the 1x peak on top of the run the lab's api answered
-some requests with 503 from its in-flight bound and write p99 passed 1.5 s). The 1x
-experiments run with the api held at its autoscaler's maximum, the size the peak needs
+as `make loadtest SCENARIO=steady`) from start to end at 1x, the peak, the worker
+experiments too: the peak during the daily billing run is a requirement (#806; before it
+they ran at 0.2x). They run with the api held at its autoscaler's maximum, the size the peak needs
 (the autoscaler's minimum raised to it, Argo CD's sync held, put back after): from its
 minimum the autoscaler scaled out about 80 s into the load, and the in-flight bound
 answered 503s in the first measured minutes meanwhile. Each is judged in phases with
@@ -1277,6 +1275,8 @@ separate criteria:
 1. **Normal operation before**: 5 minutes (`PHASE_SECONDS=`), after k6's setup and a
    minute of warm-up. Every endpoint group meets #281's targets: p95 below 1 s, p99 below
    1.5 s and errors below 0.1 %.
+   The worker experiments' daily run is judged by the same targets (#806): all of it in
+   `worker-baseline`, and what is before the kill and after the takeover in the failovers.
 2. **The failure window**: from the disruption until the recovery below is complete, and
    at least 60 seconds. Its own limit is in the table.
 3. **Recovery**: the experiment's times and outcomes, in the table.
@@ -1410,7 +1410,8 @@ date and image makes it first (about two hours at 100k: the day after the dump r
 prepaid account), then each copy's first wake-up takes about a second, and the billing
 experiments' catch-up starts at the next wake-up. The 1x experiments still wait, before they
 start, until a whole wake-up is done, the review queue empty and the billing pool at 0:
-they measure the api without the billing work (the 1x peak during it is #806). The
+they measure the api without the billing work (the worker experiments measure the 1x peak
+during it, #806). The
 catch-up asks for the first unbilled date before the workers' business date. `DATE=` is
 never the dump's own day: the worker's clock would precede the history it settled, and
 every wake-up fails. An experiment that fails or breaks does not stop the suite; a wait on
