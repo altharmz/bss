@@ -12,7 +12,7 @@ import {
   tmfError,
   type Handler,
 } from '../test/fetch';
-import { accountBody } from '../test/fixtures';
+import { accountBody, changeBody, changesUrl } from '../test/fixtures';
 
 // The product page (#458). The read query strings asserted here are replayed against the
 // real API by tests/internal/test_ui_requests.py; the suspend body is the card's own
@@ -81,6 +81,7 @@ function backend(routes: Record<string, Handler> = {}, product: object = invento
     [`GET ${NUMBERS}/${N1}`]: () =>
       json({ id: N1, '@type': 'LogicalResource', name: 'MSISDN', value: '12025550123' }),
     [`GET ${NET}?product.id=${P1}&offset=0&limit=100`]: () => json([], { total: 0 }),
+    [`GET ${changesUrl('product', P1)}`]: () => json([]),
     ...routes,
   });
 }
@@ -750,5 +751,63 @@ describe('product page actions and facts', () => {
     fireEvent.keyDown(window, { key: 'Escape' });
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(writes(fetchMock)).toEqual([]);
+  });
+});
+
+describe('who changed the product (#870)', () => {
+  const FIRST = `GET ${changesUrl('product', P1)}`;
+  const SECOND = `GET ${changesUrl('product', P1, 20)}`;
+  const history: Record<string, Handler> = {
+    [`GET ${HISTORY}?offset=0&limit=20`]: () => json([]),
+  };
+
+  it('shows time, change, operator and request id, paged', async () => {
+    backend({
+      ...history,
+      [FIRST]: () =>
+        json(
+          [
+            changeBody('ProductStateChangeEvent'),
+            changeBody('ProductAttributeValueChangeEvent', {
+              id: 'ce000002-0000-4000-8000-000000000002',
+              operator: 'worker',
+              requestId: 'wake-12ab34cd',
+            }),
+          ],
+          { more: true },
+        ),
+      [SECOND]: () => json([changeBody('ProductCreateEvent', { operator: null, requestId: null })]),
+    });
+    open(`/products/${P1}#history`);
+    const table = await screen.findByRole('table', { name: 'History' });
+    // Europe/Istanbul, not the browser's zone
+    const status = (await within(table).findByText('Status changed')).closest('[role="row"]');
+    expect(status?.textContent).toContain('2026-10-01 10:00:00');
+    expect(status?.textContent).toContain('alice');
+    const id = within(table).getByRole('button', { name: 'Copy request id 0123456789abc…' });
+    expect(id.getAttribute('title')).toBe('0123456789abcdef0123456789abcdef');
+    expect(within(table).getByText('Details changed')).toBeTruthy();
+    expect(
+      within(table).getByRole('button', { name: 'Copy request id wake-12ab34cd' }),
+    ).toBeTruthy();
+    fireEvent.click(expectUi('ui.changes.next'));
+    expect(await within(table).findByText('Created')).toBeTruthy();
+    expect(within(table).getByText('not recorded')).toBeTruthy();
+    fireEvent.click(expectUi('ui.changes.previous'));
+    expect(await within(table).findByText('Status changed')).toBeTruthy();
+    fireEvent.click(expectUi('ui.changes.toggle'));
+    expect(screen.queryByRole('table', { name: 'History' })).toBeNull();
+  });
+
+  it('is not there for a user, who asks nothing', async () => {
+    const { calls } = backend({
+      ...history,
+      'GET /internal/v1/session': () =>
+        json({ username: 'olga', role: 'user', mustChangePassword: false }),
+    });
+    open(`/products/${P1}#history`);
+    await screen.findByText('No status, offering, number or SIM change has been recorded.');
+    expect(document.querySelector('[data-ui="ui.changes"]')).toBeNull();
+    expect(calls.some((call) => call.includes('/internal/v1/changes'))).toBe(false);
   });
 });

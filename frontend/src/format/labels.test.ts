@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { agoLabel, eventTypeLabel, paymentMethodLabel, plural, runTriggerLabel } from './labels';
+import {
+  agoLabel,
+  changeLabel,
+  eventTypeLabel,
+  paymentMethodLabel,
+  plural,
+  runTriggerLabel,
+} from './labels';
 
 describe('plural', () => {
   it('uses the singular only for one', () => {
@@ -28,6 +35,17 @@ describe('labels', () => {
     expect(eventTypeLabel('TMF654 balanceActionHistory')).toBe('Balance action history');
     expect(eventTypeLabel('CustomerBillStateChangeEvent')).toBe('Bill state change event');
     expect(eventTypeLabel('Other')).toBe('Other');
+  });
+});
+
+describe('changeLabel', () => {
+  it("says what happened to the card's own resource", () => {
+    expect(changeLabel('CustomerCreateEvent')).toBe('Created');
+    expect(changeLabel('BillingAccountAttributeValueChangeEvent')).toBe('Details changed');
+    expect(changeLabel('ProductStateChangeEvent')).toBe('Status changed');
+    expect(changeLabel('TroubleTicketStatusChangeEvent')).toBe('Status changed');
+    expect(changeLabel('ProductOfferingPriceDeleteEvent')).toBe('Deleted');
+    expect(changeLabel('ProductBatchEvent')).toBe('Product batch event');
   });
 });
 

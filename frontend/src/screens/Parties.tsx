@@ -48,6 +48,7 @@ import { TableHead, TableRow, type Column } from '../ui/Table';
 import { PageFooter, usePageOffset, useSettled } from '../ui/paging';
 import { AddBillingAccountModal, CUSTOMER_STATUSES, Field } from './SubscriberForms';
 import { AccountPinField } from './AccountPinField';
+import { ChangeHistory } from './ChangeHistory';
 import { AuditLog } from './subscriber/AuditLog';
 import { uncertain } from './submissionKey';
 import './screens.css';
@@ -942,10 +943,11 @@ export function CustomerModal({
     );
   // the read-only audit log loads only when asked for (no request on opening the dialog)
   const shownBody =
-    body !== null && editing === null && showAudit ? (
+    body !== null && editing === null ? (
       <>
         {body}
-        <AuditLog customerId={customer.id} />
+        {showAudit && <AuditLog customerId={customer.id} />}
+        <ChangeHistory resource="customer" id={customer.id} narrow />
       </>
     ) : (
       body

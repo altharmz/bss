@@ -105,3 +105,21 @@ export function accountBody(
     ...over,
   };
 }
+
+/** One recorded change as GET /internal/v1/changes answers it (#870). */
+export function changeBody(eventType: string, over: Record<string, unknown> = {}) {
+  return {
+    id: 'ce000001-0000-4000-8000-000000000001',
+    api: 'TMF637',
+    eventType,
+    resource: 'product',
+    resourceId: 'x',
+    occurredAt: '2026-10-01T07:00:00Z',
+    operator: 'alice',
+    requestId: '0123456789abcdef0123456789abcdef',
+    ...over,
+  };
+}
+
+export const changesUrl = (resource: string, id: string, offset = 0) =>
+  `/internal/v1/changes?resource=${resource}&id=${id}&offset=${offset}&limit=20`;

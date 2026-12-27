@@ -12,6 +12,7 @@ import {
   tmfError,
   type Handler,
 } from '../test/fetch';
+import { changeBody, changesUrl } from '../test/fixtures';
 import { clickEnabled } from '../test/clickEnabled';
 import { expectUi } from '../test/expectUi';
 
@@ -515,6 +516,23 @@ describe('party and customer dialogs', () => {
     await within(dialog).findByText('Contact change');
     expect(calls).toContain(audit);
     expect(await within(dialog).findByText('PIN')).toBeTruthy();
+  });
+
+  it('shows who changed the customer only when asked for (#870)', async () => {
+    const changes = `GET ${changesUrl('customer', C_ORPHAN)}`;
+    const { calls } = backend({
+      [`GET ${CUSTOMERS}/${C_ORPHAN}`]: () => json(CUSTOMER_ROWS[1]),
+      [changes]: () => json([changeBody('CustomerAttributeValueChangeEvent')]),
+    });
+    await open();
+    await customers();
+    fireEvent.click(await screen.findByText('Ivan Second'));
+    const dialog = await screen.findByRole('dialog', { name: 'Ivan Second' });
+    const show = await within(dialog).findByRole('button', { name: 'Show history' });
+    expect(calls).not.toContain(changes);
+    fireEvent.click(show);
+    expect(await within(dialog).findByText('Details changed')).toBeTruthy();
+    expect(within(dialog).getByText('alice')).toBeTruthy();
   });
 
   it('creates a customer from a party with its name and Active status', async () => {

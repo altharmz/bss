@@ -694,9 +694,21 @@ plan and add-ons; an ended product is not among them and shows no actions).
 - **History** (`ui.product.history`): the TMF637 order items with Open in Orders
   (`ui.products.orderItems`), then `GET /internal/v1/product/{id}/history`: status changes with
   their cause, offering changes and number and SIM assignments with their dates and order, 20 a page.
+  Below them, for administrators, the History panel (next section), open.
 - No balance: money stays on the billing account. Tabs other than Overview load on first open.
   Reads are pinned in `ProductPage.test.tsx` and replayed by
   `tests/internal/test_ui_requests.py::test_product_page_reads_as_the_ui_makes_them`.
+
+### History panel (`ui.changes`) - `screens/ChangeHistory.tsx`
+
+Who changed a resource, and when (#870): on the customer dialog, the billing account card's Account
+tab, the product page's History tab, the offering detail and the price dialog. Administrators only;
+a `user` sees no panel. **Show history** (`ui.changes.toggle`) reads it on request (on the product's
+History tab it is open at once): time, change in words (the event type in its tooltip), operator
+and request id (its start; a click copies the whole id, which finds the request's log line), newest
+first, 20 a page (`ui.changes.previous|next`). Dialogs put the operator and request id under the
+change. A price made or ended by **Change price** is not recorded (#905), and the panel says so.
+API: `GET /internal/v1/changes?resource=&id=`.
 
 ### Orders (`ui.orders`, `ui.orders.accountChip`, `ui.orders.detail`, `ui.orders.items`, `ui.orders.cancellations`, `ui.orders.command`, `ui.orders.errors`) - `screens/Orders.tsx`
 

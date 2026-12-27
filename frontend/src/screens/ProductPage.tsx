@@ -28,6 +28,7 @@ import { PageFooter } from '../ui/paging';
 import { ErrorBlock, ListState, SkeletonRows } from '../ui/states';
 import { TableHead, TableRow, type Column } from '../ui/Table';
 import { BillDialog } from './Bills';
+import { ChangeHistory } from './ChangeHistory';
 import { E911Dialog } from './E911Address';
 import { NetworkCommands } from './NetworkCommands';
 import { PlanFacts, RenewalHistory } from './PrepaidPlans';
@@ -197,7 +198,12 @@ export function ProductPageScreen({ productId }: { productId: string }) {
       </div>
       <div hidden={tab !== 'history'}>
         <TabPanel id="product" value="history">
-          {tab === 'history' && <ProductHistory product={p} productId={productId} />}
+          {tab === 'history' && (
+            <>
+              <ProductHistory product={p} productId={productId} />
+              <ChangeHistory resource="product" id={productId} version={version} initiallyOpen />
+            </>
+          )}
         </TabPanel>
       </div>
     </div>
