@@ -283,7 +283,7 @@ def api_held(run, replicas):
     ex.wait_for(settled, 600, f"the api at {count} Ready pods", every=5)
     run.event(f"api held at {count} pods (autoscaler minimum and maximum {count})"
               if replicas is not None else
-              f"api held at its autoscaler's maximum, {count} pods (the 1x peak's size)")  # fmt: skip
+              f"api held at its autoscaler's maximum, {count} pods (1x peak's size)")  # fmt: skip
     return spec
 
 
