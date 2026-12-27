@@ -1321,6 +1321,11 @@ def test_product_page_reads_as_the_ui_makes_them(api, db_conn):
     history = api.get(f"/internal/v1/product/{product_id}/history?offset=0&limit=20")
     assert history.status_code == 200 and history.json() == []
 
+    # the History panel (screens/ChangeHistory.tsx, #870), the same read on all five cards
+    changes = api.get(f"/internal/v1/changes?resource=product&id={product_id}&offset=0&limit=20")
+    assert changes.status_code == 200
+    assert "ProductCreateEvent" in {change["eventType"] for change in changes.json()}
+
     summary = api.get(f"/internal/v1/usage/summary?product.id={product_id}")
     assert summary.status_code == 200 and summary.json()["period"] is None
     usage = api.get(

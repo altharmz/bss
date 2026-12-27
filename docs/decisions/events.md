@@ -249,7 +249,8 @@ log per service). The plan on the issue was approved by the human on 2026-12-24.
   principal, like the System screens; MCP `list_changes`) lists one resource's changes
   newest first: event type, `occurredAt`, `operator`, `requestId`. The payload stays out
   of the list. Served by `event_resource_idx (resource, resource_id, occurred_at DESC,
-  seq)`. A *History* panel on the cards is a follow-up UI issue (#870).
+  seq)`. The admin UI's *History* panel shows it on
+  the cards ([frontend.md](frontend.md#history-panel-2026-12-27-issue-870)).
 - **Size at 13 months on the 100k dataset (estimate, not a 13-month run):** a stored event
   measured 0.7-1.8 KB (individual 0.7, customer 0.9, payment 1.1, product order and
   product 1.6, billing account 1.8; mean 1.3 KB per row), about 1.5 KB with its four

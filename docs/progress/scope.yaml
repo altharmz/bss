@@ -1007,6 +1007,10 @@ items:
   - {id: ui.subscriber.security.locks, area: ui, stage: 5, title: "SIM swap and port-out locks of each live line (GET /internal/v1/security/lock/{productId})"}
   - {id: ui.subscriber.security.changeLocks, area: ui, stage: 5, title: "Change locks button on a line of the Security tab"}
   - {id: ui.subscriber.security.lockDialog, area: ui, stage: 5, title: "Line locks dialog: both flags and a reason; clearing a lock asks for the account PIN (PUT /internal/v1/security/lock/{productId})"}
+  - {id: ui.changes, area: ui, stage: 5, title: "History panel (administrators) on the customer, billing account, product, offering and price cards: when, change, who, request id (#870)"}
+  - {id: ui.changes.toggle, area: ui, stage: 5, title: "History panel: show or hide, read on request"}
+  - {id: ui.changes.previous, area: ui, stage: 5, title: "History panel: previous page"}
+  - {id: ui.changes.next, area: ui, stage: 5, title: "History panel: next page"}
   - {id: ui.security.audit, area: ui, stage: 5, title: "Read-only audit log of a customer: when, who, action, outcome, reason, verification, line; newest first, paged"}
   - {id: ui.security.audit.action, area: ui, stage: 5, title: "Audit log: action filter"}
   - {id: ui.security.audit.outcome, area: ui, stage: 5, title: "Audit log: outcome filter"}

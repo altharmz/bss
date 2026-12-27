@@ -9,6 +9,7 @@ import {
 import { expectUi } from '../test/expectUi';
 import { mockWidth } from '../test/matchMedia';
 import { json, stubFetch, tmfError, type Handler } from '../test/fetch';
+import { changeBody, changesUrl } from '../test/fixtures';
 import { CAT, usd, ids, OFFERINGS, SPECS, backend, open, row } from '../test/catalogKit';
 
 describe('offering detail, edit and delete', () => {
@@ -415,6 +416,25 @@ describe('offering detail, edit and delete', () => {
       fireEvent.click(within(dialog).getByRole('button', { name: 'Open price 1,290.00' }));
       return screen.findByRole('dialog', { name: 'Mobile L monthly' });
     }
+
+    it('shows who changed the offering and the price, each when asked for (#870)', async () => {
+      const offering = '/internal/v1/changes?resource=productOffering&id=';
+      const { calls } = priceBackend({
+        [`GET ${offering}*`]: () => json([changeBody('ProductOfferingStateChangeEvent')]),
+        [`GET ${changesUrl('productOfferingPrice', 'pr1')}`]: () =>
+          json([changeBody('ProductOfferingPriceCreateEvent', { operator: 'bob' })]),
+      });
+      const price = await openPrice();
+      const detail = screen.getByRole('dialog', { name: 'Mobile L' });
+      expect(calls.some((call) => call.includes('/internal/v1/changes'))).toBe(false);
+      fireEvent.click(within(price).getByRole('button', { name: 'Show history' }));
+      expect(await within(price).findByText('Created')).toBeTruthy();
+      expect(within(price).getByText('bob')).toBeTruthy();
+      expect(within(price).getByText(/Change price is not recorded here/)).toBeTruthy();
+      fireEvent.click(within(detail).getByRole('button', { name: 'Show history' }));
+      expect(await within(detail).findByText('Status changed')).toBeTruthy();
+      expect(within(detail).getByText('alice')).toBeTruthy();
+    });
 
     it('opens a price and patches the changed name and the exact amount', async () => {
       const { fetchMock } = priceBackend({

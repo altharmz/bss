@@ -1800,3 +1800,20 @@ unchanged; only the screen's wording is new.
   data or the code is fixed. The account was retried eight times with the same error. Retry
   stays, as it is needed after the fix. Other errors (a missing price) get no such line: the
   operator can fix those in the catalog.
+
+## History panel (2026-12-27, issue #870)
+
+`screens/ChangeHistory.tsx` shows #731's attribution record
+([events.md](events.md#attribution-2026-12-24-731)) on the five cards; one component and one read.
+
+- **Hidden for a `user`, not refused.** The endpoint is admin-only, but the cards are not System
+  screens: the panel renders nothing and sends no request unless the session's role is `admin`.
+- **Read on request.** A card already makes many reads and history is looked at rarely, so the
+  panel opens with a button, like the customer's audit log. The product page's History tab is
+  itself that request, so there it starts open.
+- **Two layouts.** Four columns need about 700 px. The 400 px catalog inspector and the 560 px
+  dialogs (`narrow`) put the operator and the request id under the change.
+- **The words leave the resource out** ("Details changed", "Status changed"): the card names it.
+- **What it cannot show is said in the panel**: the worker's changes that no hub wanted, and on
+  offerings and prices Change price (`POST .../priceChange`), which emits no event (#905).
+- Tests: `ProductPage.test.tsx` (columns, paging, a `user`), and one per other card.
