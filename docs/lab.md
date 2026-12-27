@@ -226,7 +226,7 @@ and `export KUBECONFIG=~/.local/share/bss/lab/kubeconfig`, the line `make lab-up
 
 | Workload | What runs | Replicas | Probes |
 |---|---|---|---|
-| `bss-db` (CloudNativePG `Cluster`) | PostgreSQL 16, database and owner `bss` | 1 instance | the operator's |
+| `bss-db` (CloudNativePG `Cluster`) | PostgreSQL 16, database and owner `bss` | 1 instance | the operator's; liveness only after 5 minutes of failures (`livenessProbeTimeout: 300`) |
 | `bss-migrate` (Job) | `alembic upgrade head` | runs once per install | none (it ends) |
 | `api` | `uvicorn app.main:app`, 2 processes per pod | 2 to 5, by its autoscaler | startup and readiness on `/healthz`, liveness on `/livez` |
 | `worker` | `python -m app.worker` | 2, one active | startup and liveness: `/tmp/worker-alive` newer than 3 minutes |
@@ -1202,7 +1202,10 @@ make lab-bench-api SCENARIO=steady DATASET=10k DATE=2026-12-22 RUNS=3 REVISION=<
    format (the groups from k6's summary), for `make bench-summary`. Its `scale` records
    the api's pods: `replicas` (the count held) and `autoscaler: held`, or with
    `REPLICAS=hpa` `autoscaler: free` with the autoscaler's `min` and `max`; both with the
-   fewest and most api pods the samples saw (`api_pods_min`, `api_pods_max`).
+   fewest and most api pods the samples saw (`api_pods_min`, `api_pods_max`). Its
+   `restarts` lists the containers that restarted during the load, in every namespace, with
+   the reason, exit code and time of the last one, and the node containers that started
+   again; they are reported, not part of the verdict.
 
 The horizontal scaling benchmark (#826) runs the same scenario at 1 to 4 pods and
 summarizes them by the count held:
