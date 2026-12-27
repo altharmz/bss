@@ -173,6 +173,15 @@ class ProbeTests(Rendered):
             "Service/worker", {f"{d['kind']}/{d['metadata']['name']}" for d in self.local}
         )
 
+    def test_a_busy_database_is_not_restarted_like_a_dead_one(self):
+        """#899: with every CPU busy the liveness probe timed out three times in a row (the
+        operator's default, 30 s) and the kubelet restarted a working database."""
+        cluster = manifests.find(self.local, "Cluster", "bss-db")["spec"]
+        self.assertGreaterEqual(cluster["livenessProbeTimeout"], 300)
+        # an explicit threshold would override it (the operator's documentation)
+        liveness = cluster.get("probes", {}).get("liveness", {})
+        self.assertNotIn("failureThreshold", liveness)
+
     def test_mcp_one_replica_recreate_on_a_read_write_once_volume(self):
         mcp = self.deployment("mcp")
         self.assertEqual(mcp["spec"]["replicas"], 1)

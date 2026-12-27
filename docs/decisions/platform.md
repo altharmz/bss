@@ -351,6 +351,33 @@ would make Kubernetes restart every pod, which cannot help and adds load on reco
 **Consequences.** The application gains a `/livez` endpoint; Docker Compose healthchecks
 keep using `/healthz`.
 
+**Implementation (#899): the database's liveness probe allows 5 minutes, not 30 s.** An API
+overload (k6 `stress` at 100k, the nodes on 4 CPUs) made the kubelet restart a working
+database: 2 restarts with 4 api pods, 5 with 5.
+
+- **What the probe waited for is a CPU.** CloudNativePG 1.31's `/healthz` reads two states in
+  the instance manager's memory (the primary lease's loop still tries; an immediate shutdown
+  is not stuck) and asks neither PostgreSQL nor the API server. During the overload the
+  database waited for a CPU up to 98 % of the time while it used 0.5 to 1, and its own limit
+  never throttled it. The probe's p99 went from 0.02 s to between 4.5 and 9.7 s (its timeout
+  is 5 s, and the kubelet retries). The kubelet on the same node was starved as well: its
+  1-second housekeeping took up to 45 s.
+- **`livenessProbeTimeout: 300`** on the Cluster: 30 failures in a row. In the worst
+  minutes of the overloads about half of the probes still succeeded, so 3 failures in a row
+  came up several times a run and 30 are not expected. A PostgreSQL or instance manager that exits
+  does not need the probe: it is the container's main process, and the kubelet restarts it.
+- **The price:** an instance manager that hangs is restarted after 5 minutes instead of 30 s.
+  Readiness is unchanged and still takes the pod out of the Service after 30 s. With two
+  instances (the failover experiment) a hung primary can also outlive its lease (15 s) by
+  those minutes; the operator promotes only when no replica streams from the primary, so two
+  primaries need a second failure.
+- **Rejected:** more CPU requests for the database (a request weighs only against the pods
+  and k3s of its own node, where the database already has the larger weight; Docker shares the
+  CPUs equally between the node containers); fewer admitted requests per api pod (it changes
+  what the api serves at the normal peak to protect a probe); no liveness probe (a hung
+  instance manager would never be restarted).
+- `make lab-bench-api` lists the containers that restarted during the load in its report.
+
 ## K-08: migrations as a PreSync Job
 
 **Context.** Alembic migrations must run once, before the new application version starts.
@@ -1142,7 +1169,7 @@ had causes of its own ([results](../lab-experiments.md#rollout-and-node-stop-825
   Before, no phase covered the run before the kill, and a `worker-failover` with 1 % of its
   requests failed there passed.
 - **Not solved by this:** an overload beyond the peak can still starve the database until its
-  liveness probe fails (#899).
+  liveness probe fails (#899; the probe now allows 5 minutes, K-07).
 
 ## K-17: controlled measurements
 
