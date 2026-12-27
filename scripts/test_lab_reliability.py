@@ -76,7 +76,6 @@ class RegistryTests(unittest.TestCase):
         self.assertEqual(tuple(rel.EXPERIMENTS), ex.RELIABILITY)
         for name in ex.RELIABILITY:
             self.assertIn(name, ex.EXPERIMENTS)
-            self.assertEqual(ex.load_multiplier(name), 1)  # the 1x peak
         self.assertTrue(rel.EXPERIMENTS["db-failover"].digest_unchanged)
         self.assertTrue(rel.EXPERIMENTS["db-outage"].digest_unchanged)
         self.assertFalse(rel.EXPERIMENTS["rollout"].digest_unchanged)

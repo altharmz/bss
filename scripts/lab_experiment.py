@@ -28,9 +28,9 @@
 - rollout, rollback, node-stop, db-failover and db-outage (#790): the reliability
   experiments, in the phases below, with their disruption in scripts/lab_reliability.py.
 
-Each failure experiment runs k6's steady mix throughout (outside the cluster, K-16), at 1x
-(the peak) or, for the billing experiments, at BILLING_MULT (#281's billing night), and is
-judged in three phases, each with its own criteria:
+Each failure experiment runs k6's steady mix throughout (outside the cluster, K-16) at 1x,
+the peak, with the api held at its autoscaler's maximum, and is judged in three phases,
+each with its own criteria:
 
 1. normal operation, before the disruption and again after it: #281's targets per
    endpoint group (p95 below 1 s, p99 below 1.5 s, errors below 0.1 %);
@@ -96,10 +96,9 @@ LOCK_LIMIT = WAKE_SECONDS + 15  # one wake-up, and the time to take the lock in 
 KILL_AT = 0.10  # the failovers: the share of the run done when the lock holder dies
 OWNERSHIP = (1651733249, 1)  # pg_locks objid, objsubid of app/worker/db.py's key
 SAMPLE_SECONDS = 15
-# The load during the billing experiments: #281's billing-night share of the mix. The
-# daily run is the night's work; at the 1x peak on top of it the lab's api sheds load
-# (503 from its in-flight bound) and write p99 passes 1.5 s, measured on 19 December.
-BILLING_MULT = 0.2
+# k6's MULT in every experiment: #281's peak, during the daily billing run too, where it is
+# a requirement (#806; before it the billing experiments ran at the billing night's 0.2x)
+PEAK_MULT = 1
 SETTLE_TIMEOUT = 4 * 3600  # worker-*: the first wake-up after a restore
 RUN_START_TIMEOUT = 600  # a catch-up's run started: within the wake-up after the request
 SCALE_IN_TIMEOUT = 900  # autoscale: the wait for the api to be back at its minimum
@@ -515,7 +514,7 @@ class Run:
         self.samples = []
         self.stop_sampling = threading.Event()
         self.day = None  # the billing experiments' run date
-        self.mult = load_multiplier(name)
+        self.mult = PEAK_MULT
         self.secrets = [self.initial, self.password]  # never written to the run's files
         self.judge = None  # a reliability experiment's judge of its failure window (#790)
 
@@ -672,11 +671,6 @@ def k6_command(run, image, scenario, extra=()):
         "-e", f"ADMIN_USER={run.admin}", "-e", f"OPERATOR_PREFIX={run.prefix}op-",
         *extra, "--out", f"csv=/out/{run.label}/k6.csv.gz", "/scripts/main.js",
     ]  # fmt: skip
-
-
-def load_multiplier(name):
-    """k6's MULT: the billing-night share for the billing experiments, the peak otherwise."""
-    return BILLING_MULT if name.startswith("worker-") else 1
 
 
 def load_description(name, mult):
@@ -1110,7 +1104,9 @@ def failure_experiment(run, phase_seconds):
 # in-flight bound answered 503s in the first normal phase meanwhile (#790). A plain scale
 # does not hold: the autoscaler, remembering 5 idle minutes, took it back to 3. So its
 # minimum is raised to its maximum for the run (Argo CD's sync held) and put back after.
-AT_PEAK = ("pod-kill", "drain", *RELIABILITY)
+# The billing experiments too (#806): their daily run is measured under the same peak.
+BILLING = ("worker-baseline", *FAILOVERS)
+AT_PEAK = ("pod-kill", "drain", *BILLING, *RELIABILITY)
 
 
 def hpa_minimum(count):
