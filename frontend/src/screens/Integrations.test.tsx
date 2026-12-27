@@ -291,7 +291,7 @@ describe('Integrations around a write', () => {
     // the System panel's Refresh: the only one on the screen without a dialog
     fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
     await waitFor(() => expect(screen.queryByText(/HTTP 503/)).toBeNull());
-    expect(screen.getAllByText('OK')).toHaveLength(2);
+    await waitFor(() => expect(screen.getAllByText('OK')).toHaveLength(2));
     expect(calls.filter((c) => c === 'GET /billing-status').length).toBe(before + 1);
   });
 });

@@ -43,6 +43,7 @@ describe('network commands', () => {
     expect(note.textContent).toContain('Unavailable');
     fireEvent.click(within(note).getByRole('button', { name: 'Retry' }));
     await waitFor(() => expect(screen.queryByText(/Failed to load/)).toBeNull());
+    expect(await screen.findByText('Activate')).toBeTruthy();
     expect(within(expectUi('ui.network.commands')).getByText('Activate')).toBeTruthy();
     expect(reads).toBe(2);
   });

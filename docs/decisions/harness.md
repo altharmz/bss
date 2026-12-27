@@ -49,7 +49,7 @@ in the invoking worktree):
   (`PRE_COMMIT_LOCK_WAIT`). Every heavy test target takes the same lock through
   `scripts/with-test-lock` when run by hand (#348: a UI run beside another worktree's
   backend suite timed out 12 tests): the backend pytest targets, `runtime-check`,
-  `deploy-check`, `web-test-once`, `web-test-timezone`, `web-e2e`, `web-shots` and
+  `deploy-check`, `web-test-once`, `web-test-timezone`, `web-test-late`, `web-e2e`, `web-shots` and
   `progress`; aggregates such as `make check` lock stage by stage, and light targets (lint,
   format, docs, builds, lifecycle) never wait. The hook exports `BSS_TEST_LOCK_HELD=1`, so
   the targets it runs pass straight through (a second open of the lock would deadlock);

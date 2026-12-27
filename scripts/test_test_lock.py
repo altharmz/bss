@@ -30,6 +30,7 @@ MUST_LOCK = {
     "deploy-check",
     "web-test-once",
     "web-test-timezone",
+    "web-test-late",
     "web-e2e",
 }
 NEVER_LOCK = {

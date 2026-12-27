@@ -142,7 +142,7 @@ describe('party and settlement accounts', () => {
     expectUi('ui.accounts.party.new');
     const dialog = await screen.findByRole('dialog', { name: 'New party account' });
     expectUi('ui.accounts.party.form');
-    expect(within(dialog).getByLabelText('Financial account')).toBe(
+    expect(await within(dialog).findByLabelText('Financial account')).toBe(
       expectUi('ui.accounts.party.financialLink'),
     );
     expect((within(dialog).getByLabelText('Financial account') as HTMLSelectElement).disabled).toBe(
@@ -184,7 +184,7 @@ describe('party and settlement accounts', () => {
     expectUi('ui.accounts.settlement.new');
     const dialog = await screen.findByRole('dialog', { name: 'New settlement account' });
     expectUi('ui.accounts.settlement.form');
-    expect(within(dialog).getByLabelText('Financial account')).toBe(
+    expect(await within(dialog).findByLabelText('Financial account')).toBe(
       expectUi('ui.accounts.settlement.financialLink'),
     );
     const owner = within(dialog).getByRole('combobox', { name: 'Owner' });
@@ -256,7 +256,7 @@ describe('party and settlement accounts', () => {
     await screen.findByText('Payroll');
     fireEvent.click(screen.getByRole('button', { name: 'Edit Payroll' }));
     const dialog = await screen.findByRole('dialog', { name: 'Edit Payroll' });
-    const owner = within(dialog).getByRole('combobox', { name: 'Owner' });
+    const owner = await within(dialog).findByRole('combobox', { name: 'Owner' });
     fireEvent.focus(owner);
     fireEvent.change(owner, { target: { value: '' } });
     fireEvent.click(await within(dialog).findByRole('option', { name: /Olga Kuznetsova/ }));

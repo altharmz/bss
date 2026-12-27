@@ -441,7 +441,7 @@ describe('number inventory', () => {
     expect(requested(fetchMock)).toContain(
       `${NUMBERS}?resourceSpecification.id=imsi&offset=0&limit=50`,
     );
-    expect(screen.getByRole('button', { name: sim.value })).toBeTruthy();
+    expect(await screen.findByRole('button', { name: sim.value })).toBeTruthy();
     fireEvent.click(screen.getByText('New number'));
     const create = screen.getByRole('dialog');
     fireEvent.change(within(create).getByLabelText('Kind'), { target: { value: 'imsi' } });

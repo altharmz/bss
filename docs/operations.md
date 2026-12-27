@@ -45,6 +45,7 @@ for test speed - not crash-safe; recover with `make clean && make up` ([decision
 | Migrations | part of `make test`; the data tests of deployed migrations (`migration_history`) in `make test-all`, the nightly run and the hook when `alembic/` changes | upgrade on an empty database, downgrade to base and up again, as a NOSUPERUSER database owner like production; data-carrying upgrades of single migrations such as 0002 and 0004, and 0005's comments (`tests/schema/test_migrations.py`, `tests/schema/test_nonsuperuser_migration.py`) |
 | Worker processes | part of `make test` | real `python -m app.worker` processes on a pinned clock, SIGTERM and SIGKILL (`tests/worker/test_worker_signals.py`) |
 | UI unit/component | `make web-test` | vitest, twice (UTC and `America/New_York`) |
+| UI tests, late answers | `make web-test-late` | the same tests with every stubbed answer 40 ms late: finds assertions made too early; by hand (`WEB_FILES`, `WEB_WORKERS`, `WEB_DELAY_MS`) |
 | UI lint | `make web-lint` | tsc, eslint, prettier |
 | UI end-to-end | `make web-e2e` | Playwright on the built UI against the seeded local stack, read-only |
 | Generated docs | `make docs-check` | docs/api and docs/db match the code |

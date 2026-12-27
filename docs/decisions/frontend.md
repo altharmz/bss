@@ -1017,6 +1017,18 @@ self-hosted (`@fontsource`), no CDN at runtime. Every dependency needs a stated 
   answer 40 ms late reproduced both reported failures, and the timeouts stay as they were
   because no longer wait would have helped. `BillingSettings.test.tsx` answers that read 50 ms
   late on purpose, so a direct click fails every time instead of now and then.
+- **`make web-test-late` finds assertions made before their answer** (2026-12-27, #890). It
+  sets `STUB_DELAY_MS`, and `stubFetch` then answers every request 40 ms late, so a `getBy*`
+  or `expectUi` right after an action fails every time instead of now and then on a loaded
+  host. The first run found 28 such tests: wait for what the answer brings (`findBy*`,
+  `waitFor`, `clickEnabled`), then make the negative assertions. Under fake timers the stub
+  answers at once, because those tests count time on their own clock: they are not checked.
+  By hand and not in the hook or CI: it is one more whole UI run (about 8 minutes with
+  `WEB_WORKERS=6`); `WEB_FILES` runs only the files you changed.
+- **No click inside a `waitFor` callback.** The click changes the page, the change runs the
+  callback again at once, and the loop never lets a timer or an answer in:
+  `Catalog.recovery.test.tsx` kept a CPU busy for minutes once its answer was late. Wait for
+  the element, then click it outside.
 - **Polling tests** fake only `setTimeout`/`clearTimeout` and wait with an `until` helper
   (`BillingRuns.test.tsx`): Testing Library's `findBy`/`waitFor` hang under a fake
   `setTimeout`.

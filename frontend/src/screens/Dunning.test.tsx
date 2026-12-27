@@ -85,7 +85,7 @@ describe('dunning screen', () => {
     const steps = within(screen.getByRole('group', { name: 'Last step' }));
     fireEvent.click(steps.getByRole('button', { name: 'First reminder' }));
     await waitFor(() => expect(screen.queryByText('Olga Kuznetsova')).toBeNull());
-    expect(screen.getByText('Ivan Ivanov')).toBeTruthy();
+    expect(await screen.findByText('Ivan Ivanov')).toBeTruthy();
     fireEvent.click(steps.getByRole('button', { name: 'No step yet' }));
     fireEvent.click(await screen.findByRole('button', { name: /Reset filters/ }));
     await screen.findByText('Olga Kuznetsova');
@@ -147,7 +147,7 @@ describe('dunning screen', () => {
       }),
     );
     await waitFor(() => expect(screen.queryByText('Ivan Ivanov')).toBeNull());
-    expect(screen.getByText('Olga Kuznetsova')).toBeTruthy();
+    expect(await screen.findByText('Olga Kuznetsova')).toBeTruthy();
     expect(screen.getByText(/Suspended for more than 60 days/)).toBeTruthy();
     expect(screen.queryByRole('group', { name: 'Last step' })).toBeNull();
   });

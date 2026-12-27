@@ -505,12 +505,20 @@ web-lint: ## [ui] UI type check, eslint and prettier --check
 web-test: ## [ui] UI tests; second timezone in CI or when frontend/src changed
 	python3 -B scripts/task_quality.py web-test
 
-.PHONY: web-test-once web-test-timezone
+.PHONY: web-test-once web-test-timezone web-test-late
 web-test-once:
 	$(LOCKED) $(WEB) sh -c '$(WEB_DEPS) && npm run test:local'
 
 web-test-timezone:
 	$(LOCKED) $(WEB) sh -c '$(WEB_DEPS) && npm run test:timezone'
+
+# Every stubbed answer arrives WEB_DELAY_MS late (frontend/src/test/fetch.ts), so an assertion
+# made before its answer fails every time (#890). By hand: it takes no part in the hook or CI.
+WEB_DELAY_MS ?= 40
+WEB_WORKERS ?= 2
+WEB_FILES ?=
+web-test-late: ## [ui] UI tests with every stubbed answer 40 ms late: finds assertions made too early (WEB_FILES="src/a.test.tsx ..." WEB_WORKERS=<n> WEB_DELAY_MS=<ms>; by hand, not in CI)
+	$(LOCKED) ./scripts/task-compose run --rm --no-deps -e STUB_DELAY_MS=$(WEB_DELAY_MS) web-offline sh -c '$(WEB_DEPS) && npm run types && npx vitest run --maxWorkers=$(WEB_WORKERS) $(WEB_FILES)'
 
 web-types: ## [ui] Regenerate the UI's TypeScript types from spec/
 	$(WEB) sh -c '$(WEB_DEPS) && npm run types'

@@ -193,7 +193,9 @@ describe('financial accounts', () => {
       expectUi('ui.financialAccounts.new');
       const dialog = await screen.findByRole('dialog', { name: 'New financial account' });
       expectUi('ui.financialAccounts.form');
-      const create = within(dialog).getByRole('button', { name: 'Create' }) as HTMLButtonElement;
+      const create = (await within(dialog).findByRole('button', {
+        name: 'Create',
+      })) as HTMLButtonElement;
       const owner = within(dialog).getByRole('combobox', { name: 'Owner' });
       expect(create.disabled).toBe(true);
       fireEvent.change(within(dialog).getByLabelText('Name'), { target: { value: ' Holding ' } });
@@ -233,7 +235,7 @@ describe('financial accounts', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Edit Personal' }));
       expectUi('ui.financialAccounts.edit');
       let dialog = await screen.findByRole('dialog', { name: 'Edit Personal' });
-      const ownerPicker = within(dialog).getByRole('combobox', { name: 'Owner' });
+      const ownerPicker = await within(dialog).findByRole('combobox', { name: 'Owner' });
       const save = within(dialog).getByRole('button', { name: 'Save' }) as HTMLButtonElement;
       expect(save.disabled).toBe(true); // nothing changed
       fireEvent.focus(ownerPicker);
@@ -251,7 +253,7 @@ describe('financial accounts', () => {
       await screen.findByText('Personal saved');
       fireEvent.click(await screen.findByRole('button', { name: 'Edit Group receivables' }));
       dialog = await screen.findByRole('dialog', { name: 'Edit Group receivables' });
-      expect(within(dialog).getByRole('combobox', { name: 'Owner' })).toHaveProperty(
+      expect(await within(dialog).findByRole('combobox', { name: 'Owner' })).toHaveProperty(
         'value',
         'Romashka LLC · organization',
       );
@@ -291,7 +293,7 @@ describe('financial accounts', () => {
       await screen.findByText('Group receivables');
       fireEvent.click(screen.getByRole('button', { name: 'New financial account' }));
       const dialog = await screen.findByRole('dialog', { name: 'New financial account' });
-      const owner = within(dialog).getByRole('combobox', { name: 'Owner' });
+      const owner = await within(dialog).findByRole('combobox', { name: 'Owner' });
       await waitFor(() => expect(owner.hasAttribute('disabled')).toBe(false));
       expect(calls).toContain('GET /internal/v1/party?offset=0&limit=20');
       fireEvent.focus(owner);
@@ -311,7 +313,7 @@ describe('financial accounts', () => {
       await screen.findByText('Group receivables');
       fireEvent.click(screen.getByRole('button', { name: 'Edit Group receivables' }));
       const dialog = await screen.findByRole('dialog', { name: 'Edit Group receivables' });
-      const owner = within(dialog).getByRole('combobox', { name: 'Owner' });
+      const owner = await within(dialog).findByRole('combobox', { name: 'Owner' });
       fireEvent.focus(owner);
       fireEvent.change(owner, { target: { value: '' } });
       fireEvent.click(await within(dialog).findByRole('option', { name: /Olga Kuznetsova/ }));
