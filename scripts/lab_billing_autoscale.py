@@ -7,9 +7,9 @@ KEDA's scaling of the billing-worker pool, judged on one daily run of a restored
    review may scale the pool out and back), no account is due and no billing worker runs;
 2. scale-out from 0: the operator's catch-up of the first unbilled date queues every
    account, and KEDA starts billing workers up to the maximum;
-3. the coordinator killed during scaling: when the first billing worker is Ready (the
-   pool still scaling), the worker holding the billing lock is deleted with no grace; the
-   standby takes the run over and the pool keeps billing;
+3. the coordinator killed during scaling: as soon as the pool's Deployment asks for more
+   billing workers than are Ready, the worker holding the billing lock is deleted with no
+   grace; the standby takes the run over and the pool reaches its maximum;
 4. scale-in with claimed accounts: with SCALE_IN_AT of the run done, the ScaledObject's
    maximum is cut to 1, so the HPA KEDA drives terminates the other billing workers in
    the middle of their accounts' transactions (their open transactions are sampled just
@@ -120,6 +120,12 @@ def idle_criteria(samples):
         "0 billing workers": bool(samples)
         and all(s["replicas"] == 0 and s["ready"] == 0 for s in samples),
     }
+
+
+def scaling_out(deployment):
+    """The Deployment asks for more pods than are Ready."""
+    ready = deployment.get("status", {}).get("readyReplicas") or 0
+    return (deployment["spec"].get("replicas") or 0) > ready
 
 
 def open_by_pod(rows, pod_ips):
@@ -403,30 +409,52 @@ def review_cooldown(samples, until):
 
 
 def scale_out_and_kill(run, day, members):
-    """Phases 2 and 3: the first billing worker Ready, the coordinator killed then, the
-    pool at its maximum; the takeover."""
+    """Phases 2 and 3: the coordinator killed as soon as the pool's Deployment asks for more
+    billing workers than are Ready, then the takeover and the pool at its maximum. Not at
+    the first Ready billing worker: KEDA asks for all of them at once, and they may all turn
+    Ready between two polls (#894)."""
     maximum = keda.scaled_object()["spec"]["maxReplicaCount"]
     t_request = run.event(f"scale-out: catch-up of {day} requested ({members} members)")
-    first = wait_for(lambda: ready_pool(), SCALE_TIMEOUT, "the first billing worker Ready")
-    t_first = run.event(f"scale-out: {first[0]['name']} Ready")
-    scaling = len(ready_pool())
-    address = ex.lock_address()
-    victim = ex.holder_pod(address, ex.pods())
-    if victim is None:
-        raise lab.LabError(f"no worker pod at the lock holder's address {address}")
-    done = ex.billing_run(day)["done"]
-    t_kill = run.event(f"coordinator: {victim} killed with {scaling} of {maximum} billing workers"
-                       f" Ready, {done} accounts done")  # fmt: skip
+
+    def target():
+        # The pool is read last, so nothing slow stands between seeing it scale and the kill.
+        address = ex.lock_address()
+        victim = ex.holder_pod(address, ex.pods())
+        return victim and scaling_out(ex.kube_json("get", "deployment", POOL)) and (address, victim)
+
+    address, victim = wait_for(
+        target, SCALE_TIMEOUT, "the pool scaling out with the billing lock held", every=0.5
+    )
+    t_kill = run.event(f"coordinator: {victim} killed, the pool scaling out")
     ex.kubectl(
         "-n", NAMESPACE, "delete", "pod", victim, "--grace-period=0", "--force", "--wait=false"
     )
-    holder = wait_for(
-        lambda: (a := ex.lock_address()) and a != address and ex.holder_pod(a, ex.pods()),
-        600, "the standby to take the lock", every=1,
-    )  # fmt: skip
-    t_lock = run.event(f"coordinator: {holder} holds the billing lock")
-    wait_for(lambda: len(ready_pool()) >= maximum, SCALE_TIMEOUT, f"{maximum} billing workers")
-    t_max = run.event(f"scale-out: {maximum} billing workers Ready")
+    ready = len(ready_pool())  # read after the kill: fewer than the maximum proves it was inside
+    run.event(f"coordinator: {ready} of {maximum} billing workers Ready just after the kill")
+    done = ex.billing_run(day)["done"]
+    seen = {}
+
+    def progress():
+        count = len(ready_pool())
+        if count and "first" not in seen:
+            seen["first"] = run.event("scale-out: the first billing worker Ready")
+        if count >= maximum and "maximum" not in seen:
+            seen["maximum"] = run.event(f"scale-out: {maximum} billing workers Ready")
+        if "lock" not in seen:
+            taken = ex.lock_address()
+            holder = taken and taken != address and ex.holder_pod(taken, ex.pods())
+            if holder:
+                seen["holder"] = holder
+                seen["lock"] = run.event(f"coordinator: {holder} holds the billing lock")
+        return {"first", "maximum", "lock"} <= seen.keys()
+
+    wait_for(
+        progress,
+        SCALE_TIMEOUT,
+        f"the standby to take the lock and {maximum} billing workers Ready",
+        every=1,
+    )
+    t_first, t_max, t_lock, holder = (seen[k] for k in ("first", "maximum", "lock", "holder"))
     scale_out = {
         "facts": {
             "first billing worker Ready after the catch-up (s)": round(t_first - t_request, 1),
@@ -440,13 +468,13 @@ def scale_out_and_kill(run, day, members):
     coordinator = {
         "facts": {
             "killed": victim,
-            "billing workers Ready when killed": f"{scaling} of {maximum}",
-            "accounts done when killed": done,
+            "billing workers Ready when killed": f"{ready} of {maximum}",
+            "accounts done just after the kill": done,
             "new lock holder": holder,
             "lock taken after (s)": round(t_lock - t_kill, 1),
         },
         "criteria": {
-            "killed while the pool was scaling out": scaling < maximum,
+            "killed while the pool was scaling out": ready < maximum,
             "another worker holds the lock within one wake-up": t_lock - t_kill <= ex.LOCK_LIMIT,
         },
     }

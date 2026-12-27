@@ -407,7 +407,8 @@ request and 773.6 s from its start (attempt 2, 100,000 ok, none billed twice, th
 346.8 s after the run). That run's verdict is **FAIL**, for two reasons that are not the
 billing's: all four billing workers became Ready within the 4 s before the coordinator was
 killed, so it was not killed "while the pool was scaling out"
-([#894](https://github.com/altharmz/bss/issues/894)); and its `EXPECT=` named a file outside
+([#894](https://github.com/altharmz/bss/issues/894), since fixed: the kill now comes when the
+pool asks for more workers than are Ready); and its `EXPECT=` named a file outside
 the checkout, which the reconciliation's container cannot see, so `make reconcile` wrote no
 report. Run again by hand on the same database after the release, with the file inside, it
 passed with worker-baseline's digest. Copies: `~/projects/bss-agents/worker1/state/issue880/`.
