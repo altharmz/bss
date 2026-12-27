@@ -549,6 +549,33 @@ class SettledTests(unittest.TestCase):
         self.assertTrue(experiment.settled(missed + "\n" + whole))
 
 
+class DailyRunTests(unittest.TestCase):
+    """#806: a worker-failover passed with 1 % of the requests failed in the daily run
+    before the kill, which no phase judged."""
+
+    def test_the_whole_run_is_judged_but_for_the_takeover(self):
+        self.assertEqual(experiment.daily_run_windows(10, 90), {"daily run": (10, 90)})
+        self.assertEqual(
+            list(experiment.daily_run_windows(10, 90, (30, 45)).values()), [(10, 30), (45, 90)]
+        )
+
+    def test_a_billing_experiment_hands_its_windows_to_the_run(self):
+        ticks = iter(range(100, 200, 10))
+        run = SimpleNamespace(
+            admin_session=lambda: "c", event=lambda _t: next(ticks), under_peak={}, day=None
+        )
+        state = {"id": "r", "status": "completed", "attempt": 1, "members": 5, "ok": 5,
+                 "failed": 0, "done": 5}  # fmt: skip
+        with (
+            mock.patch.object(experiment, "psql", side_effect=[[["2026-11-04"]], [["0", "0"]]]),
+            mock.patch.object(experiment, "business_today", return_value=date(2026, 12, 20)),
+            mock.patch.object(experiment, "catch_up", return_value=(202, b"")),
+            mock.patch.object(experiment, "billing_run", return_value=state),
+        ):
+            experiment.billing_experiment(run, kill=False)
+        self.assertEqual(run.under_peak, {"daily run": (110, 120)})
+
+
 class AtPeakTests(unittest.TestCase):
     def test_the_1x_experiments_hold_the_api_at_its_maximum(self):
         """#790: from 2 pods the autoscaler scaled out 80 s into the load, and the in-flight

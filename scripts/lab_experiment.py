@@ -33,7 +33,8 @@ the peak, with the api held at its autoscaler's maximum, and is judged in three 
 each with its own criteria:
 
 1. normal operation, before the disruption and again after it: #281's targets per
-   endpoint group (p95 below 1 s, p99 below 1.5 s, errors below 0.1 %);
+   endpoint group (p95 below 1 s, p99 below 1.5 s, errors below 0.1 %); the billing
+   experiments' daily run must meet them too, but for the takeover (#806);
 2. the failure window, from the disruption to its recovery (at least FAILURE_FLOOR): the
    experiment's own limit (pod-kill errors below 0.1 %, drain no failed request,
    worker-failover and worker-coordinator-failover no account billed twice);
@@ -516,6 +517,7 @@ class Run:
         self.day = None  # the billing experiments' run date
         self.mult = PEAK_MULT
         self.secrets = [self.initial, self.password]  # never written to the run's files
+        self.under_peak = {}  # the daily run's windows that must meet the targets (#806)
         self.judge = None  # a reliability experiment's judge of its failure window (#790)
 
     def event(self, text):
@@ -969,7 +971,7 @@ def billing_experiment(run, kill, with_pool=False):
     state = wait_for_worker(
         run, lambda: billing_run(day), RUN_START_TIMEOUT, f"the run of {day} to start", every=2
     )
-    run.event(f"run of {day} started: {state['members']} members")
+    started = run.event(f"run of {day} started: {state['members']} members")
     facts, criteria = {"run date": str(day), "members": state["members"]}, {}
     t0 = t_request
     if kill:
@@ -1027,10 +1029,24 @@ def billing_experiment(run, kill, with_pool=False):
         }
     )
     criteria["the run completed"] = final["status"] == "completed" and final["failed"] == 0
+    run.under_peak = daily_run_windows(started, t1, (t0, t_lock) if kill else None)
     window = {"no account billed twice": outcomes == 0 and bills == 0}
     if kill:
         criteria["the run was taken over"] = final["attempt"] > state["attempt"]
     return t0, t1, facts, criteria, window
+
+
+def daily_run_windows(started, ended, takeover=None):
+    """The parts of the daily run that must meet the targets under the 1x peak (#806): all
+    of it, or, with the lock holder killed (`takeover`: the kill, the new holder), what is
+    before the kill and after the takeover."""
+    if takeover is None:
+        return {"daily run": (started, ended)}
+    killed, held = takeover
+    return {
+        "daily run (before the kill)": (started, killed),
+        "daily run (after the takeover)": (held, ended),
+    }
 
 
 def catch_up(cookie, day):
@@ -1677,6 +1693,9 @@ def cmd_experiment(name):
         before_stats = window_stats(requests, *windows["before"])
         after_stats = window_stats(requests, *windows["after"])
         phases["normal (before)"] = phase_report(before_stats, normal_criteria(before_stats))
+        for label, window in run.under_peak.items():
+            stats = window_stats(requests, *window)
+            phases[label] = phase_report(stats, normal_criteria(stats))
         phases["failure window"] = phase_report(failure_stats, window_criteria, window_facts)
         phases["recovery"] = phase_report({}, criteria, facts)
         phases["normal (after)"] = phase_report(after_stats, normal_criteria(after_stats))

@@ -482,37 +482,45 @@ inotify instances to start with; Argo CD put them back.
 
 ## The 1x peak during the daily run (#806)
 
-27 December 2026, `make lab-experiment NAME=worker-baseline` at 1x: the catch-up of 5
-November (100,000 accounts), KEDA's pool of up to 4 billing workers beside the coordinator,
-the api held at 5 pods. Both runs start from `make lab-bench-prepare DATASET=100k
-DATE=2026-12-20` (start state `b6f4efe448ccbcfd`, bss image `sha256:ec50ea69d05e`); the only
-change is the database's CPU limit. One run each.
+27 December 2026, k6 at 1x during the catch-up of 5 November (100,000 accounts), KEDA's pool
+of up to 4 billing workers beside the coordinator, the api held at 5 pods. Every run starts
+from `make lab-bench-prepare DATASET=100k DATE=2026-12-20` (start state `b6f4efe448ccbcfd`,
+bss image `sha256:ec50ea69d05e`); between the two limits only the database's CPU limit
+(with the LimitRange and quota that follow it) differs.
 
-| | Limit 2 CPUs (`lab-worker-baseline-20261227T132604`) | Limit 4 CPUs (`lab-worker-baseline-20261227T140928`) |
-|---|---|---|
-| Verdict | **fail**, no report: the kubelet killed the database 23 min into the run | pass |
-| The daily run | not completed | 100,000 accounts ok, none billed twice, 1,069 s from the request |
-| Requests failed | 3,047 of 98,445 in the whole run (3,044 answered 503) | none of 93,243 in the three phases; 29 of 97,013 in the whole run, in the warm-up |
-| Worst group during the run | - | write: p95 475 ms, p99 827 ms |
-| The database's CPU during the run | 2.0, throttled in about every period | about 3, throttled in 3 to 11 % of the periods |
+| Run | Database's CPU limit | Windows' own CPUs, a minute | Verdict | During the daily run |
+|---|---|---|---|---|
+| `lab-worker-baseline-20261227T132604` | 2 | 0.8 to 7.7 | **fail**, no report | 503s in bursts; the kubelet restarted the database 23 min into the run |
+| `lab-worker-baseline-20261227T154004` | 2 | 0.5 to 5.0 | **fail**, no report | the same, 32 min into the run |
+| `lab-worker-baseline-20261227T140928` | 4 | 1.3 to 2.7 | pass | 1,069 s from the request; none of 59,591 requests failed; write p99 827 ms |
+| `lab-worker-failover-20261227T145932` | 4 | 1.2 to 5.1 | pass by the criteria of the time, **fail** by today's | 135 of 13,251 requests (1.0 %) failed before the kill, p99 3.0 s; after the takeover within the targets |
+| `lab-worker-failover-20261227T164108` | 4 | 0.4 to 1.4 | **pass** | 769.5 s from the request; no request failed in any phase; write p99 314 ms before the kill, 323 ms after the takeover; the lock taken 10.5 s after the kill |
+
+Both failovers' digests equal the baseline's, and no account was billed twice.
 
 **What answers 503 is an api whose database has no CPU left.** Sampled every 2 s, a stalled
-5-second bucket had about 19 database sessions with no wait event (on a CPU or waiting for
-one), 21 idle in a transaction and 5 waiting for the lock manager's lightweight lock; a calm
-one had 4, 3 and none. Each holds a pooled connection, so the api's processes reached their
-in-flight bound. It was not the disk: in the stalls less WAL was written than in calm seconds
-and few sessions waited for I/O.
+5-second bucket of the first run had about 19 database sessions with no wait event (on a CPU
+or waiting for one), 21 idle in a transaction and 5 waiting for the lock manager's lightweight
+lock; a calm one had 4, 3 and none. Each holds a pooled connection, so the api's processes
+reached their in-flight bound. It was not the disk: in the stalls less WAL was written than
+in calm seconds and few sessions waited for I/O.
 
 **The limit takes the headroom, and a burst on the host does the rest.** At 2 CPUs the
-throttling was constant from the pool's start, but the 503s came in bursts, the largest while
-Windows took 7.7 CPUs of its own. In five quiet minutes of the same run (13:52 to 13:57) none
-of 16,723 requests failed, with write p99 at 1,246 ms, close to the 1,500 ms target; at 4 CPUs
-two windows of five minutes gave 787 and 670 ms.
+database was throttled in about every CFS period while the pool billed, but the 503s came in
+bursts, most of them while Windows was busy. In five quiet minutes of the first run (13:52 to
+13:57) none of 16,723 requests failed, with write p99 at 1,246 ms, close to the 1,500 ms
+target. At 4 CPUs the database uses about 3 and is throttled in 3 to 11 % of the periods.
+
+**The harness passed a run that missed the targets.** The first failover's 1 % before the
+kill was in no phase. `worker-baseline` and the failovers now judge the daily run itself by
+the targets, but for the takeover, and the repeated failover passed by that rule.
 
 **The 101 failures before the run in #780's trial had another cause**: the autoscaler was
 still going from 3 to 5 api pods, and the last of them fell in the minute it got there. The
 api is now held at 5.
 
-**Limits of the comparison.** The workstation was in use, and Windows' own CPU use differed:
-0.8 to 7.7 CPUs a minute in the run at 2, 1.3 to 2.7 in the run at 4. So the failure counts of
-the table do not measure the limit alone; the quiet minutes above do.
+**Limits.** One passing run of each experiment. The peak during the daily run holds on this
+one 12-thread machine only while the host is otherwise idle: the lab then uses about 10 of
+its CPUs, and with Windows at 4 to 5 the targets were missed at a limit of 4 too. There is
+no run at 2 CPUs on an idle host. Copies of the reports, the database's wait samples and the
+host's load are in `~/projects/bss-agents/worker2/state/issue806/` on the workstation.

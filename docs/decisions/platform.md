@@ -1138,6 +1138,9 @@ had causes of its own ([results](../lab-experiments.md#rollout-and-node-stop-825
   the pool, #341); fewer billing workers during the day (a longer run for a
   limit the reference stack does not have); larger checkpoints (`max_wal_size`: the
   first suspicion, but in the stalls little WAL was written and few sessions waited for I/O).
+- **The daily run itself is judged by the targets**, but for the takeover in the failovers.
+  Before, no phase covered the run before the kill, and a `worker-failover` with 1 % of its
+  requests failed there passed.
 - **Not solved by this:** an overload beyond the peak can still starve the database until its
   liveness probe fails (#899).
 

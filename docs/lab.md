@@ -1275,6 +1275,8 @@ separate criteria:
 1. **Normal operation before**: 5 minutes (`PHASE_SECONDS=`), after k6's setup and a
    minute of warm-up. Every endpoint group meets #281's targets: p95 below 1 s, p99 below
    1.5 s and errors below 0.1 %.
+   The worker experiments' daily run is judged by the same targets (#806): all of it in
+   `worker-baseline`, and what is before the kill and after the takeover in the failovers.
 2. **The failure window**: from the disruption until the recovery below is complete, and
    at least 60 seconds. Its own limit is in the table.
 3. **Recovery**: the experiment's times and outcomes, in the table.
