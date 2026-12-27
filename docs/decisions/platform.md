@@ -898,6 +898,15 @@ details were decided here:
   drives with the same SIGTERM as any other. The stale case stops Prometheus, removes
   the api's ServiceMonitor and starts Prometheus again, the one way a real Prometheus
   serves a sample with no newer one and no staleness marker.
+- **The coordinator is killed when the pool asks for more workers than are Ready (#894)**,
+  not at the first Ready billing worker. KEDA asks for all four within one poll, and they
+  may all turn Ready within the 4 s the harness took from the first one to the kill, which
+  failed a sound run. From the request for them to the first Ready, the saved runs show
+  about 10 s or more. The lock holder is read before the pool in each poll, and the Ready
+  count is read after the delete, so a pass proves the kill was inside the scale-out.
+  Rejected: dropping the criterion (the phase is there for a takeover while the pool grows);
+  the first Ready worker with the lock holder read earlier (all four can turn Ready between
+  two polls).
 
 **Implementation (#780): the api's autoscaler and the budget it derives from.**
 `deploy/k8s/base/availability.yaml` ([lab.md](../lab.md#availability)). These details
