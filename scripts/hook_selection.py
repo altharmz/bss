@@ -42,6 +42,9 @@ no selected path is one of its trigger paths, `passed` when it already passed on
 this content of all its trigger paths (its stamp), else `run`. `stamp TARGET` records that
 content after a passing run, so a retry of the commit does not repeat the suite.
 `suites` prints the harness suites that depend on the selected paths, or `all` (#369).
+`ci-suites` answers the CI harness job from the changed paths on its standard input:
+`suites=all` for a runtime-check path of SUITES, else only the readers HARNESS_DATA lists
+(nothing after the `=` when there are none, #897).
 
 Backend tests run only for a change they can depend on (#369): a commit whose selected
 paths are all NO_BACKEND (the harness, the docs, the UI, CI) plans no `make test-changed`.
@@ -49,6 +52,7 @@ tests/conftest.py refuses a read of such a path by a test, unless DATA maps it, 
 cannot fall behind the tests either.
 """
 
+import fnmatch
 import hashlib
 import os
 import re
@@ -125,8 +129,50 @@ def backend(path):
     return path == SELF or not NO_BACKEND.search(path)
 
 
-# The suites the hook runs by path, and the paths that trigger each. The CI harness job
-# uses the runtime-check paths (scripts/test_ci_workflow.py keeps the two the same).
+# Files outside the harness that a few harness suites read (a name pattern, and the suites
+# under scripts/, #897). A change to one runs exactly these suites, in the hook and in CI:
+# the search by file name finds about 42 for a compose or loadtest/ file, and none for one a
+# suite finds by a glob. The list was measured (docs/decisions/harness.md).
+HARNESS_DATA = {
+    "requirements*.txt": ("test_dependency_pins.py",),
+    "constraints*.txt": ("test_dependency_pins.py",),
+    "requirements-dev.txt": ("test_test_order.py",),
+    "constraints-dev.txt": ("test_test_order.py",),
+    "frontend/package.json": ("test_dependency_pins.py",),
+    "Dockerfile": ("test_base_image_report.py",),
+    "compose.override.yaml": ("test_lab_workloads.py",),
+    "compose.loadtest.yaml": ("test_lab_experiment.py", "test_lab_manifests.py"),
+    "compose.telemetry.yaml": ("test_workflow_lifecycle.py",),
+    "loadtest/bench.py": (
+        "test_lab_bench.py",
+        "test_lab_bench_api.py",
+        "test_lab_experiment.py",
+        "test_lab_suite.py",
+    ),
+    "loadtest/run.py": ("test_lab_bench_api.py",),
+    "loadtest/summary.py": ("test_lab_bench_api.py",),
+    "loadtest/worker_soak.py": ("test_lab_worker_memory.py",),
+    "app/logsetup.py": ("test_lab_logs.py",),
+    "app/metrics.py": ("test_lab_autoscaling.py", "test_lab_monitoring.py"),
+    "app/worker/db.py": ("test_lab_autoscaling.py",),
+    "bss_mcp/metrics.py": ("test_lab_monitoring.py",),
+    "bss_mcp/tokens.py": ("test_mcp_oauth_smoke.py",),
+    "docs/decisions/infra.md": ("test_web_smoke.py",),
+}
+
+
+def harness_readers(path):
+    """The suites HARNESS_DATA lists for `path`, every matching pattern counted."""
+    return {
+        suite
+        for pattern, suites in HARNESS_DATA.items()
+        if fnmatch.fnmatchcase(path, pattern)
+        for suite in suites
+    }
+
+
+# The suites the hook runs by path, and the paths that trigger each. The runtime-check paths
+# run every suite in the CI harness job (`ci-suites`); HARNESS_DATA adds to them.
 SUITES = {
     "runtime-check": re.compile(
         r"^(scripts/|mk/|deploy/|docker/|\.claude/|\.codex/|\.github/workflows/|Makefile$"
@@ -160,6 +206,9 @@ NOT_RUNTIME = ("scripts/test_deploy_rollback.py", "scripts/test_telemetry_databa
 DEPLOY_RECIPE = re.compile(r"^deployed:.*\n((?:\t.*\n)+)", re.M)
 # What each stamp follows: the trigger paths of a suite.
 FOLLOWS = {target: pattern.search for target, pattern in SUITES.items()}
+FOLLOWS["runtime-check"] = lambda path: bool(
+    SUITES["runtime-check"].search(path) or harness_readers(path)
+)
 
 
 def data_key(path):
@@ -376,7 +425,8 @@ def harness_suites(selected, root):
     of them (#369). A suite depends on a file its source names, or the source of a script
     it reaches through such names (an imported module, a script copied into its fixture).
     The Makefile, the runner, this file, and a path no suite names call for every suite:
-    an unknown dependency never runs less. CI runs every suite on a pull request."""
+    an unknown dependency never runs less. CI runs every suite on a pull request. A file
+    outside the harness runs the suites HARNESS_DATA lists for it and no others (#897)."""
     names = {
         path.name: named(path.read_text(errors="replace"))
         for path in (Path(root) / "scripts").glob("*.py")
@@ -392,6 +442,7 @@ def harness_suites(selected, root):
     chosen = set()
     for path in selected:
         if not SUITES["runtime-check"].search(path):
+            chosen |= harness_readers(path)
             continue
         if path in WHOLE_RUN or path.startswith("mk/"):  # included by the Makefile
             return None
@@ -400,6 +451,14 @@ def harness_suites(selected, root):
             return None
         chosen |= found
     return sorted({f"scripts/{suite}" for suite in chosen} - set(NOT_RUNTIME))
+
+
+def ci_suites(changed):
+    """What the CI harness job runs for a pull request's paths: `all`, or the suites
+    HARNESS_DATA lists (perhaps none). Not the hook's search by name: CI is its backstop."""
+    if any(SUITES["runtime-check"].search(path) for path in changed):
+        return "all"
+    return " ".join(sorted({f"scripts/{s}" for path in changed for s in harness_readers(path)}))
 
 
 def triggered(target, selected):
@@ -433,6 +492,9 @@ def main(argv):
         changed = sys.stdin.read().split("\n")
         print("run=" + ("true" if any(ci_check(path) for path in changed if path) else "false"))
         return 0
+    if argv == ["ci-suites"]:
+        print("suites=" + ci_suites([path for path in sys.stdin.read().split("\n") if path]))
+        return 0
     if argv == ["paths"]:
         sys.stdout.write("".join(path + "\n" for path in selected_paths()))
         return 0
@@ -457,7 +519,8 @@ def main(argv):
             write_suite_stamp(argv[1], root)
         return 0
     print(
-        "usage: hook_selection.py plan [covered]|digest|paths|imports|suites|ci-check|suite TARGET"
+        "usage: hook_selection.py plan [covered]|digest|paths|imports|suites|ci-check|ci-suites"
+        "|suite TARGET"
         "|stamp TARGET"
         f" (TARGET: {', '.join(FOLLOWS)})",
         file=sys.stderr,

@@ -519,6 +519,13 @@ class SuiteStampTests(unittest.TestCase):
             "scripts/mcp-smoke.sh": ["runtime-check", "deploy-check"],
             "compose.prod.yaml": ["runtime-check", "deploy-check"],
             "compose.yaml": ["deploy-check"],
+            # read by a few harness suites (HARNESS_DATA, #897)
+            "compose.loadtest.yaml": ["runtime-check", "deploy-check"],
+            "requirements.txt": ["runtime-check"],
+            "frontend/package.json": ["runtime-check"],
+            "app/metrics.py": ["runtime-check"],
+            "docs/decisions/infra.md": ["runtime-check"],
+            "docs/requirements.txt": [],
             # read by test_grafana_rules.py and test_lab_monitoring.py (#886)
             "ops/monitoring/grafana-cloud-rules.yaml": ["runtime-check"],
             "ops/monitoring/alerts.yml": ["runtime-check"],
@@ -684,6 +691,74 @@ class HarnessSuiteTests(unittest.TestCase):
                 self.assertIn(f"scripts/{suite}", chosen)
         chosen = hook_selection.harness_suites(["ops/monitoring/grafana-cloud-rules.yaml"], root)
         self.assertLess(len(chosen), 5)
+
+    def test_a_file_outside_the_harness_runs_exactly_the_suites_that_read_it(self):
+        """#897: a change to only one of these ran its suites nowhere before the nightly run."""
+        root = SCRIPT.parent.parent
+        pins, order = "test_dependency_pins.py", "test_test_order.py"
+        readers = {
+            "requirements.txt": [pins],
+            "requirements-dev.txt": [pins, order],
+            "requirements-security.txt": [pins],
+            "constraints.txt": [pins],
+            "constraints-dev.txt": [pins, order],
+            "frontend/package.json": [pins],
+            "Dockerfile": ["test_base_image_report.py"],
+            "compose.override.yaml": ["test_lab_workloads.py"],
+            "compose.loadtest.yaml": ["test_lab_experiment.py", "test_lab_manifests.py"],
+            "compose.telemetry.yaml": ["test_workflow_lifecycle.py"],
+            "loadtest/bench.py": [
+                "test_lab_bench.py",
+                "test_lab_bench_api.py",
+                "test_lab_experiment.py",
+                "test_lab_suite.py",
+            ],
+            "loadtest/run.py": ["test_lab_bench_api.py"],
+            "loadtest/summary.py": ["test_lab_bench_api.py"],
+            "loadtest/worker_soak.py": ["test_lab_worker_memory.py"],
+            "app/logsetup.py": ["test_lab_logs.py"],
+            "app/metrics.py": ["test_lab_autoscaling.py", "test_lab_monitoring.py"],
+            "app/worker/db.py": ["test_lab_autoscaling.py"],
+            "bss_mcp/metrics.py": ["test_lab_monitoring.py"],
+            "bss_mcp/tokens.py": ["test_mcp_oauth_smoke.py"],
+            "docs/decisions/infra.md": ["test_web_smoke.py"],
+        }
+        for path, suites in readers.items():
+            with self.subTest(path):
+                expected = [f"scripts/{suite}" for suite in suites]
+                self.assertTrue((root / path).is_file())
+                self.assertEqual(hook_selection.harness_suites([path], root), expected)
+                self.assertEqual(hook_selection.ci_suites([path]), " ".join(expected))
+        for pattern, suites in hook_selection.HARNESS_DATA.items():
+            with self.subTest(pattern):
+                self.assertTrue(list(root.glob(pattern)), "the pattern matches no file")
+                for suite in suites:
+                    self.assertTrue((SCRIPT.parent / suite).is_file(), suite)
+                    self.assertNotIn(f"scripts/{suite}", hook_selection.NOT_RUNTIME)
+
+
+class CiSuitesTests(unittest.TestCase):
+    """What the CI harness job runs for a pull request's paths (#897)."""
+
+    def answer(self, *changed):
+        return subprocess.run(  # noqa: S603
+            [sys.executable, "-B", str(SCRIPT), "ci-suites"],
+            input="".join(path + "\n" for path in changed),
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout.strip()
+
+    def test_a_harness_change_runs_every_suite_and_another_only_its_readers(self):
+        self.assertEqual(self.answer(), "suites=")
+        self.assertEqual(self.answer("app/main.py", "docs/lab.md"), "suites=")
+        self.assertEqual(
+            self.answer("app/main.py", "requirements.txt", "bss_mcp/metrics.py"),
+            "suites=scripts/test_dependency_pins.py scripts/test_lab_monitoring.py",
+        )
+        for path in ("scripts/make_help.py", "Makefile", "compose.prod.yaml", "deploy/a.yaml"):
+            with self.subTest(path):
+                self.assertEqual(self.answer("requirements.txt", path), "suites=all")
 
 
 class CiCheckTests(unittest.TestCase):

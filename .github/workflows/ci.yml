@@ -135,25 +135,30 @@ jobs:
       # A few seconds: every relative link and the commands the docs name must exist.
       - run: make docs-links
 
-      # A few minutes, so only when the harness itself changed (the nightly full run covers
-      # it through make test).
-      - name: Detect harness changes
+      # Every suite takes a few minutes, so only when the harness itself changed. A change to
+      # another file that a few suites read (the pins, a compose file, app/metrics.py) runs
+      # those alone, within the minute this job is billed anyway (#897). The rule is
+      # scripts/hook_selection.py's; the nightly full run covers the rest through make test.
+      - name: Choose the harness suites
         id: harness
         if: github.event_name == 'pull_request'
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
           HEAD: ${{ github.event.pull_request.head.sha }}
         run: |
-          if git diff --name-only "$BASE" "$HEAD" | grep -Eq '^(scripts/|mk/|deploy/|docker/|\.claude/|\.codex/|\.github/workflows/|Makefile$|compose\.prod\.yaml$|frontend/security-headers\.json$|ops/monitoring/[^/]+\.(ya?ml|json)$)'; then
-            echo "changed=true" >> "$GITHUB_OUTPUT"
-          fi
+          set -euo pipefail
+          git diff --name-only "$BASE" "$HEAD" | python3 -B scripts/hook_selection.py ci-suites >> "$GITHUB_OUTPUT"
+      - run: make runtime-check RUNTIME_SUITES="$SUITES"
+        if: steps.harness.outputs.suites != '' && steps.harness.outputs.suites != 'all'
+        env:
+          SUITES: ${{ steps.harness.outputs.suites }}
       - run: make runtime-check
-        if: steps.harness.outputs.changed == 'true'
+        if: steps.harness.outputs.suites == 'all'
       - run: make deploy-check
-        if: steps.harness.outputs.changed == 'true'
+        if: steps.harness.outputs.suites == 'all'
       # The shell cases of the hook's own scripts (part of make test-smoke until #369).
       - run: make hook-cases
-        if: steps.harness.outputs.changed == 'true'
+        if: steps.harness.outputs.suites == 'all'
 
   # The UI checks, nightly and on demand only (#696): the commit hook runs them when
   # frontend/ or spec/ changes, and this catches a UI that reached master red anyway (a

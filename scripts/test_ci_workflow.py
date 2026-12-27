@@ -13,8 +13,6 @@ import subprocess
 import unittest
 from pathlib import Path
 
-import hook_selection
-
 ROOT = Path(__file__).resolve().parent.parent
 # a make that runs this suite (make test SEED=...) passes its command-line variables on to a
 # child make in the environment
@@ -125,11 +123,23 @@ class CiWorkflowTests(unittest.TestCase):
         self.assertIn('startswith("Nightly CI failed:")', text)
         self.assertIn("gh issue comment", text)
 
-    def test_the_harness_job_uses_the_hooks_runtime_check_paths(self):
+    def test_the_harness_job_asks_the_hooks_rule_which_suites_to_run(self):
+        """Every suite for a harness change, only its readers for a file outside it (#897)."""
         text = "\n".join(block(JOBS, "harness"))
-        self.assertIn(f"grep -Eq '{hook_selection.SUITES['runtime-check'].pattern}'", text)
+        self.assertIn(
+            'git diff --name-only "$BASE" "$HEAD"'
+            ' | python3 -B scripts/hook_selection.py ci-suites >> "$GITHUB_OUTPUT"',
+            text,
+        )
+        chosen = "steps.harness.outputs.suites"
         for target in ("runtime-check", "deploy-check", "hook-cases"):
-            self.assertIn(f"- run: make {target}\n        if: steps.harness.outputs.changed", text)
+            self.assertIn(f"- run: make {target}\n        if: {chosen} == 'all'\n", text)
+        self.assertIn(
+            '- run: make runtime-check RUNTIME_SUITES="$SUITES"\n'
+            f"        if: {chosen} != '' && {chosen} != 'all'\n"
+            f"        env:\n          SUITES: ${{{{ {chosen} }}}}\n",
+            text + "\n",
+        )
 
     def test_every_step_of_the_docker_job_waits_for_the_scope_decision(self):
         """A pull request that cannot affect the checks runs none of them (#369)."""
