@@ -35,12 +35,14 @@ their count.
 |---|---|---|---|
 | [api-steady-10k](api-steady-10k/summary.md) | k6's `steady` mix at 1x for 30 min (`SCENARIO=steady`), `10k` dataset, business date 22 December 2026, revision `f5bd417`; the usage feed off; the system under test on CPUs `4-7`, k6 on `8-9`; the lab's api at 5 pods | 3 Compose, 3 lab | [loadtest-results.md](../../loadtest-results.md#compose-against-kubernetes-791) |
 | [api-steady-10k-disturbed](api-steady-10k-disturbed/summary.md) | the same benchmark's two runs that stood out (one per platform), rerun from a fresh prepare and left out of `api-steady-10k`; kept for the record | 1 Compose, 1 lab | the same section, "Two disturbed runs" |
-| [api-steady-100k](api-steady-100k/summary.md) | the same at 1x on `100k` (the dump `seed100k-settled-20261220`, business date 20 December 2026), revision `6e0b10ce` | 1 Compose, 1 lab | #862's campaign, below |
+| [api-steady-100k](api-steady-100k/summary.md) | the same at 1x on `100k` (the dump `seed100k-settled-20261220`, business date 20 December 2026), revision `6e0b10ce` | 1 Compose, 1 lab | [loadtest-results.md](../../loadtest-results.md#compose-against-kubernetes-at-100k-862) |
 | [api-stress-100k](api-stress-100k/summary.md) | k6's `stress` steps 1x, 2x, 3x and 5x (`SCENARIO=stress`), otherwise as `api-steady-100k` | 1 Compose, 1 lab | the same |
 | [api-steady-100k-disturbed](api-steady-100k-disturbed/summary.md) | two earlier Compose runs, left out: the lab's worker was busy during the first; the workstation was in use around the second and its state was not recorded. Both missed the error target | 2 Compose | "Set-aside runs", below |
 | [api-stress-100k-disturbed](api-stress-100k-disturbed/summary.md) | four Compose runs, left out by the validity rule | 4 Compose | the same |
-| [billing-scale-100k](billing-scale-100k/summary.md) | one daily billing run of 100,000 accounts (the catch-up of 5 November 2026) with 1, 2 and 4 workers held (`make lab-bench-scale NAME=billing-scale`); no k6 | 3 lab, one per count | "#862's campaign", below |
+| [api-scale-100k](api-scale-100k/summary.md) | `api-stress-100k`'s lab run with the api held at 1 and 4 pods (`REPLICAS=`); 2, 3 and the autoscaler left free are still to run | 2 lab, one per count | [loadtest-results.md](../../loadtest-results.md#compose-against-kubernetes-at-100k-862) |
+| [billing-scale-100k](billing-scale-100k/summary.md) | one daily billing run of 100,000 accounts (the catch-up of 5 November 2026) with 1, 2 and 4 workers held (`make lab-bench-scale NAME=billing-scale`); no k6 | 3 lab, one per count | [loadtest-results.md](../../loadtest-results.md#compose-against-kubernetes-at-100k-862) |
 | [billing-keda-100k](billing-keda-100k/summary.md) | the same run with the pool left to KEDA, from 0; summarized apart, as KEDA chooses the count | 1 lab | the same |
+| [billing-scale-10k](billing-scale-10k/summary.md), [billing-keda-10k](billing-keda-10k/summary.md) | the same two on `10k`: the scheduled run of 22 December 2026, 10,000 accounts | 4 lab, one per count | the same |
 | [review-scale-100k](review-scale-100k/summary.md) | the full prepaid review of 21 December 2026 with 1, 2 and 4 workers held (`make lab-bench-scale NAME=review-scale`): the lifecycle and entitlement passes, 2,313 accounts; no k6 | 3 lab, one per count | the same |
 
 ## #862's campaign

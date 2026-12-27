@@ -207,7 +207,16 @@ first wake-up on a pinned clock renews every prepaid account, about 90 minutes p
 Run nothing else on the machine meanwhile, and keep the lab's node containers off the
 stack's and k6's CPUs (`docker update --cpuset-cpus 0-3 <node>` for each `k3d-bss-lab-*`
 container but the registry, and back to `0-11` afterwards), or stop the lab
-(`make lab-stop`). The checkout must stay clean: the manifest records `-dirty` otherwise.
+(`make lab-stop`). A running lab must also be idle: `make lab-bench-release` puts its worker
+back on the real date, and on the `100k` database it then renews prepaid accounts for hours
+(about 0.9 CPU), so keep the lab prepared, on a settled date, while Compose is measured
+(#862). The checkout must stay clean: the manifest records `-dirty` otherwise.
+
+On a workstation, someone using it or Windows entering or leaving standby changes the speed
+of every CPU during a run. #862 started a run only with Windows in standby and its own
+processes under one CPU, recorded both beside each run, and set aside runs by a rule fixed
+beforehand ([review/data/README.md](review/data/README.md#862s-campaign)).
+
 The lab's side, `make lab-bench-api`, is in [lab.md](lab.md#api-benchmark).
 
 **`make bench-summary NAME=<benchmark> RUNS="<run dir> ..." [BY=<field>]`**

@@ -252,8 +252,9 @@ def hpa_hold(spec, replicas):
 
 def scale_of(spec, replicas, rows):
     """A report's `scale`: the api's pods as held, or the autoscaler's range and the pods it
-    ran (from the samples' pod counts) with REPLICAS=hpa."""
-    seen = [r["pods"].get("api", 0) for r in rows if "pods" in r]
+    ran (from the samples' pod counts) with REPLICAS=hpa. A sample without any pod is a
+    `kubectl top` that an overloaded node did not answer, not an api at 0 pods."""
+    seen = [r["pods"].get("api", 0) for r in rows if r.get("pods")]
     pods = {"api_pods_min": min(seen), "api_pods_max": max(seen)} if seen else {}
     if replicas == "hpa":
         return {"autoscaler": "free", "min": spec["minReplicas"], "max": spec["maxReplicas"],
