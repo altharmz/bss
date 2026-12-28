@@ -39,11 +39,14 @@ their count.
 | [api-stress-100k](api-stress-100k/summary.md) | k6's `stress` steps 1x, 2x, 3x and 5x (`SCENARIO=stress`), otherwise as `api-steady-100k` | 1 Compose, 1 lab | the same |
 | [api-steady-100k-disturbed](api-steady-100k-disturbed/summary.md) | two earlier Compose runs, left out: the lab's worker was busy during the first; the workstation was in use around the second and its state was not recorded. Both missed the error target | 2 Compose | "Set-aside runs", below |
 | [api-stress-100k-disturbed](api-stress-100k-disturbed/summary.md) | four Compose runs, left out by the validity rule | 4 Compose | the same |
-| [api-scale-100k](api-scale-100k/summary.md) | `api-stress-100k`'s lab run with the api held at 1 and 4 pods (`REPLICAS=`); 2, 3 and the autoscaler left free are still to run | 2 lab, one per count | [loadtest-results.md](../../loadtest-results.md#compose-against-kubernetes-at-100k-862) |
+| [api-scale-100k](api-scale-100k/summary.md) | `api-stress-100k`'s lab run with the api held at 1, 2, 3 and 4 pods (`REPLICAS=`) | 4 lab, one per count | [loadtest-results.md](../../loadtest-results.md#compose-against-kubernetes-at-100k-862) |
+| [api-scale-hpa-100k](api-scale-hpa-100k/summary.md) | the same with the count left to the autoscaler, 2 to 5 pods (`REPLICAS=hpa`); summarized apart | 1 lab | the same |
+| [api-scale-10k](api-scale-10k/summary.md), [api-scale-hpa-10k](api-scale-hpa-10k/summary.md) | the same two on `10k` (`seed10k-20261221`, business date 22 December 2026) | 5 lab, one per count | the same |
 | [billing-scale-100k](billing-scale-100k/summary.md) | one daily billing run of 100,000 accounts (the catch-up of 5 November 2026) with 1, 2 and 4 workers held (`make lab-bench-scale NAME=billing-scale`); no k6 | 3 lab, one per count | [loadtest-results.md](../../loadtest-results.md#compose-against-kubernetes-at-100k-862) |
 | [billing-keda-100k](billing-keda-100k/summary.md) | the same run with the pool left to KEDA, from 0; summarized apart, as KEDA chooses the count | 1 lab | the same |
 | [billing-scale-10k](billing-scale-10k/summary.md), [billing-keda-10k](billing-keda-10k/summary.md) | the same two on `10k`: the scheduled run of 22 December 2026, 10,000 accounts | 4 lab, one per count | the same |
 | [review-scale-100k](review-scale-100k/summary.md) | the full prepaid review of 21 December 2026 with 1, 2 and 4 workers held (`make lab-bench-scale NAME=review-scale`): the lifecycle and entitlement passes, 2,313 accounts; no k6 | 3 lab, one per count | the same |
+| [review-scale-10k](review-scale-10k/summary.md) | the same on `10k`, 22 December 2026: 768 accounts | 3 lab, one per count | the same |
 
 ## #862's campaign
 

@@ -922,30 +922,49 @@ captures did not disturb it): [bss](images/lab-steady-100k/bss.png),
 [PostgreSQL](images/lab-steady-100k/postgresql.png). "Stale" billing and the queues' age come
 from the business date pinned in the past.
 
-**The api's pods on the lab** (`stress`, the count held; data:
-[api-scale-100k](review/data/api-scale-100k/summary.md); 5 pods is the stress run above; 2
-and 3 pods and the autoscaler left free are still to run):
+**The api's pods on the lab** (`stress`, the count held or left to the autoscaler; 5 pods is
+the stress run above). `100k` (data: [counts](review/data/api-scale-100k/summary.md),
+[autoscaler](review/data/api-scale-hpa-100k/summary.md)):
 
 | Pods | 1x: answered/s, errors | 2x | 3x | 5x | Slowest group's p95 at 2x | api CPU, whole run |
 |---|---|---|---|---|---|---|
 | 1 | 54.2, 0.29 % | 87.0, 15.0 % | 82.2, 42.3 % | 73.1, 67.2 % | 651 ms | 1.39 CPUs |
+| 2 | 54.2, 0.15 % | 105.1, 0.8 % | 114.7, 23.5 % | 98.9, 56.9 % | 503 ms | 1.53 CPUs |
+| 3 | 54.1, 0.12 % | 105.9, 0.4 % | 101.3, 31.1 % | 91.8, 59.6 % | 697 ms | 1.51 CPUs |
 | 4 | 54.4, 0.17 % | 95.7, 7.3 % | 79.5, 43.7 % | 77.2, 65.5 % | 2,691 ms | 1.46 CPUs |
 | 5 | 54.3, 0.09 % | 85.5, 15.2 % | 84.1, 40.5 % | 64.0, 71.0 % | 4,189 ms | 1.40 CPUs |
+| autoscaler, 2 to 5 | 54.2, 0.13 % | 103.1, 2.4 % | 95.5, 33.8 % | 83.5, 62.9 % | 1,685 ms | 1.50 CPUs |
 
-- **More pods add no throughput on this host.** One pod answers as much as five (86 to 96
-  requests a second at best, api at about 1.4 CPUs): the nodes are at their four CPUs. With
-  one run per count the differences between the counts are not evidence.
+`10k`, business date 22 December (data: [counts](review/data/api-scale-10k/summary.md),
+[autoscaler](review/data/api-scale-hpa-10k/summary.md)):
+
+| Pods | 1x: answered/s, errors | 2x | 3x | 5x | Slowest group's p95 at 2x | api CPU, whole run |
+|---|---|---|---|---|---|---|
+| 1 | 54.5, 0.32 % | 88.2, 14.2 % | 86.2, 40.2 % | 81.2, 63.9 % | 680 ms | 1.45 CPUs |
+| 2 | 54.4, 0.16 % | 103.7, 2.3 % | 108.9, 26.6 % | 97.0, 57.5 % | 834 ms | 1.60 CPUs |
+| 3 | 54.3, 0.13 % | 104.9, 1.2 % | 105.5, 28.3 % | 93.4, 59.0 % | 1,116 ms | 1.62 CPUs |
+| 4 | 54.4, 0.03 % | 105.1, 0.8 % | 102.6, 29.7 % | 87.8, 61.2 % | 1,251 ms | 1.59 CPUs |
+| autoscaler, 2 to 5 | 54.3, 0.11 % | 102.2, 2.8 % | 95.9, 33.7 % | 86.0, 61.8 % | 2,073 ms | 1.51 CPUs |
+
+- **The second pod raises the ceiling, the third and later ones do not.** The most answered
+  in a step goes from 87 to 115 requests a second at `100k` and from 88 to 109 at `10k` with
+  the second pod, and falls or stays level with each one after it. The nodes are then at
+  their four CPUs (the api uses 1.4 to 1.6 at every count), so this is a result about one
+  host, not about pods on separate machines.
 - **More pods make an overload slower to refuse**: one pod keeps its slowest p95 at 0.65 s
   from 2x to 5x; with five it is 4 to 6 s. Each api process has its own in-flight bound, so
   more pods admit more requests onto the same CPUs.
-- **With 4 and 5 pods the overload restarted the database and the platform.** From the 2x
-  step on, the lab's Prometheus shows `bss-db-1` restarted 5 times in the run with 5 pods
+- **With 3 pods and more at `100k` the overload restarted the database and the platform.**
+  From the 2x step on, the lab's Prometheus shows `bss-db-1` restarted 5 times in the run with 5 pods
   (from 01:00 to 01:28) and twice in the run with 4 (05:45 and 05:51); the kubelet's reason
   for the latter two is "failed liveness probe": its `/healthz` did not answer within 5 s
   three times in a row. The operators of KEDA, CloudNativePG and cert-manager restarted 2 to
   10 times a run, and the k3s server's container once (01:23, 5 pods). With one pod nothing
-  restarted. So part of the errors from 2x on with 4 and 5 pods is a database that was
-  starting, not only the bound's 503. Every run still reconciles. Docker does not
+  restarted. The memory samples show the same restart once with 3 pods and
+  twice under the autoscaler, and once under the autoscaler at `10k`; the other `10k` runs had
+  none and slow down with each pod all the same. So part of the errors of those runs is a
+  database that was starting, not only the bound's 503 (fixed since: #899). Every run
+  still reconciles. Docker does not
   restart an unhealthy container, and Compose's database ran through every step.
 - `api_pods_min: 0` in these three reports is wrong: an overloaded node's `kubectl top`
   answered nothing in those samples (fixed since).
@@ -966,7 +985,9 @@ and 3 pods and the autoscaler left free are still to run):
   [billing](review/data/billing-scale-10k/summary.md),
   [KEDA](review/data/billing-keda-10k/summary.md)) the run of 10,000 accounts takes 201.2 s,
   109.0 s and 70.7 s with 1, 2 and 4 workers (efficiency 1.00, 0.92, 0.71) and 83.6 s under
-  KEDA: the same curve.
+  KEDA: the same curve. The full review of its 768 accounts
+  ([data](review/data/review-scale-10k/summary.md)) takes 52.8 s, 29.2 s and 17.9 s (1.00, 0.90,
+  0.74).
 - With four workers the nodes use 3.5 of their 4 CPUs, so this host cannot show what more
   workers would do.
 - The outcome is the same at every count (`billing_digest`; for the review its products,

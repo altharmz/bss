@@ -45,6 +45,88 @@ Throughput 130.49 requests/s (74.12 answered), errors 43.198 %.
 
 Idle before the load (whole system): CPU 72.2 %, memory 7656 MiB.
 
+## lab, 100k, replicas 2
+
+1 run (stress-20261227T173026); passed 0, reconciled 1; revision 6e0b10ce9da0; start state b6f4efe4.
+Throughput 134.85 requests/s (93.21 answered), errors 30.877 %.
+
+| Load step | Answered/s | Errors | Slowest group's p95 | p99 | Missed targets |
+|---|---|---|---|---|---|
+| 1x | 54.24 | 0.147 % | 139.1 | 221.1 | ui |
+| 2x | 105.08 | 0.764 % | 503.3 | 888.0 | list, read, ui, usage-post, write |
+| 3x | 114.65 | 23.535 % | 1272.3 | 1727.3 | list, read, ui, usage-post, write |
+| 5x | 98.94 | 56.860 % | 1404.7 | 1982.2 | list, read, ui, usage-post, write |
+
+| Group | p50 | p95 | p99 | Requests/s | Errors |
+|---|---|---|---|---|---|
+| auth | 73.4 | 93.4 | 93.8 | 0.01 | 0.000 % |
+| list | 88.3 | 666.1 | 1000.4 | 13.20 | 35.227 % |
+| mcp | 63.3 | 434.3 | 719.4 | 5.28 | 0.000 % |
+| read | 76.9 | 512.5 | 781.0 | 66.02 | 32.975 % |
+| ui | 78.5 | 468.1 | 737.0 | 18.29 | 31.055 % |
+| usage-post | 82.5 | 533.1 | 785.0 | 13.20 | 34.085 % |
+| write | 124.3 | 1195.0 | 1737.7 | 18.85 | 26.727 % |
+
+| Component | CPU avg | CPU max | Memory avg | Memory max |
+|---|---|---|---|---|
+| api | 152.7 | 208.5 | 594 | 604 |
+| billing-worker | 4.0 | 37.0 | 168 | 181 |
+| db | 85.4 | 118.2 | 2541 | 2780 |
+| ingress | 16.8 | 30.7 | 139 | 189 |
+| mcp | 4.7 | 44.8 | 156 | 174 |
+| platform: argocd | 2.8 | 19.7 | 529 | 646 |
+| platform: cert-manager | 0.5 | 0.8 | 102 | 103 |
+| platform: cnpg-system | 0.7 | 13.7 | 29 | 32 |
+| platform: keda | 0.9 | 2.4 | 71 | 75 |
+| platform: kube-system | 1.2 | 1.6 | 70 | 73 |
+| platform: monitoring | 8.2 | 33.6 | 1113 | 1165 |
+| web | 0.2 | 0.2 | 6 | 6 |
+| worker | 1.9 | 9.2 | 178 | 179 |
+| (whole system) | 320.3 | 403.1 | 8718 | 9095 |
+
+Idle before the load (whole system): CPU 66.7 %, memory 7885 MiB.
+
+## lab, 100k, replicas 3
+
+1 run (stress-20261227T223511); passed 0, reconciled 1; revision 6e0b10ce9da0; start state b6f4efe4.
+Throughput 133.65 requests/s (88.29 answered), errors 33.943 %.
+
+| Load step | Answered/s | Errors | Slowest group's p95 | p99 | Missed targets |
+|---|---|---|---|---|---|
+| 1x | 54.12 | 0.119 % | 137.3 | 304.8 | ui |
+| 2x | 105.90 | 0.432 % | 697.4 | 1295.9 | list, read, ui, usage-post, write |
+| 3x | 101.27 | 31.079 % | 2235.6 | 3193.4 | list, read, ui, usage-post, write |
+| 5x | 91.76 | 59.575 % | 2381.7 | 3332.5 | list, read, ui, usage-post, write |
+
+| Group | p50 | p95 | p99 | Requests/s | Errors |
+|---|---|---|---|---|---|
+| auth | 71.5 | 90.2 | 123.4 | 0.01 | 0.000 % |
+| list | 88.8 | 1093.5 | 1672.9 | 13.20 | 35.884 % |
+| mcp | 63.1 | 670.6 | 1273.2 | 5.28 | 0.000 % |
+| read | 58.4 | 803.3 | 1325.4 | 65.99 | 37.238 % |
+| ui | 75.8 | 739.9 | 1267.5 | 17.53 | 30.797 % |
+| usage-post | 58.2 | 869.5 | 1388.1 | 13.20 | 39.619 % |
+| write | 117.6 | 2033.3 | 3036.2 | 18.44 | 29.422 % |
+
+| Component | CPU avg | CPU max | Memory avg | Memory max |
+|---|---|---|---|---|
+| api | 150.8 | 205.7 | 941 | 959 |
+| billing-worker | 1.5 | 34.4 | 176 | 182 |
+| db | 83.0 | 120.3 | 2405 | 2735 |
+| ingress | 17.7 | 36.2 | 174 | 238 |
+| mcp | 4.8 | 45.5 | 159 | 185 |
+| platform: argocd | 3.6 | 34.2 | 595 | 773 |
+| platform: cert-manager | 0.5 | 0.7 | 120 | 121 |
+| platform: cnpg-system | 0.7 | 15.0 | 30 | 35 |
+| platform: keda | 1.0 | 3.1 | 74 | 83 |
+| platform: kube-system | 1.2 | 2.2 | 80 | 83 |
+| platform: monitoring | 8.6 | 16.8 | 1120 | 1189 |
+| web | 0.2 | 0.2 | 7 | 7 |
+| worker | 1.9 | 9.5 | 184 | 187 |
+| (whole system) | 333.9 | 411.7 | 9283 | 9837 |
+
+Idle before the load (whole system): CPU 76.9 %, memory 8294 MiB.
+
 ## lab, 100k, replicas 4
 
 1 run (stress-20261227T051331); passed 0, reconciled 1; revision 6e0b10ce9da0; start state b6f4efe4.
@@ -91,4 +173,6 @@ Idle before the load (whole system): CPU 81.3 %, memory 8677 MiB.
 | N | Efficiency |
 |---|---|
 | 1 | 1.00 |
+| 2 | 0.63 |
+| 3 | 0.40 |
 | 4 | 0.26 |
