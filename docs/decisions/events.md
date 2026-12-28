@@ -78,12 +78,21 @@ by decision (TMF637 product writes, billingCycleSpecification writes, PATCH prod
     (settlement by payments, runs, refunds; hold/release);
   - the worker: `ProductStateChangeEvent` for every status flip, and
     `CustomerBillOnDemandStateChangeEvent` when it finishes a request;
+  - the internal price change (`POST /internal/v1/productOffering/{id}/priceChange`,
+    since #905, 2026-12-28): in its transaction a
+    `ProductOfferingPriceAttributeValueChangeEvent` for the ended price, a
+    `ProductOfferingPriceCreateEvent` for the successor and a
+    `ProductOfferingAttributeValueChangeEvent` for the offering, because its
+    `productOfferingPrice` list changed, as a PATCH of that list emits. It emitted nothing
+    before, as it is not a TMF write; but it changes TMF620 resources, so a hub's copy of
+    the catalog went stale and "who repriced this?" had no answer. **TMF620 hubs now receive
+    these three for every price change.** They are sent when the change is made, not when
+    the new price starts: `validFor` says when that is;
   - **not emitted:** the specs' InformationRequired, JeopardyAlert, Milestone,
     ProductBatch, ErrorMessage and billingCycleSpecification StateChange events
     (billingCycleSpecification Create, AttributeValueChange and Delete are emitted since
     its writes exist, 2026-10-17); the entries an
-    importJob creates (only its `ImportJobCreateEvent`); changes made through the
-    internal API's price change (it is not a TMF write); a billing account's
+    importJob creates (only its `ImportJobCreateEvent`); a billing account's
     `accountBalance` moving because of charges or payments (not a change of the account).
 - **Imports:** `app/events` never imports `app.api` at module level - the API modules
   import it, and importing the package loads all of them (a circular import otherwise).
