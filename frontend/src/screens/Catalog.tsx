@@ -768,12 +768,7 @@ export function OfferingModal({
           {hasOpenPrice(offering, context.currency) && (
             <PriceChangeSection offering={offering} label={label} onChanged={onChanged} />
           )}
-          <ChangeHistory
-            resource="productOffering"
-            id={offering.id}
-            narrow
-            note="Change price is not recorded here."
-          />
+          <ChangeHistory resource="productOffering" id={offering.id} narrow />
         </div>
       </Dialog>
       {editing && detail.status === 'ok' && (

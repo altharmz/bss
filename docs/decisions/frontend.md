@@ -1814,6 +1814,6 @@ unchanged; only the screen's wording is new.
 - **Two layouts.** Four columns need about 700 px. The 400 px catalog inspector and the 560 px
   dialogs (`narrow`) put the operator and the request id under the change.
 - **The words leave the resource out** ("Details changed", "Status changed"): the card names it.
-- **What it cannot show is said in the panel**: the worker's changes that no hub wanted, and on
-  offerings and prices Change price (`POST .../priceChange`), which emits no event (#905).
+- **What it cannot show is said in the panel**: the worker's changes that no hub wanted. Change
+  price (`POST .../priceChange`) is recorded since #905.
 - Tests: `ProductPage.test.tsx` (columns, paging, a `user`), and one per other card.

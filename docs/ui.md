@@ -707,7 +707,7 @@ a `user` sees no panel. **Show history** (`ui.changes.toggle`) reads it on reque
 History tab it is open at once): time, change in words (the event type in its tooltip), operator
 and request id (its start; a click copies the whole id, which finds the request's log line), newest
 first, 20 a page (`ui.changes.previous|next`). Dialogs put the operator and request id under the
-change. A price made or ended by **Change price** is not recorded (#905), and the panel says so.
+change. **Change price** shows on the offering, on the price it ended and on the new one.
 API: `GET /internal/v1/changes?resource=&id=`.
 
 ### Orders (`ui.orders`, `ui.orders.accountChip`, `ui.orders.detail`, `ui.orders.items`, `ui.orders.cancellations`, `ui.orders.command`, `ui.orders.errors`) - `screens/Orders.tsx`

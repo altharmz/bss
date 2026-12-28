@@ -73,8 +73,6 @@ interface Props {
   narrow?: boolean;
   /** Shown at once: the panel is on a tab the operator opened for it. */
   initiallyOpen?: boolean;
-  /** What this resource's history cannot show. */
-  note?: string;
 }
 
 export function ChangeHistory(props: Props) {
@@ -105,13 +103,7 @@ function HistoryPanel({ initiallyOpen = false, ...props }: Props) {
   );
 }
 
-function Changes({
-  resource,
-  id,
-  version = 0,
-  narrow = false,
-  note,
-}: Omit<Props, 'initiallyOpen'>) {
+function Changes({ resource, id, version = 0, narrow = false }: Omit<Props, 'initiallyOpen'>) {
   const { timeZone } = useSystemContext();
   const [offset, setOffset] = usePageOffset(`${resource}:${id}`);
   const changes = useResource(`changes:${resource}:${id}:${offset}:${version}`, (signal) =>
@@ -140,7 +132,7 @@ function Changes({
     <>
       <p className="bss-secondary">
         Kept 13 months. The billing worker&apos;s own changes appear only when an event subscription
-        receives them.{note !== undefined && ` ${note}`}
+        receives them.
       </p>
       <div role="table" aria-label="History">
         <TableHead columns={columns} density="compact" />

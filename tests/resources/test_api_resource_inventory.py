@@ -356,6 +356,30 @@ def test_all_declared_patch_formats(api, content_type, body):
     assert response.json()["description"] == "Edited"
 
 
+@pytest.mark.parametrize("wrong", [["msisdn"], [["msisdn"]], {"id": "msisdn"}])
+def test_a_specification_id_that_is_no_text_is_refused(api, wrong):
+    """Found by the no-5xx fuzz (seed 20261228): a list as the id was a 500."""
+    ref = {"id": wrong, "@type": "ResourceSpecificationRef"}
+    created = number(api)
+    for response in (
+        api.post(URL, {"@type": "LogicalResource", "resourceSpecification": ref}),
+        api.patch(created["href"], {"resourceSpecification": ref}),
+    ):
+        assert response.status_code == 422, response.text
+        assert response.json()["message"] == "resourceSpecification.id: must be a string"
+
+
+def test_a_json_patch_op_that_is_no_text_is_refused(api):
+    created = number(api)
+    response = api.patch(
+        created["href"],
+        [{"op": ["add"], "path": "/description", "value": "x"}],
+        content_type="application/json-patch+json",
+    )
+    assert response.status_code == 400, response.text
+    assert "op must be one of" in response.json()["message"]
+
+
 def test_fields_filters_and_pagination(api):
     first = number(api)
     second = number(api, "12025550124", administrativeState="locked")

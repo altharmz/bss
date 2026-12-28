@@ -12,6 +12,7 @@ from app.internal import catalog as price_change_module
 from tests import apidata
 from tests.apiclient import decimals
 from tests.apidata import CATALOG
+from tests.builders.tmf.events import stored, subscribe
 from tests.timeline import iso, midnight
 
 BASE = "/internal/v1/productOffering"
@@ -141,6 +142,59 @@ def test_unknown_offering_and_wrong_content_type(api):
         content_type="text/plain",
     )
     assert response.status_code == 415
+
+
+def changes(api, resource: str, resource_id: str) -> list[tuple]:
+    response = api.get(f"/internal/v1/changes?resource={resource}&id={resource_id}")
+    assert response.status_code == 200, response.text
+    return [(c["eventType"], c["operator"], c["requestId"]) for c in response.json()]
+
+
+def test_a_price_change_records_who_made_it(api, live):
+    """#905: the ended price, its successor and the offering each list the change with the
+    operator and the request id, with no hub anywhere."""
+    offering, _ = live
+    response = api.post(
+        f"{BASE}/{offering['id']}/priceChange",
+        {"amount": 330.5, "currency": "USD", "validFrom": "2026-11-01"},
+        headers={"X-Request-Id": "req-reprice"},
+    )
+    assert response.status_code == 201, response.text
+    who = ("i.petrova", "req-reprice")
+    ended, new = response.json()["endedPrice"]["id"], response.json()["newPrice"]["id"]
+    assert changes(api, "productOfferingPrice", ended)[0] == (
+        "ProductOfferingPriceAttributeValueChangeEvent",
+        *who,
+    )
+    assert changes(api, "productOfferingPrice", new) == [("ProductOfferingPriceCreateEvent", *who)]
+    assert changes(api, "productOffering", offering["id"])[0] == (
+        "ProductOfferingAttributeValueChangeEvent",
+        *who,
+    )
+
+
+def test_a_hub_receives_the_price_change_as_the_api_answers_it(api, live, db_conn):
+    offering, _ = live
+    subscribe(api, "TMF620")
+    body = change(api, offering["id"]).json()
+    events = stored(db_conn, "TMF620")  # each payload checked against the listener's schema
+    assert [event_type for event_type, _ in events] == [
+        "ProductOfferingPriceAttributeValueChangeEvent",
+        "ProductOfferingPriceCreateEvent",
+        "ProductOfferingAttributeValueChangeEvent",
+    ]
+    ended, new, changed = (payload["event"] for _, payload in events)
+    assert ended["productOfferingPrice"] == api.get(body["endedPrice"]["href"]).json()
+    assert new["productOfferingPrice"] == api.get(body["newPrice"]["href"]).json()
+    assert changed["productOffering"] == api.get(offering["href"]).json()
+    assert len(changed["productOffering"]["productOfferingPrice"]) == 2
+
+
+def test_a_refused_price_change_records_nothing(api, live, db_conn):
+    offering, _ = live
+    subscribe(api, "TMF620")
+    assert change(api, offering["id"], currency="EUR").status_code == 409
+    assert stored(db_conn, "TMF620") == []
 
 
 def test_a_failure_half_way_changes_nothing(api, live, monkeypatch):

@@ -109,7 +109,12 @@ def specification_body(kind):
 def current_specification_ref(sent):
     """An echoed reference carrying the pre-TMF634 internal href names the same
     specification: compared as if it carried the current one."""
-    if isinstance(sent, dict) and sent.get("id") in SPECIFICATION_NAMES:
+    # the body is not checked yet: an id of another type is specschema's 422, not a lookup
+    if (
+        isinstance(sent, dict)
+        and isinstance(sent.get("id"), str)
+        and sent["id"] in SPECIFICATION_NAMES
+    ):
         if sent.get("href") == f"{LEGACY_SPECIFICATION_BASE}/{sent['id']}":
             return sent | {"href": f"{SPECIFICATION_BASE}/{sent['id']}"}
     return sent
