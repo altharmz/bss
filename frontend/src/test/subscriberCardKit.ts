@@ -1,9 +1,19 @@
 // Shared fixtures of the screens/subscriber/SubscriberCard.*.test.tsx files: one screen, several
 // files, so vitest runs them side by side (#319, #767).
 import { createElement } from 'react';
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { beforeAll, expect, vi } from 'vitest';
+import { resetReadGate } from '../api/client';
 import { App } from '../app/App';
-import { CONTEXT, json, NAV_RUNS, noRuns, stubFetch, type Handler } from './fetch';
+import {
+  CONTEXT,
+  json,
+  NAV_RUNS,
+  noRuns,
+  stubFetch,
+  takeUnexpectedRequests,
+  type Handler,
+} from './fetch';
 import { accountBody, billsUrl, NO_SETTLEMENT } from './fixtures';
 
 export const A = 'aaaa1111-0000-4000-8000-0000000000a1';
@@ -202,11 +212,26 @@ export function backend(routes: Record<string, Handler> = {}, account: object = 
   });
 }
 
-export async function open(hash = '') {
+export async function open(hash = '', wait?: { timeout: number }) {
   window.history.replaceState(null, '', `/billing-accounts/${A}${hash}`);
   render(createElement(App));
-  await screen.findByRole('heading', { name: /Olga Kuznetsova/ });
+  await screen.findByRole('heading', { name: /Olga Kuznetsova/ }, wait);
 }
+
+// The first card of a file costs about four times the next ones (1.4 s against 0.35 s on an idle
+// workstation): the lazy screen's import, and jsdom, React and the role queries running cold. On a
+// busy machine that alone used up a findBy's 5 s and failed the file's first test (#908), so one
+// card is rendered here, before any test's clock starts. Its own wait only guards against a hang.
+const WARM_UP_MS = 60_000;
+beforeAll(async () => {
+  backend();
+  await open('', { timeout: WARM_UP_MS });
+  cleanup();
+  vi.unstubAllGlobals();
+  resetReadGate();
+  window.history.replaceState(null, '', '/');
+  expect(takeUnexpectedRequests(), 'requests without a stub in the warm-up').toEqual([]);
+}, WARM_UP_MS + 5_000);
 
 export function selectTab(name: string) {
   const tab = screen.getByRole('tab', { name: new RegExp(`^${name}`) });

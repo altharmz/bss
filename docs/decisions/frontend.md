@@ -1009,6 +1009,15 @@ self-hosted (`@fontsource`), no CDN at runtime. Every dependency needs a stated 
   caught). Then 20/20 `npm test` runs (UTC and New York each) with four busy loops on
   the 4 cores. The timeout is a hang guard, not a speed assertion: no test waits for it
   to expire.
+- **The subscriber card's test files render one card before their first test** (2026-12-28,
+  #908): a `beforeAll` in `src/test/subscriberCardKit.ts`. On a busy workstation the 5 s ran out
+  in a file's first test only ("Unable to find role=heading ... Olga Kuznetsova"), and each time
+  it cost a whole hook run. Measured on an idle one: the first card takes 1.3 to 1.7 s, the next
+  ones 0.35 to 0.5 s. Importing the lazy screen is only about 0.3 s of that (1.8 s with an empty
+  transform cache), so a `beforeAll` import alone would not do; the rest is jsdom, React and the
+  role queries running cold, with no single hot spot. Proof: with the test container held to 0.6
+  CPU (`docker update --cpus`) the three tests that had failed all fail without the warm-up and
+  pass with it, also at 0.4 CPU. The 5 s stay as they are.
 - **A button that waits for a read is clicked with `clickEnabled`** (`src/test/clickEnabled.ts`,
   #867), not `fireEvent.click(await screen.findByRole(...))`. The dunning settings' Edit is on
   screen, disabled, until its read answers; `findByRole` returns it at once, the click on a
