@@ -974,3 +974,36 @@ signal before. Nothing exported the worker's memory: it has no endpoint (#692), 
   RSS, above production's `mem_limit: 256m`; the recommendation is `WORKER_MEM=512m`
   ([production sizing](../loadtest-results.md#production-sizing-recommendation)), the
   human's change on the VPS.
+
+## Other work during a billing run (2026-12-29, #911)
+
+Approved by the human on 29 December 2026.
+
+**Why.** The wake-up's steps run one after another, so a daily run held up every later one. In
+the 100k billing night of #862 (Compose, one worker) the run took 1,646 s and the usage feed
+fell 1,721 s behind, against a target of 300 s; prepaid renewals, restorations,
+notifications and event deliveries waited as long. `billing-night` reported the lag and did
+not judge it.
+
+**Decision: the coordinator pauses its drain** between two accounts, about once a minute, and
+does the other steps on the same connection (`RunPause`, `app/worker/loop.py`; the operation is
+in [billing-worker.md](../billing-worker.md#other-work-during-a-long-run)).
+
+- **What must not change stays as it is**: one owner, one transaction per account, the date
+  order, and "the lock and the work fail together". No transaction is open in a pause. The
+  pool goes on billing meanwhile.
+- **The bills are the same.** The run bills what is visible before its date, and postpaid
+  billing reads no usage; what a pause changes, an API request could already change during a
+  run. A test compares the billing digest of one dataset with and without pauses.
+- **Only the marked accounts.** The full review of a date can take minutes at 100k and has its
+  own queue, which billing workers serve only when no billing account is claimable. It
+  stays after the run, and a pause records no sweep.
+- **Billing keeps at least half of the time**: the next pause waits as long as the last one
+  took. The feed's 120 s and the commands' 60 s budgets hold in each pause.
+- **An error in a pause is not the run's failure.** It is logged; the run goes on.
+- **Rejected: a second connection, thread or process for the other work.** Ownership is a
+  session lock that about 20 places check on their own connection. Splitting it would give
+  up what makes a takeover safe and cost memory and connections. It is worth
+  another look only when one worker cannot do both in time, well above 100k accounts.
+- **Rejected: a pause every N accounts.** An account's time depends on the host; the feed's lag
+  is a matter of time.

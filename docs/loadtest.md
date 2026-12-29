@@ -533,8 +533,8 @@ sign-in throttle of 20 a minute per address sees operators, not the one k6 conta
 **Pass criteria** (k6 thresholds; a missed one makes k6 exit 99 and the run fail): per
 group p95 < 1 s and p99 < 1.5 s; < 0.1 % failed requests overall and per group. The
 runner adds: the feed lag (the age of the oldest unacknowledged stub record, from the
-worker's `stub usage load:` lines) < 5 min, except in billing-night, where it is only
-reported (the feed waits while the worker bills); billing-night: the run < 90 min; soak: no
+worker's `stub usage load:` lines) < 5 min, billing-night included (since #911 a run pauses
+for the feed); billing-night: the run < 90 min; soak: no
 container's memory grows more than 20 % from the first to the last tenth of the run, and
 no pool timeout in the app log.
 

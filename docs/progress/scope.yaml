@@ -897,6 +897,7 @@ items:
   - {id: worker.wholeRunFailure, area: worker, stage: 4, title: "A whole-run failure does not advance past its date; retried with backoff"}
   - {id: worker.completedAllOk, area: worker, stage: 4, title: "A run is completed only when every member account is ok"}
   - {id: worker.storedRunCounts, area: worker, stage: 5, title: "Run member and outcome counts are stored, recounted by the coordinator while a run runs and equal to the live recount once it is closed"}
+  - {id: worker.runPause, area: worker, stage: 5, title: "A long billing run does not hold up the usage feed and prepaid work: the coordinator does them between two accounts, about once a minute, and the bills are those of a run without a pause (#911)"}
   - {id: worker.parallelBilling, area: worker, stage: 5, title: "A billing worker pool drains the run's queue beside the coordinator: the digest is equal with 1, 2 and 4 workers, a killed billing worker or coordinator bills nobody twice (#782)"}
   - {id: worker.parallelReview, area: worker, stage: 5, title: "The full prepaid review's lifecycle and entitlement passes are drained by the coordinator and the billing worker pool: the outcome is equal with 1, 2 and 4 workers, a killed drainer reviews nobody twice and skips nobody (#783)"}
   - {id: worker.requestQueue, area: worker, stage: 4, title: "Catch-up and retry requests from the UI queue are processed"}

@@ -1300,6 +1300,7 @@ Four findings of the first runs (2026-11-12) and what was decided for each:
 - **Billing-night's date.** The dataset's dates are frozen, so "today's run" is its first
   unbilled date: one catch-up of that one date is one daily run of 100k accounts. The
   worker leaves such a gap to the operator, so nothing else bills it first. The feed lag
-  is reported but not judged there: the feed waits while the worker bills.
+  was only reported there, because the feed waited while the worker billed; since #911 it
+  does not, and the lag is judged ([worker.md](worker.md#other-work-during-a-billing-run-2026-12-29-911)).
 
 Results: [loadtest-results.md](../loadtest-results.md).
