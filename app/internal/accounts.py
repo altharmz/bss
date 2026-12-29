@@ -671,6 +671,10 @@ def open_products(account_id: str, request: Request, tx: Tx, clock: ClockDep) ->
                     if profile.is_line(p["specification_details"])
                     else None
                 ),
+                # whether the network knows the line (#733); null: the offering is no line
+                "onNetwork": p["has_network_service"]
+                if profile.is_line(p["specification_details"])
+                else None,
                 "pendingChanges": [_pending_change(c) for c in pending.get(p["id"], [])],
                 # the bundle this product is a member of (#531); null otherwise
                 "bundleProduct": None

@@ -660,6 +660,8 @@ items:
   - {id: ui.subscriber.prepaid.transfer.acknowledgement, area: ui, stage: 5, title: "Transfer acknowledgement checkbox"}
   - {id: ui.subscriber.prepaid.transfer.balances, area: ui, stage: 5, title: "Transfer available and ledger before and after"}
   - {id: ui.subscriber.prepaid.orderWatch, area: ui, stage: 5, title: "Accepted prepaid order followed through its command: waiting, scheduled, needs top-up, technical failure"}
+  - {id: ui.subscriber.networkOrderWatch, area: ui, stage: 5, title: "Accepted postpaid order followed until the network answers: waiting, completed, refused with its reason"}
+  - {id: ui.subscriber.notOnNetwork, area: ui, stage: 5, title: "Mark on a postpaid line the network never activated"}
   - {id: ui.subscriber.prepaid.failedCommands, area: ui, stage: 5, title: "Needs-attention panel of technically failed prepaid commands with Retry"}
   - {id: ui.subscriber.prepaid.history, area: ui, stage: 5, title: "Balance actions panel: TMF654 balanceActionHistory of the account and transfers it received"}
   - {id: ui.subscriber.prepaid.historyDetail, area: ui, stage: 5, title: "Balance action dialog: one action fetched fresh, with transfer parties and cost"}

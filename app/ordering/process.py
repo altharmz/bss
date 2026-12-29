@@ -32,6 +32,7 @@ order with none of them is refused. Items that name another account are rejected
 (`billingAccountMismatch`, `productOfOtherAccount`), as before.
 """
 
+from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime, time
 from typing import Any
@@ -52,7 +53,16 @@ from app.ordering import numbers as number_orders
 from app.ordering import prepaid as prepaid_orders
 from app.ordering import security as security_orders
 from app.ordering.states import item_transition, order_transition
-from app.repository import billing, catalog, orders, parties, prepaid_commands, products
+from app.repository import (
+    billing,
+    catalog,
+    network_commands,
+    orders,
+    parties,
+    prepaid_commands,
+    products,
+    sims,
+)
 from app.repository._sql import Row, present
 from app.security.guard import Actor
 
@@ -377,8 +387,13 @@ def _process(
         + [Problem(*p) for p in pool_problems]
     )
     prepaid = account["rating_type"] == "prepaid"
-    if prepaid and not problems:
-        problems += [Problem(*p) for p in prepaid_orders.sim_swap_problems(conn, request, start)]
+    if not problems:
+        # on postpaid only for the lines the network activated (#733)
+        on_network = None if prepaid else network_commands.activated(conn, named)
+        problems += [
+            Problem(*p)
+            for p in prepaid_orders.sim_swap_problems(conn, request, start, only=on_network)
+        ]
     prepared = None
     purchase = all(i.action == "add" for i in request.items)
     bundle_edit = prepaid and bundles.prepaid_edit(request.items)
@@ -447,7 +462,13 @@ def _process(
         _reject(conn, order, rows, problems, now)
     else:
         old_numbers = number_orders.before(conn, number_rows, today)
-        lines = network_orders.plan(conn, request, start) if prepaid and request.network else []
+        lines = []
+        if request.network:
+            lines = (
+                network_orders.plan(conn, request, start)
+                if prepaid
+                else network_orders.plan_postpaid(conn, request, start)
+            )
         swap = bool(lines) and all(line.kind == "swap_sim" for line in lines)
         if prepaid and purchase:
             prepaid_orders.accept(conn, order, request, rows, prepared, command_id, start, now)
@@ -488,7 +509,7 @@ def _process(
         elif prepaid:
             prepaid_orders.change_statuses(conn, order, request, rows, renewals, today, now)
         else:
-            _execute(conn, order, request, rows, start, today, locked, now)
+            _execute(conn, order, request, rows, start, today, locked, now, lines)
         network_orders.record(conn, order["id"], lines, start, now, today)
         number_orders.changed(conn, number_rows, old_numbers, now, today)
         security_orders.record(conn, request, accepted, order["id"], now)
@@ -538,6 +559,20 @@ def _item_problems(
     ):
         if problem := bundles.member_problem(item, locked[item.product_id]):
             return [problem]
+    if (
+        account["rating_type"] == "postpaid"
+        and item.product_id is not None
+        and item.action in ("modify", "delete")
+        and locked[item.product_id]["billing_account_id"] == account["id"]
+        and (waiting := network_commands.waiting_order(conn, item.product_id)) is not None
+    ):
+        return [
+            (
+                "networkOrderOpen",
+                f"order {waiting} for this product is waiting for the network: wait for its"
+                " answer, or cancel that order",
+            )
+        ]
     if item.action == "modify" and item.product_status is not None:
         return _status_problems(conn, item, account, start, locked)
     if bundles.membership_only(item):
@@ -949,7 +984,17 @@ def _execute(
     today: date,
     locked: dict[UUID, Row],
     now: datetime,
+    lines: Sequence[network_orders.Planned] = (),
 ) -> None:
+    """Carry the items out and complete the order. With `lines` (the network commands of a
+    postpaid order, #733) everything is only recorded: nothing takes effect and the order
+    stays in progress until app/worker/postpaid.py settles it on the network's answer."""
+    held = bool(lines)
+    swaps = {
+        line.item_id: line.sim_id
+        for line in lines
+        if line.kind == "swap_sim" and line.sim_id is not None
+    }
     state = order_transition(order["state"], "inProgress")
     orders.set_order_state(conn, order["id"], state)
     currency = present(
@@ -972,7 +1017,7 @@ def _execute(
                 start_date=start,
                 # a future start stays `created` until the stage 4 worker activates it;
                 # billing is driven by the dates, not by this status
-                status="active" if start <= today else "created",
+                status="pendingActive" if held else "active" if start <= today else "created",
                 new=new_product,
                 bundle_product_id=(
                     resolved[present(item.parent_item_id, "the bundle's item")]
@@ -997,12 +1042,15 @@ def _execute(
                 status=item.product_status,
                 changed_by_item_id=row["id"],
                 # in effect today: set now; else by the worker's run of the day
-                applied_at=now if start <= today else None,
+                applied_at=now if start <= today and not held else None,
                 cause="dunning" if item.dunning else "manual",
             )
-            if start <= today:
+            if start <= today and not held:
                 emit.product(conn, item.named_product, "StateChange", at=now, today=today)
+        elif item.item_id in swaps:  # the claims move once the network confirmed the swap
+            sims.hold(conn, swaps[item.item_id], item.named_product, "reserved", now)
         elif item.action == "modify":
+            changes_offering = item.product_offering_id is not None
             if item.product_offering_id is not None:
                 products.change_offering(
                     conn,
@@ -1011,12 +1059,16 @@ def _execute(
                     product_offering_id=item.product_offering_id,
                     changed_by_item_id=row["id"],
                     # in effect today: announced now; else by the worker's run of the day
-                    announced_at=now if start <= today else None,
+                    announced_at=now if start <= today and not held else None,
                 )
             number_orders.execute(conn, item, item.named_product, row["id"], start, now)
             device_orders.execute(conn, item, item.named_product, row["id"], now)
             e911_orders.execute(conn, item, item.named_product)
-            if start <= today or device_orders.device_only(item) or e911_orders.address_only(item):
+            if (
+                (start <= today and not (held and changes_offering))
+                or device_orders.device_only(item)
+                or e911_orders.address_only(item)
+            ):
                 emit.product(conn, item.named_product, "AttributeValueChange", at=now, today=today)
         else:
             product = locked[item.named_product]
@@ -1047,7 +1099,9 @@ def _execute(
                     ),
                 )
             emit.product(conn, product["id"], "StateChange", at=now, today=today)
-        orders.set_order_item_state(conn, row["id"], item_transition(progress, "completed"))
-    orders.set_order_state(
-        conn, order["id"], order_transition(state, "completed"), completion_date=now
-    )
+        if not held:
+            orders.set_order_item_state(conn, row["id"], item_transition(progress, "completed"))
+    if not held:
+        orders.set_order_state(
+            conn, order["id"], order_transition(state, "completed"), completion_date=now
+        )

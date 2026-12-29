@@ -175,6 +175,21 @@ describe('product identities (#456)', () => {
   });
 
   // #487: an accepted number change closes the dialog, says so and is followed on the card
+  it('marks only a line the network never activated', async () => {
+    const named = (id: string, name: string, onNetwork: boolean | null) =>
+      product(id, { productOffering: { id: O2, name, code: null }, onNetwork });
+    const rows = [
+      named(P1, 'Old line', false),
+      named(P2, 'New line', true),
+      named(P3, 'No line', null),
+    ];
+    backend({ [`GET ${INTERNAL}/products`]: () => json(rows, { total: rows.length }) });
+    await open();
+    const row = await waitFor(() => productRow('Old line'));
+    expect(row.textContent).toContain('Not on the network');
+    expect(document.querySelectorAll('[data-ui="ui.subscriber.notOnNetwork"]')).toHaveLength(1);
+  });
+
   it('follows a subscriber number change the card accepted', async () => {
     const OLD = '10000000-0000-4000-8000-0000000000aa';
     const NEW = '10000000-0000-4000-8000-0000000000bb';

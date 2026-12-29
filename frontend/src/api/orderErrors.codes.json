@@ -30,6 +30,7 @@
   "insufficientFunds",
   "invalidImei",
   "mixedOfferingKinds",
+  "networkOrderOpen",
   "noOneTimePrice",
   "noRecurringPrice",
   "numberNotRequired",

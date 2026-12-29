@@ -366,7 +366,9 @@ def list_open_products(conn: psycopg.Connection, billing_account_id: UUID, on: d
         """
         SELECT p.*, o.id AS offering_id, o.name AS offering_name, o.code AS offering_code,
                o.details AS offering_details, s.id AS specification_id,
-               s.name AS specification_name, s.details AS specification_details
+               s.name AS specification_name, s.details AS specification_details,
+               EXISTS (SELECT FROM network_command n WHERE n.product_id = p.id)
+                 AS has_network_service
         FROM product p
         JOIN product_offering o
           ON o.id = product_offering_on(p.id, greatest(p.start_date, %s::date))
@@ -392,7 +394,8 @@ def pending_changes(
 ) -> dict[UUID, list[Row]]:
     """The products' changes not yet in effect, by day: status changes after `today` (not
     applied), offering changes - postpaid after `today`, prepaid not yet announced (a
-    change waiting for a funded renewal can be dated in the past) - and E911 address changes
+    change waiting for a funded renewal can be dated in the past), either kind of a postpaid
+    order that waits for the network whatever its day (#733) - and E911 address changes
     the network has not confirmed (an update_e911 command pending, acknowledged or exhausted,
     #384, #660). Each
     row has `kind`, `product_id`, `date`, `status`, `offering_id`, `offering_name`,
@@ -405,7 +408,11 @@ def pending_changes(
                i.product_order_id AS order_id, NULL::jsonb AS details
         FROM product_status_change c
         JOIN product_order_item i ON i.id = c.changed_by_item_id
-        WHERE c.product_id = ANY(%(ids)s) AND c.applied_at IS NULL AND c.change_date > %(day)s
+        JOIN product_order w ON w.id = i.product_order_id
+        WHERE c.product_id = ANY(%(ids)s) AND c.applied_at IS NULL
+          AND (c.change_date > %(day)s
+               OR (w.state = 'inProgress' AND NOT EXISTS (
+                   SELECT FROM prepaid_command x WHERE x.id = w.id)))
         UNION ALL
         SELECT 'e911', c.product_id, c.due_date, NULL, NULL, NULL, c.product_order_id, i.details
         FROM network_command c
@@ -420,9 +427,10 @@ def pending_changes(
         JOIN product p ON p.id = c.product_id
         JOIN billing_account a ON a.id = p.billing_account_id
         JOIN product_offering o ON o.id = c.product_offering_id
+        JOIN product_order w ON w.id = i.product_order_id
         WHERE c.product_id = ANY(%(ids)s)
           AND CASE WHEN a.rating_type = 'prepaid' THEN c.effect_announced_at IS NULL
-                   ELSE c.change_date > %(day)s END
+                   ELSE c.change_date > %(day)s OR w.state = 'inProgress' END
         ORDER BY 3, 1
         """,
         {"ids": product_ids, "day": today},
@@ -525,6 +533,14 @@ def announce_changes(
     return sorted({row["product_id"] for row in rows})
 
 
+def announce_change(conn: psycopg.Connection, changed_by_item_id: UUID, at: datetime) -> None:
+    """An offering change the network confirmed: its event is emitted now, not by a run."""
+    conn.execute(
+        "UPDATE product_offering_change SET effect_announced_at = %s WHERE changed_by_item_id = %s",
+        (at, changed_by_item_id),
+    )
+
+
 def undo_change(conn: psycopg.Connection, changed_by_item_id: UUID) -> Row:
     """Undo a modify item's change (its order is cancelled before the change day)."""
     return returning(
@@ -606,6 +622,27 @@ def apply_prepaid_status_change(
         ),
     )
     return change
+
+
+def apply_status_change(
+    conn: psycopg.Connection, changed_by_item_id: UUID, applied_at: datetime
+) -> None:
+    """A postpaid status change the network confirmed takes effect: marked applied, the
+    product's status and dunning flag set (as `apply_status_changes` does for a run)."""
+    change = returning(
+        conn,
+        "UPDATE product_status_change SET applied_at = %s WHERE changed_by_item_id = %s"
+        " AND applied_at IS NULL RETURNING *",
+        (applied_at, changed_by_item_id),
+    )
+    conn.execute(
+        "UPDATE product SET status = %s, dunning_suspended = %s WHERE id = %s",
+        (
+            change["status"],
+            change["status"] == "suspended" and change["cause"] == "dunning",
+            change["product_id"],
+        ),
+    )
 
 
 def pending_status_change(conn: psycopg.Connection, product_id: UUID) -> Row | None:

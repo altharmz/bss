@@ -205,6 +205,18 @@ def suspended_ids(conn: psycopg.Connection, account_id: UUID) -> list[UUID]:
     return [row["id"] for row in rows]
 
 
+def resumption_failed_since(conn: psycopg.Connection, product_id: UUID, since: datetime) -> bool:
+    """Whether an order to resume the product failed (the network refused it) since then."""
+    row = fetch_one(
+        conn,
+        "SELECT 1 FROM product_order_item i JOIN product_order o ON o.id = i.product_order_id"
+        " WHERE i.product_id = %s AND i.product_status = 'active' AND o.state = 'failed'"
+        " AND o.completion_date >= %s LIMIT 1",
+        (product_id, since),
+    )
+    return row is not None
+
+
 def active_products(conn: psycopg.Connection, account_id: UUID, today: date) -> list[Row]:
     """The account's products a suspension applies to: active, started, no end set; locked.
     Bundle members are left out: suspending their bundle suspends them."""

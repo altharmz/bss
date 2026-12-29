@@ -90,8 +90,9 @@ set, as before) changes the IMSI only. The order is gated like an offering chang
 
 Refused at acceptance: a swap that also changes the offering, the status or the number
 (`simSwapAlone`), and a second swap or activation of the line still waiting for the network
-(`imsiUnavailable`). IMSI changes on postpaid or non-network offerings behave as before
-(immediate, nothing sent).
+(`imsiUnavailable`). IMSI changes on non-network offerings, and on postpaid
+lines the network never activated ([network.md](network.md#postpaid-lines-2026-12-29-issue-733)),
+are immediate and send nothing.
 
 ## Not in this slice
 

@@ -520,6 +520,12 @@ bodies against the real API.
 
 Issue #205 ([decisions](decisions/network.md)). A *Network* section in the order and product dialogs lists the network commands of that order or product (kind, state pill, due, attempts, last attempt, next attempt, last error, refusal code); it is absent when there are none. **Retry** only on an `exhausted` command; a refused one shows that it is final. A command the network accepted (`acknowledged`, #660) shows the network's state, reference and acceptance time and says it is not sent again; an exhausted one the network had accepted says that Retry asks again. The specification dialog's *Network profile* section edits the eight profile characteristics; the offering edit dialog narrows each declared value.
 
+**Postpaid lines (issue #733)** wait for the network too. The order watch
+(`ui.subscriber.networkOrderWatch`, `screens/PrepaidOrderWatch.tsx`) follows the order itself,
+which has no prepaid command: waiting for the network, completed, or refused with the network's
+reason. A postpaid line the network never activated is marked **Not on the network**
+(`ui.subscriber.notOnNetwork`) on its product row: suspending it changes the BSS only.
+
 ### Multi-line prepaid (`ui.catalog.multiLineTiers`, `ui.subscriber.multiLineDiscount`, `ui.subscriber.dataPool`) - `screens/Catalog.tsx`, `screens/MultiLine.tsx`, `screens/UsageTab.tsx`
 
 Issue #380, the UI of multi-line discounts (#196) and pooled data (#379). Decision:
