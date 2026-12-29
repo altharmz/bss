@@ -31,7 +31,7 @@ from app.integrations.network import (
     NetworkTemporary,
     adapter,
 )
-from app.network import e911
+from app.network import e911, profile
 from app.network import usage as usage_rules
 from app.ordering import numbers as number_orders
 from app.ordering.process import ItemRequest
@@ -389,11 +389,14 @@ def sync_pools(conn: psycopg.Connection, today: date, now: datetime) -> list[UUI
             ):
                 continue
             with conn.transaction():
+                line = with_add_ons(conn, product_id, today)
+                if network.is_postpaid(conn, account):
+                    line = profile.without_wifi_calling(line)
                 cmd = network.insert_pool(
                     conn,
                     product_id=product_id,
                     due_date=today,
-                    profile=with_add_ons(conn, product_id, today),
+                    profile=line,
                     data_pool=wanted,
                     now=now,
                 )

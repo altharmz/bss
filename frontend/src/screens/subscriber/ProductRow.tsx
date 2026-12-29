@@ -177,6 +177,11 @@ export function ProductRow({
               )}
               <PlanFacts product={product} />
               <E911Line product={product} prepaid={account.ratingType === 'prepaid'} />
+              {account.ratingType === 'postpaid' && product.onNetwork === false && (
+                <div className="bss-secondary" data-ui="ui.subscriber.notOnNetwork">
+                  Not on the network: changes apply in the BSS only
+                </div>
+              )}
               <LivePasses plan={product} products={siblings} today={context.businessDate} />
               {product.lifecycle && (
                 <div className="bss-secondary" data-ui="ui.subscriber.productLifecycle">
