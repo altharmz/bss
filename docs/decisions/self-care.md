@@ -17,6 +17,8 @@ self-care features here.
 - The restricted principal (#521, [users.md](users.md#external-self-care-principal-521)): a
   method-and-path allowlist in `app/selfcare_principal.py`, checked before any transaction;
   every TMF write it makes is audited as `selfcare_tmf_write` (no customer security alert).
+- **One customer per request (#732)**: the app names it in `X-Bss-Customer-Id` and the BSS
+  checks ownership ([users.md](users.md#requests-bound-to-one-customer-732)).
 - Card top-up, auto top-up, the first-charge quote and the transaction history without
   `/internal/v1` (#522); card details from a TMF670 token (#523); a pool number assigned on a
   TMF622 order (#524); allowance usage (#427); TMF621 tickets (#536).
@@ -24,7 +26,8 @@ self-care features here.
   reads resource IDs from the session customer's products to display line numbers and eSIM
   activation codes. For sign-in by phone number, it filters the TMF639 list by `value` (the
   MSISDN), finds the product through TMF637 `realizingResource.id`, and verifies that the
-  product's billing account belongs to the customer for the login. The TMF639 credential scope
+  product's billing account belongs to the customer for the login. `GET /numberOwner` replaces
+  that search (#732). The TMF639 credential scope
   covers only the two resource GET routes.
 
 ## The built-in self-care is removed (2026-11-30, #525)

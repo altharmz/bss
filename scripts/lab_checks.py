@@ -477,6 +477,7 @@ ROLES = {"app": "api", "worker": "worker", "mcp": "mcp"}
 # Settings of compose.prod.yaml the lab does not set, each with the reason.
 DRIFT_ALLOWED = {
     ("app", "BSS_SELFCARE_SECRET"): "self-care is a separate project with no lab deployment",
+    ("app", "BSS_SELFCARE_BINDING"): "self-care is a separate project with no lab deployment",
     ("app", "BSS_MAX_IN_FLIGHT"): "empty in production, which means DB_POOL_SIZE: the default",
     ("app", "BSS_HEALTH_DRILL"): "the production rollback drill of scripts/deploy.sh only",
     ("mcp", "MCP_PUBLIC_ALIAS"): "production's second public hostname; the lab has one host",

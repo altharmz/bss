@@ -87,6 +87,13 @@ runs `staging`) the app and mcp refuse to start when `BSS_SERVICE_SECRET`,
 error names the variable, never its value. Empty still means off. Generate each one with
 `openssl rand -hex 32` (#703).
 
+**Self-care requests bound to one customer (#732).** `BSS_SELFCARE_BINDING` in the
+workstation's `.env.prod` is `warn` (default: log and count) or `enforce` (refuse). Switch to
+`enforce` when the deployed self-care app sends `X-Bss-Customer-Id` and
+`bss_selfcare_unbound_total` no longer grows; `reason="header"` means the app does not send it
+yet. Set it back to `warn` if customers are refused
+([users.md](decisions/users.md#requests-bound-to-one-customer-732)).
+
 VPS releases disable account PIN verification for protected prepaid actions by default.
 To require verification, set `BSS_ACCOUNT_PIN_REQUIRED=true` in the workstation's
 `.env.prod`. Production Compose passes the setting to the app on each release.

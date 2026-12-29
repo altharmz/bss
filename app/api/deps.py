@@ -125,7 +125,7 @@ async def _current(request: Request) -> dict[str, Any]:
             *[
                 (name, value)
                 for name, value in request.scope["headers"]
-                if name in {b"cookie", b"x-bss-service", b"x-remote-user"}
+                if name in {b"cookie", b"x-bss-service", b"x-remote-user", b"x-bss-customer-id"}
             ],
         ],
         "client": request.scope.get("client"),

@@ -15,6 +15,7 @@ from app import selfcare_principal as selfcare
 from app.api.deps import ClockDep, Tx
 from app.api.errors import TmfError, error_response
 from app.config import settings
+from app.selfcare_binding import SelfcareBody, bind
 
 COOKIE = "bss_session"
 CSRF_HEADER = "x-bss-request"
@@ -110,10 +111,11 @@ def check_metrics_token(request: Request) -> None:
         raise TmfError(401, "unauthorized")
 
 
-def authenticate(request: Request, tx: Tx, clock: ClockDep) -> None:
+def authenticate(request: Request, tx: Tx, clock: ClockDep, selfcare_body: SelfcareBody) -> None:
     if selfcare.request_principal.get() == selfcare.PRINCIPAL:
         if (request.method, request.scope["route"].path) not in selfcare.OPERATIONS:
             raise TmfError(403, SELFCARE_DENIED)
+        bind(request, tx, clock, selfcare_body)
         return
     if (request.method, request.url.path) in OPEN:
         return

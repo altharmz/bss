@@ -395,3 +395,34 @@ transaction, with the request ID, method, route, resource ID and login ID when s
 An idempotent replay creates no second record. Request logs identify the principal on
 refusals. TMF events produced by the write identify `selfcare` in the v5 `source` or
 the TMF670 v4 `description`. Customer login IDs stay in the account audit.
+
+### Requests bound to one customer (#732)
+
+Approved by the human on 2026-12-29. The app sends `X-Bss-Customer-Id`, the TMF629 customer
+it acts for, and the BSS checks that what the request reads or names is that customer's
+(`app/selfcare_binding.py`). `authenticate` runs the check before the handler, in its own
+short transaction: one statement by key for an item, a list or a body.
+
+| Request | Rule | Refusal |
+|---|---|---|
+| An item, or a path under `/billingAccount/{account_id}` | it is the customer's | the 404 of an object that does not exist |
+| A list | it carries the one filter that names the customer's account, line, number or the customer itself | 403 without the filter, 404 when it names another customer's object |
+| A create | no `id` anywhere in the body is another customer's object; `POST /customer` creates the customer the header names | 422 |
+| Catalog reads, `POST /individual`, `GET /numberOwner` | none: there is no customer yet, or the data is nobody's | |
+
+- A missing, repeated or malformed header is a 400. A number belongs to its holder from the
+  claim until the day it is released, and a SIM while it is reserved or active.
+- **Every allowed operation has a rule**: a test compares the rules with the allowlist, and an
+  operation without one is refused.
+- `GET /tmf-api/bss/v1/numberOwner?msisdn=` answers the customer id for sign-in by phone
+  number. The app used to search every customer's numbers, products and accounts for it,
+  which no binding could allow. Unknown, free and ended numbers get the same 404.
+- **`BSS_SELFCARE_BINDING=warn` (default) refuses nothing**: what `enforce` would refuse is
+  logged (`selfcare binding: would refuse ...`) and counted in
+  `bss_selfcare_unbound_total{method,route,reason}`. The switch to `enforce` is the human's,
+  once the app that sends the header runs and the count stands still
+  ([operations.md](../operations.md)).
+- **What it does not do.** The app asserts the customer, so whoever holds the secret and a
+  customer id, or a phone number to look one up, can act for that customer. The binding stops
+  a forgotten filter in the app and the listing of every customer. A leaked secret is still
+  rotated. Rejected: a token per customer signed by the app (the same trust with more parts).
