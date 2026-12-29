@@ -4,7 +4,7 @@
 
 - Base path here: `/tmf-api/bss/v1`
 - Contract: [`spec/extensions/bss-extensions.oas.yaml`](../../spec/extensions/bss-extensions.oas.yaml) - BSS API extensions version 1.0.0; the spec's server URL is `/tmf-api/bss/v1`
-- Operations exposed: 6
+- Operations exposed: 7
 
 
 ## Operations
@@ -17,6 +17,7 @@
 | GET | `/tmf-api/bss/v1/billingAccount/{account_id}/cardTopup/{command_id}` | path: `account_id`, `command_id` | - | 200 `CardTopup` | [`app/extensions.py`](../../app/extensions.py) |
 | GET | `/tmf-api/bss/v1/billingAccount/{account_id}/firstCharge` | path: `account_id`; query: `productOffering.id` (required), `startDate` (required) | - | 200 `FirstCharge` | [`app/extensions.py`](../../app/extensions.py) |
 | GET | `/tmf-api/bss/v1/billingAccount/{account_id}/transactions` | path: `account_id`; query: `offset`, `limit` | - | 200 `array of Transaction` | [`app/extensions.py`](../../app/extensions.py) |
+| GET | `/tmf-api/bss/v1/numberOwner` | query: `msisdn` (required) | - | 200 `NumberOwner` | [`app/extensions.py`](../../app/extensions.py) |
 
 Schema names refer to `components/schemas` (or `definitions`) of [`spec/extensions/bss-extensions.oas.yaml`](../../spec/extensions/bss-extensions.oas.yaml). Every response in the test suite is validated against them by `tests/apiclient.py` (2xx: the resource schema; anything else: `Error`).
 

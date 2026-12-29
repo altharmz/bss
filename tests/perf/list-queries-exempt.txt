@@ -50,3 +50,4 @@
 /tmf-api/serviceInventory/v5/service # Service body uses only the page row
 /tmf-api/troubleTicket/v5/troubleTicket # ticket_bodies already loads related rows per page
 /tmf-api/troubleTicket/v5/troubleTicketSpecification # Ticket specification reference data
+/tmf-api/bss/v1/numberOwner # one customer id for one number, not a list
