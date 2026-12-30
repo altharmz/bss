@@ -118,9 +118,25 @@ Kubernetes at 100k (#862)" in the same document.
 - **The lab's figures from 2x up include a fault that is now fixed.** The overload starved the
   database's liveness probe of CPU, and the kubelet restarted the database five times during
   this run (#899, [K-07](../decisions/platform.md#k-07-liveness-readiness-and-startup-probes)).
-  **Pending:** the same run with the fix.
+- **With that fix the lab carries more, and a second fault showed.** At a later revision the lab
+  answers 105.4 requests a second at 2x with 0.6 % errors, and 92.1 at 3x. The database
+  restarted once instead of five times: the kernel killed it at its 3 GiB memory limit, which
+  did not cover the connections it allows (#914). The revision also has a higher CPU limit for
+  the database (#806), and each side is one run, so the gain cannot be assigned to one change.
+  **Pending:** the same run with the corrected limit.
 
-**Pending (#862):** the stress pair at 10k.
+10k, five API pods on the lab, one run each:
+
+| Step | Compose: answered/s, errors | Lab: answered/s, errors |
+|---|---|---|
+| 1x | 54.8, none | 54.2, 0.14 % (four groups over the target) |
+| 2x | 108.6, 0.04 % | 103.9, 1.4 % |
+| 3x | 141.7, 11.3 % | 87.1, 38.8 % |
+| 5x | 136.2, 44.2 % | 77.1, 65.5 % |
+
+- **Compose meets every target at 2x on this dataset**, and its ceiling is the same as at 100k:
+  CPU sets it, not the amount of data.
+- The lab's run predates #899's fix; the database's memory samples show two restarts.
 
 ## 5. Scaling efficiency
 
@@ -134,7 +150,7 @@ Stress on the lab, the pod count held, one run a count. Errors are over the whol
 | 2 | 30.9 % | 239 ms | 32.3 % | 351 ms |
 | 3 | 33.9 % | 300 ms | 33.1 % | 437 ms |
 | 4 | 41.3 % | 999 ms | 34.3 % | 481 ms |
-| 5 | 44.3 % | 1,434 ms | **Pending** | **Pending** |
+| 5 | 44.3 % | 1,434 ms | 38.7 % | 669 ms |
 | autoscaler, 2 to 5 | 36.4 % | 648 ms | 36.1 % | 876 ms |
 
 - **Two pods had the fewest errors on both datasets.** The step from one to two is large; the
@@ -193,9 +209,21 @@ In the order in which they limit the system on this host:
    peak, and slows as the month's partition grows
    ([#789](../loadtest-results.md#usage-ingestion-789)). It is not a limit at 100k, so no broker
    was added (K-10).
+5. **The worker does one thing at a time.** While it bills, it does not read the usage feed: the
+   lag reached 28.7 minutes in the billing night (below). #911 lets the feed run between
+   accounts.
+6. **The database's memory grows with its connections.** About 16 MiB of private memory each
+   under load, more than the design assumed (#914).
 
-**Pending (#862):** ingestion on the final revision, the combined billing night, and memory
-stability over the six-hour soak.
+**Long runs, Compose, 100k, one run each** (measured;
+"Compose against Kubernetes at 100k (#862)" in
+[loadtest-results.md](../loadtest-results.md)):
+
+| Run | Result |
+|---|---|
+| Soak: 6 hours at 1x with the usage feed | pass: 1,207,126 requests, 6 refused; feed lag at most 77 s; memory growth 12.6 % database, 3.2 % app, 1.1 % worker (limit 20 %) |
+| Billing night: 2 hours at 20 % of the load, one daily run, one database dump | pass: 100,000 accounts in 27.4 min, no request failed; feed lag up to 28.7 min, over the 5-minute target, which this scenario did not judge |
+| Usage ingestion: 70 records a second for an hour | 256,581 records, each stored once; lag at most 67 s |
 
 ## 7. Financial integrity
 
@@ -310,6 +338,8 @@ the error target of one group.
 
 - **A probe must not measure how busy a process is.** Twice a liveness probe killed a healthy
   process under load: the billing coordinator (#824) and the database (#899).
+- **Budget memory as well as connections.** The connection budget was computed and tested; the
+  memory those connections need was a guess, and it was wrong (#914).
 - **Scale what is short.** API pods add admission, not CPU. On a full host that turns fast
   refusals into slow ones.
 - **Take the harness as seriously as the system.** Several failed experiments were faults of the
@@ -332,7 +362,8 @@ the error target of one group.
    maximum rises, or limit admission in front of the pods.
 5. **On a single host of this size, cap the API at 2 pods.**
 6. **Give the usage feed its own loop** before 1M, then size the month's partition against memory.
-   Evaluate a broker only if both fall short.
+   #911 makes it run during billing, still in the same process. Evaluate a broker only if both
+   fall short.
 7. **Repeat the runs that decide something.** Three runs a point for the benchmarks that will
    choose the 1M design.
 
@@ -340,9 +371,10 @@ the error target of one group.
 
 | Finding | State |
 |---|---|
-| The database's liveness fix has not been proven under an API overload (#899) | **Pending**, after #862 |
+| The database restarts under an API overload | the probe's part is fixed (#899: 5 restarts, then 1); the one left was its memory limit (#914). **Pending:** the run that shows none |
+| The usage feed waits while the daily run bills | **Pending:** #911 and its billing night at 100k |
 | `billing-autoscale` has no passing run since its harness fix (#894) | **Pending**, after #862 |
-| UI requests miss the 0.1 % error target in the 1x step of most lab stress runs (0.25 to 1.4 %) | open; in the four runs examined every failure is a 503, in small bursts, most of them from the calls the subscriber page makes in parallel. That fits the bound on requests in flight; it is not proven |
+| UI requests miss the 0.1 % error target in the 1x step of most lab stress runs (0.25 to 1.4 %) | open; in the four runs examined every failure is a 503, in small bursts, most of them from the calls the subscriber page makes in parallel. That fits the bound on requests in flight; it is not proven. Operators should rarely notice: the UI sends a refused read again (`frontend/src/api/client.ts`) |
 | `mcp` is unavailable during its own rollout | accepted for the lab |
 | `pillow` has an advisory without a fixed release (#857) | accepted until 2027-02-22 |
 
