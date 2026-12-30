@@ -369,6 +369,36 @@ def pool_surge(replicas):
     return -(-replicas * 25 // 100)
 
 
+# --- the database's memory (#914) -----------------------------------------------------
+
+# Measured when the kernel killed PostgreSQL at 3 GiB (103 connections under an API
+# overload at 100k): 1,168 MiB shared at shared_buffers 1GB; 17 MiB private a connection
+# (90th percentile) and 2 MiB of page tables.
+SHARED_MEMORY_FACTOR = 1.15
+CONNECTION_MEMORY = 19 * 2**20
+# PostgreSQL's own processes, the instance manager and the kernel's share of the container
+DATABASE_OVERHEAD = 256 * 2**20
+
+
+def database_memory_needed(docs):
+    """The bytes bss-db holds at its most: its shared memory, every connection that
+    max_connections allows, one maintenance operation and the fixed rest. The page cache
+    comes on top; the kernel takes it back before it kills."""
+    parameters = find(docs, "Cluster", "bss-db")["spec"]["postgresql"]["parameters"]
+    return (
+        setting_bytes(parameters["shared_buffers"]) * SHARED_MEMORY_FACTOR
+        + int(parameters["max_connections"]) * CONNECTION_MEMORY
+        + setting_bytes(parameters["maintenance_work_mem"])
+        + DATABASE_OVERHEAD
+    )
+
+
+def setting_bytes(value):
+    """A PostgreSQL memory setting with its unit as bytes; its units are powers of 1024."""
+    units = {"kB": 2**10, "MB": 2**20, "GB": 2**30}
+    return int(value[:-2]) * units[value[-2:]]
+
+
 # --- the namespace's quota (#780) ----------------------------------------------------
 
 # What runs in the namespace besides the Deployments at their most: the database at two

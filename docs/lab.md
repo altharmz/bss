@@ -476,6 +476,11 @@ others, in whole api pods, less the rollout's pod (`api_max_replicas` in
 to `max_connections`, the processes or the pool sizes changes the maximum with it. With
 `max_connections` 100 it would be 2, the minimum, which is why #780 raised it to 150.
 
+The database's memory limit (5 GiB) follows from `max_connections` too (#914):
+`database_memory_needed` in `scripts/lab_manifests.py` counts the shared memory, 19 MiB for
+each connection, one maintenance operation and a fixed rest, 4.6 GiB in all, and a test
+fails when the limit is below it.
+
 The billing workers come after the api at its maximum (#782): `pool_max_replicas` is what
 is left, (157 - 147) / 2 = 5 pods less the rollout's one at that count, so **4**. #782
 raised `max_connections` from 150 to 160 for it; at 150 nothing would be left. KEDA's
@@ -768,12 +773,12 @@ it reads every pod's log through the API server, which a measurement should not 
   `mcp` stays where its local volume is. The database is placed by its operator.
 - **LimitRange and ResourceQuota.** A container that names no resources (a pod the operator
   or a tool creates) gets 50m and 64 MiB requested and 250m and 256 MiB as limits; no
-  container may ask for more than 4 CPUs or 3 GiB, the database's size. The quota of the namespace is what it
+  container may ask for more than 4 CPUs or 5 GiB, the database's size. The quota of the namespace is what it
   holds at its most: every Deployment at its maximum with a rollout's pod, two database
   instances (the failover experiment, K-06) and the operator's Job pod, the migration
   Job and `make lab-netcheck`'s probe pods, with the billing workers at their maximum (4
   and a rollout's fifth), about 24 pods, 6.3 CPUs and 11.3 GiB requested and 34.7 CPUs
-  and 20.1 GiB as limits. `scripts/test_lab_manifests.py` computes that from the rendered manifests
+  and 26.1 GiB as limits. `scripts/test_lab_manifests.py` computes that from the rendered manifests
   and fails when the quota is below it.
 
 To watch the autoscaler:

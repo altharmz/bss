@@ -55,6 +55,10 @@ spec:
     # with the pool needs about 1.3 and the api's 1x peak about 1. At 2 it was throttled in
     # every period of the run, with no headroom left: a burst on the host gave 503s from the
     # api and a liveness kill (docs/decisions/platform.md, K-16).
+    #
+    # 5 GiB cover every connection max_connections allows, about 19 MiB each under load, beside
+    # the shared memory. At 3 the kernel killed PostgreSQL at 103 connections. A test fails
+    # when the limit is below what the settings need (lab_manifests.database_memory_needed, K-07).
     limits:
       cpu: "4"
-      memory: 3Gi
+      memory: 5Gi
