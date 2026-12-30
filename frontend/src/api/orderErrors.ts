@@ -49,6 +49,8 @@ export const ORDER_ERRORS: Record<string, string> = {
   insufficientFunds: 'Top up the account before placing this order.',
   invalidImei: 'The IMEI must be 15 digits with a correct check digit.',
   mixedOfferingKinds: 'Order plans, add-on packs and pay-as-you-go lines separately.',
+  networkOrderOpen:
+    'Another order for this product is waiting for the network. Wait for its answer, or cancel that order.',
   noOneTimePrice: 'This add-on has no one-time price in the account currency on this date.',
   noRecurringPrice: 'No recurring price is available in the account currency on this date.',
   numberNotRequired: 'This product does not require a subscriber number.',
@@ -78,7 +80,7 @@ export const ORDER_ERRORS: Record<string, string> = {
   serviceAddressRequired:
     'The billing account needs a service address before a prepaid line can be activated.',
   simSwapAlone:
-    'Swap the SIM of a prepaid line in an order of its own: change only the IMSI, nothing else.',
+    'Swap the SIM of a network line in an order of its own: change only the IMSI, nothing else.',
   simUnavailable: 'No SIM of the chosen type is in stock. Import SIMs or choose another type.',
   startNotToday: 'Add-ons and pay-as-you-go lines start today.',
   statusUnchanged: 'The product already has the requested status.',

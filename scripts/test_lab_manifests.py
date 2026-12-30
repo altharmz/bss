@@ -173,6 +173,15 @@ class ProbeTests(Rendered):
             "Service/worker", {f"{d['kind']}/{d['metadata']['name']}" for d in self.local}
         )
 
+    def test_a_busy_database_is_not_restarted_like_a_dead_one(self):
+        """#899: with every CPU busy the liveness probe timed out three times in a row (the
+        operator's default, 30 s) and the kubelet restarted a working database."""
+        cluster = manifests.find(self.local, "Cluster", "bss-db")["spec"]
+        self.assertGreaterEqual(cluster["livenessProbeTimeout"], 300)
+        # an explicit threshold would override it (the operator's documentation)
+        liveness = cluster.get("probes", {}).get("liveness", {})
+        self.assertNotIn("failureThreshold", liveness)
+
     def test_mcp_one_replica_recreate_on_a_read_write_once_volume(self):
         mcp = self.deployment("mcp")
         self.assertEqual(mcp["spec"]["replicas"], 1)
@@ -715,6 +724,41 @@ class NamespaceLimitTests(Rendered):
         for resource, cap in limits["max"].items():
             self.assertLessEqual(biggest[resource], manifests.quantity(cap), resource)
             self.assertLessEqual(manifests.quantity(database[resource]), manifests.quantity(cap))
+
+    def test_the_database_may_use_the_cpus_the_load_test_stack_gives_it(self):
+        """#806: at a limit of 2 CPUs the database was throttled in every period of the daily
+        run under the 1x peak and had no headroom left: 503s, then a liveness kill. The
+        load-test stack's database has its whole cpuset."""
+        stack = yaml.safe_load((ROOT / "compose.loadtest.yaml").read_text())["services"]["lt-db"]
+        first, last = stack["cpuset"].split(":-")[1].rstrip("}").split("-")
+        self.assertNotIn("cpus", stack)
+        database = manifests.find(self.local, "Cluster", "bss-db")["spec"]["resources"]["limits"]
+        self.assertGreaterEqual(manifests.quantity(database["cpu"]), int(last) - int(first) + 1)
+
+    def test_the_database_memory_limit_covers_every_connection_it_allows(self):
+        """#914: at 3 GiB the kernel killed PostgreSQL under an API overload, with 103
+        connections of about 16 MiB beside 1.2 GiB of shared memory."""
+        for docs in (self.base, self.local):
+            database = manifests.find(docs, "Cluster", "bss-db")["spec"]["resources"]["limits"]
+            needed = manifests.database_memory_needed(docs)
+            self.assertGreater(needed, manifests.quantity("3Gi"))
+            self.assertGreaterEqual(manifests.quantity(database["memory"]), needed)
+
+    def test_the_database_memory_follows_its_settings(self):
+        docs = copy.deepcopy(self.local)
+        parameters = manifests.find(docs, "Cluster", "bss-db")["spec"]["postgresql"]["parameters"]
+        parameters.update(shared_buffers="1GB", max_connections="160", maintenance_work_mem="256MB")
+        needed = manifests.database_memory_needed(docs)
+        parameters["max_connections"] = "170"
+        more = manifests.database_memory_needed(docs)
+        self.assertEqual(more - needed, 10 * manifests.CONNECTION_MEMORY)
+        parameters["shared_buffers"] = "2GB"
+        self.assertGreater(manifests.database_memory_needed(docs), more + 2**30)
+
+    def test_postgresql_memory_settings(self):
+        self.assertEqual(manifests.setting_bytes("1GB"), 2**30)
+        self.assertEqual(manifests.setting_bytes("256MB"), 256 * 2**20)
+        self.assertEqual(manifests.setting_bytes("64kB"), 64 * 2**10)
 
     def test_quantities(self):
         self.assertEqual(manifests.quantity("250m"), 0.25)

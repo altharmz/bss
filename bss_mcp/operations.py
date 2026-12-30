@@ -125,6 +125,7 @@ AUTH_OPERATIONS = {
     ("PATCH", "/tmf-api/bss/v1/billingAccount/{account_id}/autoTopup"),
     ("GET", "/tmf-api/bss/v1/billingAccount/{account_id}/firstCharge"),
     ("GET", "/tmf-api/bss/v1/billingAccount/{account_id}/transactions"),
+    ("GET", "/tmf-api/bss/v1/numberOwner"),
 }
 
 # Query shapes

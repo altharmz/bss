@@ -45,6 +45,7 @@ for test speed - not crash-safe; recover with `make clean && make up` ([decision
 | Migrations | part of `make test`; the data tests of deployed migrations (`migration_history`) in `make test-all`, the nightly run and the hook when `alembic/` changes | upgrade on an empty database, downgrade to base and up again, as a NOSUPERUSER database owner like production; data-carrying upgrades of single migrations such as 0002 and 0004, and 0005's comments (`tests/schema/test_migrations.py`, `tests/schema/test_nonsuperuser_migration.py`) |
 | Worker processes | part of `make test` | real `python -m app.worker` processes on a pinned clock, SIGTERM and SIGKILL (`tests/worker/test_worker_signals.py`) |
 | UI unit/component | `make web-test` | vitest, twice (UTC and `America/New_York`) |
+| UI tests, late answers | `make web-test-late` | the same tests with every stubbed answer 40 ms late: finds assertions made too early; by hand (`WEB_FILES`, `WEB_WORKERS`, `WEB_DELAY_MS`) |
 | UI lint | `make web-lint` | tsc, eslint, prettier |
 | UI end-to-end | `make web-e2e` | Playwright on the built UI against the seeded local stack, read-only |
 | Generated docs | `make docs-check` | docs/api and docs/db match the code |
@@ -85,6 +86,13 @@ runs `staging`) the app and mcp refuse to start when `BSS_SERVICE_SECRET`,
 `BSS_SMOKE_SECRET`, `BSS_SELFCARE_SECRET` or `BSS_METRICS_TOKEN` is set and shorter; the
 error names the variable, never its value. Empty still means off. Generate each one with
 `openssl rand -hex 32` (#703).
+
+**Self-care requests bound to one customer (#732).** `BSS_SELFCARE_BINDING` in the
+workstation's `.env.prod` is `warn` (default: log and count) or `enforce` (refuse). Switch to
+`enforce` when the deployed self-care app sends `X-Bss-Customer-Id` and
+`bss_selfcare_unbound_total` no longer grows; `reason="header"` means the app does not send it
+yet. Set it back to `warn` if customers are refused
+([users.md](decisions/users.md#requests-bound-to-one-customer-732)).
 
 VPS releases disable account PIN verification for protected prepaid actions by default.
 To require verification, set `BSS_ACCOUNT_PIN_REQUIRED=true` in the workstation's

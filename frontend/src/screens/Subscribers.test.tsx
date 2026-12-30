@@ -788,6 +788,7 @@ describe('subscribers inspector (>= 1536 px)', () => {
     window.history.replaceState(null, '', '/billing-accounts');
     window.dispatchEvent(new PopStateEvent('popstate'));
     await screen.findByRole('heading', { name: 'Billing accounts' });
+    await screen.findByText('Anna Smirnova');
     fireEvent.doubleClick(rowOf(/Anna Smirnova/) as HTMLElement);
     expect(window.location.pathname).toBe(`/billing-accounts/${A2}`);
   });

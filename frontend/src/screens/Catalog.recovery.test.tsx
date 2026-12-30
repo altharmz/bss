@@ -70,11 +70,10 @@ describe('catalog dialogs that send nothing', () => {
     const list = OFFERINGS.map((o) => (o.id === ids(3) ? tv : o));
     const { fetchMock } = backend({}, list);
     const dialog = await details('TV Basic');
-    // Delete is offered once the detail shows the offering has no price
-    await waitFor(() => {
-      fireEvent.click(within(dialog).getByRole('button', { name: 'Offering actions' }));
-      fireEvent.click(screen.getByRole('menuitem', { name: 'Delete' }));
-    });
+    // Delete is offered once the detail shows the offering has no price. The clicks stay out of
+    // waitFor: each changes the page, which runs waitFor's callback again at once, for ever.
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Offering actions' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Delete' }));
     expect(within(dialog).getByText('Delete this offering?')).toBeTruthy();
     fireEvent.click(within(dialog).getByRole('button', { name: 'No' }));
     expect(within(dialog).queryByText('Delete this offering?')).toBeNull();

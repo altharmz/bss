@@ -99,6 +99,63 @@ class CheckTests(unittest.TestCase):
         self.assertFalse(checks["reconciles"])
 
 
+def pod(name, count, uid="u1", namespace="bss", container="postgres", ended=None):
+    status = {"name": container, "restartCount": count}
+    if ended:
+        status["lastState"] = {"terminated": ended}
+    return {
+        "metadata": {"namespace": namespace, "name": name, "uid": uid},
+        "status": {"containerStatuses": [status]},
+    }
+
+
+class RestartTests(unittest.TestCase):
+    """The report lists the container restarts during the load (#899)."""
+
+    KILLED = {"reason": "Error", "exitCode": 137, "finishedAt": "2026-12-27T02:45:00Z"}
+
+    def between(self, before, after):
+        return api.restarts_between(
+            api.container_restarts({"items": before}), api.container_restarts({"items": after})
+        )
+
+    def test_only_the_restarts_since_the_start_count(self):
+        found = self.between(
+            [pod("bss-db-1", 5), pod("web-1", 2, container="web")],
+            [pod("bss-db-1", 7, ended=self.KILLED), pod("web-1", 2, container="web")],
+        )
+        self.assertEqual(
+            found,
+            [{"namespace": "bss", "pod": "bss-db-1", "container": "postgres", "restarts": 2,
+              "reason": "Error", "exit_code": 137, "last_ended": "2026-12-27T02:45:00Z"}],
+        )  # fmt: skip
+
+    def test_a_pod_created_or_replaced_meanwhile_counts_from_zero(self):
+        found = self.between([pod("bss-db-1", 5)], [pod("bss-db-1", 1, uid="u2"), pod("api-1", 0)])
+        self.assertEqual([(r["pod"], r["restarts"]) for r in found], [("bss-db-1", 1)])
+
+    def test_a_pod_without_container_statuses_is_no_error(self):
+        pending = {"metadata": {"namespace": "bss", "name": "api-2", "uid": "u"}, "status": {}}
+        self.assertEqual(self.between([], [pending]), [])
+
+    def test_a_node_container_that_started_again(self):
+        before = {"server-0": "t1", "agent-0": "t1"}
+        self.assertEqual(api.nodes_restarted(before, before), [])
+        self.assertEqual(
+            api.nodes_restarted(before, {"server-0": "t2", "agent-0": "t1"}), ["server-0"]
+        )
+
+    def test_the_report_names_them(self):
+        rows = self.between([pod("bss-db-1", 0)], [pod("bss-db-1", 2, ended=self.KILLED)])
+        text = "\n".join(api.restarts_markdown({"containers": rows, "nodes": ["server-0"]}))
+        self.assertIn("bss/bss-db-1 (postgres): 2, the last Error (exit code 137)", text)
+        self.assertIn("node container server-0", text)
+        none = api.restarts_markdown({"containers": [], "nodes": []})
+        self.assertIn("Container restarts during the load: none.", none)
+        self.assertIn("unknown (timeout)", api.restarts_markdown({"error": "timeout"})[1])
+        self.assertEqual(api.restarts_markdown(None), [])  # a report from before
+
+
 class ReplicasTests(unittest.TestCase):
     """REPLICAS= (#826): the api held at N pods, or left to its autoscaler, and the scale
     the report records for make bench-summary BY=replicas."""

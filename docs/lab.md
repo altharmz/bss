@@ -227,7 +227,7 @@ and `export KUBECONFIG=~/.local/share/bss/lab/kubeconfig`, the line `make lab-up
 
 | Workload | What runs | Replicas | Probes |
 |---|---|---|---|
-| `bss-db` (CloudNativePG `Cluster`) | PostgreSQL 16, database and owner `bss` | 1 instance | the operator's |
+| `bss-db` (CloudNativePG `Cluster`) | PostgreSQL 16, database and owner `bss` | 1 instance | the operator's; liveness only after 5 minutes of failures (`livenessProbeTimeout: 300`) |
 | `bss-migrate` (Job) | `alembic upgrade head` | runs once per install | none (it ends) |
 | `api` | `uvicorn app.main:app`, 2 processes per pod | 2 to 5, by its autoscaler | startup and readiness on `/healthz`, liveness on `/livez` |
 | `worker` | `python -m app.worker` | 2, one active | startup and liveness: `/tmp/worker-alive` newer than 3 minutes |
@@ -476,6 +476,11 @@ others, in whole api pods, less the rollout's pod (`api_max_replicas` in
 `scripts/lab_manifests.py`). The test fails when `maxReplicas` differs from it, so a change
 to `max_connections`, the processes or the pool sizes changes the maximum with it. With
 `max_connections` 100 it would be 2, the minimum, which is why #780 raised it to 150.
+
+The database's memory limit (5 GiB) follows from `max_connections` too (#914):
+`database_memory_needed` in `scripts/lab_manifests.py` counts the shared memory, 19 MiB for
+each connection, one maintenance operation and a fixed rest, 4.6 GiB in all, and a test
+fails when the limit is below it.
 
 The billing workers come after the api at its maximum (#782): `pool_max_replicas` is what
 is left, (157 - 147) / 2 = 5 pods less the rollout's one at that count, so **4**. #782
@@ -769,12 +774,12 @@ it reads every pod's log through the API server, which a measurement should not 
   `mcp` stays where its local volume is. The database is placed by its operator.
 - **LimitRange and ResourceQuota.** A container that names no resources (a pod the operator
   or a tool creates) gets 50m and 64 MiB requested and 250m and 256 MiB as limits; no
-  container may ask for more than 2 CPUs or 3 GiB. The quota of the namespace is what it
+  container may ask for more than 4 CPUs or 5 GiB, the database's size. The quota of the namespace is what it
   holds at its most: every Deployment at its maximum with a rollout's pod, two database
   instances (the failover experiment, K-06) and the operator's Job pod, the migration
   Job and `make lab-netcheck`'s probe pods, with the billing workers at their maximum (4
-  and a rollout's fifth), about 24 pods, 6.3 CPUs and 11.3 GiB requested and 28.7 CPUs
-  and 20.1 GiB as limits. `scripts/test_lab_manifests.py` computes that from the rendered manifests
+  and a rollout's fifth), about 24 pods, 6.3 CPUs and 11.3 GiB requested and 34.7 CPUs
+  and 26.1 GiB as limits. `scripts/test_lab_manifests.py` computes that from the rendered manifests
   and fails when the quota is below it.
 
 To watch the autoscaler:
@@ -1203,7 +1208,10 @@ make lab-bench-api SCENARIO=steady DATASET=10k DATE=2026-12-22 RUNS=3 REVISION=<
    format (the groups from k6's summary), for `make bench-summary`. Its `scale` records
    the api's pods: `replicas` (the count held) and `autoscaler: held`, or with
    `REPLICAS=hpa` `autoscaler: free` with the autoscaler's `min` and `max`; both with the
-   fewest and most api pods the samples saw (`api_pods_min`, `api_pods_max`).
+   fewest and most api pods the samples saw (`api_pods_min`, `api_pods_max`). Its
+   `restarts` lists the containers that restarted during the load, in every namespace, with
+   the reason, exit code and time of the last one, and the node containers that started
+   again; they are reported, not part of the verdict.
 
 The horizontal scaling benchmark (#826) runs the same scenario at 1 to 4 pods and
 summarizes them by the count held:
@@ -1294,11 +1302,9 @@ a restored dataset (`make lab-restore NAME=seed100k`). Each takes 20 to 75 minut
 | `db-outage` (#790) | the NetworkPolicy `bss-db` without its rule for the workloads, then every session of the `bss` role terminated; for 120 s | no app session in `pg_stat_activity` (sampled every 2 s); every api pod unready; every failed request (mcp apart) answered 503 | no liveness restart, the workers retried without crashing; every api pod Ready within 30 s after the cut, the worker holding the billing lock again; the billing digest unchanged |
 
 **The phases.** Every failure experiment runs k6's `steady` mix (`loadtest/k6/main.js`,
-as `make loadtest SCENARIO=steady`) from start to end: at 1x, the peak, for `pod-kill`,
-`drain` and the five of #790; at 0.2x, #281's `billing-night` share, for the two worker experiments, whose
-daily run is the night's work (at the 1x peak on top of the run the lab's api answered
-some requests with 503 from its in-flight bound and write p99 passed 1.5 s). The 1x
-experiments run with the api held at its autoscaler's maximum, the size the peak needs
+as `make loadtest SCENARIO=steady`) from start to end at 1x, the peak, the worker
+experiments too: the peak during the daily billing run is a requirement (#806; before it
+they ran at 0.2x). They run with the api held at its autoscaler's maximum, the size the peak needs
 (the autoscaler's minimum raised to it, Argo CD's sync held, put back after): from its
 minimum the autoscaler scaled out about 80 s into the load, and the in-flight bound
 answered 503s in the first measured minutes meanwhile. Each is judged in phases with
@@ -1307,6 +1313,8 @@ separate criteria:
 1. **Normal operation before**: 5 minutes (`PHASE_SECONDS=`), after k6's setup and a
    minute of warm-up. Every endpoint group meets #281's targets: p95 below 1 s, p99 below
    1.5 s and errors below 0.1 %.
+   The worker experiments' daily run is judged by the same targets (#806): all of it in
+   `worker-baseline`, and what is before the kill and after the takeover in the failovers.
 2. **The failure window**: from the disruption until the recovery below is complete, and
    at least 60 seconds. Its own limit is in the table.
 3. **Recovery**: the experiment's times and outcomes, in the table.
@@ -1386,7 +1394,7 @@ whose full prepaid review may scale the pool out and back. Then, in phases:
 |---|---|---|
 | normal operation | the pool watched for 2 minutes | no account due and 0 billing workers in every sample |
 | scale-out from 0 | the operator's catch-up of the first unbilled date | billing workers start and reach the maximum; the times are recorded |
-| the coordinator killed during scaling | when the first billing worker is Ready, the worker holding the billing lock is deleted with no grace period | it was killed while the pool was still scaling out, the standby holds the lock within one wake-up, and the run continues after the takeover (attempt + 1, completed) |
+| the coordinator killed during scaling | as soon as the pool's Deployment asks for more billing workers than are Ready, the worker holding the billing lock is deleted with no grace period | fewer billing workers than the maximum were Ready just after the kill (the pool was still scaling out), the standby holds the lock within one wake-up, and the run continues after the takeover (attempt + 1, completed) |
 | scale-in with claimed accounts | with 20 % of the run done, the ScaledObject's maximum is cut to 1, so the HPA terminates the other billing workers; their open transactions are sampled just before, and the maximum is set back from git afterwards | the terminated billing workers had open transactions, each logged the signal and then its share of the run (it finished its account and stopped), within its grace period |
 | the metric missing, then stale | Prometheus is stopped, the api's ServiceMonitor deleted and Prometheus started again: its last samples stay visible to a plain query until they are 5 minutes old (stale), then are gone (removed); the ServiceMonitor is applied again from git | the fallback became active and held at least 2 billing workers, the pool was never scaled in, a stale sample was seen and refused by the triggers' guard, the fallback followed within 60 s of the sample going stale (3 failed polls; right after the restart the last sample is still younger than 90 s, a valid value, so the fallback may end until then) and held through the stale and the removed metric |
 | recovery | the run's end, then the pool | the run completed, every account billed and none left in the queue, none billed twice, the pool back at 0 within the cooldown (plus the metric's 2 minutes of delay), and the grace period above the slowest account logged plus `lock_timeout` |
@@ -1440,7 +1448,8 @@ date and image makes it first (about two hours at 100k: the day after the dump r
 prepaid account), then each copy's first wake-up takes about a second, and the billing
 experiments' catch-up starts at the next wake-up. The 1x experiments still wait, before they
 start, until a whole wake-up is done, the review queue empty and the billing pool at 0:
-they measure the api without the billing work (the 1x peak during it is #806). The
+they measure the api without the billing work (the worker experiments measure the 1x peak
+during it, #806). The
 catch-up asks for the first unbilled date before the workers' business date. `DATE=` is
 never the dump's own day: the worker's clock would precede the history it settled, and
 every wake-up fails. An experiment that fails or breaks does not stop the suite; a wait on

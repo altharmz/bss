@@ -517,8 +517,8 @@ describe('orders list', () => {
     open();
     fireEvent.click((await screen.findByText('C0000002')).closest('[role="row"]') as HTMLElement);
     await screen.findByRole('dialog');
-    expectUi('ui.network.commands');
     const rows = await screen.findAllByText('connection reset');
+    expectUi('ui.network.commands');
     expect(rows).toHaveLength(1);
     expect(screen.getByText('LINE_BARRED')).toBeTruthy();
     // a refusal is final: its note, and exactly one Retry (the exhausted one)

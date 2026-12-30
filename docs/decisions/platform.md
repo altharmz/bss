@@ -351,6 +351,56 @@ would make Kubernetes restart every pod, which cannot help and adds load on reco
 **Consequences.** The application gains a `/livez` endpoint; Docker Compose healthchecks
 keep using `/healthz`.
 
+**Implementation (#899): the database's liveness probe allows 5 minutes, not 30 s.** An API
+overload (k6 `stress` at 100k, the nodes on 4 CPUs) made the kubelet restart a working
+database: 2 restarts with 4 api pods, 5 with 5.
+
+- **What the probe waited for is a CPU.** CloudNativePG 1.31's `/healthz` reads two states in
+  the instance manager's memory (the primary lease's loop still tries; an immediate shutdown
+  is not stuck) and asks neither PostgreSQL nor the API server. During the overload the
+  database waited for a CPU up to 98 % of the time while it used 0.5 to 1, and its own limit
+  never throttled it. The probe's p99 went from 0.02 s to between 4.5 and 9.7 s (its timeout
+  is 5 s, and the kubelet retries). The kubelet on the same node was starved as well: its
+  1-second housekeeping took up to 45 s.
+- **`livenessProbeTimeout: 300`** on the Cluster: 30 failures in a row. In the worst
+  minutes of the overloads about half of the probes still succeeded, so 3 failures in a row
+  came up several times a run and 30 are not expected. A PostgreSQL or instance manager that exits
+  does not need the probe: it is the container's main process, and the kubelet restarts it.
+- **The price:** an instance manager that hangs is restarted after 5 minutes instead of 30 s.
+  Readiness is unchanged and still takes the pod out of the Service after 30 s. With two
+  instances (the failover experiment) a hung primary can also outlive its lease (15 s) by
+  those minutes; the operator promotes only when no replica streams from the primary, so two
+  primaries need a second failure.
+- **Rejected:** more CPU requests for the database (a request weighs only against the pods
+  and k3s of its own node, where the database already has the larger weight; Docker shares the
+  CPUs equally between the node containers); fewer admitted requests per api pod (it changes
+  what the api serves at the normal peak to protect a probe); no liveness probe (a hung
+  instance manager would never be restarted).
+- `make lab-bench-api` lists the containers that restarted during the load in its report.
+
+**Implementation (#914): the database's memory limit derives from `max_connections`.** The
+same overload with 5 api pods and the longer probe restarted the database once instead of 5
+times. That restart was the kernel's: PostgreSQL reached the container's 3 GiB
+(`OOMKilled`).
+
+- **What held the memory**, from the kernel's process list at the kill: 1,168 MiB shared
+  (`shared_buffers` 1GB and the rest), 1,836 MiB private to 131 PostgreSQL processes and
+  225 MiB of their page tables, with no page cache left to give back. 103 of the processes
+  were connections holding 14 to 18 MiB each.
+- **5 GiB, computed.** `database_memory_needed` (`scripts/lab_manifests.py`) adds the shared
+  memory, 19 MiB for each of the 160 connections, one `maintenance_work_mem` and 256 MiB for
+  the rest: 4.6 GiB. A test fails when the limit is below it, so a larger `max_connections`
+  comes with a larger limit, as it does with the replica maxima (portability rule 5). The
+  LimitRange and the ResourceQuota follow. The request stays 2 GiB, about what the
+  idle database holds (1.9 GB); at the normal load it holds about 2.7 GB, page cache
+  included.
+- **Not covered:** `work_mem` (16MB) is per sort or hash, so many large sorts at once can
+  still go over. In the kill's list three processes held more than 18 MiB (45 to 63).
+- **Rejected:** fewer or smaller pools (they are the measured Compose sizing, and the api's
+  maximum falls with them); a smaller `shared_buffers` (it moves the reads to the disk to
+  make room for idle connections); a pooler such as PgBouncer (a new component, for the
+  review to weigh).
+
 ## K-08: migrations as a PreSync Job
 
 **Context.** Alembic migrations must run once, before the new application version starts.
@@ -871,6 +921,15 @@ details were decided here:
   drives with the same SIGTERM as any other. The stale case stops Prometheus, removes
   the api's ServiceMonitor and starts Prometheus again, the one way a real Prometheus
   serves a sample with no newer one and no staleness marker.
+- **The coordinator is killed when the pool asks for more workers than are Ready (#894)**,
+  not at the first Ready billing worker. KEDA asks for all four within one poll, and they
+  may all turn Ready within the 4 s the harness took from the first one to the kill, which
+  failed a sound run. From the request for them to the first Ready, the saved runs show
+  about 10 s or more. The lock holder is read before the pool in each poll, and the Ready
+  count is read after the delete, so a pass proves the kill was inside the scale-out.
+  Rejected: dropping the criterion (the phase is there for a takeover while the pool grows);
+  the first Ready worker with the lock holder read earlier (all four can turn Ready between
+  two polls).
 
 **Implementation (#780): the api's autoscaler and the budget it derives from.**
 `deploy/k8s/base/availability.yaml` ([lab.md](../lab.md#availability)). These details
@@ -893,8 +952,8 @@ were decided here:
   scale. 150 gives 5 (132 api connections, 147 of 147). Rejected: smaller pools or one
   process per pod (both change the measured Compose sizing) and a pooler (PgBouncer is a
   new component, for the review to propose if the 100k measurements show the need).
-  PostgreSQL's memory stays within its 3 GiB limit: the pools open connections on demand
-  (`min_size` 1), and a connection costs a few MB.
+  This entry took PostgreSQL's memory to stay within 3 GiB, at a few MB a connection; under
+  load a connection holds about 19 MiB, and the limit is now computed (#914, K-07).
 - **The overlay may size the autoscaler.** `minReplicas` and `maxReplicas` are on the
   sizing list (K-04); the budget test runs on the overlay too, so it cannot go over.
 
@@ -962,7 +1021,8 @@ details were decided here:
   and write p99 reached 1.9 s in the 5 minutes after it. Rejected: 1x with the
   normal-operation targets waived for these two (the targets are the rule for every
   phase), and a larger in-flight bound in the lab (it would hide the overload Compose
-  shows). Whether the 1x peak during a daily run is a requirement is #806.
+  shows). Since #806 the 1x peak during a daily run is a requirement and both run at 1x
+  (below, "Implementation (#806)").
 - **Phases from k6's own clock.** One k6 run covers the whole experiment; its CSV output
   (millisecond timestamps) is cut into the phases afterwards, so a phase boundary never
   restarts the load. A failure window is at least 60 seconds, so a fast recovery is not
@@ -1118,6 +1178,30 @@ had causes of its own ([results](../lab-experiments.md#rollout-and-node-stop-825
   as they are, and no `idle_in_transaction_session_timeout` is set on the coordinator or
   the api. `docker stop` ends the node's processes, which close their connections; a node
   that loses its power leaves them to the keepalives (about 90 s, #782).
+
+**Implementation (#806): the 1x peak during the daily billing run.**
+
+- **It is a requirement** (the human, 26 December 2026), though not one of #281's scenarios.
+  `worker-baseline`, `worker-failover` and `worker-coordinator-failover` run k6 at 1x with
+  the api held at its autoscaler's maximum, as every other experiment.
+- **The database's CPU limit is 4, not 2.** With the billing pool running the database was
+  throttled in about every CFS period at 2 CPUs. The peak then just fitted (write p99 1.2 s in
+  quiet minutes), and a burst of load on the host was enough for the rest: the sessions kept
+  their pooled connections, the api's processes reached `BSS_MAX_IN_FLIGHT` and answered 503,
+  and in the end the liveness probe, served in the same container, timed out and the kubelet
+  restarted the database ([measurements](../lab-experiments.md#the-1x-peak-during-the-daily-run-806)). At 4
+  it uses about 3. The load-test stack's database has no CPU limit inside its 4-CPU cpuset,
+  so the lab was the stricter of the two. The LimitRange's largest container and the quota
+  follow; the request stays 500m.
+- **Rejected:** a higher `BSS_MAX_IN_FLIGHT` (out of scope, and it only moves the wait into
+  the pool, #341); fewer billing workers during the day (a longer run for a
+  limit the reference stack does not have); larger checkpoints (`max_wal_size`: the
+  first suspicion, but in the stalls little WAL was written and few sessions waited for I/O).
+- **The daily run itself is judged by the targets**, but for the takeover in the failovers.
+  Before, no phase covered the run before the kill, and a `worker-failover` with 1 % of its
+  requests failed there passed.
+- **Not solved by this:** an overload beyond the peak can still starve the database until its
+  liveness probe fails (#899; the probe now allows 5 minutes, K-07).
 
 ## K-17: controlled measurements
 

@@ -1,6 +1,7 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { toAccount } from '../api/accounts';
+import { clickEnabled } from '../test/clickEnabled';
 import { expectUi } from '../test/expectUi';
 import { json, stubFetch, tmfError } from '../test/fetch';
 import { accountBody } from '../test/fixtures';
@@ -154,7 +155,9 @@ describe('Payment methods', () => {
       ),
     );
     const dialog = screen.getByRole('dialog');
-    fireEvent.click(await within(dialog).findByRole('button', { name: 'Retry' }));
+    // the write lock holds Retry until the charge is answered, which empties the amount
+    await waitFor(() => expect(screen.getByLabelText('Amount')).toHaveProperty('value', ''));
+    await clickEnabled('Retry', dialog);
     await waitFor(() =>
       expect(
         fetchMock.mock.calls.some(([url]) => String(url).endsWith(`/payment/command/${CMD}/retry`)),
@@ -171,8 +174,9 @@ describe('Payment methods', () => {
     show();
     const edit = await screen.findByRole('button', { name: 'Edit' });
     expect(edit).toBe(expectUi('ui.subscriber.autoTopup.edit'));
+    await screen.findByText('Status');
     expect(expectUi('ui.subscriber.autoTopup').textContent).toContain('Off');
-    fireEvent.click(edit);
+    await clickEnabled('Edit');
     expectUi('ui.subscriber.autoTopup.dialog');
     fireEvent.click(screen.getByLabelText('Top up automatically'));
     expect(screen.getByText(/No default card is saved/)).toBeTruthy();

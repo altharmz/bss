@@ -5,6 +5,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 SCRIPTS = Path(__file__).resolve().parent
 sys.path.insert(0, str(SCRIPTS))
@@ -64,6 +65,112 @@ class IdleTests(unittest.TestCase):
         self.assertIn(
             "no", auto.review_cooldown([sample(0)], 400)["the review scaled the pool out"]
         )
+
+
+class FakeLab:
+    """A lab in simulated time: every read takes READ seconds. The Deployment asks for 4
+    billing workers at 30 s, all Ready at `ready_at`; the standby takes the lock 10 s after
+    the coordinator is deleted."""
+
+    READ = 0.3
+
+    def __init__(self, ready_at):
+        self.now, self.ready_at, self.killed_at, self.events = 0.0, ready_at, None, []
+
+    def read(self):
+        self.now += self.READ
+
+    def ready(self):
+        return self.now >= self.ready_at
+
+    def sleep(self, seconds):
+        self.now += seconds
+
+    def event(self, text):
+        self.events.append(text)
+        return self.now
+
+    def lock_address(self):
+        self.read()
+        if self.killed_at is None:
+            return "10.0.0.1"
+        return "10.0.0.2" if self.now >= self.killed_at + 10 else None
+
+    def pods(self):
+        self.read()
+        workers = [("worker-a", "10.0.0.1", "worker"), ("worker-b", "10.0.0.2", "worker")]
+        pool = [(f"bw-{n}", f"10.0.1.{n}", auto.POOL) for n in range(4 if self.now >= 30 else 0)]
+        return [
+            {
+                "name": name,
+                "ip": ip,
+                "component": component,
+                "ready": component == "worker" or self.ready(),
+                "deleting": False,
+            }
+            for name, ip, component in workers + pool
+        ]
+
+    def kube_json(self, *args):
+        self.read()
+        ready = {"readyReplicas": 4} if self.ready() else {}
+        return {"spec": {"replicas": 4 if self.now >= 30 else 0}, "status": ready}
+
+    def kubectl(self, *args, **kwargs):
+        self.read()
+        assert "delete" in args and "worker-a" in args, args
+        self.killed_at = self.now
+
+    def run(self):
+        with (
+            mock.patch.multiple(
+                ex,
+                lock_address=self.lock_address,
+                pods=self.pods,
+                kube_json=self.kube_json,
+                kubectl=self.kubectl,
+                billing_run=lambda day: {"done": 1000},
+            ),
+            mock.patch.object(
+                auto.keda, "scaled_object", return_value={"spec": {"maxReplicaCount": 4}}
+            ),
+            mock.patch.object(ex.time, "sleep", self.sleep),
+            mock.patch.object(ex.time, "monotonic", lambda: self.now),
+        ):
+            return auto.scale_out_and_kill(self, DAY, 100000)
+
+
+class CoordinatorKillTests(unittest.TestCase):
+    def test_scaling_out_is_more_workers_asked_for_than_ready(self):
+        for replicas, ready, expected in ((0, None, False), (1, None, True), (4, 3, True)):
+            deployment = {"spec": {"replicas": replicas}, "status": {"readyReplicas": ready}}
+            self.assertEqual(auto.scaling_out(deployment), expected)
+        self.assertFalse(
+            auto.scaling_out({"spec": {"replicas": 4}, "status": {"readyReplicas": 4}})
+        )
+
+    def test_the_kill_lands_in_the_scale_out_when_all_turn_ready_at_once(self):
+        fake = FakeLab(ready_at=40)  # #894: 0 Ready in one poll, 4 of 4 in the next
+        out, killed = fake.run()
+        self.assertTrue(all(killed["criteria"].values()), killed)
+        self.assertEqual(killed["facts"]["billing workers Ready when killed"], "0 of 4")
+        self.assertEqual(killed["facts"]["new lock holder"], "worker-b")
+        self.assertLess(fake.killed_at, 33)
+        first = out["facts"]["first billing worker Ready after the catch-up (s)"]
+        self.assertAlmostEqual(first, 40, delta=3)
+
+    def test_a_pool_complete_by_the_kill_fails_the_criterion(self):
+        # Ready while the delete is under way: the reading after the kill tells
+        fake = FakeLab(ready_at=1000)
+        delete = fake.kubectl
+
+        def slow_delete(*args, **kwargs):
+            delete(*args, **kwargs)
+            fake.ready_at = fake.now
+
+        fake.kubectl = slow_delete
+        _, killed = fake.run()
+        self.assertFalse(killed["criteria"]["killed while the pool was scaling out"])
 
 
 class ScaleInTests(unittest.TestCase):

@@ -64,6 +64,7 @@ import { ListState } from '../ui/states';
 import { useMediaQuery, WIDE_QUERY } from '../ui/useMediaQuery';
 import { TableFooter, TableHead, TableRow, type Column } from '../ui/Table';
 import { OfferingEditModal, PriceModal } from './OfferingEdit';
+import { ChangeHistory } from './ChangeHistory';
 import { JobsTab } from './CatalogJobs';
 import { CatalogsTab, CategoriesTab } from './Classification';
 import { SpecificationModal, SpecificationsTab } from './Specifications';
@@ -767,6 +768,7 @@ export function OfferingModal({
           {hasOpenPrice(offering, context.currency) && (
             <PriceChangeSection offering={offering} label={label} onChanged={onChanged} />
           )}
+          <ChangeHistory resource="productOffering" id={offering.id} narrow />
         </div>
       </Dialog>
       {editing && detail.status === 'ok' && (

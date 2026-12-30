@@ -7,6 +7,7 @@ import { toCents } from '../../format/money';
 import { Amount } from '../../ui/Amount';
 import { KeyValue } from '../../ui/kit';
 import { RefundAction } from '../AccountActions';
+import { ChangeHistory } from '../ChangeHistory';
 import { PaymentMethodsPanel } from '../PaymentMethods';
 import { ServiceAddressPanel } from '../ServiceAddress';
 import type { CardDialogState } from './Dialogs';
@@ -45,6 +46,7 @@ export function AccountTab({
         onRemove={() => dialogs.setAddressDialog('remove')}
       />
       <PaymentMethodsPanel account={account} version={version} onChanged={onChanged} />
+      <ChangeHistory resource="billingAccount" id={account.id} version={version} />
     </>
   );
 }

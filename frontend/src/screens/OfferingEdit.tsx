@@ -33,6 +33,7 @@ import { useSystemContext } from '../app/context';
 import { addDays, businessDate } from '../format/dates';
 import { formatCents, parseAmount } from '../format/money';
 import { SelectField, Button, Checkbox, Dialog, DateField, TextInput } from '../ui/kit';
+import { ChangeHistory } from './ChangeHistory';
 
 // Edit offering, and the price dialog (edit, end, delete) opened from the offering
 // detail. The server decides what is allowed: a refusal is shown with the entered values
@@ -579,6 +580,7 @@ function PriceBody({
               </Button>
             </div>
           ))}
+        <ChangeHistory resource="productOfferingPrice" id={price.id} narrow />
       </div>
     </Dialog>
   );

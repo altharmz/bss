@@ -2457,6 +2457,13 @@ components:
           description: The ICCID of that imsi resource (its SIM); null without one or when not recorded.
           type: string
           nullable: true
+        onNetwork:
+          description: >-
+            Whether the network has been sent this line. False for a postpaid line sold before
+            postpaid lines were provisioned (issue 733): changing it sends nothing. Null when
+            the offering is not a network line.
+          type: boolean
+          nullable: true
         pendingChanges:
           description: >-
             Status and offering changes not yet in effect, by date, and E911 address changes

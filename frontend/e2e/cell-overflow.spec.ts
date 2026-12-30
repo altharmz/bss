@@ -115,6 +115,21 @@ for (const width of [1280, 1600]) {
       .first()
       .click();
     await audit('catalog offering inspector');
+    // the History panel in the narrow layouts (#870): the offering's, then its price's dialog
+    const offering = page.locator(
+      '[data-ui="ui.catalog.inspector"], [data-ui="ui.catalog.offeringDetail"]',
+    );
+    await offering.getByRole('button', { name: 'Show history' }).click();
+    await expect(offering.getByRole('table', { name: 'History' })).toContainText('Created');
+    await audit('catalog offering history');
+    await offering
+      .getByRole('button', { name: /^Open price/ })
+      .first()
+      .click();
+    const price = page.locator('[data-ui="ui.catalog.priceDetail"]');
+    await price.getByRole('button', { name: 'Show history' }).click();
+    await expect(price.getByRole('table', { name: 'History' })).toContainText('Created');
+    await audit('catalog price history');
 
     for (const path of [
       '/billing-accounts',

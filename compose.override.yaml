@@ -46,6 +46,7 @@ services:
       # skips its prepaid part). Same value for app and mcp, set in .env.
       BSS_SERVICE_SECRET: ${BSS_SERVICE_SECRET:-}
       BSS_SELFCARE_SECRET: ${BSS_SELFCARE_SECRET:-}
+      BSS_SELFCARE_BINDING: ${BSS_SELFCARE_BINDING:-warn}
     depends_on:
       db:
         condition: service_healthy

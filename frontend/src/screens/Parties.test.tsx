@@ -12,6 +12,7 @@ import {
   tmfError,
   type Handler,
 } from '../test/fetch';
+import { changeBody, changesUrl } from '../test/fixtures';
 import { clickEnabled } from '../test/clickEnabled';
 import { expectUi } from '../test/expectUi';
 
@@ -407,7 +408,7 @@ describe('party and customer dialogs', () => {
     await open();
     fireEvent.click(await screen.findByText('Olga Kuznetsova'));
     const dialog = await screen.findByRole('dialog', { name: 'Olga Kuznetsova' });
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Edit' }));
+    await clickEnabled('Edit', dialog);
     expect(within(dialog).getByLabelText('Birth date')).toHaveProperty('value', '1990-01-02');
     fireEvent.change(within(dialog).getByLabelText('Birth date'), {
       target: { value: '1985-04-03' },
@@ -514,7 +515,24 @@ describe('party and customer dialogs', () => {
     fireEvent.click(expectUi('ui.parties.customerAudit'));
     await within(dialog).findByText('Contact change');
     expect(calls).toContain(audit);
-    expect(within(dialog).getByText('PIN')).toBeTruthy();
+    expect(await within(dialog).findByText('PIN')).toBeTruthy();
+  });
+
+  it('shows who changed the customer only when asked for (#870)', async () => {
+    const changes = `GET ${changesUrl('customer', C_ORPHAN)}`;
+    const { calls } = backend({
+      [`GET ${CUSTOMERS}/${C_ORPHAN}`]: () => json(CUSTOMER_ROWS[1]),
+      [changes]: () => json([changeBody('CustomerAttributeValueChangeEvent')]),
+    });
+    await open();
+    await customers();
+    fireEvent.click(await screen.findByText('Ivan Second'));
+    const dialog = await screen.findByRole('dialog', { name: 'Ivan Second' });
+    const show = await within(dialog).findByRole('button', { name: 'Show history' });
+    expect(calls).not.toContain(changes);
+    fireEvent.click(show);
+    expect(await within(dialog).findByText('Details changed')).toBeTruthy();
+    expect(within(dialog).getByText('alice')).toBeTruthy();
   });
 
   it('creates a customer from a party with its name and Active status', async () => {
@@ -652,20 +670,21 @@ describe('party and customer dialogs', () => {
     await open();
     fireEvent.click(await screen.findByText('Ivan Petrov'));
     let dialog = await screen.findByRole('dialog', { name: 'Ivan Petrov' });
+    expect(await within(dialog).findByText(/It has 2 customers/)).toBeTruthy();
     expect(within(dialog).queryByRole('button', { name: 'Delete' })).toBeNull();
-    expect(within(dialog).getByText(/It has 2 customers/)).toBeTruthy();
     fireEvent.click(within(dialog).getAllByRole('button', { name: 'Close' })[1] as HTMLElement);
     // an owned financial account blocks the party without customers
     fireEvent.click(screen.getByText('Pavel Sidorov'));
     dialog = await screen.findByRole('dialog', { name: 'Pavel Sidorov' });
+    expect(await within(dialog).findByText(/It owns accounts/)).toBeTruthy();
     expect(within(dialog).queryByRole('button', { name: 'Delete' })).toBeNull();
-    expect(within(dialog).getByText(/It owns accounts/)).toBeTruthy();
     fireEvent.click(within(dialog).getAllByRole('button', { name: 'Close' })[1] as HTMLElement);
     // a customer with a billing account
     await customers();
     fireEvent.click((await screen.findAllByText('Ivan Petrov'))[0] as HTMLElement);
     dialog = await screen.findByRole('dialog', { name: 'Ivan Petrov' });
     // only the account's own Delete is there; the customer's waits for the accounts to go
+    await within(dialog).findByRole('button', { name: 'Delete' });
     expect(within(dialog).getAllByRole('button', { name: 'Delete' })).toHaveLength(1);
     expect(within(dialog).getByRole('button', { name: 'Remove billing accounts first' })).toBe(
       expectUi('ui.parties.removeAccountsFirst'),
@@ -772,8 +791,8 @@ describe('billing accounts of a customer', () => {
       [`DELETE ${ACCOUNT_URL}`]: () => new Response(null, { status: 204 }),
     });
     const dialog = await customerDialog();
+    const remove = await within(dialog).findByRole('button', { name: 'Delete' });
     expectUi('ui.parties.customerAccounts');
-    const remove = within(dialog).getByRole('button', { name: 'Delete' });
     expect(remove).toBe(expectUi('ui.parties.deleteAccount'));
     fireEvent.click(remove);
     expect(writes(fetchMock)).toEqual([]);
@@ -788,7 +807,7 @@ describe('billing accounts of a customer', () => {
       [`DELETE ${ACCOUNT_URL}`]: () => tmfError(409, 'billingAccount has charges'),
     });
     const dialog = await customerDialog();
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Delete' }));
+    fireEvent.click(await within(dialog).findByRole('button', { name: 'Delete' }));
     fireEvent.click(within(dialog).getByRole('button', { name: 'Yes' }));
     const alert = await within(dialog).findByRole('alert');
     expect(alert.textContent).toContain('409');
@@ -1023,6 +1042,7 @@ describe('billing accounts of a customer: cancel and unknown outcome', () => {
     await customers();
     fireEvent.click((await screen.findAllByText('Ivan Petrov'))[0] as HTMLElement);
     const dialog = await screen.findByRole('dialog', { name: 'Ivan Petrov' });
+    await within(dialog).findByRole('button', { name: 'Delete' });
     const rows = expectUi('ui.parties.customerAccounts');
     fireEvent.click(within(rows).getByRole('button', { name: 'Delete' }));
     fireEvent.click(within(rows).getByRole('button', { name: 'No' }));

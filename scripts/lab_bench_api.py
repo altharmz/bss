@@ -23,7 +23,9 @@ The lab's side of the Compose against Kubernetes comparison; `make loadtest-benc
    stats` of the node containers every SAMPLE_SECONDS;
 5. make reconcile, which must hold against the start state (every check that passed
    passes, a known finding does not grow);
-6. report.json and report.md beside the run manifest, in loadtest/run.py's format (the
+6. the containers that restarted during the load (pods in every namespace, and the node
+   containers), so that an overload that ends in restarts shows without Prometheus (#899);
+7. report.json and report.md beside the run manifest, in loadtest/run.py's format (the
    groups from k6's summary: p50, p95, p99, requests a second, errors; the CPU and memory
    per component) plus the platform's total and idle cost, for loadtest/summary.py; its
    `scale` records the api's pods (`replicas`, or `autoscaler: free` with REPLICAS=hpa),
@@ -194,6 +196,88 @@ def component_stats(rows):
     return out
 
 
+# --- the restarts -------------------------------------------------------------------------
+
+
+def container_restarts(listed):
+    """`kubectl get pods -A -o json`: {(namespace, pod, uid, container): (restart count, how
+    the last one ended)}."""
+    found = {}
+    for item in listed["items"]:
+        meta = item["metadata"]
+        for status in item.get("status", {}).get("containerStatuses") or []:
+            ended = (status.get("lastState") or {}).get("terminated") or {}
+            key = (meta["namespace"], meta["name"], meta["uid"], status["name"])
+            found[key] = (status.get("restartCount", 0), ended)
+    return found
+
+
+def restarts_between(before, after):
+    """The containers that restarted between two container_restarts, a pod created meanwhile
+    counted from 0, with the last restart's reason, exit code and time."""
+    rows = []
+    for key, (count, ended) in sorted(after.items()):
+        more = count - before.get(key, (0, None))[0]
+        if more > 0:
+            namespace, pod, _, container = key
+            rows.append(
+                {
+                    "namespace": namespace,
+                    "pod": pod,
+                    "container": container,
+                    "restarts": more,
+                    "reason": ended.get("reason"),
+                    "exit_code": ended.get("exitCode"),
+                    "last_ended": ended.get("finishedAt"),
+                }
+            )
+    return rows
+
+
+def nodes_restarted(before, after):
+    """The node containers (their start times before and after) that started again."""
+    return sorted(name for name, at in after.items() if before.get(name, at) != at)
+
+
+def restart_state(names):
+    """The restart counts of every pod and the start times of the node containers. The API
+    server may still be recovering from the load: a few tries."""
+    for left in (4, 3, 2, 1, 0):
+        try:
+            pods = json.loads(ex.kubectl("get", "pods", "-A", "-o", "json").stdout)
+            break
+        except (subprocess.CalledProcessError, ValueError):
+            if not left:
+                raise
+            time.sleep(15)
+    nodes = {
+        name: lab.run(
+            ["docker", "inspect", "-f", "{{.State.StartedAt}}", name], capture=True
+        ).stdout.strip()
+        for name in names
+    }
+    return container_restarts(pods), nodes
+
+
+def restarts_markdown(restarts):
+    """The report's lines on the restarts; none for a report from before #899."""
+    if restarts is None:
+        return []
+    if restarts.get("error"):
+        return ["", f"Container restarts during the load: unknown ({restarts['error']})."]
+    pods, nodes = restarts["containers"], restarts["nodes"]
+    if not pods and not nodes:
+        return ["", "Container restarts during the load: none."]
+    lines = ["", "**Container restarts during the load:**", ""]
+    for r in pods:
+        lines.append(
+            f"- {r['namespace']}/{r['pod']} ({r['container']}): {r['restarts']}, the last"
+            f" {r['reason'] or 'for an unknown reason'} (exit code {r['exit_code']})"
+            f" at {r['last_ended']}"
+        )
+    return lines + [f"- the node container {name}" for name in nodes]
+
+
 # --- the node cpusets ---------------------------------------------------------------------
 
 
@@ -281,9 +365,10 @@ def api_held(run, replicas):
         return status.get("replicas") == count and status.get("readyReplicas") == count
 
     ex.wait_for(settled, 600, f"the api at {count} Ready pods", every=5)
-    run.event(f"api held at {count} pods (autoscaler minimum and maximum {count})"
-              if replicas is not None else
-              f"api held at its autoscaler's maximum, {count} pods (1x peak's size)")  # fmt: skip
+    if replicas is None:
+        run.event(f"api held at its autoscaler's maximum, {count} pods (the 1x peak's size)")
+    else:
+        run.event(f"api held at {count} pods (autoscaler minimum and maximum {count})")
     return spec
 
 
@@ -366,6 +451,7 @@ def report_markdown(report):
     if report.get("idle"):
         lines += ["", f"Idle before the load (all nodes): CPU {report['idle']['cpu_avg']} %,"
                       f" memory {report['idle']['mem_avg_mb']} MiB."]  # fmt: skip
+    lines += restarts_markdown(report.get("restarts"))
     lines += ["", "```", json.dumps(report["checks"], indent=1), "```"]
     if report.get("reconcile_failures"):
         lines += ["", "Reconciliation: " + "; ".join(report["reconcile_failures"])]
@@ -398,11 +484,20 @@ def measure(scenario, manifest_dir, duration, replicas=None):
         extra = ["-e", f"DURATION={duration}"] if duration else []
         if scenario == "steady" and not duration:
             extra = ["-e", "DURATION=30m"]
+        before_restarts = restart_state(names)
         started = time.time()
         run.start_k6(scenario, extra)
         run.wait_k6_end(SCENARIO_SECONDS[scenario] + END_GRACE)
         ended = run.event(f"k6 {scenario} ended")
         run.stop_k6()
+        try:
+            pods, nodes = restart_state(names)
+            restarts = {
+                "containers": restarts_between(before_restarts[0], pods),
+                "nodes": nodes_restarted(before_restarts[1], nodes),
+            }
+        except (subprocess.CalledProcessError, ValueError) as error:
+            restarts = {"error": str(error)[:200]}  # the measurement is still worth its report
     finally:
         sampler.stop.set()
         run.stop_k6()
@@ -434,6 +529,7 @@ def measure(scenario, manifest_dir, duration, replicas=None):
             "scale": scale_of(spec, replicas, measured),
             "api_replicas": None if replicas == "hpa" else replicas or spec["maxReplicas"],
             "idle": idle,
+            "restarts": restarts,
             "reconcile_failures": failures,
             "events": run.events,
         }

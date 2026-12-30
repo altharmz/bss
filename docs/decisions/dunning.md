@@ -32,11 +32,14 @@ change applies to the steps not yet taken.
   suspended through an **internal TMF622 order** (modify `status=suspended`, dated today, cause
   `dunning`), so orders alone change products. A product with a status or delete order in flight
   is skipped. The product gets `dunning_suspended = true`.
-- **No network command (build decision).** The issue expected network `suspend`/`restore`, but
-  postpaid orders send no network command at all: only prepaid lines are provisioned
-  ([network.md](network.md)), and a postpaid line was never activated there. The dunning orders
-  take the postpaid order path unchanged; if postpaid lines are ever provisioned, the order path
-  sends the commands for dunning as for any status order.
+- **On the network (#733).** The dunning orders take the postpaid order path, so a line the
+  network activated is really suspended and restored: `suspend` / `restore` are sent and the
+  product changes when the network confirms
+  ([network.md](network.md#postpaid-lines-2026-12-29-issue-733)). A line from before #733 was
+  never activated: it changes in the BSS only. Charges continue while suspended.
+- **Refused by the network:** a refused restoration is tried again once per business date, not
+  every tick. A refused suspension is not repeated (its step is taken once): the order is
+  `failed` with `networkRefused` and an operator suspends the line.
 - **Deactivation is not automatic** for postpaid: an operator ends lines. The dunning list marks
   accounts suspended more than 60 days as `deactivationCandidate`.
 - **Restoration:** once the account is no longer in dunning, the next pass places an internal

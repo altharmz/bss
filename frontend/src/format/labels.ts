@@ -49,6 +49,20 @@ export function eventTypeLabel(code: string): string {
   return text.charAt(0).toUpperCase() + text.slice(1) + ' event';
 }
 
+const CHANGES: [suffix: string, label: string][] = [
+  ['AttributeValueChangeEvent', 'Details changed'],
+  ['StateChangeEvent', 'Status changed'],
+  ['StatusChangeEvent', 'Status changed'],
+  ['CreateEvent', 'Created'],
+  ['DeleteEvent', 'Deleted'],
+];
+
+/** A resource's own change on its card, without the resource's name: "Details changed" for
+ * CustomerAttributeValueChangeEvent. */
+export function changeLabel(eventType: string): string {
+  return CHANGES.find(([suffix]) => eventType.endsWith(suffix))?.[1] ?? eventTypeLabel(eventType);
+}
+
 /** "5 min ago", "16 h ago", "3 days ago": the age of an instant at `now` (both ISO). */
 export function agoLabel(instant: string, now: string): string {
   const minutes = Math.max(0, Math.floor((Date.parse(now) - Date.parse(instant)) / 60_000));

@@ -49,7 +49,7 @@ in the invoking worktree):
   (`PRE_COMMIT_LOCK_WAIT`). Every heavy test target takes the same lock through
   `scripts/with-test-lock` when run by hand (#348: a UI run beside another worktree's
   backend suite timed out 12 tests): the backend pytest targets, `runtime-check`,
-  `deploy-check`, `web-test-once`, `web-test-timezone`, `web-e2e`, `web-shots` and
+  `deploy-check`, `web-test-once`, `web-test-timezone`, `web-test-late`, `web-e2e`, `web-shots` and
   `progress`; aggregates such as `make check` lock stage by stage, and light targets (lint,
   format, docs, builds, lifecycle) never wait. The hook exports `BSS_TEST_LOCK_HELD=1`, so
   the targets it runs pass straight through (a second open of the lock would deadlock);
@@ -617,8 +617,8 @@ a failure of the other suite then costs no second run. This skips nothing the pa
 would not skip: a suite is only considered when a trigger path is selected, and the stamp
 only matches when every trigger path has exactly the content a passing run saw. A failed
 run writes no stamp. The trigger paths of both suites are in one place (`SUITES` in
-`scripts/hook_selection.py`); `scripts/test_ci_workflow.py` keeps the CI harness job on the
-same `runtime-check` paths. The other half is a working rule
+`scripts/hook_selection.py`); the CI harness job asks the same file (`ci-suites`, #897).
+The other half is a working rule
 ([worktrees.md](../worktrees.md#hooks-and-checks)): while developing, run only the suites
 of the change by hand; the hook is the one full local run.
 
@@ -673,6 +673,37 @@ fail because of the task. The rules now:
   names the suite that reads each file, so a new file there needs its reader. The README
   there is left out: no harness suite but the link check reads it, and that check
   has its own step in the hook and in CI.
+- **Files outside the harness run only the suites that read them** (2026-12-27, #897).
+  All 60 suites ran under a Python audit hook that recorded each tracked file they open.
+  `HARNESS_DATA` in `scripts/hook_selection.py` maps what they read outside the trigger
+  paths, and a change to a mapped file runs exactly its suites, in the hook and in the CI
+  harness job (`hook_selection.py ci-suites`):
+
+  | File | Suites |
+  | --- | --- |
+  | `requirements*.txt`, `constraints*.txt`, `frontend/package.json` | `test_dependency_pins.py` (the two `-dev` files also `test_test_order.py`) |
+  | `Dockerfile` | `test_base_image_report.py` |
+  | `compose.override.yaml` | `test_lab_workloads.py` |
+  | `compose.loadtest.yaml` | `test_lab_experiment.py`, `test_lab_manifests.py` |
+  | `compose.telemetry.yaml` | `test_workflow_lifecycle.py` |
+  | `loadtest/bench.py` | `test_lab_bench.py`, `test_lab_bench_api.py`, `test_lab_experiment.py`, `test_lab_suite.py` |
+  | `loadtest/run.py`, `loadtest/summary.py` | `test_lab_bench_api.py` |
+  | `loadtest/worker_soak.py` | `test_lab_worker_memory.py` |
+  | `app/logsetup.py` | `test_lab_logs.py` |
+  | `app/metrics.py` | `test_lab_autoscaling.py`, `test_lab_monitoring.py` |
+  | `app/worker/db.py` | `test_lab_autoscaling.py` |
+  | `bss_mcp/metrics.py` | `test_lab_monitoring.py` |
+  | `bss_mcp/tokens.py` | `test_mcp_oauth_smoke.py` |
+  | `docs/decisions/infra.md` | `test_web_smoke.py` |
+
+  They are not trigger paths of `SUITES`: those run every suite in CI, and the search by
+  file name picks about 42 suites for a compose or `loadtest/` file and misses files found
+  by a glob. Left to the nightly run: `tests/`, which `test_hook_selection.py` scans for tests
+  that start a worker; the files `test_pipefail.py` only looks through for shell scripts
+  (`frontend/scripts/*.sh` among them); and the empty `loadtest/__init__.py`.
+  The map can fall behind a suite that starts to read another file; the nightly run is the
+  backstop. Refusing such a read, as `tests/conftest.py` does for `DATA`, was not
+  worth it: many suites work in child processes, which a hook in the suite does not see.
 - **Of the `Makefile`, the deploy suite follows one recipe.** `scripts/test_deploy_rollback.py`
   reads only the `deployed` recipe, so `make deploy-check` (41 s) runs on a `Makefile`
   change only when that recipe differs from the commit's parent (on a merge, from the
@@ -1101,8 +1132,11 @@ Docker, 15 minutes at most), runs `make docs-links` on every run and
 `make runtime-check`, `make deploy-check` and `make hook-cases` on pull requests that change
 one of the hook's `runtime-check` paths (`SUITES` in `scripts/hook_selection.py`: `scripts/`,
 `deploy/`, the workflows, the `Makefile`, the data files of `ops/monitoring/` and a few more;
-a changed-files step); it is the backstop for the local commit
-hook, and the nightly full run covers the harness tests through `make test`. A third job,
+a changed-files step). A pull request that changes only other files some suites read runs
+those suites alone (`HARNESS_DATA`, #897): the job took 5 to 9 s without suites and is billed
+as a whole minute, so a subset that ends within that minute costs nothing (on two CPUs
+the slowest of six measured, for `compose.telemetry.yaml`, took 24 s, the others up to 8 s).
+The job is the backstop for the local commit hook, and the nightly full run covers the harness tests through `make test`. A third job,
 `ui`, runs nightly and on demand only (below). `web-e2e` runs weekly in its own workflow
 (below). Branch protection is the human's.
 

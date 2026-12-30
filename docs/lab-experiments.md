@@ -1,4 +1,4 @@
-# Lab experiments (#780, #782, #783, #784, #790, #824, #825)
+# Lab experiments (#780, #782, #783, #784, #790, #806, #824, #825)
 
 How the experiments are run and judged: [lab.md](lab.md#experiments). Each run's full
 report is `loadtest/out/lab-<name>-<time>/` (`report.md`, `report.json`, k6's CSV and log,
@@ -110,9 +110,9 @@ Short trial runs (`PHASE_SECONDS=30` and `60`) before the measured ones:
   run took 59 min, the api answered 154 requests with 503 from its in-flight bound during
   it and 101 in the 5 minutes before it (just after the restore, with cold caches), and
   write p99 was 1.9 s in the 5 minutes after it, while the worker went on with the day's
-  prepaid commands. The worker experiments therefore run at #281's billing-night share,
-  0.2x (K-16 in [platform.md](decisions/platform.md)); the 1x peak during the daily run is
-  #806.
+  prepaid commands. The worker experiments therefore ran at #281's billing-night share,
+  0.2x (K-16 in [platform.md](decisions/platform.md)), until #806
+  ([below](#the-1x-peak-during-the-daily-run-806)).
 - **Billing after a restore.** The worker's first wake-up after `make lab-restore
   NAME=seed100k` renews the prepaid periods missed since 4 November, about 2 h 55 min on
   the lab, and a catch-up waits behind it. The worker experiments therefore start from a
@@ -407,7 +407,8 @@ request and 773.6 s from its start (attempt 2, 100,000 ok, none billed twice, th
 346.8 s after the run). That run's verdict is **FAIL**, for two reasons that are not the
 billing's: all four billing workers became Ready within the 4 s before the coordinator was
 killed, so it was not killed "while the pool was scaling out"
-([#894](https://github.com/altharmz/bss/issues/894)); and its `EXPECT=` named a file outside
+([#894](https://github.com/altharmz/bss/issues/894), since fixed: the kill now comes when the
+pool asks for more workers than are Ready); and its `EXPECT=` named a file outside
 the checkout, which the reconciliation's container cannot see, so `make reconcile` wrote no
 report. Run again by hand on the same database after the release, with the file inside, it
 passed with worker-baseline's digest. Copies: `~/projects/bss-agents/worker1/state/issue880/`.
@@ -479,3 +480,48 @@ The run after passed (`lab-node-stop-20261226T024720`), the rollout's is
 **For both node-stop runs with the toleration**, cert-manager, Grafana, kube-state-metrics and the
 Prometheus operator were scaled to 0 once Argo CD was paused, to leave the stopped node
 inotify instances to start with; Argo CD put them back.
+
+## The 1x peak during the daily run (#806)
+
+27 December 2026, k6 at 1x during the catch-up of 5 November (100,000 accounts), KEDA's pool
+of up to 4 billing workers beside the coordinator, the api held at 5 pods. Every run starts
+from `make lab-bench-prepare DATASET=100k DATE=2026-12-20` (start state `b6f4efe448ccbcfd`,
+bss image `sha256:ec50ea69d05e`); between the two limits only the database's CPU limit
+(with the LimitRange and quota that follow it) differs.
+
+| Run | Database's CPU limit | Windows' own CPUs, a minute | Verdict | During the daily run |
+|---|---|---|---|---|
+| `lab-worker-baseline-20261227T132604` | 2 | 0.8 to 7.7 | **fail**, no report | 503s in bursts; the kubelet restarted the database 23 min into the run |
+| `lab-worker-baseline-20261227T154004` | 2 | 0.5 to 5.0 | **fail**, no report | the same, 32 min into the run |
+| `lab-worker-baseline-20261227T140928` | 4 | 1.3 to 2.7 | pass | 1,069 s from the request; none of 59,591 requests failed; write p99 827 ms |
+| `lab-worker-failover-20261227T145932` | 4 | 1.2 to 5.1 | pass by the criteria of the time, **fail** by today's | 135 of 13,251 requests (1.0 %) failed before the kill, p99 3.0 s; after the takeover within the targets |
+| `lab-worker-failover-20261227T164108` | 4 | 0.4 to 1.4 | **pass** | 769.5 s from the request; no request failed in any phase; write p99 314 ms before the kill, 323 ms after the takeover; the lock taken 10.5 s after the kill |
+
+Both failovers' digests equal the baseline's, and no account was billed twice.
+
+**What answers 503 is an api whose database has no CPU left.** Sampled every 2 s, a stalled
+5-second bucket of the first run had about 19 database sessions with no wait event (on a CPU
+or waiting for one), 21 idle in a transaction and 5 waiting for the lock manager's lightweight
+lock; a calm one had 4, 3 and none. Each holds a pooled connection, so the api's processes
+reached their in-flight bound. It was not the disk: in the stalls less WAL was written than
+in calm seconds and few sessions waited for I/O.
+
+**The limit takes the headroom, and a burst on the host does the rest.** At 2 CPUs the
+database was throttled in about every CFS period while the pool billed, but the 503s came in
+bursts, most of them while Windows was busy. In five quiet minutes of the first run (13:52 to
+13:57) none of 16,723 requests failed, with write p99 at 1,246 ms, close to the 1,500 ms
+target. At 4 CPUs the database uses about 3 and is throttled in 3 to 11 % of the periods.
+
+**The harness passed a run that missed the targets.** The first failover's 1 % before the
+kill was in no phase. `worker-baseline` and the failovers now judge the daily run itself by
+the targets, but for the takeover, and the repeated failover passed by that rule.
+
+**The 101 failures before the run in #780's trial had another cause**: the autoscaler was
+still going from 3 to 5 api pods, and the last of them fell in the minute it got there. The
+api is now held at 5.
+
+**Limits.** One passing run of each experiment. The peak during the daily run holds on this
+one 12-thread machine only while the host is otherwise idle: the lab then uses about 10 of
+its CPUs, and with Windows at 4 to 5 the targets were missed at a limit of 4 too. There is
+no run at 2 CPUs on an idle host. Copies of the reports, the database's wait samples and the
+host's load are in `~/projects/bss-agents/worker2/state/issue806/` on the workstation.

@@ -62,7 +62,9 @@ describe('catalog jobs around a write', () => {
     const run = within(dialog).getByRole('button', { name: 'Export' }) as HTMLButtonElement;
     await waitFor(() => expect(run.disabled).toBe(false));
     fireEvent.click(run);
-    fireEvent.click(await within(dialog).findByRole('button', { name: 'Close' }));
+    // the header's own Close is there before the job is
+    await within(dialog).findByText(/Export job Succeeded/);
+    fireEvent.click(within(dialog).getAllByRole('button', { name: 'Close' })[0] as HTMLElement);
     expect(await screen.findByText('3 jobs')).toBeTruthy();
     expect(reads(calls)).toBe(2);
   });

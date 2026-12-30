@@ -218,7 +218,9 @@ describe('party roles', () => {
     expectUi('ui.partyRoles.new');
     const dialog = await screen.findByRole('dialog', { name: 'New party role' });
     expectUi('ui.partyRoles.form');
-    const create = within(dialog).getByRole('button', { name: 'Create' }) as HTMLButtonElement;
+    const create = (await within(dialog).findByRole('button', {
+      name: 'Create',
+    })) as HTMLButtonElement;
     expect(create.disabled).toBe(true);
     change(dialog, 'Name', ' Handset supplier ');
     fireEvent.change(within(dialog).getByLabelText('Type'), { target: { value: 'Supplier' } });
@@ -257,6 +259,7 @@ describe('party roles', () => {
     await open();
     fireEvent.click(screen.getByRole('button', { name: 'New party role' }));
     const dialog = await screen.findByRole('dialog', { name: 'New party role' });
+    await within(dialog).findByLabelText('Name');
     change(dialog, 'Name', 'Agent');
     await pick(dialog, 'Engaged party', /Olga Kuznetsova/);
     fireEvent.click(within(dialog).getByRole('button', { name: 'Create' }));

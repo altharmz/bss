@@ -1,10 +1,12 @@
 """Versioned BSS operations for clients of the TMF APIs."""
 
+import re
+
 from fastapi import APIRouter, Depends, Request
 
 from app.api.common import money, parse, parse_id
 from app.api.deps import ClockDep, JsonBody, MergePatchBody, Tx
-from app.api.errors import conflict, not_found, unprocessable
+from app.api.errors import TmfError, bad_request, conflict, not_found, unprocessable
 from app.api.guards import audit_selfcare_write
 from app.api.listing import no_query, page_response, parse_page
 from app.api.tmfjson import TmfJSONResponse
@@ -12,12 +14,30 @@ from app.auth import require_selfcare
 from app.config import settings
 from app.internal import accounts as views
 from app.internal import payments
-from app.repository import billing, catalog
+from app.repository import billing, catalog, numbers
 from app.repository import payment_commands as commands
 from app.repository._sql import Row
-from app.selfcare_principal import BSS_ACCOUNT
+from app.selfcare_principal import BSS_ACCOUNT, NUMBER_OWNER
 
 router = APIRouter(prefix=BSS_ACCOUNT, dependencies=[Depends(require_selfcare)])
+lookup = APIRouter(dependencies=[Depends(require_selfcare)])
+MSISDN = re.compile(r"[1-9][0-9]{7,14}")
+
+
+@lookup.get(NUMBER_OWNER)
+def get_bss_number_owner(request: Request, tx: Tx, clock: ClockDep) -> TmfJSONResponse:
+    """The customer whose live line holds the number: sign-in by phone number (#732). The
+    same 404 for a number that is unknown, free, or on an ended line."""
+    if [name for name, _ in request.query_params.multi_items()] != ["msisdn"]:
+        raise bad_request("the query is msisdn=<number>")
+    msisdn = request.query_params["msisdn"]
+    if not MSISDN.fullmatch(msisdn):
+        raise bad_request("msisdn must be E.164 digits without formatting")
+    with tx() as conn:
+        owner = numbers.owner(conn, msisdn, clock.today())
+    if owner is None:
+        raise TmfError(404, "no customer has this number on a live line")
+    return TmfJSONResponse({"customer": {"id": str(owner)}})
 
 
 def _card_topup_body(account_id: str, row: Row) -> dict:

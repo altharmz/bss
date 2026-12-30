@@ -125,6 +125,31 @@ describe('prepaid orders and commands', () => {
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
+  it('follows a postpaid order, which has no command, until the network refuses it', async () => {
+    const reads: string[] = [];
+    await deactivate({
+      [`GET ${CMD}/${ORDER_ID}`]: () => json({ code: '404', reason: 'not found' }, { status: 404 }),
+      [`GET /tmf-api/productOrderingManagement/v5/productOrder/${ORDER_ID}`]: () => {
+        reads.push('order');
+        return json({
+          id: ORDER_ID,
+          '@type': 'ProductOrder',
+          state: reads.length === 1 ? 'inProgress' : 'failed',
+          productOrderItem: [],
+          productOrderErrorMessage: [{ code: 'networkRefused', reason: 'line barred' }],
+        });
+      },
+    });
+    await screen.findByText(/waiting for the network/);
+    fireEvent.click(screen.getByRole('button', { name: 'Check now' }));
+    await waitFor(() =>
+      expect(expectUi('ui.subscriber.networkOrderWatch').textContent).toContain(
+        'The network refused Deactivation of Mobile L: line barred. Nothing changed',
+      ),
+    );
+    expect(document.querySelector('[data-ui="ui.subscriber.prepaid.orderWatch"]')).toBeNull();
+  });
+
   it('says a funding wait needs a top-up, apart from a technical failure', async () => {
     await deactivate({
       [`GET ${CMD}/${ORDER_ID}`]: () =>

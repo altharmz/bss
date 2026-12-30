@@ -120,3 +120,23 @@ def page(conn, where, offset, limit, today, quarantine_days):
         [*params, offset, limit + 1],
     )
     return rows[:limit], len(rows) > limit
+
+
+def owner(conn, msisdn, today):
+    """The customer whose live line holds the MSISDN today (a line that has not started:
+    on its first day); None for none, or for two (a number changing hands)."""
+    rows = conn.execute(
+        """
+        SELECT DISTINCT b.customer_id
+        FROM subscriber_number n
+        JOIN number_assignment a ON a.subscriber_number_id = n.id AND a.cancelled_at IS NULL
+        JOIN product p ON p.id = a.product_id
+        JOIN billing_account b ON b.id = p.billing_account_id
+        WHERE n.resource_specification_id = 'msisdn' AND n.value = %(msisdn)s
+          AND a.valid_for @> greatest(%(today)s::date, p.start_date)
+          AND p.status NOT IN ('terminated', 'cancelled', 'aborted')
+          AND (p.termination_date IS NULL OR p.termination_date > %(today)s)
+        """,
+        {"msisdn": msisdn, "today": today},
+    ).fetchall()
+    return rows[0][0] if len(rows) == 1 else None

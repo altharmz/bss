@@ -2,7 +2,7 @@ import { fireEvent, screen, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { json, tmfError, type Handler } from '../../test/fetch';
 import { expectUi } from '../../test/expectUi';
-import { accountBody } from '../../test/fixtures';
+import { accountBody, changeBody, changesUrl } from '../../test/fixtures';
 import {
   A,
   C,
@@ -361,5 +361,22 @@ describe('link a financial account', () => {
     const alert = await within(dialog).findByRole('alert');
     expect(alert.textContent).toContain('same party');
     expect(select.value).toBe(FIN2);
+  });
+});
+
+describe('who changed the billing account (#870)', () => {
+  it('reads the history only when asked for', async () => {
+    const changes = `GET ${changesUrl('billingAccount', A)}`;
+    const { calls } = editBackend({
+      [changes]: () => json([changeBody('BillingAccountStateChangeEvent')]),
+    });
+    await open();
+    fireEvent.click(await screen.findByRole('tab', { name: 'Account' }));
+    const show = await screen.findByRole('button', { name: 'Show history' });
+    expect(calls).not.toContain(changes);
+    fireEvent.click(show);
+    const table = await screen.findByRole('table', { name: 'History' });
+    expect(await within(table).findByText('Status changed')).toBeTruthy();
+    expect(within(table).getByText('alice')).toBeTruthy();
   });
 });

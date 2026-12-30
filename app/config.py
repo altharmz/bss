@@ -195,6 +195,9 @@ class Settings(BaseSettings):
     bss_service_secret: str = ""
     bss_smoke_secret: str = ""
     bss_selfcare_secret: str = ""
+    # warn logs and counts the self-care requests not bound to one customer, enforce
+    # refuses them (app/selfcare_binding.py, #732)
+    bss_selfcare_binding: Literal["warn", "enforce"] = "warn"
 
     @field_validator("bss_max_in_flight", mode="before")
     @classmethod

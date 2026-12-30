@@ -142,6 +142,17 @@ function dunningDefault(key: string): Handler | undefined {
   return undefined;
 }
 
+// STUB_DELAY_MS (make web-test-late): every stubbed answer arrives this many ms late, so an
+// assertion made before the answer fails every time, not only on a loaded host (#890).
+// Under fake timers the answer comes at once: such a test counts time on its own clock.
+const stubDelayMs = () => (vi.isFakeTimers() ? 0 : Number(process.env.STUB_DELAY_MS ?? 0));
+
+async function late(answer: Response | Promise<Response>, ms: number): Promise<Response> {
+  const response = await answer;
+  await new Promise((resolve) => setTimeout(resolve, ms));
+  return response;
+}
+
 export function stubFetch(routes: Record<string, Handler>) {
   const calls: string[] = [];
   routes = {
@@ -178,9 +189,11 @@ export function stubFetch(routes: Record<string, Handler>) {
     }
     // like a real fetch, an aborted request rejects (and frees what it held)
     const signal = init?.signal;
-    if (!signal) return handler(url);
+    const delay = stubDelayMs();
+    const reply = () => (delay > 0 ? late(handler(url), delay) : handler(url));
+    if (!signal) return reply();
     if (signal.aborted) throw new DOMException('aborted', 'AbortError');
-    const answer = handler(url);
+    const answer = reply();
     return new Promise<Response>((resolve, reject) => {
       signal.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')), {
         once: true,

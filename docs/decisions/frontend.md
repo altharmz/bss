@@ -1009,6 +1009,15 @@ self-hosted (`@fontsource`), no CDN at runtime. Every dependency needs a stated 
   caught). Then 20/20 `npm test` runs (UTC and New York each) with four busy loops on
   the 4 cores. The timeout is a hang guard, not a speed assertion: no test waits for it
   to expire.
+- **The subscriber card's test files render one card before their first test** (2026-12-28,
+  #908): a `beforeAll` in `src/test/subscriberCardKit.ts`. On a busy workstation the 5 s ran out
+  in a file's first test only ("Unable to find role=heading ... Olga Kuznetsova"), and each time
+  it cost a whole hook run. Measured on an idle one: the first card takes 1.3 to 1.7 s, the next
+  ones 0.35 to 0.5 s. Importing the lazy screen is only about 0.3 s of that (1.8 s with an empty
+  transform cache), so a `beforeAll` import alone would not do; the rest is jsdom, React and the
+  role queries running cold, with no single hot spot. Proof: with the test container held to 0.6
+  CPU (`docker update --cpus`) the three tests that had failed all fail without the warm-up and
+  pass with it, also at 0.4 CPU. The 5 s stay as they are.
 - **A button that waits for a read is clicked with `clickEnabled`** (`src/test/clickEnabled.ts`,
   #867), not `fireEvent.click(await screen.findByRole(...))`. The dunning settings' Edit is on
   screen, disabled, until its read answers; `findByRole` returns it at once, the click on a
@@ -1017,6 +1026,18 @@ self-hosted (`@fontsource`), no CDN at runtime. Every dependency needs a stated 
   answer 40 ms late reproduced both reported failures, and the timeouts stay as they were
   because no longer wait would have helped. `BillingSettings.test.tsx` answers that read 50 ms
   late on purpose, so a direct click fails every time instead of now and then.
+- **`make web-test-late` finds assertions made before their answer** (2026-12-27, #890). It
+  sets `STUB_DELAY_MS`, and `stubFetch` then answers every request 40 ms late, so a `getBy*`
+  or `expectUi` right after an action fails every time instead of now and then on a loaded
+  host. The first run found 28 such tests: wait for what the answer brings (`findBy*`,
+  `waitFor`, `clickEnabled`), then make the negative assertions. Under fake timers the stub
+  answers at once, because those tests count time on their own clock: they are not checked.
+  By hand and not in the hook or CI: it is one more whole UI run (about 8 minutes with
+  `WEB_WORKERS=6`); `WEB_FILES` runs only the files you changed.
+- **No click inside a `waitFor` callback.** The click changes the page, the change runs the
+  callback again at once, and the loop never lets a timer or an answer in:
+  `Catalog.recovery.test.tsx` kept a CPU busy for minutes once its answer was late. Wait for
+  the element, then click it outside.
 - **Polling tests** fake only `setTimeout`/`clearTimeout` and wait with an `until` helper
   (`BillingRuns.test.tsx`): Testing Library's `findBy`/`waitFor` hang under a fake
   `setTimeout`.
@@ -1788,3 +1809,20 @@ unchanged; only the screen's wording is new.
   data or the code is fixed. The account was retried eight times with the same error. Retry
   stays, as it is needed after the fix. Other errors (a missing price) get no such line: the
   operator can fix those in the catalog.
+
+## History panel (2026-12-27, issue #870)
+
+`screens/ChangeHistory.tsx` shows #731's attribution record
+([events.md](events.md#attribution-2026-12-24-731)) on the five cards; one component and one read.
+
+- **Hidden for a `user`, not refused.** The endpoint is admin-only, but the cards are not System
+  screens: the panel renders nothing and sends no request unless the session's role is `admin`.
+- **Read on request.** A card already makes many reads and history is looked at rarely, so the
+  panel opens with a button, like the customer's audit log. The product page's History tab is
+  itself that request, so there it starts open.
+- **Two layouts.** Four columns need about 700 px. The 400 px catalog inspector and the 560 px
+  dialogs (`narrow`) put the operator and the request id under the change.
+- **The words leave the resource out** ("Details changed", "Status changed"): the card names it.
+- **What it cannot show is said in the panel**: the worker's changes that no hub wanted. Change
+  price (`POST .../priceChange`) is recorded since #905.
+- Tests: `ProductPage.test.tsx` (columns, paging, a `user`), and one per other card.

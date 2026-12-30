@@ -78,12 +78,21 @@ by decision (TMF637 product writes, billingCycleSpecification writes, PATCH prod
     (settlement by payments, runs, refunds; hold/release);
   - the worker: `ProductStateChangeEvent` for every status flip, and
     `CustomerBillOnDemandStateChangeEvent` when it finishes a request;
+  - the internal price change (`POST /internal/v1/productOffering/{id}/priceChange`,
+    since #905, 2026-12-28): in its transaction a
+    `ProductOfferingPriceAttributeValueChangeEvent` for the ended price, a
+    `ProductOfferingPriceCreateEvent` for the successor and a
+    `ProductOfferingAttributeValueChangeEvent` for the offering, because its
+    `productOfferingPrice` list changed, as a PATCH of that list emits. It emitted nothing
+    before, as it is not a TMF write; but it changes TMF620 resources, so a hub's copy of
+    the catalog went stale and "who repriced this?" had no answer. **TMF620 hubs now receive
+    these three for every price change.** They are sent when the change is made, not when
+    the new price starts: `validFor` says when that is;
   - **not emitted:** the specs' InformationRequired, JeopardyAlert, Milestone,
     ProductBatch, ErrorMessage and billingCycleSpecification StateChange events
     (billingCycleSpecification Create, AttributeValueChange and Delete are emitted since
     its writes exist, 2026-10-17); the entries an
-    importJob creates (only its `ImportJobCreateEvent`); changes made through the
-    internal API's price change (it is not a TMF write); a billing account's
+    importJob creates (only its `ImportJobCreateEvent`); a billing account's
     `accountBalance` moving because of charges or payments (not a change of the account).
 - **Imports:** `app/events` never imports `app.api` at module level - the API modules
   import it, and importing the package loads all of them (a circular import otherwise).
@@ -249,7 +258,8 @@ log per service). The plan on the issue was approved by the human on 2026-12-24.
   principal, like the System screens; MCP `list_changes`) lists one resource's changes
   newest first: event type, `occurredAt`, `operator`, `requestId`. The payload stays out
   of the list. Served by `event_resource_idx (resource, resource_id, occurred_at DESC,
-  seq)`. A *History* panel on the cards is a follow-up UI issue (#870).
+  seq)`. The admin UI's *History* panel shows it on
+  the cards ([frontend.md](frontend.md#history-panel-2026-12-27-issue-870)).
 - **Size at 13 months on the 100k dataset (estimate, not a 13-month run):** a stored event
   measured 0.7-1.8 KB (individual 0.7, customer 0.9, payment 1.1, product order and
   product 1.6, billing account 1.8; mean 1.3 KB per row), about 1.5 KB with its four
