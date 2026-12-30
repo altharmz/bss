@@ -735,6 +735,31 @@ class NamespaceLimitTests(Rendered):
         database = manifests.find(self.local, "Cluster", "bss-db")["spec"]["resources"]["limits"]
         self.assertGreaterEqual(manifests.quantity(database["cpu"]), int(last) - int(first) + 1)
 
+    def test_the_database_memory_limit_covers_every_connection_it_allows(self):
+        """#914: at 3 GiB the kernel killed PostgreSQL under an API overload, with 103
+        connections of about 16 MiB beside 1.2 GiB of shared memory."""
+        for docs in (self.base, self.local):
+            database = manifests.find(docs, "Cluster", "bss-db")["spec"]["resources"]["limits"]
+            needed = manifests.database_memory_needed(docs)
+            self.assertGreater(needed, manifests.quantity("3Gi"))
+            self.assertGreaterEqual(manifests.quantity(database["memory"]), needed)
+
+    def test_the_database_memory_follows_its_settings(self):
+        docs = copy.deepcopy(self.local)
+        parameters = manifests.find(docs, "Cluster", "bss-db")["spec"]["postgresql"]["parameters"]
+        parameters.update(shared_buffers="1GB", max_connections="160", maintenance_work_mem="256MB")
+        needed = manifests.database_memory_needed(docs)
+        parameters["max_connections"] = "170"
+        more = manifests.database_memory_needed(docs)
+        self.assertEqual(more - needed, 10 * manifests.CONNECTION_MEMORY)
+        parameters["shared_buffers"] = "2GB"
+        self.assertGreater(manifests.database_memory_needed(docs), more + 2**30)
+
+    def test_postgresql_memory_settings(self):
+        self.assertEqual(manifests.setting_bytes("1GB"), 2**30)
+        self.assertEqual(manifests.setting_bytes("256MB"), 256 * 2**20)
+        self.assertEqual(manifests.setting_bytes("64kB"), 64 * 2**10)
+
     def test_quantities(self):
         self.assertEqual(manifests.quantity("250m"), 0.25)
         self.assertEqual(manifests.quantity("2"), 2.0)

@@ -378,6 +378,29 @@ database: 2 restarts with 4 api pods, 5 with 5.
   instance manager would never be restarted).
 - `make lab-bench-api` lists the containers that restarted during the load in its report.
 
+**Implementation (#914): the database's memory limit derives from `max_connections`.** The
+same overload with 5 api pods and the longer probe restarted the database once instead of 5
+times. That restart was the kernel's: PostgreSQL reached the container's 3 GiB
+(`OOMKilled`).
+
+- **What held the memory**, from the kernel's process list at the kill: 1,168 MiB shared
+  (`shared_buffers` 1GB and the rest), 1,836 MiB private to 131 PostgreSQL processes and
+  225 MiB of their page tables, with no page cache left to give back. 103 of the processes
+  were connections holding 14 to 18 MiB each.
+- **5 GiB, computed.** `database_memory_needed` (`scripts/lab_manifests.py`) adds the shared
+  memory, 19 MiB for each of the 160 connections, one `maintenance_work_mem` and 256 MiB for
+  the rest: 4.6 GiB. A test fails when the limit is below it, so a larger `max_connections`
+  comes with a larger limit, as it does with the replica maxima (portability rule 5). The
+  LimitRange and the ResourceQuota follow. The request stays 2 GiB, about what the
+  idle database holds (1.9 GB); at the normal load it holds about 2.7 GB, page cache
+  included.
+- **Not covered:** `work_mem` (16MB) is per sort or hash, so many large sorts at once can
+  still go over. In the kill's list three processes held more than 18 MiB (45 to 63).
+- **Rejected:** fewer or smaller pools (they are the measured Compose sizing, and the api's
+  maximum falls with them); a smaller `shared_buffers` (it moves the reads to the disk to
+  make room for idle connections); a pooler such as PgBouncer (a new component, for the
+  review to weigh).
+
 ## K-08: migrations as a PreSync Job
 
 **Context.** Alembic migrations must run once, before the new application version starts.
@@ -929,8 +952,8 @@ were decided here:
   scale. 150 gives 5 (132 api connections, 147 of 147). Rejected: smaller pools or one
   process per pod (both change the measured Compose sizing) and a pooler (PgBouncer is a
   new component, for the review to propose if the 100k measurements show the need).
-  PostgreSQL's memory stays within its 3 GiB limit: the pools open connections on demand
-  (`min_size` 1), and a connection costs a few MB.
+  This entry took PostgreSQL's memory to stay within 3 GiB, at a few MB a connection; under
+  load a connection holds about 19 MiB, and the limit is now computed (#914, K-07).
 - **The overlay may size the autoscaler.** `minReplicas` and `maxReplicas` are on the
   sizing list (K-04); the budget test runs on the overlay too, so it cannot go over.
 
