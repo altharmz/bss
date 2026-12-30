@@ -5,7 +5,16 @@ from datetime import UTC, date, datetime
 
 import pytest
 
-from loadtest.run import billing_date, feed_lag, feed_of, groups_of, mcp_tokens, settled, sut_total
+from loadtest.run import (
+    billing_date,
+    feed_checks,
+    feed_lag,
+    feed_of,
+    groups_of,
+    mcp_tokens,
+    settled,
+    sut_total,
+)
 
 
 def test_billing_night_catches_up_the_first_unbilled_date_before_today():
@@ -79,6 +88,15 @@ def test_feed_lag_counts_only_the_measured_window():
     report = feed_lag(LOG, datetime(2026, 11, 13, 18, 6, 30, tzinfo=UTC))
     assert report["samples"] == 2 and report["max_lag_seconds"] == 350.1
     assert feed_lag("", None)["max_lag_seconds"] is None
+
+
+def test_every_scenario_with_a_feed_judges_its_lag_billing_night_included():
+    for scenario in ("steady", "soak", "billing-night"):
+        rate, _ = feed_of(scenario)
+        assert feed_checks(rate, {"max_lag_seconds": 299.0}) == {"feed lag < 5 min": True}
+        assert feed_checks(rate, {"max_lag_seconds": 1720.7}) == {"feed lag < 5 min": False}
+        assert feed_checks(rate, {"max_lag_seconds": None}) == {"feed lag < 5 min": False}
+    assert feed_checks(feed_of("smoke")[0], {"max_lag_seconds": None}) == {}
 
 
 def test_the_run_waits_for_a_finished_wake_up_and_a_caught_up_feed():
