@@ -112,6 +112,11 @@ Checkpoint = Callable[[], bool]
 # file with it, so a long run - a retry included - keeps the container healthy.
 Heartbeat = Callable[[], None]
 
+# Called by the coordinator between two accounts of a run, with no transaction open: the
+# loop's pause (app/worker/loop.py), which now and then does the other steps of a wake-up,
+# so a long run does not hold up the usage feed and prepaid work (#911). True: it did.
+Pause = Callable[[], bool]
+
 
 class DateRun:
     """A drainer of one billing run: each step() claims the next queued account of the
@@ -245,12 +250,14 @@ def drain(
     *,
     checkpoint: Checkpoint | None = None,
     heartbeat: Heartbeat | None = None,
+    pause: Pause | None = None,
     sleep: Callable[[float], None] = time.sleep,
 ) -> Row:
     """The coordinator's part of a started run: claim and process accounts until the
     run's queue is empty, then close the run. While the pool holds the last accounts it
     looks again every IDLE_SECONDS (a crashed billing worker's account comes back), and
-    every COUNTS_SECONDS it recounts the run's stored counts. A checkpoint that says stop
+    every COUNTS_SECONDS it recounts the run's stored counts. `pause` is called after each
+    account and each look; the pool goes on billing meanwhile. A checkpoint that says stop
     raises Stopped (the run stays running); a run failed by another drainer, RunEnded."""
     conn, run = date_run.conn, date_run.run
     counted = time.monotonic()
@@ -268,6 +275,8 @@ def drain(
             if checkpoint is not None and checkpoint():
                 raise Stopped(run)
             sleep(IDLE_SECONDS)
+        if pause is not None and pause() and checkpoint is not None and checkpoint():
+            raise Stopped(run)  # told to stop meanwhile: no further account
         if time.monotonic() - counted >= COUNTS_SECONDS:
             billing.refresh_counts(conn, run["id"], now=date_run.clock.now())
             counted = time.monotonic()
@@ -304,6 +313,7 @@ def bill_date(
     trigger: str,
     checkpoint: Checkpoint | None = None,
     heartbeat: Heartbeat | None = None,
+    pause: Pause | None = None,
 ) -> Row:
     """The billing run of one date, start to end (a completed run is left alone).
 
@@ -324,7 +334,7 @@ def bill_date(
     date_run = DateRun(conn, started.run, clock=clock, tz=tz, on_account=heartbeat)
     try:
         flip_statuses(conn, run_date, tz, now=clock.now())
-        return drain(date_run, checkpoint=checkpoint, heartbeat=heartbeat)
+        return drain(date_run, checkpoint=checkpoint, heartbeat=heartbeat, pause=pause)
     except Stopped:
         raise
     except RunEnded as ended:  # a billing worker marked it failed ('run')
@@ -386,6 +396,7 @@ def _redo(
     clock: Clock,
     tz: ZoneInfo,
     heartbeat: Heartbeat | None = None,
+    pause: Pause | None = None,
 ) -> dict[UUID, str]:
     """Reopen the failed run of `run_date`, process `accounts` only, close it again; the
     accounts' outcomes."""
@@ -393,7 +404,7 @@ def _redo(
     if not isinstance(started, Started):
         raise LookupError(f"billing run {run_date} is not failed")
     date_run = DateRun(conn, started.run, clock=clock, tz=tz, on_account=heartbeat)
-    drain(date_run, heartbeat=heartbeat)
+    drain(date_run, heartbeat=heartbeat, pause=pause)
     done = billing.outcomes(conn, started.run["id"])
     return {a: done[a]["status"] for a in accounts}
 
@@ -405,6 +416,7 @@ def retry_run(
     clock: Clock,
     tz: ZoneInfo,
     heartbeat: Heartbeat | None = None,
+    pause: Pause | None = None,
 ) -> None:
     """Retry a failed run: only its failed accounts (accounts blocked on an earlier date
     stay blocked until that date is fixed). An account that succeeds is then billed for
@@ -416,14 +428,16 @@ def retry_run(
     accounts = billing.failed_accounts(conn, run_id)
     if not accounts:
         return  # failed because of blocked accounts only: their earlier dates come first
-    first = _redo(conn, run["run_date"], accounts, clock=clock, tz=tz, heartbeat=heartbeat)
+    first = _redo(
+        conn, run["run_date"], accounts, clock=clock, tz=tz, heartbeat=heartbeat, pause=pause
+    )
     active = {a for a, status in first.items() if status == "ok"}
     blocked = {a: billing.blocked_dates_after(conn, a, run["run_date"]) for a in active}
     for run_date in sorted({d for dates in blocked.values() for d in dates}):
         todo = sorted(a for a in active if run_date in blocked[a])
         if not todo:
             continue
-        results = _redo(conn, run_date, todo, clock=clock, tz=tz, heartbeat=heartbeat)
+        results = _redo(conn, run_date, todo, clock=clock, tz=tz, heartbeat=heartbeat, pause=pause)
         stopped = present(billing.get_run(conn, run_date), "bill run")
         for account_id, status in results.items():
             if status != "ok":

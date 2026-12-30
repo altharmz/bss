@@ -286,6 +286,12 @@ def feed_lag(worker_log: str, since: datetime | None = None) -> dict:
     }
 
 
+def feed_checks(rate: float, feed: dict) -> dict[str, bool]:
+    """The lag target of every scenario with a feed, billing-night included (#911)."""
+    lag = feed["max_lag_seconds"]
+    return {"feed lag < 5 min": lag is not None and lag < LAG_LIMIT} if rate else {}
+
+
 def write_markdown(path: Path, report: dict) -> None:
     lines = [
         f"# {report['scenario']} ({report['started']})",
@@ -743,10 +749,7 @@ def measure(args: argparse.Namespace, manifest: Path | None) -> int:
         "all endpoint groups measured": set(report["groups"]) == set(GROUPS),
         "no dropped iterations": (metric(summary, "dropped_iterations") or {}).get("count", 0) == 0,
     }
-    if rate and run_date is None:
-        # billing-night only reports the lag: the feed waits while the worker bills
-        lag = report["feed"]["max_lag_seconds"]
-        checks["feed lag < 5 min"] = lag is not None and lag < LAG_LIMIT
+    checks |= feed_checks(rate, report["feed"])
     if args.scenario == "soak":
         growth = {c: r["mem_growth"] for c, r in report["containers"].items()}
         checks["RSS growth <= 20 %"] = all((g or 0) <= RSS_GROWTH for g in growth.values())

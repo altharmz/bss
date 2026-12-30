@@ -44,6 +44,26 @@ flowchart TD
   queue --> wake
 ```
 
+### Other work during a long run
+
+A billing run does not hold up the rest of the wake-up (#911). Between two accounts, once a
+run has gone on for 60 s (`PAUSE_SECONDS`), the coordinator does the steps from the prepaid
+renewals to the event deliveries on its own connection, then goes on billing (`RunPause` in
+`app/worker/loop.py`). It holds for scheduled dates, catch-ups and retries.
+
+- **In a pause** the per-account passes look at the marked accounts only, and dunning only
+  restores. **After the run** come the other billing requests, the date's full review,
+  dunning's steps and the housekeeping.
+- **The next pause comes no sooner than the last one took**, so billing keeps at least half
+  of the time. A run shorter than a minute has no pause.
+- **An error in a pause** is logged and the run goes on; the wake-up meets it again after the
+  run. A lost connection ends the run as anywhere else: it stays running for a takeover.
+- **Logs**: `billing paused for S s for the other work: {step: seconds}` for each pause, and
+  `pauses` in the wake-up line. The `billing` or `requests` duration includes its pauses.
+- The run's stored counts and `heartbeat_at` stand still during a pause.
+
+Proven by `tests/worker/test_worker_run_pause.py`.
+
 ### Step durations
 
 The wake-up log line (`wake-up: Tick(...)`) ends with `durations`: each step's name and
@@ -53,7 +73,8 @@ the seconds it took (monotonic clock, rounded to milliseconds), in the order run
 `deliveries` (hub callbacks) and `housekeeping`. A step a stop interrupted is included; a
 step never reached is not, and a backed-off wake-up has none. A step over 60 s
 (`SLOW_STEP_SECONDS`) also logs a WARNING `slow worker step <name>: <s> s`: one wake-up
-runs the steps in sequence, so a slow step delays every later one (#603). No metrics
+runs the steps in sequence, so a slow step delays every later one (#603), except that a
+billing run pauses for them ([above](#other-work-during-a-long-run)). No metrics
 endpoint for the worker. Proven by `tests/worker/test_worker_step_durations.py`.
 
 ## Schedule and due dates
