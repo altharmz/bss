@@ -39,6 +39,11 @@ their count.
 | [api-stress-100k](api-stress-100k/summary.md) | k6's `stress` steps 1x, 2x, 3x and 5x (`SCENARIO=stress`), otherwise as `api-steady-100k` | 1 Compose, 1 lab | the same |
 | [api-steady-100k-disturbed](api-steady-100k-disturbed/summary.md) | two earlier Compose runs, left out: the lab's worker was busy during the first; the workstation was in use around the second and its state was not recorded. Both missed the error target | 2 Compose | "Set-aside runs", below |
 | [api-stress-100k-disturbed](api-stress-100k-disturbed/summary.md) | four Compose runs, left out by the validity rule | 4 Compose | the same |
+| [api-stress-10k](api-stress-10k/summary.md) | `stress` on `10k` (`seed10k-20261221`, business date 22 December 2026), revision `6d3cc770`; the lab's api at 5 pods | 1 Compose, 1 lab | [loadtest-results.md](../../loadtest-results.md#compose-against-kubernetes-at-100k-862) |
+| [api-stress-100k-5pods-899](api-stress-100k-5pods-899/summary.md) | `api-stress-100k`'s lab run at revision `01e4032e`, with #899's liveness probe; its report lists the restarts, the database's one by the kernel (#914) | 1 lab | the same |
+| [soak-100k](soak-100k/summary.md) | the 1x mix for 6 h with the usage feed on (`SCENARIO=soak DURATION=6h`), `100k`, revision `6d3cc770` | 1 Compose | the same |
+| [billing-night-100k](billing-night-100k/summary.md) | 20 % of the mix for 2 h, one daily run of 100,000 accounts (5 November 2026) and a `pg_dump` (`SCENARIO=billing-night`), `100k`, revision `6d3cc770` | 1 Compose | the same |
+| [ingestion-100k](ingestion-100k/runs/bench-compose-100k-20261229T215915/report.md) | the usage feed at 70 records/s for 60 min, the worker alone (`make loadtest-ingest`); the run's own files, `make bench-summary` does not read them | 1 Compose | the same |
 | [api-scale-100k](api-scale-100k/summary.md) | `api-stress-100k`'s lab run with the api held at 1, 2, 3 and 4 pods (`REPLICAS=`) | 4 lab, one per count | [loadtest-results.md](../../loadtest-results.md#compose-against-kubernetes-at-100k-862) |
 | [api-scale-hpa-100k](api-scale-hpa-100k/summary.md) | the same with the count left to the autoscaler, 2 to 5 pods (`REPLICAS=hpa`); summarized apart | 1 lab | the same |
 | [api-scale-10k](api-scale-10k/summary.md), [api-scale-hpa-10k](api-scale-hpa-10k/summary.md) | the same two on `10k` (`seed10k-20261221`, business date 22 December 2026) | 5 lab, one per count | the same |
@@ -70,6 +75,8 @@ CPU use and the probe are recorded beside each run.
 | `stress-20261226T184804` | standby entered during step 2x |
 | `stress-20261226T195047` | standby left and entered; 16 busy and 10 slow minutes |
 | `stress-20261226T212502` | standby left; 8 busy and 5 slow minutes |
+| `stress-20261228T065033` | the lab's `10k` half, first attempt: 8 busy and 6 slow minutes |
+| `stress-20261229T062904` | Compose's `10k` half, first attempt: 11 busy and 7 slow minutes |
 
 The cause of the errors in the two steady runs is not proven: a rerun with a quiet lab had
 more of them, the valid run on a quiet workstation had none.

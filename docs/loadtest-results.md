@@ -885,8 +885,9 @@ budget, and the business date pinned in the past fired `BssBillingRunStale` and
 
 The rest of the review's campaign, from 26 December 2026. **One run per benchmark: no figure
 in this section has a measured spread**, so a small difference between two runs is not
-evidence. Every run is a controlled run (K-17) from the same start: revision `6e0b10ce`, one
-bss image content, the `100k` dataset (`seed100k-settled-20261220`, start state `b6f4efe4`),
+evidence. Every run is a controlled run (K-17) from the same start: revision `6e0b10ce`
+unless a benchmark names another, one bss image content, the `100k` dataset
+(`seed100k-settled-20261220`, start state `b6f4efe4`) unless it says `10k`,
 the system under test on CPUs `4-7`, k6 on `8-9`; every run reconciles. The validity rule and
 the runs set aside by it: [review/data/README.md](review/data/README.md#862s-campaign).
 
@@ -993,6 +994,69 @@ the stress run above). `100k` (data: [counts](review/data/api-scale-100k/summary
 - The outcome is the same at every count (`billing_digest`; for the review its products,
   attempts, zero-balance dates and events). The review handled 2,313 accounts, all in its
   lifecycle pass: the entitlement pass found none, as in #783.
+
+**API stress at 10k with 5 pods** (business date 22 December, revision `6d3cc770` with the
+campaign's image content; [data](review/data/api-stress-10k/summary.md); the pair passes
+`make loadtest-bench-compare VARY=platform`):
+
+| Step | Compose: answered/s, errors | Kubernetes (lab, 5 api pods) |
+|---|---|---|
+| 1x | 54.8, none | 54.2, 0.14 % (`read`, `list`, `ui`, `usage-post`: missed) |
+| 2x | 108.6, 0.04 % | 103.9, 1.4 %: missed |
+| 3x | 141.7, 11.3 %: missed | 87.1, 38.8 %: missed |
+| 5x | 136.2, 44.2 %: missed | 77.1, 65.5 %: missed |
+
+- **The same picture as at `100k`**: Compose holds every target at 2x and answers at most 142
+  requests a second; the lab answers at most 104 and misses the error target from 1x. Ten times
+  the data does not move Compose's ceiling (140 at `100k`).
+- In the lab's run the database's memory fell from 2 to 3 GB to 0.2 GB twice (at 02:53 and
+  03:03), which reads as two restarts. The kernel logged no kill for memory then, and this
+  revision still has the 30 s liveness probe (#899).
+
+**The database under an overload, after #899** (`100k`, 5 api pods, revision `01e4032e`;
+[data](review/data/api-stress-100k-5pods-899/summary.md)). The longer liveness probe leaves 1
+restart of `bss-db-1` where the run above had 5:
+
+| Step | Before (`6e0b10ce`): answered/s, errors | After (`01e4032e`) |
+|---|---|---|
+| 1x | 54.3, 0.09 % | 54.0, 0.07 % |
+| 2x | 85.5, 15.2 % | 105.4, 0.6 % |
+| 3x | 84.1, 40.5 % | 92.1, 36.0 % |
+| 5x | 64.0, 71.0 % | 80.6, 64.4 % |
+
+- **The restart that is left has another cause:** the kernel killed PostgreSQL at the
+  container's 3 GiB (`OOMKilled`, 03:56), with 103 connections of 14 to 18 MiB each beside 1.2
+  GiB of shared memory. Its limit now derives from `max_connections` (#914). The run is
+  repeated with that limit.
+- The revision has other changes besides the probe (the database's CPU limit went from 2 to 4,
+  #806), and each side is one run, so the table does not say which of them gave what.
+
+**Soak, Compose, 6 hours at 1x with the feed on** ([data](review/data/soak-100k/summary.md)):
+**pass**. 1,207,126 requests, 6 of them refused with 503; `read` p95 / p99 42.3 / 69.6 ms,
+`write` 102.5 / 151.7 ms. The feed made 1,532,067 records, its lag at most 76.7 s. Memory, last
+tenth against the first: database +12.6 %, app +3.2 %, worker +1.1 %, mcp 0; the target is 20 %.
+
+- **The worker's growth of the November soak (73 %) is gone** ([soak](#soak), #683).
+- **The top statement is `balance_ledger_check`** (70,420 calls, 6.2 ms on average): it reads an
+  account's whole payment history on each payment. The k6 mix sends its 43,547 top-ups to few
+  accounts, so their histories grow far beyond a real one's.
+
+**Billing night, Compose, two hours at 20 % of the mix**
+([data](review/data/billing-night-100k/summary.md)): **pass**. The daily run billed 100,000
+accounts in 1,645.6 s (27.4 min; the target is 90), none failed; 80,254 requests, no errors,
+`write` p99 126.6 ms while it billed; `pg_dump` 92.1 s.
+
+- **The usage feed waited for the run: a lag of up to 1,720.7 s (28.7 min).** This scenario does
+  not judge the lag at this revision; #911 lets the feed run between accounts.
+
+**Usage ingestion, Compose, 70 records/s for an hour** (business date 20 December from 19:00, no
+API load; [report](review/data/ingestion-100k/runs/bench-compose-100k-20261229T215915/report.md)):
+256,581 records made, every one stored once, the lag p50 / p95 / max 34.8 / 62.9 / 66.7 s. The
+worker wakes once a minute and works for 4.0 s of it. In the run of 22 December a wake-up took
+127 s and the lag reached 189 s ([usage ingestion](#usage-ingestion-789)): that dataset had about
+92,000 prepaid commands pending, this settled one has none that are due.
+
+**Not measured yet:** `billing-autoscale` at `100k` (stopped on 30 December before it ended).
 
 ## Reconciliation (#773)
 
