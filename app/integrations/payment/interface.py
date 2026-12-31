@@ -33,6 +33,11 @@ class PaymentTemporary(Exception):
     """A transport or temporary error: the answer is not known."""
 
 
+class PaymentUnreachable(PaymentTemporary):
+    """No answer at all (no connection, a timeout). Each one costs the caller the timeout, so
+    the worker leaves the other charges for its next wake-up after a few in a row."""
+
+
 class CardRejected(Exception):
     """The gateway does not know the token or will not keep the card: nothing is saved."""
 

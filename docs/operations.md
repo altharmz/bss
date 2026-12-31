@@ -350,6 +350,19 @@ them (by name, values in `.env.prod`) to the `app` and `worker` services. Comman
 sent keep their reference and are polled by whichever adapter runs, so switch with no
 command `acknowledged` (`GET /internal/v1/network/command?state=acknowledged` is empty).
 
+## Payment adapter
+
+`BSS_PAYMENT_ADAPTER` selects how card charges reach the gateway
+([payments.md](decisions/payments.md#stripe-in-test-mode-922)):
+
+- `stub` (the default): the deterministic stand-in; every environment runs it today.
+- `stripe`: Stripe in test mode, with `BSS_STRIPE_SECRET_KEY` (a `sk_test_` or `rk_test_` key)
+  and `BSS_STRIPE_TIMEOUT` seconds per request (default 10).
+
+Any other value, or `stripe` without a test-mode key, fails startup; a live key is refused.
+Switching is the human's, and is described with the reconciliation (#924): a card saved with
+one adapter cannot be charged by the other.
+
 ## Backups
 
 **Not part of this repository.** vps-infra dumps every database on the host, this one
