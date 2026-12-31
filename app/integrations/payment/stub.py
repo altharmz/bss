@@ -1,14 +1,16 @@
 """Deterministic stand-in for the payment gateway.
 
-Test values (the card token): `tok_decline` is declined, `tok_fail` fails temporarily
-until `recover()` is called for it; any other token succeeds. Saving a card from a token alone
-(`card`: TMF670 and self-care) knows only the documented test tokens of `CARDS`: `tok_visa`,
-`tok_mastercard`, `tok_decline` and `tok_fail`; any other token is rejected. A test token
-followed by `_` and any suffix (`tok_visa_7f3a`) is another token for the same test card, as a
-real gateway issues a new token each time a card is entered (#523). The answer to a key is
-remembered, so a repeated key gets the first answer and counts as one charge in `charges`.
-The result of a charge is available from `result`; the BSS reads it on the worker's next
-wake-up after the charge was submitted.
+Test values (the card token): `tok_decline` is declined, `tok_fail` cannot be prepared (a
+temporary error) until `recover()` is called for it; any other token succeeds.
+Saving a card from a token alone (`card`: TMF670 and self-care) knows only the documented test
+tokens of `CARDS`: `tok_visa`, `tok_mastercard`, `tok_decline` and `tok_fail`; any other token
+is rejected. A test token followed by `_` and any suffix (`tok_visa_7f3a`) is another token for
+the same test card, as a real gateway issues a new token each time a card is entered (#523).
+A repeated key gets the
+first reference, and a reference charged again counts as one charge in `charges`. The
+reference itself says whether the card is declined, so a charge prepared before the process
+restarted is still answered. The BSS reads `result` on the worker's next wake-up after the
+charge was confirmed.
 """
 
 from decimal import Decimal
@@ -31,14 +33,21 @@ def base_token(token: str) -> str:
     return next((known for known in CARDS if token.startswith(f"{known}_")), token)
 
 
+REF = "stub_ch_"
+DECLINED_REF = "_declined"
+
+
 class StubPayment:
     def __init__(self) -> None:
-        self.charges: dict[str, tuple[str, Decimal, str]] = {}
-        self.attempts: list[str] = []  # every call to charge, repeated keys included
+        self.prepared: dict[str, tuple[str, Decimal, str]] = {}  # by reference
+        # by command, once the money is taken; None: prepared before the process restarted
+        self.charges: dict[str, tuple[str, Decimal, str] | None] = {}
+        self.attempts: list[str] = []  # every call to prepare, repeated keys included
         self.refunds: dict[str, tuple[str, Decimal]] = {}
         self.recovered: set[str] = set()
 
     def reset(self) -> None:
+        self.prepared.clear()
         self.charges.clear()
         self.attempts.clear()
         self.refunds.clear()
@@ -52,20 +61,30 @@ class StubPayment:
             raise CardRejected("stub: unknown test token")
         return CARDS[base_token(token)]
 
-    def charge(self, key: str, token: str, amount: Decimal, currency: str) -> None:
+    def prepare(self, key: str, token: str, amount: Decimal, currency: str) -> str:
         self.attempts.append(key)
-        if key in self.charges:
-            return
         if base_token(token) == FAIL_TOKEN and token not in self.recovered:
             raise PaymentTemporary(f"stub: the gateway is unavailable for {token}")
-        self.charges[key] = (token, amount, currency)
+        first = next((ref for ref in self.prepared if self._key(ref) == key), None)
+        if first is not None:
+            return first
+        ref = f"{REF}{key}{DECLINED_REF if base_token(token) == DECLINE_TOKEN else ''}"
+        self.prepared[ref] = (token, amount, currency)
+        return ref
 
-    def result(self, key: str) -> ChargeResult | None:
-        if key not in self.charges:
-            return None
-        if base_token(self.charges[key][0]) == DECLINE_TOKEN:
+    def charge(self, gateway_ref: str) -> None:
+        self.charges.setdefault(self._key(gateway_ref), self.prepared.get(gateway_ref))
+
+    def result(self, gateway_ref: str) -> ChargeResult | None:
+        if self._key(gateway_ref) not in self.charges:
+            return ChargeResult("unconfirmed")
+        if gateway_ref.endswith(DECLINED_REF):
             return ChargeResult("declined", reason="card_declined: the card was declined")
-        return ChargeResult("succeeded", gateway_ref=f"stub_ch_{key}")
+        return ChargeResult("succeeded")
+
+    @staticmethod
+    def _key(gateway_ref: str) -> str:
+        return gateway_ref.removeprefix(REF).removesuffix(DECLINED_REF)
 
     def refund(self, key: str, gateway_ref: str, amount: Decimal) -> str:
         self.refunds.setdefault(key, (gateway_ref, amount))

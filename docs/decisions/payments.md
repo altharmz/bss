@@ -60,28 +60,64 @@ an account is 409.
 
 ## Gateway commands
 
-`payment_command` (migration 0054): one per card top-up or automatic top-up; its `id` is the
-idempotency key sent to the gateway, so every resend names the same charge. States:
-`pending` (to send, or retried after a temporary error), `sent` (the gateway has it, its
-result is awaited), `confirmed`, `declined` (final), `exhausted`, `cancelled` (reserved).
+`payment_command` (migration 0054): one per card top-up or automatic top-up. `gateway_ref`
+is the one gateway charge that may ever take its money ([below](#prepare-store-confirm-920)).
+States: `pending` (to prepare, or retried after a temporary error), `sent` (the reference is
+stored; its confirmation may have been asked for and its result is awaited), `confirmed`,
+`declined` (final), `exhausted` (it could not be prepared; no money was taken), `cancelled`
+(reserved).
 Kind `refund` exists in the table and the adapter has `refund(key, gateway_ref, amount)`,
 but nothing creates or sends a refund command in this slice (adapter only).
 
 The adapter contract: `card(token)` tells the card behind a token (brand, last four, expiry;
 `CardRejected` for a token the gateway does not accept), so TMF670 saves a card from the token alone
-(#523; the self-care app does it through TMF670, [self-care.md](self-care.md)); `charge(key, token, amount, currency)` only submits (raises
-`PaymentDeclined` for an immediate refusal, `PaymentTemporary` when the answer is unknown);
-`result(key)` returns `succeeded`, `declined` (with a reason) or `None` while undecided. A
-real gateway also pushes the result to a webhook that records the same result.
+(#523; the self-care app does it through TMF670, [self-care.md](self-care.md)); `prepare(key, token, amount, currency)` creates the charge without taking money and returns
+its reference; `charge(ref)` takes the money, at most once per reference (both raise
+`PaymentDeclined` for a final refusal and `PaymentTemporary` when the answer is unknown);
+`result(ref)` returns `succeeded`, `declined` (with a reason), `unconfirmed` (no money was
+asked for) or `None` while undecided. A real gateway's webhook will only prompt the same read
+(#923).
 
 The worker (`app/worker/payments.py`, called in every prepaid dispatch right after the
 network commands) does, per wake-up: start automatic top-ups; submit the due `pending`
 charges (-> `sent`); read the result of the charges that were `sent` **before this wake-up**
-(the stub therefore confirms on the next one). Temporary errors retry with backoff (1, 5,
-15, 60 minutes) and the command is `exhausted` after `payment_max_attempts` (5); the
-internal `POST /internal/v1/payment/command/{id}/retry` (409 in any other state) returns it to
-`pending` with the same key and request. The request (token, amount, currency) is built when
-the command is made and resent unchanged.
+(the stub therefore confirms on the next one). Temporary errors while preparing retry with
+backoff (1, 5, 15, 60 minutes) and the command is `exhausted` after `payment_max_attempts`
+(5); the internal `POST /internal/v1/payment/command/{id}/retry` (409 in any other state)
+returns it to `pending` with the same request. The request (token, amount, currency) is built
+when the command is made and never changes.
+
+### Prepare, store, confirm (#920)
+
+Approved by the human on 31 December 2026. Before it, a charge was one call repeated with the
+command's id as idempotency key. That is safe only while the gateway remembers the key: Stripe
+may forget one after 24 hours, and a later retry would then charge again.
+
+- **The order is the guarantee.** The worker prepares the charge (no money), commits its
+  reference with the state `sent`, and only then confirms that reference. A crash before the
+  commit leaves a prepared charge that nobody confirms; a crash after it leaves a reference to
+  read. `tests/prepaid/test_payment_charge_steps.py` stops the worker at each step.
+- **An unclear answer is not a failure.** After the confirmation was asked for, the money may
+  be taken, so the command stays `sent` whatever the number of errors, and its result is read
+  on every wake-up. It is confirmed again, with the same backoff, only when the gateway says
+  `unconfirmed`. The price: a gateway that is down leaves commands `sent` until it is back;
+  `BssQueueStuck` reports them. Only `exhausted` commands can be retried by an operator, and
+  those took no money.
+- **No gateway call in a transaction.** Each step reads the command, calls, then locks it and
+  records only if it is still in the state (and awaits the charge) that was read. A command
+  another worker handled meanwhile is left alone, and what was prepared for it is never
+  confirmed. Saving a card (`card(token)`) still asks the gateway in its request's
+  transaction; the Stripe adapter (#922) decides that one.
+- **A card that needs the customer present** is a decline: nobody is there to answer the bank.
+  The adapter must cancel the charge so that it cannot succeed later.
+- **Commands from before the change** have no reference. A `sent` one is prepared again and an
+  `exhausted` one on its retry. That is safe because only the stub was ever deployed with the
+  old contract, so none of them took money. No migration: `gateway_ref` was there, nullable.
+- **Rejected:** a fresh idempotency key on each retry (it charges twice when the first answer
+  was lost); searching the gateway by the command's id (Stripe's search can lag by a minute or
+  more, so "not found" proves nothing).
+- **Next:** the Stripe adapter in test mode (#922), its webhook (#923), and the reconciliation
+  with the switch and rollback (#924).
 
 ## Card top-up
 
@@ -146,6 +182,6 @@ top-up, `isAutoTopup` true) and is linked to the renewal command. See
 ## Not in this slice
 
 The admin UI (payment methods on the subscriber card, "Top up by card", auto top-up
-settings: issue 185b), refunds to the card, a gateway webhook endpoint, and a real gateway
-(#203). Decimal and the injected clock apply as everywhere: amounts are `numeric(12,2)`,
+settings: issue 185b), refunds to the card, a gateway webhook endpoint (#923), and a real
+gateway (#922). Decimal and the injected clock apply as everywhere: amounts are `numeric(12,2)`,
 only `app/clock.py` reads the time.

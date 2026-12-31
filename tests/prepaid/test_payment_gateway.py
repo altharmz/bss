@@ -464,10 +464,13 @@ def test_the_adapter_is_chosen_by_configuration(monkeypatch):
 
 def test_the_stub_remembers_the_first_answer_and_refunds():
     stub = adapter()
-    stub.charge("k1", "tok_ok", D("5.00"), "USD")
-    stub.charge("k1", "tok_decline", D("9.00"), "USD")  # the first answer stands
-    assert stub.result("k1").status == "succeeded" and len(stub.charges) == 1
-    assert stub.result("nope") is None
+    ref = stub.prepare("k1", "tok_ok", D("5.00"), "USD")
+    assert stub.prepare("k1", "tok_decline", D("9.00"), "USD") == ref  # the first answer stands
+    assert stub.result(ref).status == "unconfirmed" and not stub.charges  # no money yet
+    stub.charge(ref)
+    stub.charge(ref)
+    assert stub.result(ref).status == "succeeded"
+    assert stub.charges == {"k1": ("tok_ok", D("5.00"), "USD")}  # what was taken, once
     assert stub.refund("r1", "stub_ch_k1", D("5.00")) == stub.refund("r1", "stub_ch_k1", D("5.00"))
     assert len(stub.refunds) == 1
 
@@ -479,10 +482,12 @@ def test_a_suffixed_test_token_is_the_same_test_card():
     assert stub.card("tok_decline_7f3a") == stub.card("tok_decline")
     with pytest.raises(CardRejected):
         stub.card("tok_visa2")
-    stub.charge("k2", "tok_decline_7f3a", D("5.00"), "USD")
-    assert stub.result("k2").status == "declined"
+    ref = stub.prepare("k2", "tok_decline_7f3a", D("5.00"), "USD")
+    stub.reset()  # as after a restart: the reference alone still says it is declined
+    stub.charge(ref)
+    assert stub.result(ref).status == "declined"
     with pytest.raises(PaymentTemporary):
-        stub.charge("k3", "tok_fail_1", D("5.00"), "USD")
+        stub.prepare("k3", "tok_fail_1", D("5.00"), "USD")
 
 
 def test_payment_commands_can_be_listed_and_read(api, db_conn):

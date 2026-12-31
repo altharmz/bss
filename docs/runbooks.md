@@ -230,7 +230,9 @@ worker owes and has not done. The queues and their pending states are in
   [`BssQueueStuck` on `prepaid_command`](../ops/monitoring/README.md#bssqueuestuck-on-prepaid_command).
 - `network_command`, `usage_bar`: the network adapter is down or slow; `acknowledged`
   commands wait for the network's final answer up to `network_answer_timeout_hours`.
-- `payment_command`: `sent` waits for the gateway's result.
+- `payment_command`: `sent` waits for the gateway's result, however long the gateway is down:
+  the money may be taken, so it is never `exhausted`. `last_error` says why a confirmation had
+  no answer.
 - `notification_message`: quiet hours hold messages back by design.
 - `worker_request`: an operator's catch-up or retry not yet picked; a long billing run
   delays it.
