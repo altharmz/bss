@@ -360,10 +360,10 @@ loadtest: ## [loadtest] Run a k6 scenario on the load-test stack (SCENARIO=smoke
 	@mkdir -p loadtest/out
 	python3 -B loadtest/run.py --scenario $(SCENARIO) --mult $(or $(MULT),1) $(if $(DURATION),--duration $(DURATION))
 
-loadtest-bench-api: ## [loadtest] The API benchmark on the load-test stack (#791): RUNS controlled runs (K-17) of a k6 scenario, each from its own make loadtest-bench-prepare, the usage feed off, make reconcile after each; reports beside the run manifests in loadtest/out/bench-compose-*/ (SCENARIO=steady|stress DATASET=10k|100k DATE=YYYY-MM-DD [RUNS=3] [DURATION=])
+loadtest-bench-api: ## [loadtest] The API benchmark on the load-test stack (#791): RUNS controlled runs (K-17) of a k6 scenario, each from its own make loadtest-bench-prepare, the usage feed off (on for soak and billing-night, #862), make reconcile after each; reports beside the run manifests in loadtest/out/bench-compose-*/ (SCENARIO=steady|stress|soak|billing-night DATASET=10k|100k DATE=YYYY-MM-DD [DUMP=<dump>] [RUNS=3] [DURATION=])
 	@test -n "$(SCENARIO)" -a -n "$(DATASET)" -a -n "$(DATE)" || { echo "loadtest-bench-api: SCENARIO=, DATASET= and DATE= are required" >&2; exit 2; }
 	@mkdir -p loadtest/out
-	python3 -B -u loadtest/run.py --scenario $(SCENARIO) --bench-dataset $(DATASET) --bench-date $(DATE) --runs $(or $(RUNS),3) $(if $(DURATION),--duration $(DURATION))
+	DUMP="$(DUMP)" python3 -B -u loadtest/run.py --scenario $(SCENARIO) --bench-dataset $(DATASET) --bench-date $(DATE) --runs $(or $(RUNS),3) $(if $(DURATION),--duration $(DURATION))
 
 bench-summary: ## [loadtest] Summarize repeated benchmark runs (#791): per platform and dataset the median, minimum and maximum of p50/p95/p99, throughput, errors, CPU and memory, [BY=<field>] the scaling efficiency; writes summary.json/.md and the runs' files to docs/review/data/<NAME>/ (NAME= RUNS="<run dir> ...")
 	@test -n "$(NAME)" -a -n "$(RUNS)" || { echo "bench-summary: NAME= and RUNS= are required" >&2; exit 2; }
@@ -393,9 +393,9 @@ loadtest-billing-run: ## [loadtest] Measure the daily billing run of DATE on the
 	$(LT) up -d --wait lt-db lt-app
 	python3 -B loadtest/billing_run.py --date $(DATE) --cpus $(or $(CPUS),1)
 
-loadtest-ingest: ## [loadtest] Usage ingestion capacity (#789): a controlled run (K-17) with the stub feed at RATE records/s for MINUTES (default 60), optionally a BACKLOG of seconds to drain first; throughput, lag, drain time, top statements, make reconcile ([DATASET=100k] [DATE=2026-12-19] [AT=19:00] [REPORT=<earlier run dir>]); report beside the run manifest in loadtest/out/
+loadtest-ingest: ## [loadtest] Usage ingestion capacity (#789): a controlled run (K-17) with the stub feed at RATE records/s for MINUTES (default 60), optionally a BACKLOG of seconds to drain first; throughput, lag, drain time, top statements, make reconcile ([DATASET=100k] [DUMP=<dump>] [DATE=2026-12-19] [AT=19:00] [REPORT=<earlier run dir>]); report beside the run manifest in loadtest/out/
 	@mkdir -p loadtest/out
-	python3 -B -u loadtest/ingest.py $(if $(REPORT),--report $(REPORT),--rate $(or $(RATE),0) --minutes $(or $(MINUTES),60) --backlog $(or $(BACKLOG),0) --dataset $(or $(DATASET),100k) --date $(or $(DATE),2026-12-19) --at $(or $(AT),19:00))
+	DUMP="$(DUMP)" python3 -B -u loadtest/ingest.py $(if $(REPORT),--report $(REPORT),--rate $(or $(RATE),0) --minutes $(or $(MINUTES),60) --backlog $(or $(BACKLOG),0) --dataset $(or $(DATASET),100k) --date $(or $(DATE),2026-12-19) --at $(or $(AT),19:00))
 
 loadtest-worker-soak: ## [loadtest] Soak the worker alone for HOURS (default 8), one per allocator variant side by side, each on its own restore of ~/.local/share/bss/loadtest/<NAME>.dump (NAME= [VARIANTS=default,arena2,trim,arena2-trim] [REPORT=<earlier run dir>]); report in loadtest/out/
 	@mkdir -p loadtest/out

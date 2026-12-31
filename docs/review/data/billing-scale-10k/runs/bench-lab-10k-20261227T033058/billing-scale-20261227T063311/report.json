@@ -1,0 +1,158 @@
+{
+ "scenario": "billing-scale",
+ "manifest": "bench-lab-10k-20261227T033058",
+ "started": "2026-12-27T03:33:43+00:00",
+ "ended": "2026-12-27T03:34:54+00:00",
+ "seconds": 71,
+ "sut_cpuset": "4-7",
+ "work": {
+  "what": "Daily run",
+  "count": 10000,
+  "seconds": 70.7
+ },
+ "throughput": 141.44,
+ "groups": {},
+ "containers": {
+  "api": {
+   "cpu_avg": 1.5,
+   "cpu_max": 1.7,
+   "mem_avg_mb": 513.0,
+   "mem_max_mb": 513.0,
+   "mem_growth": 0.0
+  },
+  "billing-worker": {
+   "cpu_avg": 92.5,
+   "cpu_max": 127.0,
+   "mem_avg_mb": 272.2,
+   "mem_max_mb": 273.0,
+   "mem_growth": 0.011
+  },
+  "db": {
+   "cpu_avg": 96.7,
+   "cpu_max": 128.6,
+   "mem_avg_mb": 1817.5,
+   "mem_max_mb": 1833.0,
+   "mem_growth": 0.03
+  },
+  "ingress": {
+   "cpu_avg": 0.1,
+   "cpu_max": 0.1,
+   "mem_avg_mb": 95.0,
+   "mem_max_mb": 95.0,
+   "mem_growth": 0.0
+  },
+  "mcp": {
+   "cpu_avg": 0.3,
+   "cpu_max": 0.3,
+   "mem_avg_mb": 154.0,
+   "mem_max_mb": 154.0,
+   "mem_growth": 0.0
+  },
+  "platform: argocd": {
+   "cpu_avg": 7.5,
+   "cpu_max": 11.4,
+   "mem_avg_mb": 511.8,
+   "mem_max_mb": 535.0,
+   "mem_growth": 0.083
+  },
+  "platform: cert-manager": {
+   "cpu_avg": 0.5,
+   "cpu_max": 0.5,
+   "mem_avg_mb": 116.0,
+   "mem_max_mb": 116.0,
+   "mem_growth": 0.0
+  },
+  "platform: cnpg-system": {
+   "cpu_avg": 0.5,
+   "cpu_max": 0.7,
+   "mem_avg_mb": 44.0,
+   "mem_max_mb": 44.0,
+   "mem_growth": 0.0
+  },
+  "platform: keda": {
+   "cpu_avg": 1.1,
+   "cpu_max": 1.2,
+   "mem_avg_mb": 132.0,
+   "mem_max_mb": 132.0,
+   "mem_growth": 0.0
+  },
+  "platform: kube-system": {
+   "cpu_avg": 1.5,
+   "cpu_max": 1.7,
+   "mem_avg_mb": 133.2,
+   "mem_max_mb": 134.0,
+   "mem_growth": 0.008
+  },
+  "platform: monitoring": {
+   "cpu_avg": 8.4,
+   "cpu_max": 10.3,
+   "mem_avg_mb": 1182.2,
+   "mem_max_mb": 1186.0,
+   "mem_growth": 0.003
+  },
+  "web": {
+   "cpu_avg": 0.2,
+   "cpu_max": 0.2,
+   "mem_avg_mb": 7.0,
+   "mem_max_mb": 7.0,
+   "mem_growth": 0.0
+  },
+  "worker": {
+   "cpu_avg": 52.2,
+   "cpu_max": 63.7,
+   "mem_avg_mb": 158.0,
+   "mem_max_mb": 181.0,
+   "mem_growth": 0.989
+  }
+ },
+ "platform_total": {
+  "cpu_avg": 370.9,
+  "cpu_max": 380.0,
+  "mem_avg_mb": 8437.4,
+  "mem_max_mb": 8469.8,
+  "mem_growth": 0.011
+ },
+ "scale": {
+  "workers": 4,
+  "autoscaler": "held"
+ },
+ "facts": {
+  "run date": "2026-12-22",
+  "started by": "the schedule",
+  "status": "completed",
+  "attempt": 1,
+  "accounts ok": 10000,
+  "accounts failed": 0,
+  "seconds from the request": 85.5
+ },
+ "checks": {
+  "completed": true,
+  "reconciles": true,
+  "digest equals the first count's": true
+ },
+ "reconcile_failures": [],
+ "error_rate": null,
+ "events": [
+  {
+   "t": "2026-12-27T03:33:13+00:00",
+   "event": "node containers on cpuset 4-7"
+  },
+  {
+   "t": "2026-12-27T03:33:27+00:00",
+   "event": "3 billing workers Ready, held"
+  },
+  {
+   "t": "2026-12-27T03:33:28+00:00",
+   "event": "the worker started: its first wake-up runs 2026-12-22 by itself"
+  },
+  {
+   "t": "2026-12-27T03:34:54+00:00",
+   "event": "run of 2026-12-22 completed in 70.7 s"
+  },
+  {
+   "t": "2026-12-27T03:35:08+00:00",
+   "event": "make reconcile (after): passed"
+  }
+ ],
+ "pass": true
+}

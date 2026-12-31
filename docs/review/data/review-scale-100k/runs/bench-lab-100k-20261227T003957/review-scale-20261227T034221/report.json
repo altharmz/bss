@@ -1,0 +1,195 @@
+{
+ "scenario": "review-scale",
+ "manifest": "bench-lab-100k-20261227T003957",
+ "started": "2026-12-27T00:42:36+00:00",
+ "ended": "2026-12-27T00:46:26+00:00",
+ "seconds": 230,
+ "sut_cpuset": "4-7",
+ "work": {
+  "what": "Full review (lifecycle and entitlements)",
+  "count": 2313,
+  "seconds": 78.1
+ },
+ "throughput": 29.62,
+ "groups": {},
+ "containers": {
+  "api": {
+   "cpu_avg": 1.5,
+   "cpu_max": 1.8,
+   "mem_avg_mb": 513.6,
+   "mem_max_mb": 514.0,
+   "mem_growth": 0.002
+  },
+  "billing-worker": {
+   "cpu_avg": 19.5,
+   "cpu_max": 53.9,
+   "mem_avg_mb": 89.4,
+   "mem_max_mb": 90.0,
+   "mem_growth": -0.011
+  },
+  "db": {
+   "cpu_avg": 57.2,
+   "cpu_max": 90.6,
+   "mem_avg_mb": 1766.6,
+   "mem_max_mb": 1877.0,
+   "mem_growth": 0.223
+  },
+  "ingress": {
+   "cpu_avg": 0.2,
+   "cpu_max": 0.9,
+   "mem_avg_mb": 90.8,
+   "mem_max_mb": 93.0,
+   "mem_growth": -0.054
+  },
+  "mcp": {
+   "cpu_avg": 0.3,
+   "cpu_max": 0.3,
+   "mem_avg_mb": 151.0,
+   "mem_max_mb": 151.0,
+   "mem_growth": 0.0
+  },
+  "platform: argocd": {
+   "cpu_avg": 4.0,
+   "cpu_max": 9.7,
+   "mem_avg_mb": 537.9,
+   "mem_max_mb": 642.0,
+   "mem_growth": 0.189
+  },
+  "platform: cert-manager": {
+   "cpu_avg": 0.5,
+   "cpu_max": 0.6,
+   "mem_avg_mb": 144.0,
+   "mem_max_mb": 144.0,
+   "mem_growth": 0.0
+  },
+  "platform: cnpg-system": {
+   "cpu_avg": 0.5,
+   "cpu_max": 0.8,
+   "mem_avg_mb": 98.1,
+   "mem_max_mb": 99.0,
+   "mem_growth": -0.01
+  },
+  "platform: keda": {
+   "cpu_avg": 1.0,
+   "cpu_max": 1.3,
+   "mem_avg_mb": 172.9,
+   "mem_max_mb": 174.0,
+   "mem_growth": -0.006
+  },
+  "platform: kube-system": {
+   "cpu_avg": 1.4,
+   "cpu_max": 2.0,
+   "mem_avg_mb": 135.6,
+   "mem_max_mb": 136.0,
+   "mem_growth": 0.007
+  },
+  "platform: monitoring": {
+   "cpu_avg": 8.7,
+   "cpu_max": 12.8,
+   "mem_avg_mb": 1268.3,
+   "mem_max_mb": 1293.0,
+   "mem_growth": -0.018
+  },
+  "web": {
+   "cpu_avg": 0.2,
+   "cpu_max": 0.2,
+   "mem_avg_mb": 7.1,
+   "mem_max_mb": 8.0,
+   "mem_growth": 0.0
+  },
+  "worker": {
+   "cpu_avg": 45.5,
+   "cpu_max": 54.8,
+   "mem_avg_mb": 205.5,
+   "mem_max_mb": 228.0,
+   "mem_growth": 0.128
+  }
+ },
+ "platform_total": {
+  "cpu_avg": 197.6,
+  "cpu_max": 378.1,
+  "mem_avg_mb": 8016.5,
+  "mem_max_mb": 8187.1,
+  "mem_growth": 0.026
+ },
+ "scale": {
+  "workers": 2,
+  "autoscaler": "held"
+ },
+ "facts": {
+  "business date": "2026-12-21",
+  "lifecycle (s)": 77.1,
+  "entitlements (s)": 1.036,
+  "whole wake-up (s)": 205.7,
+  "durations": {
+   "billing": 0.0,
+   "requests": 0.01,
+   "prepaid_renewals": 0.57,
+   "lifecycle": 77.1,
+   "prepaid_commands": 68.479,
+   "entitlements": 1.036,
+   "dunning": 41.353,
+   "notifications": 17.105,
+   "deliveries": 0.003,
+   "housekeeping": 0.0
+  },
+  "accounts (coordinator, pool)": {
+   "lifecycle": {
+    "coordinator": 1184,
+    "pool": 1129
+   },
+   "entitlements": {
+    "coordinator": 0,
+    "pool": 0
+   }
+  },
+  "review digest": {
+   "products": [
+    80365,
+    "3ebd071a85105b47283f2db2d9a0216a"
+   ],
+   "attempts": [
+    2665,
+    "56ed0c55a2ec5666f6794dd30637dd5f"
+   ],
+   "zero": [
+    69882,
+    "2b44fa911308d9c31f394a5590fe303f"
+   ],
+   "events": [
+    0,
+    "d41d8cd98f00b204e9800998ecf8427e"
+   ],
+   "messages": [
+    1833,
+    "5b05b701cbe7ba6a87bdf287c6aff495"
+   ]
+  }
+ },
+ "checks": {
+  "completed": true,
+  "reconciles": true,
+  "digest equals the first count's": true
+ },
+ "reconcile_failures": [],
+ "error_rate": null,
+ "events": [
+  {
+   "t": "2026-12-27T00:42:23+00:00",
+   "event": "node containers on cpuset 4-7"
+  },
+  {
+   "t": "2026-12-27T00:42:36+00:00",
+   "event": "1 billing workers Ready, held"
+  },
+  {
+   "t": "2026-12-27T00:42:36+00:00",
+   "event": "the worker started: its first wake-up is the date's full review"
+  },
+  {
+   "t": "2026-12-27T00:47:09+00:00",
+   "event": "make reconcile (after): passed"
+  }
+ ],
+ "pass": true
+}

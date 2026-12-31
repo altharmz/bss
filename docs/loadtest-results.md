@@ -5,7 +5,7 @@ full report is `loadtest/out/<scenario>-<time>/report.md` on the workstation (no
 committed); this page keeps the numbers. Run dates: 13 and 14 November 2026; the
 midnight retry on 19 November; the request bound (#341) on 20 November; the midnight full
 review (#404) on 24 November; the usage ingestion (#789) on 22 December; Compose against Kubernetes (#791) on 22 and
-23 December.
+23 December, and at 100k (#862) from 26 December.
 
 ## Summary
 
@@ -22,6 +22,7 @@ review (#404) on 24 November; the usage ingestion (#789) on 22 December; Compose
 | feed insert (#684, 21 December) | cause found | the feed's batch `INSERT INTO usage_record` spends its time on random index-page reads, about two a record (784 ms and 1,081 reads per 500 on the idle stack): three quarters in the three line-keyed indexes, the rest in the primary key's random `uuid4` ids; time-ordered ids cut 28 % of the reads (#818); the rest grows with the month's partition (#789) |
 | usage ingestion (#789, 22 December) | no broker needed at 100k | the worker alone on controlled runs: 70/s and 700/s for an hour stored as offered with the lag at most 3.1 min (one wake-up); at 2,100/s one worker stored 988/s (1,017 falling to 837 as the month's partition grew to 3.4M rows); an hour's backlog at the peak (252,000 records) drained in 110 s; every record stored once and `make reconcile` as at the start after each run |
 | Compose against Kubernetes (#791, 23 December) | both pass | `steady` at 1x on `10k`, three runs each on the same four CPUs: every target met on both (slowest p99 143 ms on Compose, 171 ms on the lab); the lab adds 2 to 8 ms at p50 and needs 0.75 CPU and 6.7 GiB more for the same load, the platform's own cost ([below](#compose-against-kubernetes-791)) |
+| Compose against Kubernetes at 100k (#862, from 26 December) | steady passes on both; stress finds each ceiling | one run each: at 1x both pass; at 2x Compose answers 109/s with 0.05 % errors and the lab 86/s with 15 %; the daily run of 100,000 accounts on the lab takes 30, 16 and 10 min with 1, 2 and 4 workers ([below](#compose-against-kubernetes-at-100k-862)) |
 | `prod-shaped` | fails, as expected | at today's production limits the app serves about 16 requests/s of the 47 offered and is killed for memory after 103 s |
 | `prod-shaped` with the request bound (#341, 20 November) | thresholds fail; the app stays up | refuses the excess with 503 at once: memory flat at 228 MiB of 384, about 26 requests/s answered, read p95 499 ms; without the bound the same dump OOM-kills it after 85 s |
 
@@ -879,6 +880,194 @@ queries with data (the three without: OOM kills, 5xx responses and MCP OAuth eve
 none of which occurred); it flagged the monitoring stack at 1.28 GB against its 1.25 GB
 budget, and the business date pinned in the past fired `BssBillingRunStale` and
 `BssQueueStuck`, as measurement mode does.
+
+## Compose against Kubernetes at 100k (#862)
+
+The rest of the review's campaign, from 26 December 2026. **One run per benchmark: no figure
+in this section has a measured spread**, so a small difference between two runs is not
+evidence. Every run is a controlled run (K-17) from the same start: revision `6e0b10ce`
+unless a benchmark names another, one bss image content, the `100k` dataset
+(`seed100k-settled-20261220`, start state `b6f4efe4`) unless it says `10k`,
+the system under test on CPUs `4-7`, k6 on `8-9`; every run reconciles. The validity rule and
+the runs set aside by it: [review/data/README.md](review/data/README.md#862s-campaign).
+
+**API, business date 20 December, the feed off** (data:
+[steady](review/data/api-steady-100k/summary.md),
+[stress](review/data/api-stress-100k/summary.md)):
+
+| | Compose | Kubernetes (lab, 5 api pods) |
+|---|---|---|
+| Steady 1x: answered/s, errors over the whole run | 56.0, none | 55.8, 0.022 % |
+| `read` p50 / p95 / p99 ms | 16.9 / 43.4 / 71.9 | 23.9 / 66.6 / 121.9 |
+| `write` p50 / p95 / p99 ms | 38.2 / 105.0 / 156.7 | 47.0 / 148.1 / 231.0 |
+| CPU under load, whole system | 1.30 CPUs | 2.20 CPUs |
+| Memory under load, whole system | 3.2 GiB | 9.1 GiB |
+| Verdict of steady | pass | pass |
+| Stress 1x: answered/s, errors | 53.4, 0.003 % | 54.3, 0.09 % (`ui` 0.25 %, `list` 0.13 %: missed) |
+| Stress 2x | 109.0, 0.05 % (`ui` 0.12 %: missed) | 85.5, 15.2 %: missed |
+| Stress 3x | 139.8, 12.4 %: missed | 84.1, 40.5 %: missed |
+| Stress 5x | 135.7, 44.7 %: missed | 64.0, 71.0 %: missed |
+
+- **At the 1x peak both platforms pass the steady run.**
+- **The lab reaches its ceiling before 2x, Compose between 2x and 3x**, on the same four
+  CPUs: the most each answered was 86 and 140 requests a second. The platform's own share
+  (k3s, Prometheus, Argo CD: about 0.75 CPU, [above](#compose-against-kubernetes-791)) comes
+  out of those four CPUs, so this compares the two on one small host, not on equal bss CPU.
+
+The lab's dashboards over its steady run (23:44 to 00:24; Prometheus read after the run, so the
+captures did not disturb it): [bss](images/lab-steady-100k/bss.png),
+[API](images/lab-steady-100k/api.png),
+[billing pool](images/lab-steady-100k/billing-pool.png),
+[ingestion lag](images/lab-steady-100k/ingestion-lag.png),
+[memory per pod](images/lab-steady-100k/memory-per-pod.png),
+[PostgreSQL](images/lab-steady-100k/postgresql.png). "Stale" billing and the queues' age come
+from the business date pinned in the past.
+
+**The api's pods on the lab** (`stress`, the count held or left to the autoscaler; 5 pods is
+the stress run above). `100k` (data: [counts](review/data/api-scale-100k/summary.md),
+[autoscaler](review/data/api-scale-hpa-100k/summary.md)):
+
+| Pods | 1x: answered/s, errors | 2x | 3x | 5x | Slowest group's p95 at 2x | api CPU, whole run |
+|---|---|---|---|---|---|---|
+| 1 | 54.2, 0.29 % | 87.0, 15.0 % | 82.2, 42.3 % | 73.1, 67.2 % | 651 ms | 1.39 CPUs |
+| 2 | 54.2, 0.15 % | 105.1, 0.8 % | 114.7, 23.5 % | 98.9, 56.9 % | 503 ms | 1.53 CPUs |
+| 3 | 54.1, 0.12 % | 105.9, 0.4 % | 101.3, 31.1 % | 91.8, 59.6 % | 697 ms | 1.51 CPUs |
+| 4 | 54.4, 0.17 % | 95.7, 7.3 % | 79.5, 43.7 % | 77.2, 65.5 % | 2,691 ms | 1.46 CPUs |
+| 5 | 54.3, 0.09 % | 85.5, 15.2 % | 84.1, 40.5 % | 64.0, 71.0 % | 4,189 ms | 1.40 CPUs |
+| autoscaler, 2 to 5 | 54.2, 0.13 % | 103.1, 2.4 % | 95.5, 33.8 % | 83.5, 62.9 % | 1,685 ms | 1.50 CPUs |
+
+`10k`, business date 22 December (data: [counts](review/data/api-scale-10k/summary.md),
+[autoscaler](review/data/api-scale-hpa-10k/summary.md)):
+
+| Pods | 1x: answered/s, errors | 2x | 3x | 5x | Slowest group's p95 at 2x | api CPU, whole run |
+|---|---|---|---|---|---|---|
+| 1 | 54.5, 0.32 % | 88.2, 14.2 % | 86.2, 40.2 % | 81.2, 63.9 % | 680 ms | 1.45 CPUs |
+| 2 | 54.4, 0.16 % | 103.7, 2.3 % | 108.9, 26.6 % | 97.0, 57.5 % | 834 ms | 1.60 CPUs |
+| 3 | 54.3, 0.13 % | 104.9, 1.2 % | 105.5, 28.3 % | 93.4, 59.0 % | 1,116 ms | 1.62 CPUs |
+| 4 | 54.4, 0.03 % | 105.1, 0.8 % | 102.6, 29.7 % | 87.8, 61.2 % | 1,251 ms | 1.59 CPUs |
+| autoscaler, 2 to 5 | 54.3, 0.11 % | 102.2, 2.8 % | 95.9, 33.7 % | 86.0, 61.8 % | 2,073 ms | 1.51 CPUs |
+
+- **The second pod raises the ceiling, the third and later ones do not.** The most answered
+  in a step goes from 87 to 115 requests a second at `100k` and from 88 to 109 at `10k` with
+  the second pod, and falls or stays level with each one after it. The nodes are then at
+  their four CPUs (the api uses 1.4 to 1.6 at every count), so this is a result about one
+  host, not about pods on separate machines.
+- **More pods make an overload slower to refuse**: one pod keeps its slowest p95 at 0.65 s
+  from 2x to 5x; with five it is 4 to 6 s. Each api process has its own in-flight bound, so
+  more pods admit more requests onto the same CPUs.
+- **With 3 pods and more at `100k` the overload restarted the database and the platform.**
+  From the 2x step on, the lab's Prometheus shows `bss-db-1` restarted 5 times in the run with 5 pods
+  (from 01:00 to 01:28) and twice in the run with 4 (05:45 and 05:51); the kubelet's reason
+  for the latter two is "failed liveness probe": its `/healthz` did not answer within 5 s
+  three times in a row. The operators of KEDA, CloudNativePG and cert-manager restarted 2 to
+  10 times a run, and the k3s server's container once (01:23, 5 pods). With one pod nothing
+  restarted. The memory samples show the same restart once with 3 pods and
+  twice under the autoscaler, and once under the autoscaler at `10k`; the other `10k` runs had
+  none and slow down with each pod all the same. So part of the errors of those runs is a
+  database that was starting, not only the bound's 503 (fixed since: #899). Every run
+  still reconciles. Docker does not
+  restart an unhealthy container, and Compose's database ran through every step.
+- `api_pods_min: 0` in these three reports is wrong: an overloaded node's `kubectl top`
+  answered nothing in those samples (fixed since).
+
+**Workers, on the lab, no k6** (data: [billing](review/data/billing-scale-100k/summary.md),
+[KEDA](review/data/billing-keda-100k/summary.md),
+[review](review/data/review-scale-100k/summary.md)). A count includes the coordinator:
+
+| Workers | Daily run of 100,000 accounts | Efficiency | Full prepaid review | Efficiency |
+|---|---|---|---|---|
+| 1 | 1,814.9 s (55.1 accounts/s) | 1.00 | 135.0 s | 1.00 |
+| 2 | 983.5 s (101.7) | 0.92 | 78.1 s | 0.86 |
+| 4 | 610.3 s (163.9) | 0.74 | 49.0 s | 0.69 |
+| KEDA from 0, at most 4 billing workers | 627.9 s (159.3) | - | - | - |
+
+- **The daily run meets its target (under 90 min) at every count**, with one worker in 30 min.
+- At `10k` (business date 22 December, its own scheduled run; data:
+  [billing](review/data/billing-scale-10k/summary.md),
+  [KEDA](review/data/billing-keda-10k/summary.md)) the run of 10,000 accounts takes 201.2 s,
+  109.0 s and 70.7 s with 1, 2 and 4 workers (efficiency 1.00, 0.92, 0.71) and 83.6 s under
+  KEDA: the same curve. The full review of its 768 accounts
+  ([data](review/data/review-scale-10k/summary.md)) takes 52.8 s, 29.2 s and 17.9 s (1.00, 0.90,
+  0.74).
+- With four workers the nodes use 3.5 of their 4 CPUs, so this host cannot show what more
+  workers would do.
+- The outcome is the same at every count (`billing_digest`; for the review its products,
+  attempts, zero-balance dates and events). The review handled 2,313 accounts, all in its
+  lifecycle pass: the entitlement pass found none, as in #783.
+
+**API stress at 10k with 5 pods** (business date 22 December, revision `6d3cc770` with the
+campaign's image content; [data](review/data/api-stress-10k/summary.md); the pair passes
+`make loadtest-bench-compare VARY=platform`):
+
+| Step | Compose: answered/s, errors | Kubernetes (lab, 5 api pods) |
+|---|---|---|
+| 1x | 54.8, none | 54.2, 0.14 % (`read`, `list`, `ui`, `usage-post`: missed) |
+| 2x | 108.6, 0.04 % | 103.9, 1.4 %: missed |
+| 3x | 141.7, 11.3 %: missed | 87.1, 38.8 %: missed |
+| 5x | 136.2, 44.2 %: missed | 77.1, 65.5 %: missed |
+
+- **The same picture as at `100k`**: Compose holds every target at 2x and answers at most 142
+  requests a second; the lab answers at most 104 and misses the error target from 1x. Ten times
+  the data does not move Compose's ceiling (140 at `100k`).
+- In the lab's run the database's memory fell from 2 to 3 GB to 0.2 GB twice (at 02:53 and
+  03:03), which reads as two restarts. The kernel logged no kill for memory then, and this
+  revision still has the 30 s liveness probe (#899).
+
+**The database under an overload, after #899 and #914** (`100k`, 5 api pods; data:
+[`01e4032e`](review/data/api-stress-100k-5pods-899/summary.md),
+[`f765b8d5`](review/data/api-stress-100k-5pods-914/summary.md)). The longer liveness probe
+(#899) leaves 1 restart of `bss-db-1` where the run above had 5, and the larger memory limit
+(#914) leaves none:
+
+| Step | Before (`6e0b10ce`): answered/s, errors | With #899 (`01e4032e`) | With #899 and #914 (`f765b8d5`) |
+|---|---|---|---|
+| 1x | 54.3, 0.09 % | 54.0, 0.07 % | 53.8, 0.08 % |
+| 2x | 85.5, 15.2 % | 105.4, 0.6 % | 106.4, 0.02 % |
+| 3x | 84.1, 40.5 % | 92.1, 36.0 % | 113.5, 23.6 % |
+| 5x | 64.0, 71.0 % | 80.6, 64.4 % | 98.3, 56.9 % |
+
+- **The restart #899 left had another cause:** the kernel killed PostgreSQL at the
+  container's 3 GiB (`OOMKilled`, 03:56), with 103 connections of 14 to 18 MiB each beside 1.2
+  GiB of shared memory. Its limit now derives from `max_connections` and is 5 GiB (#914).
+- **With that limit the database does not restart.** It reached 3,937 MiB, more than the old
+  limit allowed. At 2x every group is inside its targets; at 1x the `ui` group still misses
+  the 0.1 % error target, and from 3x on every paced group misses its targets.
+- **Lab services outside the BSS still restart during the overload** (cert-manager, the
+  CloudNativePG operator, KEDA's operator, kube-state-metrics), as in the run before, and the
+  idle billing worker once; the api, the `mcp` and the daily worker did not.
+- The revisions differ in more than the probe and the memory limit (the database's CPU limit
+  went from 2 to 4, #806), and each side is one run, so the table does not say which of them
+  gave what.
+
+**Soak, Compose, 6 hours at 1x with the feed on** ([data](review/data/soak-100k/summary.md)):
+**pass**. 1,207,126 requests, 6 of them refused with 503; `read` p95 / p99 42.3 / 69.6 ms,
+`write` 102.5 / 151.7 ms. The feed made 1,532,067 records, its lag at most 76.7 s. Memory, last
+tenth against the first: database +12.6 %, app +3.2 %, worker +1.1 %, mcp 0; the target is 20 %.
+
+- **The worker's growth of the November soak (73 %) is gone** ([soak](#soak), #683).
+- **The top statement is `balance_ledger_check`** (70,420 calls, 6.2 ms on average): it reads an
+  account's whole payment history on each payment. The k6 mix sends its 43,547 top-ups to few
+  accounts, so their histories grow far beyond a real one's.
+
+**Billing night, Compose, two hours at 20 % of the mix**
+([data](review/data/billing-night-100k/summary.md)): **pass**. The daily run billed 100,000
+accounts in 1,645.6 s (27.4 min; the target is 90), none failed; 80,254 requests, no errors,
+`write` p99 126.6 ms while it billed; `pg_dump` 92.1 s.
+
+- **The usage feed waited for the run: a lag of up to 1,720.7 s (28.7 min).** This scenario does
+  not judge the lag at this revision; #911 lets the feed run between accounts.
+
+**Usage ingestion, Compose, 70 records/s for an hour** (business date 20 December from 19:00, no
+API load; [report](review/data/ingestion-100k/runs/bench-compose-100k-20261229T215915/report.md)):
+256,581 records made, every one stored once, the lag p50 / p95 / max 34.8 / 62.9 / 66.7 s. The
+worker wakes once a minute and works for 4.0 s of it. In the run of 22 December a wake-up took
+127 s and the lag reached 189 s ([usage ingestion](#usage-ingestion-789)): that dataset had about
+92,000 prepaid commands pending, this settled one has none that are due.
+
+**`billing-autoscale` at `100k`** (31 December, revision `01e4032e`): **pass**, the first run
+since #894's harness fix. 100,000 accounts billed, none twice, 655.2 s from the request with
+the coordinator killed and Prometheus stopped on the way
+([lab-experiments.md](lab-experiments.md#the-billing-experiments-under-measurement-mode-824)).
 
 ## Reconciliation (#773)
 

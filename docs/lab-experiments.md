@@ -413,6 +413,21 @@ the checkout, which the reconciliation's container cannot see, so `make reconcil
 report. Run again by hand on the same database after the release, with the file inside, it
 passed with worker-baseline's digest. Copies: `~/projects/bss-agents/worker1/state/issue880/`.
 
+**It passes with #894's fix** (31 December 2026, `lab-billing-autoscale-20261231T093548`,
+revision `01e4032e`, start state `b6f4efe448ccbcfd`, the workstation idle by #862's validity
+rule). Every criterion of every phase holds:
+
+- scale-out from 0: the first billing worker Ready after 42.3 s, all 4 after 45.5 s;
+- the coordinator killed with 0 of 4 billing workers Ready, the lock taken 17.8 s later;
+- 3 of 4 billing workers scaled in with open transactions, each gone within 5.3 s (grace 60 s);
+- Prometheus stopped: the fallback active after 125.5 s, the stale metric (38 probes, up to
+  296 s old) refused by the guard, never fewer than 4 workers;
+- the run completed in 655.2 s from the request (attempt 2, 100,000 ok, none billed twice), the
+  pool at 0 341.5 s later, and its digest equals that of the uninterrupted run before it
+  (`lab-worker-baseline-20261231T090457`, pass).
+
+Copies: `~/.local/share/bss/loadtest/reports-862/`.
+
 The dunning pass's 33 s on every wake-up at 100k are gone too: 28 to 29 s before and 0.13 to
 0.17 s after on the load-test stack
 ([loadtest-results.md](loadtest-results.md#the-idle-dunning-pass-880)); the lab's bss image

@@ -198,6 +198,10 @@ class ReplicasTests(unittest.TestCase):
             {"autoscaler": "free", "min": 2, "max": 5, "api_pods_min": 2, "api_pods_max": 5},
         )
 
+    def test_a_sample_kubectl_top_did_not_answer_is_no_pod_count(self):
+        rows = [{"t": 1, "pods": {"api": 4, "db": 1}}, {"t": 2, "pods": {}}]
+        self.assertEqual(api.scale_of(self.SPEC, 4, rows)["api_pods_min"], 4)
+
     def test_the_report_line_names_the_pods(self):
         self.assertEqual(api.api_line({"scale": {"replicas": 2}}), "api held at 2 pods")
         self.assertEqual(api.api_line({"api_replicas": 5}), "api held at 5 pods")  # before #826
@@ -213,7 +217,8 @@ class ReplicasTests(unittest.TestCase):
         runs = [
             {"platform": "lab", "dataset": "100k", "run": f"r{n}", "manifest": "m",
              "revision": "abc", "start_state": "s", "pass": True, "reconciled": True,
-             "throughput": tput, "error_rate": 0.0, "window": None, "groups": {},
+             "throughput": tput, "answered": tput, "steps": {}, "work": None,
+             "error_rate": 0.0, "window": None, "groups": {},
              "whole_run": {"pass": True, "error_rate": 0.0}, "components": {},
              "platform_total": None, "idle": None,
              "scale": api.scale_of(self.SPEC, n, [{"pods": {"api": n}}])}
