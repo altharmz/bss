@@ -122,8 +122,10 @@ Kubernetes at 100k (#862)" in the same document.
   answers 105.4 requests a second at 2x with 0.6 % errors, and 92.1 at 3x. The database
   restarted once instead of five times: the kernel killed it at its 3 GiB memory limit, which
   did not cover the connections it allows (#914). The revision also has a higher CPU limit for
-  the database (#806), and each side is one run, so the gain cannot be assigned to one change.
-  **Pending:** the same run with the corrected limit.
+  database (#806), and each side is one run, so the gain cannot be assigned to one change.
+- **With the corrected limit (5 GiB) the database does not restart.** It reached 3,937 MiB. The
+  lab answers 106.4 requests a second at 2x with 0.02 % errors and every group inside its
+  targets, and 113.5 at 3x with 23.6 % errors (one run, `api-stress-100k-5pods-914`).
 
 10k, five API pods on the lab, one run each:
 
@@ -261,7 +263,8 @@ The latest result of each experiment at 100k. The API experiments ran under 1x l
   requests fail until the new pod is up.
 - **The last run of the autoscaling experiment is a formal fail** for two reasons in the harness,
   not in billing ([#824](../lab-experiments.md#the-billing-experiments-under-measurement-mode-824)).
-  Both are fixed. **Pending:** its rerun at 100k.
+  Both are fixed, and its rerun at 100k on 31 December passes every criterion: 100,000 accounts
+  billed, none twice, in 655 s from the request, with the uninterrupted run's digest.
 
 The experiments found defects that ordinary tests had not: a lost database answered 500 instead
 of 503; the API came back 40 s after its database; a CPU limit throttled new pods into refusing
@@ -371,9 +374,9 @@ the error target of one group.
 
 | Finding | State |
 |---|---|
-| The database restarts under an API overload | the probe's part is fixed (#899: 5 restarts, then 1); the one left was its memory limit (#914). **Pending:** the run that shows none |
-| The usage feed waits while the daily run bills | **Pending:** #911 and its billing night at 100k |
-| `billing-autoscale` has no passing run since its harness fix (#894) | **Pending**, after #862 |
+| The database restarts under an API overload | the probe's part is fixed (#899: 5 restarts, then 1); the one left was its memory limit (#914). Resolved: the run with both fixes shows none |
+| The usage feed waits while the daily run bills | #911 is merged: the run pauses about once a minute for the feed. **Pending:** its valid billing night at 100k; the first was stopped before its end |
+| `billing-autoscale` had no passing run since its harness fix (#894) | resolved: it passed at 100k on 31 December |
 | UI requests miss the 0.1 % error target in the 1x step of most lab stress runs (0.25 to 1.4 %) | open; in the four runs examined every failure is a 503, in small bursts, most of them from the calls the subscriber page makes in parallel. That fits the bound on requests in flight; it is not proven. Operators should rarely notice: the UI sends a refused read again (`frontend/src/api/client.ts`) |
 | `mcp` is unavailable during its own rollout | accepted for the lab |
 | `pillow` has an advisory without a fixed release (#857) | accepted until 2027-02-22 |
