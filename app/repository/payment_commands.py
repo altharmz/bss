@@ -1,7 +1,8 @@
 """Charges sent to the payment gateway (docs/decisions/payments.md).
 
-One command per card top-up or automatic top-up. Its id is the idempotency key sent to the
-gateway, so every resend names the same charge and the gateway never charges twice.
+One command per card top-up or automatic top-up. It keeps the one gateway charge that may ever
+take its money (`gateway_ref`), stored before that charge is confirmed: a command is `sent`
+from then on, and `pending` or `exhausted` only while no charge of it was ever confirmed.
 """
 
 from datetime import datetime, timedelta
@@ -82,13 +83,42 @@ def awaiting(conn: psycopg.Connection) -> list[Row]:
     )
 
 
-def mark_sent(conn: psycopg.Connection, uid: UUID, *, now: datetime) -> Row:
+def mark_sent(conn: psycopg.Connection, uid: UUID, *, gateway_ref: str, now: datetime) -> Row:
+    """The prepared charge is this command's: from here on it is only confirmed and read."""
     return returning(
         conn,
-        "UPDATE payment_command SET state = 'sent', sent_at = %s, attempts = attempts + 1,"
-        " last_error = NULL, next_attempt_at = NULL WHERE id = %s RETURNING *",
-        (now, uid),
+        "UPDATE payment_command SET state = 'sent', sent_at = %s, gateway_ref = %s,"
+        " attempts = attempts + 1, last_error = NULL, next_attempt_at = NULL"
+        " WHERE id = %s RETURNING *",
+        (now, gateway_ref, uid),
     )
+
+
+def unanswered(conn: psycopg.Connection, uid: UUID, *, error: str, now: datetime) -> Row:
+    """The confirmation got no answer, so the money may be taken: the command stays `sent`,
+    whatever the number of attempts. `next_attempt_at` is the earliest next confirmation, made
+    only if the gateway then says it has none; the result is read on every wake-up."""
+    attempts = present(get(conn, uid), "payment command")["attempts"] + 1
+    return returning(
+        conn,
+        "UPDATE payment_command SET attempts = %s, last_error = %s, next_attempt_at = %s"
+        " WHERE id = %s RETURNING *",
+        (attempts, error, now + _wait(attempts), uid),
+    )
+
+
+def prepare_again(conn: psycopg.Connection, uid: UUID) -> Row:
+    """A command sent before charges were prepared (#920) has no reference to read."""
+    return returning(
+        conn,
+        "UPDATE payment_command SET state = 'pending', sent_at = NULL, next_attempt_at = NULL"
+        " WHERE id = %s RETURNING *",
+        (uid,),
+    )
+
+
+def _wait(attempts: int) -> timedelta:
+    return BACKOFF[min(attempts, len(BACKOFF)) - 1]
 
 
 def decline(conn: psycopg.Connection, uid: UUID, *, reason: str) -> Row:
@@ -104,23 +134,23 @@ def confirm(
     conn: psycopg.Connection,
     uid: UUID,
     *,
-    gateway_ref: str,
     payment_id: UUID,
     topup_id: UUID,
     now: datetime,
 ) -> Row:
     return returning(
         conn,
-        "UPDATE payment_command SET state = 'confirmed', confirmed_at = %s, gateway_ref = %s,"
+        "UPDATE payment_command SET state = 'confirmed', confirmed_at = %s,"
         " payment_id = %s, topup_id = %s WHERE id = %s RETURNING *",
-        (now, gateway_ref, payment_id, topup_id, uid),
+        (now, payment_id, topup_id, uid),
     )
 
 
 def temporary(
     conn: psycopg.Connection, uid: UUID, *, error: str, max_attempts: int, now: datetime
 ) -> Row:
-    """A temporary error: wait and submit again, or `exhausted` once the attempts are used."""
+    """The charge could not be prepared: wait and try again, or `exhausted` after
+    the last attempt."""
     row = present(get(conn, uid, lock=True), "payment command")
     attempts = row["attempts"] + 1
     if attempts >= max_attempts:
@@ -130,12 +160,11 @@ def temporary(
             " next_attempt_at = NULL WHERE id = %s RETURNING *",
             (attempts, error, uid),
         )
-    wait = BACKOFF[min(attempts, len(BACKOFF)) - 1]
     return returning(
         conn,
         "UPDATE payment_command SET attempts = %s, last_error = %s, next_attempt_at = %s"
         " WHERE id = %s RETURNING *",
-        (attempts, error, now + wait, uid),
+        (attempts, error, now + _wait(attempts), uid),
     )
 
 

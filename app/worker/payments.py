@@ -4,10 +4,15 @@ Each tick: automatic top-ups are started for prepaid accounts below their thresh
 charges are submitted through the adapter (app/integrations/payment), and the charges the
 gateway already had at the start of the tick are read: confirmed (the TMF676 payment and
 TMF654 top-up are recorded in one transaction, which is the only moment the balance
-rises), or declined (nothing changes, the reason is kept). A temporary error is retried
-with backoff and the command is `exhausted` after `payment_max_attempts`; an operator then
-retries it. A resend carries the same key, so the gateway never charges twice.
-docs/decisions/payments.md.
+rises), or declined (nothing changes, the reason is kept).
+
+A charge is prepared at the gateway, its reference is stored with the state `sent`, and only
+then is that reference confirmed, so a command can take money through one reference only. An
+error while preparing is retried with backoff and the command is `exhausted` after
+`payment_max_attempts`; an operator then retries it. After the reference is stored the command
+is never `exhausted`: its result is read until the gateway decides. No gateway call is made in
+a transaction: each step reads, commits, calls, then locks the command, checks that it is
+still in the state it was read in, and records. docs/decisions/payments.md.
 """
 
 import logging
@@ -67,51 +72,90 @@ def process_payments(
     for due in commands.to_send(conn, now):
         if checkpoint is not None and checkpoint():
             return acted
-        with conn.transaction():
-            cmd = present(commands.get(conn, due["id"], lock=True), "payment command")
-            if cmd["state"] != "pending" or (
-                cmd["next_attempt_at"] is not None and cmd["next_attempt_at"] > now
-            ):
-                continue
-            send(conn, cmd, now)
+        if not submit(conn, due["id"], now):
+            continue
         acted.append(due["id"])
         if heartbeat is not None:
             heartbeat()
     for uid in answered_before:
         if checkpoint is not None and checkpoint():
             return acted
-        with conn.transaction():
-            cmd = present(commands.get(conn, uid, lock=True), "payment command")
-            if cmd["state"] != "sent":
-                continue
-            if read_result(conn, cmd, now):
-                acted.append(uid)
+        if read_result(conn, uid, now):
+            acted.append(uid)
         if heartbeat is not None:
             heartbeat()
     return acted
 
 
-def send(conn: psycopg.Connection, cmd: Row, now: datetime) -> None:
-    request = cmd["request"]
-    try:
-        adapter().charge(
-            str(cmd["id"]), request["token"], Decimal(str(request["amount"])), request["currency"]
-        )
-    except PaymentDeclined as declined:
-        _decline(conn, cmd, declined.reason, now)
-    except PaymentTemporary as error:
-        _temporary(conn, cmd, str(error) or "temporary gateway error", now)
-    except Exception as error:  # noqa: BLE001 - unknown outcome: send again later, same key
-        log.exception("payment command %s", cmd["id"])
-        _temporary(conn, cmd, str(error) or type(error).__name__, now)
-    else:
-        commands.mark_sent(conn, cmd["id"], now=now)
-
-
-def _temporary(conn: psycopg.Connection, cmd: Row, error: str, now: datetime) -> None:
-    commands.temporary(
-        conn, cmd["id"], error=error, max_attempts=settings.payment_max_attempts, now=now
+def _due(cmd: Row, now: datetime) -> bool:
+    return cmd["state"] == "pending" and (
+        cmd["next_attempt_at"] is None or cmd["next_attempt_at"] <= now
     )
+
+
+def _same_charge(cmd: Row, read: Row) -> bool:
+    """The command still awaits the charge it awaited when `read` was read."""
+    return cmd["state"] == "sent" and cmd["gateway_ref"] == read["gateway_ref"]
+
+
+def _locked(conn: psycopg.Connection, uid: UUID) -> Row:
+    return present(commands.get(conn, uid, lock=True), "payment command")
+
+
+def submit(conn: psycopg.Connection, uid: UUID, now: datetime) -> bool:
+    """Prepare the charge, store its reference, confirm it; False when it is no longer due."""
+    cmd = present(commands.get(conn, uid), "payment command")
+    if not _due(cmd, now):
+        return False
+    request = cmd["request"]
+    ref, declined, error = None, None, ""
+    try:
+        ref = adapter().prepare(
+            str(uid), request["token"], Decimal(str(request["amount"])), request["currency"]
+        )
+    except PaymentDeclined as refusal:
+        declined = refusal.reason
+    except PaymentTemporary as failure:
+        error = str(failure) or "temporary gateway error"
+    except Exception as failure:  # noqa: BLE001 - nothing is taken yet: prepare again later
+        log.exception("payment command %s", uid)
+        error = str(failure) or type(failure).__name__
+    with conn.transaction():
+        cmd = _locked(conn, uid)
+        if not _due(cmd, now):
+            return False  # handled meanwhile; what was prepared here is never confirmed
+        if declined is not None:
+            _decline(conn, cmd, declined, now)
+        elif ref is None:
+            commands.temporary(
+                conn, uid, error=error, max_attempts=settings.payment_max_attempts, now=now
+            )
+        else:
+            cmd = commands.mark_sent(conn, uid, gateway_ref=ref, now=now)
+    if ref is not None:
+        confirm(conn, cmd, now)
+    return True
+
+
+def confirm(conn: psycopg.Connection, sent: Row, now: datetime) -> None:
+    """Take the money of the stored charge. Its outcome is read later, but for a refusal."""
+    declined, error = None, ""
+    try:
+        adapter().charge(sent["gateway_ref"])
+        return
+    except PaymentDeclined as refusal:
+        declined = refusal.reason
+    except Exception as failure:  # noqa: BLE001 - the money may be taken: read the result later
+        log.exception("payment command %s confirmation", sent["id"])
+        error = str(failure) or type(failure).__name__
+    with conn.transaction():
+        cmd = _locked(conn, sent["id"])
+        if not _same_charge(cmd, sent):
+            return
+        if declined is not None:
+            _decline(conn, cmd, declined, now)
+        else:
+            commands.unanswered(conn, cmd["id"], error=error, now=now)
 
 
 def _fail_schedule(conn: psycopg.Connection, action: Row, reason: str, now: datetime) -> None:
@@ -128,23 +172,41 @@ def _decline(conn: psycopg.Connection, cmd: Row, reason: str, now: datetime) -> 
             _fail_schedule(conn, action, reason, now)
 
 
-def read_result(conn: psycopg.Connection, cmd: Row, now: datetime) -> bool:
-    """Record the gateway's decision; False while it has none."""
+def read_result(conn: psycopg.Connection, uid: UUID, now: datetime) -> bool:
+    """Record the gateway's decision; False while there is nothing to record."""
+    sent = present(commands.get(conn, uid), "payment command")
+    if sent["state"] != "sent":
+        return False
+    if sent["gateway_ref"] is None:
+        with conn.transaction():
+            if not _same_charge(_locked(conn, uid), sent):
+                return False
+            commands.prepare_again(conn, uid)
+        return True
     try:
-        result = adapter().result(str(cmd["id"]))
+        result = adapter().result(sent["gateway_ref"])
     except Exception:  # noqa: BLE001 - read again on the next wake-up
-        log.exception("payment command %s result", cmd["id"])
+        log.exception("payment command %s result", uid)
         return False
     if result is None:
         return False
-    if result.status == "declined":
-        _decline(conn, cmd, result.reason or "declined by the gateway", now)
-    else:
-        record_confirmed(conn, cmd, gateway_ref=result.gateway_ref or str(cmd["id"]), now=now)
+    if result.status == "unconfirmed":
+        if sent["next_attempt_at"] is not None and sent["next_attempt_at"] > now:
+            return False
+        confirm(conn, sent, now)
+        return True
+    with conn.transaction():
+        cmd = _locked(conn, uid)
+        if not _same_charge(cmd, sent):
+            return False
+        if result.status == "declined":
+            _decline(conn, cmd, result.reason or "declined by the gateway", now)
+        else:
+            record_confirmed(conn, cmd, now=now)
     return True
 
 
-def record_confirmed(conn: psycopg.Connection, cmd: Row, *, gateway_ref: str, now: datetime):
+def record_confirmed(conn: psycopg.Connection, cmd: Row, *, now: datetime) -> Row:
     """The gateway took the money: the TMF676 payment and the TMF654 top-up, together."""
     account = parties.get_billing_account(conn, cmd["billing_account_id"], "update")
     method = methods.get(conn, cmd["payment_method_id"])
@@ -197,7 +259,7 @@ def record_confirmed(conn: psycopg.Connection, cmd: Row, *, gateway_ref: str, no
         operator=OPERATOR,
         now=now,
         reason=REASON[cmd["purpose"]],
-        description=f"Gateway charge {gateway_ref} ({label})",
+        description=f"Gateway charge {cmd['gateway_ref']} ({label})",
         payment_id=payment["id"],
     )
     emit.created(conn, TOPUP_API, TOPUP_RESOURCE, lambda: topup_body(conn, topup), at=now)
@@ -206,7 +268,6 @@ def record_confirmed(conn: psycopg.Connection, cmd: Row, *, gateway_ref: str, no
     return commands.confirm(
         conn,
         cmd["id"],
-        gateway_ref=gateway_ref,
         payment_id=payment["id"],
         topup_id=topup["id"],
         now=now,
