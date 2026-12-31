@@ -1013,23 +1013,31 @@ campaign's image content; [data](review/data/api-stress-10k/summary.md); the pai
   03:03), which reads as two restarts. The kernel logged no kill for memory then, and this
   revision still has the 30 s liveness probe (#899).
 
-**The database under an overload, after #899** (`100k`, 5 api pods, revision `01e4032e`;
-[data](review/data/api-stress-100k-5pods-899/summary.md)). The longer liveness probe leaves 1
-restart of `bss-db-1` where the run above had 5:
+**The database under an overload, after #899 and #914** (`100k`, 5 api pods; data:
+[`01e4032e`](review/data/api-stress-100k-5pods-899/summary.md),
+[`f765b8d5`](review/data/api-stress-100k-5pods-914/summary.md)). The longer liveness probe
+(#899) leaves 1 restart of `bss-db-1` where the run above had 5, and the larger memory limit
+(#914) leaves none:
 
-| Step | Before (`6e0b10ce`): answered/s, errors | After (`01e4032e`) |
-|---|---|---|
-| 1x | 54.3, 0.09 % | 54.0, 0.07 % |
-| 2x | 85.5, 15.2 % | 105.4, 0.6 % |
-| 3x | 84.1, 40.5 % | 92.1, 36.0 % |
-| 5x | 64.0, 71.0 % | 80.6, 64.4 % |
+| Step | Before (`6e0b10ce`): answered/s, errors | With #899 (`01e4032e`) | With #899 and #914 (`f765b8d5`) |
+|---|---|---|---|
+| 1x | 54.3, 0.09 % | 54.0, 0.07 % | 53.8, 0.08 % |
+| 2x | 85.5, 15.2 % | 105.4, 0.6 % | 106.4, 0.02 % |
+| 3x | 84.1, 40.5 % | 92.1, 36.0 % | 113.5, 23.6 % |
+| 5x | 64.0, 71.0 % | 80.6, 64.4 % | 98.3, 56.9 % |
 
-- **The restart that is left has another cause:** the kernel killed PostgreSQL at the
+- **The restart #899 left had another cause:** the kernel killed PostgreSQL at the
   container's 3 GiB (`OOMKilled`, 03:56), with 103 connections of 14 to 18 MiB each beside 1.2
-  GiB of shared memory. Its limit now derives from `max_connections` (#914). The run is
-  repeated with that limit.
-- The revision has other changes besides the probe (the database's CPU limit went from 2 to 4,
-  #806), and each side is one run, so the table does not say which of them gave what.
+  GiB of shared memory. Its limit now derives from `max_connections` and is 5 GiB (#914).
+- **With that limit the database does not restart.** It reached 3,937 MiB, more than the old
+  limit allowed. At 2x every group is inside its targets; at 1x the `ui` group still misses
+  the 0.1 % error target, and from 3x on every paced group misses its targets.
+- **Lab services outside the BSS still restart during the overload** (cert-manager, the
+  CloudNativePG operator, KEDA's operator, kube-state-metrics), as in the run before, and the
+  idle billing worker once; the api, the `mcp` and the daily worker did not.
+- The revisions differ in more than the probe and the memory limit (the database's CPU limit
+  went from 2 to 4, #806), and each side is one run, so the table does not say which of them
+  gave what.
 
 **Soak, Compose, 6 hours at 1x with the feed on** ([data](review/data/soak-100k/summary.md)):
 **pass**. 1,207,126 requests, 6 of them refused with 503; `read` p95 / p99 42.3 / 69.6 ms,
@@ -1056,7 +1064,10 @@ worker wakes once a minute and works for 4.0 s of it. In the run of 22 December 
 127 s and the lag reached 189 s ([usage ingestion](#usage-ingestion-789)): that dataset had about
 92,000 prepaid commands pending, this settled one has none that are due.
 
-**Not measured yet:** `billing-autoscale` at `100k` (stopped on 30 December before it ended).
+**`billing-autoscale` at `100k`** (31 December, revision `01e4032e`): **pass**, the first run
+since #894's harness fix. 100,000 accounts billed, none twice, 655.2 s from the request with
+the coordinator killed and Prometheus stopped on the way
+([lab-experiments.md](lab-experiments.md#the-billing-experiments-under-measurement-mode-824)).
 
 ## Reconciliation (#773)
 

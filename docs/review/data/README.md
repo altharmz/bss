@@ -41,6 +41,7 @@ their count.
 | [api-stress-100k-disturbed](api-stress-100k-disturbed/summary.md) | four Compose runs, left out by the validity rule | 4 Compose | the same |
 | [api-stress-10k](api-stress-10k/summary.md) | `stress` on `10k` (`seed10k-20261221`, business date 22 December 2026), revision `6d3cc770`; the lab's api at 5 pods | 1 Compose, 1 lab | [loadtest-results.md](../../loadtest-results.md#compose-against-kubernetes-at-100k-862) |
 | [api-stress-100k-5pods-899](api-stress-100k-5pods-899/summary.md) | `api-stress-100k`'s lab run at revision `01e4032e`, with #899's liveness probe; its report lists the restarts, the database's one by the kernel (#914) | 1 lab | the same |
+| [api-stress-100k-5pods-914](api-stress-100k-5pods-914/summary.md) | the same at revision `f765b8d5`, with #914's memory limit of 5 GiB for the database: no restart of it | 1 lab | the same |
 | [soak-100k](soak-100k/summary.md) | the 1x mix for 6 h with the usage feed on (`SCENARIO=soak DURATION=6h`), `100k`, revision `6d3cc770` | 1 Compose | the same |
 | [billing-night-100k](billing-night-100k/summary.md) | 20 % of the mix for 2 h, one daily run of 100,000 accounts (5 November 2026) and a `pg_dump` (`SCENARIO=billing-night`), `100k`, revision `6d3cc770` | 1 Compose | the same |
 | [ingestion-100k](ingestion-100k/runs/bench-compose-100k-20261229T215915/report.md) | the usage feed at 70 records/s for 60 min, the worker alone (`make loadtest-ingest`); the run's own files, `make bench-summary` does not read them | 1 Compose | the same |

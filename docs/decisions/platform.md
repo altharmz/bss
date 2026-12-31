@@ -394,6 +394,9 @@ times. That restart was the kernel's: PostgreSQL reached the container's 3 GiB
   LimitRange and the ResourceQuota follow. The request stays 2 GiB, about what the
   idle database holds (1.9 GB); at the normal load it holds about 2.7 GB, page cache
   included.
+- **Measured with it** (31 December 2026, the same overload): no restart of the database, at
+  most 3,937 MiB used
+  ([data](../review/data/api-stress-100k-5pods-914/summary.md)).
 - **Not covered:** `work_mem` (16MB) is per sort or hash, so many large sorts at once can
   still go over. In the kill's list three processes held more than 18 MiB (45 to 63).
 - **Rejected:** fewer or smaller pools (they are the measured Compose sizing, and the api's
