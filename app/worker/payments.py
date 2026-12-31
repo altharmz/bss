@@ -12,7 +12,9 @@ error while preparing is retried with backoff and the command is `exhausted` aft
 `payment_max_attempts`; an operator then retries it. After the reference is stored the command
 is never `exhausted`: its result is read until the gateway decides. No gateway call is made in
 a transaction: each step reads, commits, calls, then locks the command, checks that it is
-still in the state it was read in, and records. docs/decisions/payments.md.
+still in the state it was read in, and records. A gateway that does not answer ends the pass
+after `UNREACHABLE_LIMIT` calls in a row, so that the worker's other work does not wait for
+every charge's timeout. docs/decisions/payments.md.
 """
 
 import logging
@@ -32,7 +34,12 @@ from app.api.topup import TopupCreate, card_reference, check_references, topup_b
 from app.clock import Clock
 from app.config import settings
 from app.events import emit
-from app.integrations.payment import PaymentDeclined, PaymentTemporary, adapter
+from app.integrations.payment import (
+    PaymentDeclined,
+    PaymentTemporary,
+    PaymentUnreachable,
+    adapter,
+)
 from app.integrations.payment.charges import charge_request, usable
 from app.repository import balance_actions, funding, parties
 from app.repository import payment_commands as commands
@@ -45,6 +52,7 @@ from app.worker.runs import ensure_ownership
 log = logging.getLogger("app.worker")
 
 OPERATOR = "system:payment-gateway"
+UNREACHABLE_LIMIT = 3  # not one: a single charge that times out must not stop those after it
 REASON = {
     "topup": "Card top-up",
     "auto_topup": "Automatic card top-up",
@@ -69,21 +77,24 @@ def process_payments(
     start_auto_topups(conn, now=now)
     start_renewal_charges(conn, now=now)
     start_scheduled_topups(conn, clock=clock, now=now)
-    for due in commands.to_send(conn, now):
+    steps = [(due["id"], submit) for due in commands.to_send(conn, now)]
+    steps += [(uid, read_result) for uid in answered_before]
+    unreachable = 0
+    for uid, step in steps:
         if checkpoint is not None and checkpoint():
             return acted
-        if not submit(conn, due["id"], now):
-            continue
-        acted.append(due["id"])
+        try:
+            if step(conn, uid, now):
+                acted.append(uid)
+            unreachable = 0
+        except PaymentUnreachable as failure:  # what it means for the command is recorded
+            unreachable += 1
+            log.warning("payment command %s: the gateway did not answer: %s", uid, failure)
         if heartbeat is not None:
             heartbeat()
-    for uid in answered_before:
-        if checkpoint is not None and checkpoint():
+        if unreachable == UNREACHABLE_LIMIT:
+            log.warning("payment gateway unreachable: the other charges wait for the next wake-up")
             return acted
-        if read_result(conn, uid, now):
-            acted.append(uid)
-        if heartbeat is not None:
-            heartbeat()
     return acted
 
 
@@ -103,12 +114,14 @@ def _locked(conn: psycopg.Connection, uid: UUID) -> Row:
 
 
 def submit(conn: psycopg.Connection, uid: UUID, now: datetime) -> bool:
-    """Prepare the charge, store its reference, confirm it; False when it is no longer due."""
+    """Prepare the charge, store its reference, confirm it; False when it is no longer due.
+    PaymentUnreachable, here and in the steps below, comes after the command is recorded."""
     cmd = present(commands.get(conn, uid), "payment command")
     if not _due(cmd, now):
         return False
     request = cmd["request"]
     ref, declined, error = None, None, ""
+    unreachable: PaymentUnreachable | None = None
     try:
         ref = adapter().prepare(
             str(uid), request["token"], Decimal(str(request["amount"])), request["currency"]
@@ -117,6 +130,7 @@ def submit(conn: psycopg.Connection, uid: UUID, now: datetime) -> bool:
         declined = refusal.reason
     except PaymentTemporary as failure:
         error = str(failure) or "temporary gateway error"
+        unreachable = failure if isinstance(failure, PaymentUnreachable) else None
     except Exception as failure:  # noqa: BLE001 - nothing is taken yet: prepare again later
         log.exception("payment command %s", uid)
         error = str(failure) or type(failure).__name__
@@ -132,6 +146,8 @@ def submit(conn: psycopg.Connection, uid: UUID, now: datetime) -> bool:
             )
         else:
             cmd = commands.mark_sent(conn, uid, gateway_ref=ref, now=now)
+    if unreachable is not None:
+        raise unreachable
     if ref is not None:
         confirm(conn, cmd, now)
     return True
@@ -140,12 +156,15 @@ def submit(conn: psycopg.Connection, uid: UUID, now: datetime) -> bool:
 def confirm(conn: psycopg.Connection, sent: Row, now: datetime) -> None:
     """Take the money of the stored charge. Its outcome is read later, but for a refusal."""
     declined, error = None, ""
+    unreachable: PaymentUnreachable | None = None
     try:
         adapter().charge(sent["gateway_ref"])
         return
     except PaymentDeclined as refusal:
         declined = refusal.reason
-    except Exception as failure:  # noqa: BLE001 - the money may be taken: read the result later
+    except PaymentUnreachable as failure:  # the money may be taken: read the result later
+        unreachable, error = failure, str(failure)
+    except Exception as failure:  # noqa: BLE001 - likewise
         log.exception("payment command %s confirmation", sent["id"])
         error = str(failure) or type(failure).__name__
     with conn.transaction():
@@ -156,6 +175,8 @@ def confirm(conn: psycopg.Connection, sent: Row, now: datetime) -> None:
             _decline(conn, cmd, declined, now)
         else:
             commands.unanswered(conn, cmd["id"], error=error, now=now)
+    if unreachable is not None:
+        raise unreachable
 
 
 def _fail_schedule(conn: psycopg.Connection, action: Row, reason: str, now: datetime) -> None:
@@ -185,6 +206,8 @@ def read_result(conn: psycopg.Connection, uid: UUID, now: datetime) -> bool:
         return True
     try:
         result = adapter().result(sent["gateway_ref"])
+    except PaymentUnreachable:
+        raise
     except Exception:  # noqa: BLE001 - read again on the next wake-up
         log.exception("payment command %s result", uid)
         return False

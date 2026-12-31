@@ -236,6 +236,13 @@ services:
     networks: [lab]
     command: ["npx", "playwright", "test"]
 
+  # make stripe-shapes: Stripe's own mock, which checks a request against the published OpenAPI
+  # (#922). It keeps no state and reaches nothing outside; the test suite does not use it.
+  stripe-mock:
+    image: stripe/stripe-mock:v0.208.0@sha256:ecaee43a151c7313ada1c02db1ef299da6b0d1cee8f0b9414a8ac1df980c5dbf
+    profiles: [stripe]
+    networks: [lab]
+
   db:
     image: postgres:16-alpine
     # Local only, for test speed: every test clones and drops a database, and with fsync on

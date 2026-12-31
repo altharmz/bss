@@ -241,6 +241,9 @@ test-files: ## [test] The listed test files (TESTS=tests/a.py,tests/b.py): the h
 	@test -n "$(TESTS)" || { echo "TESTS=tests/a.py,tests/b.py is required" >&2; exit 2; }
 	$(LOCKED) ./scripts/task-compose run --rm -e HYPOTHESIS_PROFILE=$(HYPOTHESIS_PROFILE) oneoff pytest -n auto $(ORDER_ARGS) $(subst $(comma), ,$(TESTS))
 
+stripe-shapes: ## [test] The Stripe adapter's requests against Stripe's own stripe-mock (#922; pulls its image, no account needed); after a change of the adapter or of the mock's version
+	$(LOCKED) sh -c './scripts/task-compose up -d --no-deps stripe-mock && ./scripts/task-compose run --rm --no-deps -e STRIPE_MOCK_URL=http://stripe-mock:12111 oneoff pytest -p no:randomly tests/prepaid/stripe_shapes.py; rc=$$?; ./scripts/task-compose rm -sf stripe-mock; exit $$rc'
+
 # Line coverage of app/, bss_mcp/ and frontend/src/ from one checkout (#480,
 # docs/coverage.md): the whole backend suite (every mark) under coverage.py, then the
 # default Vitest run with the V8 provider, then one report with the weighted total in
