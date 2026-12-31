@@ -1,0 +1,225 @@
+{
+ "scenario": "billing-night",
+ "mult": "1",
+ "started": "2026-12-31T17:13:42+00:00",
+ "ended": "2026-12-31T19:14:02+00:00",
+ "seconds": 7220,
+ "worker_settle_seconds": 32,
+ "feed_rate": 23.0,
+ "feed_hour": 4,
+ "mcp_tokens": 1,
+ "k6_exit": 0,
+ "context": {
+  "lscpu": "CPU NODE SOCKET CORE L1d:L1i:L2:L3 ONLINE\n  0    0      0    0 0:0:0:0          yes\n  1    0      0    0 0:0:0:0          yes\n  2    0      0    1 1:1:1:0          yes\n  3    0      0    1 1:1:1:0          yes\n  4    0      0    2 2:2:2:0          yes\n  5    0      0    2 2:2:2:0          yes\n  6    0      0    3 3:3:3:0          yes\n  7    0      0    3 3:3:3:0          yes\n  8    0      0    4 4:4:4:0          yes\n  9    0      0    4 4:4:4:0          yes\n 10    0      0    5 5:5:5:0          yes\n 11    0      0    5 5:5:5:0          yes\n",
+  "sut": {
+   "lt-db": {
+    "cpuset": "4-7",
+    "cpus": null,
+    "memory_mb": 3072
+   },
+   "lt-app": {
+    "cpuset": "4-7",
+    "cpus": 3.0,
+    "memory_mb": 1536
+   },
+   "lt-worker": {
+    "cpuset": "4-7",
+    "cpus": 3.0,
+    "memory_mb": 1024
+   },
+   "lt-mcp": {
+    "cpuset": "4-7",
+    "cpus": 0.5,
+    "memory_mb": 256
+   }
+  },
+  "k6_cpuset": "8-9",
+  "sut_cpuset": "4-7",
+  "other_containers": {
+   "count": 12,
+   "cpu_percent": 60.9
+  },
+  "host": "laptop CPU (Ryzen 5 PRO 4650U) in WSL2, the SUT on a 4-CPU cpuset; not a server"
+ },
+ "groups": {
+  "read": {
+   "count": 36001,
+   "rps": 4.99,
+   "p50": 15.3,
+   "p95": 33.6,
+   "p99": 50.3,
+   "max": 221.5,
+   "error_rate": 0,
+   "pass": true
+  },
+  "list": {
+   "count": 7201,
+   "rps": 1.0,
+   "p50": 31.8,
+   "p95": 65.1,
+   "p99": 100.5,
+   "max": 292.4,
+   "error_rate": 0,
+   "pass": true
+  },
+  "write": {
+   "count": 12961,
+   "rps": 1.8,
+   "p50": 31.1,
+   "p95": 89.4,
+   "p99": 114.1,
+   "max": 262.7,
+   "error_rate": 0,
+   "pass": true
+  },
+  "auth": {
+   "count": 24,
+   "rps": 0.0,
+   "p50": 56.6,
+   "p95": 89.6,
+   "p99": 98.9,
+   "max": 101.4,
+   "error_rate": 0,
+   "pass": true
+  },
+  "ui": {
+   "count": 13885,
+   "rps": 1.92,
+   "p50": 26.4,
+   "p95": 55.7,
+   "p99": 76.3,
+   "max": 192.9,
+   "error_rate": 0,
+   "pass": true
+  },
+  "mcp": {
+   "count": 2881,
+   "rps": 0.4,
+   "p50": 21.5,
+   "p95": 48.3,
+   "p99": 64.3,
+   "max": 184.5,
+   "error_rate": 0,
+   "pass": true
+  },
+  "usage-post": {
+   "count": 7201,
+   "rps": 1.0,
+   "p50": 26.6,
+   "p95": 50.0,
+   "p99": 68.1,
+   "max": 171.3,
+   "error_rate": 0,
+   "pass": true
+  }
+ },
+ "containers": {
+  "lt-db": {
+   "cpu_avg": 33.7,
+   "cpu_max": 275.0,
+   "mem_avg_mb": 2347.6,
+   "mem_max_mb": 2633.7,
+   "mem_growth": 0.279
+  },
+  "lt-app": {
+   "cpu_avg": 14.4,
+   "cpu_max": 43.8,
+   "mem_avg_mb": 545.8,
+   "mem_max_mb": 548.8,
+   "mem_growth": 0.013
+  },
+  "lt-worker": {
+   "cpu_avg": 9.6,
+   "cpu_max": 45.9,
+   "mem_avg_mb": 105.2,
+   "mem_max_mb": 111.2,
+   "mem_growth": 0.053
+  },
+  "lt-mcp": {
+   "cpu_avg": 0.9,
+   "cpu_max": 7.7,
+   "mem_avg_mb": 143.8,
+   "mem_max_mb": 148.4,
+   "mem_growth": 0.001
+  }
+ },
+ "platform_total": {
+  "cpu_avg": 58.6,
+  "cpu_max": 286.5,
+  "mem_avg_mb": 3142.4,
+  "mem_max_mb": 3434.6
+ },
+ "idle": {
+  "cpu_avg": 3.3,
+  "cpu_max": 26.1,
+  "mem_avg_mb": 2423.1,
+  "mem_max_mb": 2425.9
+ },
+ "feed": {
+  "samples": 222,
+  "max_lag_seconds": 124.1,
+  "last_lag_seconds": 0.8,
+  "max_queued": 1000,
+  "records_made": 59742
+ },
+ "pool_timeouts": 0,
+ "pg_stats": "113|167421.4|1481.61|570|SELECT c.*, coalesce(s.observed_at IS NULL OR c.attempted_at > s.observed_at OR EXISTS (SELECT FROM bundle_renewal_quote q WHERE q.command_id = c.id) OR p.termi\n100000|49207.7|0.49|100000|INSERT INTO billing_run_account (run_id, billing_account_id, status, error, waits_for_run_id, finished_at) VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT (run_id, \n113|39966.2|353.68|0|SELECT c.id, c.billing_account_id, s.required FROM prepaid_command c LEFT JOIN funded_interval f ON f.id = (c.request->>$4)::uuid LEFT JOIN product p ON p.id = \n1|37497.3|37497.31|6781880|COPY public.usage_record_y2026m11 (id, network_record_id, kind, quantity, roaming, throttled, msisdn, imsi, event_at, event_date, product_id, billing_account_id\n113|23684.7|209.60|0|SELECT e.id, e.action, e.business_date, e.product_id, e.billing_account_id, p.name FROM prepaid_lifecycle_event e JOIN product_order o ON o.id = e.product_order\n113|21159.4|187.25|0|SELECT DISTINCT ON (c.id) c.id, c.billing_account_id, f.product_id, p.name, s.required - s.available AS shortfall, a.currency FROM prepaid_funding_shortfall s J\n113|18746.7|165.90|0|SELECT g.id, g.product_id, g.billing_account_id, upper(g.period) AS due FROM funded_interval g JOIN product p ON p.id = g.product_id JOIN billing_account a ON a\n100000|17584.5|0.18|114978|SELECT p.id, p.product_offering_id, p.status, p.start_date, p.termination_date, p.terminated_by_item_id IS NULL OR coalesce(t.completion_date < $1, $3) AS termi\n113|17206.9|152.27|0|SELECT DISTINCT p.billing_account_id AS id FROM product p JOIN billing_account a ON a.id = p.billing_account_id WHERE p.dunning_suspended AND p.status = $2 AND \n108223|15307.0|0.14|194225|SELECT p.id, p.received_at, p.amount, coalesce((SELECT sum(amount) FROM bill_allocation WHERE payment_id = p.id), $2) + coalesce((SELECT sum(amount) FROM refund\n108223|14356.9|0.13|121393|SELECT b.id, b.bill_date, b.amount_due, b.state, coalesce((SELECT sum(amount) FROM bill_allocation WHERE customer_bill_id = b.id), $2) AS allocated, coalesce((S\n100591|12141.3|0.12|133856|SELECT a.*, r.run_date FROM applied_customer_billing_rate a JOIN billing_run r ON r.id = a.billing_run_id WHERE a.billing_account_id = $1 ORDER BY lower(a.perio\n1448|10953.8|7.56|30408|SELECT *, (SELECT octet_length(d.pdf) FROM customer_bill_document d WHERE d.customer_bill_id = customer_bill.id) AS pdf_size, (SELECT d.rendered_at FROM custome\n226|9619.0|42.56|59214|INSERT INTO usage_record (id, network_record_id, kind, quantity, roaming, throttled, msisdn, imsi, event_at, event_date, product_id, billing_account_id, status,\n5765|9277.3|1.61|5765|SELECT balance_ledger_check(acct)\n111131|9200.0|0.08|111131|SELECT id, currency, bill_cycle_day, details, rating_type FROM billing_account WHERE id = $1 FOR UPDATE\n100000|9039.5|0.09|99999|DELETE FROM billing_run_queue q WHERE q.run_id = $1 AND q.billing_account_id = ( SELECT billing_account_id FROM billing_run_queue WHERE run_id = $1 AND billing_\n100001|8723.4|0.09|100001|SELECT id, run_date, attempt, started_at FROM billing_run WHERE kind = $2 AND id = $1 AND status = $3 FOR KEY SHARE\n7201|8294.0|1.15|7201|INSERT INTO usage_record (id, network_record_id, kind, quantity, roaming, throttled, msisdn, imsi, event_at, event_date, product_id, billing_account_id, status,\n22600|8264.2|0.37|22600|UPDATE notification_message SET scheduled_send_time = $1, next_attempt_at = $2 WHERE id = $3 RETURNING *\n",
+ "billing": {
+  "run_date": "2026-11-05",
+  "run_started": "2026-12-31T17:15:08.264917+00:00",
+  "status": "completed",
+  "members": "100000",
+  "ok": "100000",
+  "failed": "0",
+  "run_seconds": 1605.6,
+  "run_finished": "2026-12-31T17:41:53.912392+00:00",
+  "dump_seconds": 86.2,
+  "dump_started": "2026-12-31T19:01:34+00:00",
+  "latency_during_run": {
+   "usage-post": {
+    "count": 1605,
+    "p95": 54.5,
+    "p99": 69.4
+   },
+   "write": {
+    "count": 2897,
+    "p95": 99.7,
+    "p99": 120.5
+   },
+   "read": {
+    "count": 8025,
+    "p95": 37.0,
+    "p99": 54.4
+   },
+   "list": {
+    "count": 1605,
+    "p95": 73.9,
+    "p99": 116.6
+   },
+   "ui": {
+    "count": 3092,
+    "p95": 63.1,
+    "p99": 82.4
+   },
+   "mcp": {
+    "count": 642,
+    "p95": 52.6,
+    "p99": 64.9
+   }
+  }
+ },
+ "reconcile_failures": [],
+ "manifest": "bench-compose-100k-20261231T170618",
+ "checks": {
+  "thresholds (k6 exit 0)": true,
+  "k6 summary collected": true,
+  "requests": 80159,
+  "error_rate": 0,
+  "all endpoint groups measured": true,
+  "no dropped iterations": true,
+  "feed lag < 5 min": true,
+  "run < 90 min": true,
+  "reconciles": true
+ },
+ "pass": true
+}

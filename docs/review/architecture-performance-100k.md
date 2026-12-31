@@ -1,8 +1,7 @@
 # Architecture and Performance Review at 100k subscribers
 
-> **Draft.** The sections marked **Pending** wait for the last runs of the benchmark
-> campaign (#862) and for the final validation on a fresh cluster. The review is final when
-> no such mark is left.
+> **Draft.** The section marked **Pending** waits for the final validation on a fresh
+> cluster. The review is final when no such mark is left.
 
 This review closes the local phase of the Kubernetes initiative
 ([platform.md](../decisions/platform.md#scope)): a k3d lab that runs the same image as
@@ -211,9 +210,9 @@ In the order in which they limit the system on this host:
    peak, and slows as the month's partition grows
    ([#789](../loadtest-results.md#usage-ingestion-789)). It is not a limit at 100k, so no broker
    was added (K-10).
-5. **The worker does one thing at a time.** While it bills, it does not read the usage feed: the
-   lag reached 28.7 minutes in the billing night (below). #911 lets the feed run between
-   accounts.
+5. **The worker does one thing at a time.** While it billed, it did not read the usage feed: the
+   lag reached 28.7 minutes in the billing night (below). Since #911 the run pauses about once a
+   minute for the feed, and the same night's lag is at most 2.1 minutes.
 6. **The database's memory grows with its connections.** About 16 MiB of private memory each
    under load, more than the design assumed (#914).
 
@@ -225,6 +224,7 @@ In the order in which they limit the system on this host:
 |---|---|
 | Soak: 6 hours at 1x with the usage feed | pass: 1,207,126 requests, 6 refused; feed lag at most 77 s; memory growth 12.6 % database, 3.2 % app, 1.1 % worker (limit 20 %) |
 | Billing night: 2 hours at 20 % of the load, one daily run, one database dump | pass: 100,000 accounts in 27.4 min, no request failed; feed lag up to 28.7 min, over the 5-minute target, which this scenario did not judge |
+| The same night with #911, the lag judged | pass: 100,000 accounts in 26.8 min, no request failed; feed lag at most 2.1 min ([data](data/billing-night-100k-911/summary.md)) |
 | Usage ingestion: 70 records a second for an hour | 256,581 records, each stored once; lag at most 67 s |
 
 ## 7. Financial integrity
@@ -282,16 +282,18 @@ exporters, and the database pods keep the token their operator needs.
 **Delivery** (K-14). Argo CD reads the public repository without a credential, and nothing writes
 back. A fresh anonymous clone reached a healthy lab in 660 s (#792), from warm image caches.
 
-**Production is on its own path** (K-01). `compose.prod.yaml` is unchanged since the initiative
-began. Two production files did change:
+**Production is on its own path** (K-01). The lab needed no change to `compose.prod.yaml` or the
+deploy script. These production paths did change since the initiative began:
 
 | Path | Change | Made by |
 |---|---|---|
+| `compose.prod.yaml` | one line: the self-care binding mode, `BSS_SELFCARE_BINDING` | #732, outside the initiative |
 | `scripts/deploy.sh` | one line: a pipe that no longer closes early | #879, outside the initiative |
 | `ops/monitoring/` | worker memory alert and panel | #683, part of the initiative |
 | `ops/monitoring/`, `ops/security/` | runbook links, billing alerts, one audit entry | #723, #877 and other work outside it |
 
-So the criterion "no diff in `ops/` or `scripts/deploy.sh`" does not hold as written. The deploy
+So the criterion "no diff in `compose.prod.yaml`, `scripts/deploy.sh` or `ops/`" does not hold as
+written. The deploy
 script's tests pass (`make deploy-check`).
 
 **Limits of the architecture**
@@ -375,7 +377,7 @@ the error target of one group.
 | Finding | State |
 |---|---|
 | The database restarts under an API overload | the probe's part is fixed (#899: 5 restarts, then 1); the one left was its memory limit (#914). Resolved: the run with both fixes shows none |
-| The usage feed waits while the daily run bills | #911 is merged: the run pauses about once a minute for the feed. **Pending:** its valid billing night at 100k; the first was stopped before its end |
+| The usage feed waits while the daily run bills | resolved (#911): the run pauses about once a minute for the feed. The 100k billing night of 31 December shows a lag of at most 124 s, against 1,721 s before |
 | `billing-autoscale` had no passing run since its harness fix (#894) | resolved: it passed at 100k on 31 December |
 | UI requests miss the 0.1 % error target in the 1x step of most lab stress runs (0.25 to 1.4 %) | open; in the four runs examined every failure is a 503, in small bursts, most of them from the calls the subscriber page makes in parallel. That fits the bound on requests in flight; it is not proven. Operators should rarely notice: the UI sends a refused read again (`frontend/src/api/client.ts`) |
 | `mcp` is unavailable during its own rollout | accepted for the lab |
@@ -383,5 +385,4 @@ the error target of one group.
 
 ## 14. Validation
 
-**Pending.** The full sequence from a fresh clone and a fresh cluster runs once #862 has released
-the lab. Its results, and the recheck of every issue's acceptance criteria, are linked here.
+**Pending.** The full sequence from a fresh clone and a fresh cluster has not run yet. Its results, and the recheck of every issue's acceptance criteria, are linked here.

@@ -1057,6 +1057,16 @@ accounts in 1,645.6 s (27.4 min; the target is 90), none failed; 80,254 requests
 - **The usage feed waited for the run: a lag of up to 1,720.7 s (28.7 min).** This scenario does
   not judge the lag at this revision; #911 lets the feed run between accounts.
 
+**The same night with #911** (31 December, from the same start state;
+[data](review/data/billing-night-100k-911/summary.md)): **pass**, the feed's lag now judged. The daily run billed
+100,000 accounts in 1,605.6 s (26.8 min), none failed; 80,159 requests, no errors, `write` p99
+120.5 ms while it billed; `pg_dump` 86.2 s.
+
+- **The feed no longer waits for the run: a lag of at most 124.1 s**, against 1,720.7 s; the
+  target is 300 s.
+- **The pauses did not make the run measurably longer.** One run each, so the 40 s between the
+  two are not a gain either. The revisions also differ by the other work merged in between.
+
 **Usage ingestion, Compose, 70 records/s for an hour** (business date 20 December from 19:00, no
 API load; [report](review/data/ingestion-100k/runs/bench-compose-100k-20261229T215915/report.md)):
 256,581 records made, every one stored once, the lag p50 / p95 / max 34.8 / 62.9 / 66.7 s. The
