@@ -43,6 +43,7 @@ from app.events import emit
 from app.ordering import numbers as number_orders
 from app.ordering import prepaid as prepaid_orders
 from app.ordering.states import item_transition, order_transition
+from app.ordering.waiting import undo
 from app.repository import (
     billing,
     funding,
@@ -76,6 +77,10 @@ def _item_problem(
 ) -> str | None:
     if item["action"] == "noChange" or item["details"].get("bundleMembership"):
         return None  # it changed nothing, so there is nothing to undo
+    if product.get("rating_type") == "postpaid" and network_commands.confirmed_item(
+        conn, item["id"]
+    ):
+        return "the network already confirmed it: place a new order to change it back"
     if item["action"] == "modify" and item["product_status"] is not None:
         return _status_problem(conn, item, product, today)
     if item["action"] == "modify":
@@ -224,6 +229,8 @@ def cancel_order(
         return _cancel_draft(conn, order, request, now)
     if command is not None and not _applied_status_order(order, command):
         return _cancel_prepaid(conn, order, command, request, now, today)
+    if order["state"] == "inProgress":
+        return _cancel_waiting(conn, order, request, now, today)
     if order["state"] != "completed":
         raise CancelRefused(
             f"productOrder {order['id']} is {order['state']}: only a completed order or a"
@@ -285,6 +292,17 @@ def cancel_order(
     return _cancelled(conn, order, request, now)
 
 
+def _cancel_waiting(conn, order, request, now, today):
+    """A postpaid order waiting for the network (#733), before the network took any of it."""
+    parties.get_billing_account(conn, order["billing_account_id"], "update")
+    _withdraw_commands(conn, order, now)
+    problem = number_orders.cancellation_problem(conn, orders.items_of(conn, order["id"]))
+    if problem:
+        raise CancelRefused(f"productOrder {order['id']} cannot be cancelled: {problem}")
+    undo(conn, order, state="cancelled", now=now, today=today)
+    return _cancelled(conn, order, request, now)
+
+
 def _applied_status_order(order, command) -> bool:
     return "status_changes" in command["request"] and order["state"] == "completed"
 
@@ -323,6 +341,10 @@ def _network_blocks_cancel(conn, order, command, now) -> None:
     change waiting for its change_profile, is not undone."""
     if "profile_changes" in command["request"]:
         raise CancelRefused("an offering change waiting for the network cannot be cancelled")
+    _withdraw_commands(conn, order, now)
+
+
+def _withdraw_commands(conn, order, now) -> None:
     if any(map(network_commands.accepted_by_network, network_commands.of_order(conn, order["id"]))):
         raise CancelRefused(
             "the network accepted this order and is completing it: it cannot be cancelled"

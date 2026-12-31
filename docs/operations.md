@@ -87,6 +87,13 @@ runs `staging`) the app and mcp refuse to start when `BSS_SERVICE_SECRET`,
 error names the variable, never its value. Empty still means off. Generate each one with
 `openssl rand -hex 32` (#703).
 
+**Self-care requests bound to one customer (#732).** `BSS_SELFCARE_BINDING` in the
+workstation's `.env.prod` is `warn` (default: log and count) or `enforce` (refuse). Switch to
+`enforce` when the deployed self-care app sends `X-Bss-Customer-Id` and
+`bss_selfcare_unbound_total` no longer grows; `reason="header"` means the app does not send it
+yet. Set it back to `warn` if customers are refused
+([users.md](decisions/users.md#requests-bound-to-one-customer-732)).
+
 VPS releases disable account PIN verification for protected prepaid actions by default.
 To require verification, set `BSS_ACCOUNT_PIN_REQUIRED=true` in the workstation's
 `.env.prod`. Production Compose passes the setting to the app on each release.
@@ -342,6 +349,19 @@ Any other value, or `tmf641` without a valid URL, fails startup. Switching is th
 them (by name, values in `.env.prod`) to the `app` and `worker` services. Commands already
 sent keep their reference and are polled by whichever adapter runs, so switch with no
 command `acknowledged` (`GET /internal/v1/network/command?state=acknowledged` is empty).
+
+## Payment adapter
+
+`BSS_PAYMENT_ADAPTER` selects how card charges reach the gateway
+([payments.md](decisions/payments.md#stripe-in-test-mode-922)):
+
+- `stub` (the default): the deterministic stand-in; every environment runs it today.
+- `stripe`: Stripe in test mode, with `BSS_STRIPE_SECRET_KEY` (a `sk_test_` or `rk_test_` key)
+  and `BSS_STRIPE_TIMEOUT` seconds per request (default 10).
+
+Any other value, or `stripe` without a test-mode key, fails startup; a live key is refused.
+Switching is the human's, and is described with the reconciliation (#924): a card saved with
+one adapter cannot be charged by the other.
 
 ## Backups
 

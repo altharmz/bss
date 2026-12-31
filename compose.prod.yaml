@@ -48,6 +48,7 @@ services:
       BSS_SERVICE_SECRET: ${BSS_SERVICE_SECRET:?BSS_SERVICE_SECRET is required - see .env.example}
       BSS_SMOKE_SECRET: ${BSS_SMOKE_SECRET:?BSS_SMOKE_SECRET is required - see .env.example}
       BSS_SELFCARE_SECRET: ${BSS_SELFCARE_SECRET:-}
+      BSS_SELFCARE_BINDING: ${BSS_SELFCARE_BINDING:-warn}
       # Caddy replaces X-Forwarded-For with the address it sees: the sign-in throttle keys
       # on its last entry, else the peer (loopback, the tunnel: trusted hosts anyway)
       APP_TRUST_FORWARDED: "true"

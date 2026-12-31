@@ -52,6 +52,7 @@ plain clone `make local-workspace NAME=<name>` creates one without GitHub or an 
 | `make lab-experiments` | run the experiment suite unattended, each from a controlled state | [Experiments](#experiments) |
 | `make lab-bench-prepare`, `make lab-bench-release` | enter and leave measurement mode | [Measurement mode](#measurement-mode) |
 | `make lab-bench-api` | run the API benchmark against the load-test stack's figures | [API benchmark](#api-benchmark) |
+| `make lab-bench-scale` | time the daily billing run or the full prepaid review per worker count, each a controlled run | [Worker scaling benchmarks](#worker-scaling-benchmarks) |
 
 ## Prerequisites
 
@@ -476,6 +477,11 @@ others, in whole api pods, less the rollout's pod (`api_max_replicas` in
 to `max_connections`, the processes or the pool sizes changes the maximum with it. With
 `max_connections` 100 it would be 2, the minimum, which is why #780 raised it to 150.
 
+The database's memory limit (5 GiB) follows from `max_connections` too (#914):
+`database_memory_needed` in `scripts/lab_manifests.py` counts the shared memory, 19 MiB for
+each connection, one maintenance operation and a fixed rest, 4.6 GiB in all, and a test
+fails when the limit is below it.
+
 The billing workers come after the api at its maximum (#782): `pool_max_replicas` is what
 is left, (157 - 147) / 2 = 5 pods less the rollout's one at that count, so **4**. #782
 raised `max_connections` from 150 to 160 for it; at 150 nothing would be left. KEDA's
@@ -768,12 +774,12 @@ it reads every pod's log through the API server, which a measurement should not 
   `mcp` stays where its local volume is. The database is placed by its operator.
 - **LimitRange and ResourceQuota.** A container that names no resources (a pod the operator
   or a tool creates) gets 50m and 64 MiB requested and 250m and 256 MiB as limits; no
-  container may ask for more than 4 CPUs or 3 GiB, the database's size. The quota of the namespace is what it
+  container may ask for more than 4 CPUs or 5 GiB, the database's size. The quota of the namespace is what it
   holds at its most: every Deployment at its maximum with a rollout's pod, two database
   instances (the failover experiment, K-06) and the operator's Job pod, the migration
   Job and `make lab-netcheck`'s probe pods, with the billing workers at their maximum (4
   and a rollout's fifth), about 24 pods, 6.3 CPUs and 11.3 GiB requested and 34.7 CPUs
-  and 20.1 GiB as limits. `scripts/test_lab_manifests.py` computes that from the rendered manifests
+  and 26.1 GiB as limits. `scripts/test_lab_manifests.py` computes that from the rendered manifests
   and fails when the quota is below it.
 
 To watch the autoscaler:
@@ -1224,6 +1230,35 @@ beside the held counts.
 
 After the last run `make lab-bench-release` gives the lab back to the revision Argo CD
 followed. The usage feed is off, as on the stack.
+
+### Worker scaling benchmarks
+
+```sh
+make lab-bench-scale NAME=billing-scale DATASET=100k DATE=2026-12-20 WORKERS="1 2 4 keda"
+make lab-bench-scale NAME=review-scale DATASET=100k DATE=2026-12-21 WORKERS="1 2 4"
+make bench-summary NAME=billing-scale-100k BY=workers RUNS="<the run dirs of the counts>"
+```
+
+`make lab-bench-scale NAME=billing-scale|review-scale DATASET= DATE= [WORKERS=] [DUMP=]
+[REVISION=]` (#862, `scripts/lab_bench_scale.py`) is `billing-scale` and `review-scale` of
+the [experiments](#experiments) as controlled runs. Each count (the coordinator and count - 1
+billing workers) starts from its own `make lab-bench-prepare` with the worker held at 0, on
+the node cpuset of the API benchmark, with no k6:
+
+- **billing-scale** times one daily run on the harness's clock. When only DATE is unbilled
+  (`10k`, DATE=2026-12-22) that is the date's own run in the worker's first wake-up; on a
+  dataset with an older gap (`100k`) it is the operator's catch-up of the first unbilled
+  date, requested once the first wake-up has ended. `keda` in WORKERS leaves the pool to KEDA,
+  from 0; its report records `autoscaler: free` and no count, so summarize it without `BY=`.
+- **review-scale** reads the lifecycle and entitlement passes' seconds from the worker's first
+  wake-up on DATE, the date's full review. DATE must be after the date the dump is settled
+  on. The workers' clock runs from DATE (`WORKER_FAKE_CLOCK=running`, for the run only), so
+  the prepaid commands between the two passes stop at their 60 s budget.
+
+`make reconcile` runs after each count, and the digest of the billed date or of the review
+must be the first count's. The report (`<manifest dir>/<name>-<time>/`) has the accounts, the
+seconds, the CPU and memory per component and the count under `scale.workers`. A count that
+fails does not stop the next. `make lab-bench-release` runs at the end.
 
 ### Experiments
 

@@ -12,6 +12,7 @@ returned. Create, AttributeValueChange and Delete events go to the TMF670 hub.
 docs/decisions/payments.md.
 """
 
+import logging
 import re
 from typing import Any
 
@@ -39,11 +40,13 @@ from app.api.errors import TmfError, bad_request, conflict, not_found, unprocess
 from app.api.guards import audit_selfcare_write
 from app.api.tmfjson import TmfJSONResponse
 from app.events import emit
-from app.integrations.payment import Card, CardRejected
+from app.integrations.payment import Card, CardRejected, PaymentTemporary
 from app.integrations.payment import adapter as gateway
 from app.repository import parties
 from app.repository import payment_methods as repo
 from app.repository._sql import Row, fetch_one, present, rows_by_id, update_by_id
+
+log = logging.getLogger("app.api")
 
 API = "TMF670"
 BASE = "/tmf-api/paymentMethod/v4"
@@ -221,12 +224,21 @@ def create_payment_method(
 def gateway_card(data: PaymentMethodCreate) -> Card:
     """The card behind the token, as the gateway tells it: the only source of its brand, last
     four digits and expiry. A token the gateway rejects is a 422 `cardRejected`; a sent field
-    that differs from the gateway's answer (brand ignoring case) is a 422 `cardMismatch`."""
+    that differs from the gateway's answer (brand ignoring case) is a 422 `cardMismatch`; a
+    gateway that does not answer is a 503 `gatewayUnavailable`."""
     try:
         card = gateway().card(data.token)
     except CardRejected as exc:
         raise TmfError(
             422, f"the gateway did not accept the card: {exc.reason}", code="cardRejected"
+        ) from None
+    except PaymentTemporary as exc:
+        log.warning("the payment gateway could not tell a card: %s", exc)
+        raise TmfError(
+            503,
+            "the payment gateway is unavailable; nothing was saved, retry later",
+            headers={"Retry-After": "30"},
+            code="gatewayUnavailable",
         ) from None
     expires = None if card.expires is None else utc(card.expires).isoformat()
     sent = (

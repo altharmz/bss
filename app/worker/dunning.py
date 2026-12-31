@@ -5,7 +5,8 @@ the account had an open, non-held bill past its due date, and what it owes past 
 the step the settings make due (app/billing/dunning.py) once: `dunning_step` (PK account, O,
 step) is the guard and the record the notification detector reads. The suspension and the
 restoration go **through internal TMF622 orders** (modify `status`, cause `dunning`), so orders
-alone change products; postpaid orders send no network command (network.md). Restoration
+alone change products, and a line on the network follows once it confirms (network.md
+"Postpaid lines"). Restoration
 resumes only the products dunning suspended, once the account owes less than
 `minimumOverdue` past due (paid, credited, held) or is exempt.
 
@@ -25,10 +26,11 @@ from zoneinfo import ZoneInfo
 import psycopg
 
 from app.billing import dunning as plan
+from app.billing.core import midnight
 from app.billing.dunning import Settings
 from app.clock import Clock
 from app.ordering.process import ItemRequest, OrderRequest, place_order
-from app.repository import billing, orders, products
+from app.repository import billing, network_commands, orders, products
 from app.repository import dunning as repo
 from app.repository._sql import Row, present
 from app.worker.process import Checkpoint, Heartbeat
@@ -65,7 +67,7 @@ def process_dunning(
             break
         with conn.transaction():
             account = billing.load_account_row(conn, account_id)
-            step = _account(conn, account, settings, now, today, full=full)
+            step = _account(conn, account, settings, now, today, tz, full=full)
             if step is not None:
                 taken.append((account_id, step))
         if heartbeat is not None:
@@ -79,6 +81,7 @@ def _account(
     settings: Settings,
     now: datetime,
     today: date,
+    tz: ZoneInfo,
     *,
     full: bool,
 ) -> str | None:
@@ -89,7 +92,7 @@ def _account(
     o = None if overdue is None else plan.overdue_since([overdue["first_due"]])
     amount = overdue["amount"] if overdue is not None else None
     if o is None or amount is None or not plan.in_dunning(o, amount, settings):
-        return "restore" if _restore(conn, account, now, today) else None
+        return "restore" if _restore(conn, account, now, today, tz) else None
     if not full:
         return None
     taken = [row["step"] for row in repo.steps_of(conn, account["id"], o)]
@@ -111,13 +114,17 @@ def _account(
     return step
 
 
-def _restore(conn: psycopg.Connection, account: Row, now: datetime, today: date) -> bool:
+def _restore(
+    conn: psycopg.Connection, account: Row, now: datetime, today: date, tz: ZoneInfo
+) -> bool:
     """Resume the products dunning suspended; True if any order was placed. A product whose
     status changed today waits for the next business date (one change per product and day)."""
     placed = 0
     for product in repo.suspended_products(conn, account["id"]):
         if _in_flight(conn, product["id"]):
             continue
+        if repo.resumption_failed_since(conn, product["id"], midnight(today, tz)):
+            continue  # the network refused it today: once a business date, not every tick
         changes = products.status_changes_of(conn, product["id"])
         if changes and changes[-1]["change_date"] >= today:
             continue
@@ -142,8 +149,11 @@ def _restore(conn: psycopg.Connection, account: Row, now: datetime, today: date)
 
 
 def _in_flight(conn: psycopg.Connection, product_id: UUID) -> bool:
-    return products.pending_status_change(conn, product_id) is not None or bool(
-        orders.open_delete_items(conn, product_id)
+    """An order on the product has not taken effect: dated, or waiting for the network."""
+    return (
+        products.pending_status_change(conn, product_id) is not None
+        or bool(orders.open_delete_items(conn, product_id))
+        or network_commands.waiting_order(conn, product_id) is not None
     )
 
 

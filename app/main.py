@@ -59,6 +59,7 @@ app = FastAPI(
 api.install(app)
 internal.install(app)
 app.include_router(extensions.router)
+app.include_router(extensions.lookup)
 app.include_router(status.router)
 app.include_router(metrics.router)
 app.add_middleware(BodyLimitMiddleware)

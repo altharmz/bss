@@ -33,6 +33,10 @@ to the signed-in customer before calling the BSS.
 | Quote the first charge | `GET /firstCharge?productOffering.id={id}&startDate={date}` | TMF620 lists prices. TMF679 qualifies offerings. The prepaid quote applies account-specific discounts, taxes, fees and existing funding holds. |
 | Read the transaction ledger | `GET /transactions?offset=0&limit=20` | TMF654 v4 already serves `balanceActionHistory` for balance actions. The requested ledger includes payments, billing charges, refunds, reversals and running balances in one order, so it uses the consolidated ledger. |
 
+One operation is outside an account: `GET /tmf-api/bss/v1/numberOwner?msisdn=` answers
+`{"customer": {"id"}}` for the number of a live line, else 404 (#732). TMF639 and TMF637
+answer it only as a search over every customer's resources and products.
+
 For a card top-up, send `amount`, `idempotencyKey` and optionally a saved
 `paymentMethod: {id}`. Omit the method to use the default. The key is scoped to the
 account and shared with the operator flow. A new charge returns 202 with a poll URL in

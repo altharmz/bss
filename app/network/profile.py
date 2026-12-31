@@ -104,6 +104,12 @@ def effective(
     return out
 
 
+def without_wifi_calling(values: dict[str, Any]) -> dict[str, Any]:
+    """The profile of a postpaid line: Wi-Fi calling off. It needs an E911 address, which is
+    recorded on prepaid lines only (docs/decisions/network.md "Postpaid lines")."""
+    return values | {"wifiCalling": 0} if values.get("wifiCalling") else values
+
+
 ADDITIVE = (
     "dataAllowanceMb",
     "dataCapMb",

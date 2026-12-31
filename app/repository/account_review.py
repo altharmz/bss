@@ -26,9 +26,8 @@ class Review:
     marks: tuple[tuple[UUID, int], ...]
 
     @property
-    def accounts(self) -> list[UUID] | None:
-        """The accounts to evaluate; None means all of them."""
-        return None if self.full else [account for account, _ in self.marks]
+    def marked(self) -> list[UUID]:
+        return [account for account, _ in self.marks]
 
 
 def settings_key(conn: psycopg.Connection) -> str:

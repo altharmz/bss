@@ -1,0 +1,577 @@
+{
+ "scenario": "stress",
+ "mult": "1",
+ "manifest": "bench-lab-100k-20261231T070325",
+ "started": "2026-12-31T07:12:10+00:00",
+ "ended": "2026-12-31T07:55:34+00:00",
+ "seconds": 2604,
+ "sut_cpuset": "4-7",
+ "k6_cpuset": "8-9",
+ "groups": {
+  "read": {
+   "count": 171748,
+   "rps": 65.96,
+   "p50": 41.5,
+   "p95": 1196.8,
+   "p99": 2164.3,
+   "max": 7510.5,
+   "error_rate": 0.33749,
+   "pass": false
+  },
+  "list": {
+   "count": 34350,
+   "rps": 13.19,
+   "p50": 67.8,
+   "p95": 1593.0,
+   "p99": 2589.0,
+   "max": 7410.2,
+   "error_rate": 0.32946,
+   "pass": false
+  },
+  "write": {
+   "count": 48636,
+   "rps": 18.68,
+   "p50": 88.5,
+   "p95": 3213.8,
+   "p99": 4946.2,
+   "max": 11839.3,
+   "error_rate": 0.27432,
+   "pass": false
+  },
+  "auth": {
+   "count": 20,
+   "rps": 0.01,
+   "p50": 69.6,
+   "p95": 91.6,
+   "p99": 92.1,
+   "max": 92.3,
+   "error_rate": 0,
+   "pass": true
+  },
+  "ui": {
+   "count": 46582,
+   "rps": 17.89,
+   "p50": 64.1,
+   "p95": 1120.8,
+   "p99": 2110.7,
+   "max": 6862.0,
+   "error_rate": 0.27496,
+   "pass": false
+  },
+  "mcp": {
+   "count": 13732,
+   "rps": 5.27,
+   "p50": 50.0,
+   "p95": 1051.2,
+   "p99": 1921.0,
+   "max": 7480.9,
+   "error_rate": 0,
+   "pass": false
+  },
+  "usage-post": {
+   "count": 34350,
+   "rps": 13.19,
+   "p50": 49.2,
+   "p95": 1331.3,
+   "p99": 2356.2,
+   "max": 6496.4,
+   "error_rate": 0.34588,
+   "pass": false
+  }
+ },
+ "containers": {
+  "api": {
+   "cpu_avg": 144.6,
+   "cpu_max": 207.7,
+   "mem_avg_mb": 1523.0,
+   "mem_max_mb": 1571.0,
+   "mem_growth": 0.043
+  },
+  "billing-worker": {
+   "cpu_avg": 1.1,
+   "cpu_max": 24.6,
+   "mem_avg_mb": 166.2,
+   "mem_max_mb": 191.0,
+   "mem_growth": 0.918
+  },
+  "db": {
+   "cpu_avg": 79.6,
+   "cpu_max": 133.1,
+   "mem_avg_mb": 3318.0,
+   "mem_max_mb": 3937.0,
+   "mem_growth": 0.63
+  },
+  "ingress": {
+   "cpu_avg": 16.4,
+   "cpu_max": 31.8,
+   "mem_avg_mb": 166.0,
+   "mem_max_mb": 208.0,
+   "mem_growth": 0.622
+  },
+  "mcp": {
+   "cpu_avg": 4.6,
+   "cpu_max": 44.8,
+   "mem_avg_mb": 192.4,
+   "mem_max_mb": 218.0,
+   "mem_growth": -0.041
+  },
+  "platform: argocd": {
+   "cpu_avg": 3.4,
+   "cpu_max": 34.4,
+   "mem_avg_mb": 555.9,
+   "mem_max_mb": 744.0,
+   "mem_growth": 0.073
+  },
+  "platform: cert-manager": {
+   "cpu_avg": 0.5,
+   "cpu_max": 6.2,
+   "mem_avg_mb": 106.2,
+   "mem_max_mb": 122.0,
+   "mem_growth": -0.103
+  },
+  "platform: cnpg-system": {
+   "cpu_avg": 0.7,
+   "cpu_max": 4.0,
+   "mem_avg_mb": 33.9,
+   "mem_max_mb": 76.0,
+   "mem_growth": 0.642
+  },
+  "platform: keda": {
+   "cpu_avg": 0.8,
+   "cpu_max": 8.1,
+   "mem_avg_mb": 91.0,
+   "mem_max_mb": 108.0,
+   "mem_growth": -0.038
+  },
+  "platform: kube-system": {
+   "cpu_avg": 1.2,
+   "cpu_max": 1.6,
+   "mem_avg_mb": 94.1,
+   "mem_max_mb": 112.0,
+   "mem_growth": 0.284
+  },
+  "platform: monitoring": {
+   "cpu_avg": 8.0,
+   "cpu_max": 16.5,
+   "mem_avg_mb": 983.8,
+   "mem_max_mb": 1089.0,
+   "mem_growth": 0.028
+  },
+  "web": {
+   "cpu_avg": 0.2,
+   "cpu_max": 0.2,
+   "mem_avg_mb": 6.0,
+   "mem_max_mb": 6.0,
+   "mem_growth": 0.0
+  },
+  "worker": {
+   "cpu_avg": 1.7,
+   "cpu_max": 11.2,
+   "mem_avg_mb": 187.5,
+   "mem_max_mb": 191.0,
+   "mem_growth": -0.007
+  }
+ },
+ "platform_total": {
+  "cpu_avg": 325.0,
+  "cpu_max": 417.4,
+  "mem_avg_mb": 10538.9,
+  "mem_max_mb": 11652.2,
+  "mem_growth": 0.242
+ },
+ "scale": {
+  "replicas": 5,
+  "autoscaler": "held",
+  "api_pods_min": 0,
+  "api_pods_max": 5
+ },
+ "api_replicas": 5,
+ "idle": {
+  "cpu_avg": 63.2,
+  "cpu_max": 79.0,
+  "mem_avg_mb": 8425.8,
+  "mem_max_mb": 8509.1,
+  "mem_growth": 0.012
+ },
+ "restarts": {
+  "containers": [
+   {
+    "namespace": "bss",
+    "pod": "billing-worker-68876b658f-bdsds",
+    "container": "billing-worker",
+    "restarts": 1,
+    "reason": "Completed",
+    "exit_code": 0,
+    "last_ended": "2026-12-31T07:45:01Z"
+   },
+   {
+    "namespace": "cert-manager",
+    "pod": "cert-manager-6bfdfd5856-2cxs9",
+    "container": "cert-manager-controller",
+    "restarts": 3,
+    "reason": "Error",
+    "exit_code": 1,
+    "last_ended": "2026-12-31T07:45:35Z"
+   },
+   {
+    "namespace": "cert-manager",
+    "pod": "cert-manager-cainjector-dd75b6f9-zf996",
+    "container": "cert-manager-cainjector",
+    "restarts": 1,
+    "reason": "Error",
+    "exit_code": 1,
+    "last_ended": "2026-12-31T07:40:50Z"
+   },
+   {
+    "namespace": "cnpg-system",
+    "pod": "cnpg-controller-manager-7489d6b89f-cfn6k",
+    "container": "manager",
+    "restarts": 7,
+    "reason": "Error",
+    "exit_code": 1,
+    "last_ended": "2026-12-31T07:51:22Z"
+   },
+   {
+    "namespace": "keda",
+    "pod": "keda-operator-5b8987d77b-6l5zj",
+    "container": "keda-operator",
+    "restarts": 6,
+    "reason": "Error",
+    "exit_code": 1,
+    "last_ended": "2026-12-31T07:53:48Z"
+   },
+   {
+    "namespace": "monitoring",
+    "pod": "kps-kube-state-metrics-658bb6677f-mcdc8",
+    "container": "kube-state-metrics",
+    "restarts": 7,
+    "reason": "Completed",
+    "exit_code": 0,
+    "last_ended": "2026-12-31T07:49:20Z"
+   }
+  ],
+  "nodes": []
+ },
+ "reconcile_failures": [],
+ "events": [
+  {
+   "t": "2026-12-31T07:07:05+00:00",
+   "event": "node containers on cpuset 4-7 (k6 on 8-9)"
+  },
+  {
+   "t": "2026-12-31T07:07:07+00:00",
+   "event": "the first wake-up's review done and the billing pool idle"
+  },
+  {
+   "t": "2026-12-31T07:07:28+00:00",
+   "event": "api held at 5 pods (autoscaler minimum and maximum 5)"
+  },
+  {
+   "t": "2026-12-31T07:09:28+00:00",
+   "event": "idle cost sampled for 120 s"
+  },
+  {
+   "t": "2026-12-31T07:11:41+00:00",
+   "event": "21 throwaway operators created"
+  },
+  {
+   "t": "2026-12-31T07:12:11+00:00",
+   "event": "k6 stress started (image ghcr.io/grafana/k6:1.3.0, cpuset 8-9)"
+  },
+  {
+   "t": "2026-12-31T07:55:34+00:00",
+   "event": "k6 stress ended"
+  },
+  {
+   "t": "2026-12-31T07:55:36+00:00",
+   "event": "k6 stopped"
+  },
+  {
+   "t": "2026-12-31T07:55:37+00:00",
+   "event": "the api's autoscaler back at 2 to 5 pods"
+  },
+  {
+   "t": "2026-12-31T07:57:07+00:00",
+   "event": "node containers back on their own cpusets"
+  },
+  {
+   "t": "2026-12-31T07:57:44+00:00",
+   "event": "make reconcile (after): passed"
+  }
+ ],
+ "checks": {
+  "k6 summary collected": true,
+  "requests": 349421,
+  "error_rate": 0.30711,
+  "all endpoint groups measured": true,
+  "every group meets the targets": false,
+  "no dropped iterations": false,
+  "reconciles": true
+ },
+ "error_rate": 0.30711,
+ "steps": {
+  "1": {
+   "read": {
+    "count": 15749,
+    "rps": null,
+    "p50": 20.1,
+    "p95": 48.7,
+    "p99": 101.3,
+    "max": 2234.4,
+    "error_rate": 0.00051,
+    "pass": true
+   },
+   "list": {
+    "count": 3149,
+    "rps": null,
+    "p50": 35.8,
+    "p95": 83.2,
+    "p99": 148.0,
+    "max": 2360.3,
+    "error_rate": 0.00095,
+    "pass": true
+   },
+   "write": {
+    "count": 5629,
+    "rps": null,
+    "p50": 39.2,
+    "p95": 114.8,
+    "p99": 195.4,
+    "max": 3452.9,
+    "error_rate": 0.00018,
+    "pass": true
+   },
+   "auth": {
+    "count": 20,
+    "rps": null,
+    "p50": 69.6,
+    "p95": 91.6,
+    "p99": 92.1,
+    "max": 92.3,
+    "error_rate": 0,
+    "pass": true
+   },
+   "ui": {
+    "count": 6090,
+    "rps": null,
+    "p50": 35.8,
+    "p95": 89.8,
+    "p99": 813.6,
+    "max": 2795.1,
+    "error_rate": 0.00263,
+    "pass": false
+   },
+   "mcp": {
+    "count": 1259,
+    "rps": null,
+    "p50": 25.8,
+    "p95": 62.7,
+    "p99": 131.0,
+    "max": 1573.7,
+    "error_rate": 0,
+    "pass": true
+   },
+   "usage-post": {
+    "count": 3149,
+    "rps": null,
+    "p50": 29.1,
+    "p95": 64.1,
+    "p99": 110.7,
+    "max": 2248.7,
+    "error_rate": 0.00032,
+    "pass": true
+   }
+  },
+  "2": {
+   "read": {
+    "count": 31125,
+    "rps": null,
+    "p50": 40.7,
+    "p95": 199.6,
+    "p99": 366.8,
+    "max": 1890.3,
+    "error_rate": 0.0001,
+    "pass": true
+   },
+   "list": {
+    "count": 6225,
+    "rps": null,
+    "p50": 64.7,
+    "p95": 271.1,
+    "p99": 483.8,
+    "max": 1229.5,
+    "error_rate": 0,
+    "pass": true
+   },
+   "write": {
+    "count": 11131,
+    "rps": null,
+    "p50": 73.2,
+    "p95": 424.6,
+    "p99": 830.0,
+    "max": 2949.1,
+    "error_rate": 0.00036,
+    "pass": true
+   },
+   "ui": {
+    "count": 12049,
+    "rps": null,
+    "p50": 69.5,
+    "p95": 253.9,
+    "p99": 439.5,
+    "max": 1446.4,
+    "error_rate": 0.00025,
+    "pass": true
+   },
+   "mcp": {
+    "count": 2490,
+    "rps": null,
+    "p50": 50.3,
+    "p95": 188.2,
+    "p99": 377.2,
+    "max": 1186.3,
+    "error_rate": 0,
+    "pass": true
+   },
+   "usage-post": {
+    "count": 6225,
+    "rps": null,
+    "p50": 52.2,
+    "p95": 229.0,
+    "p99": 436.5,
+    "max": 1666.6,
+    "error_rate": 0.00016,
+    "pass": true
+   }
+  },
+  "3": {
+   "read": {
+    "count": 46875,
+    "rps": null,
+    "p50": 340.7,
+    "p95": 1311.1,
+    "p99": 2087.5,
+    "max": 4626.0,
+    "error_rate": 0.24297,
+    "pass": false
+   },
+   "list": {
+    "count": 9375,
+    "rps": null,
+    "p50": 436.6,
+    "p95": 1681.3,
+    "p99": 2483.6,
+    "max": 4566.6,
+    "error_rate": 0.23637,
+    "pass": false
+   },
+   "write": {
+    "count": 13699,
+    "rps": null,
+    "p50": 674.1,
+    "p95": 3459.5,
+    "p99": 4729.4,
+    "max": 8914.1,
+    "error_rate": 0.22191,
+    "pass": false
+   },
+   "ui": {
+    "count": 13642,
+    "rps": null,
+    "p50": 318.8,
+    "p95": 1404.4,
+    "p99": 2193.0,
+    "max": 4880.8,
+    "error_rate": 0.27577,
+    "pass": false
+   },
+   "mcp": {
+    "count": 3742,
+    "rps": null,
+    "p50": 286.7,
+    "p95": 1298.7,
+    "p99": 2670.8,
+    "max": 7480.9,
+    "error_rate": 0,
+    "pass": false
+   },
+   "usage-post": {
+    "count": 9375,
+    "rps": null,
+    "p50": 473.8,
+    "p95": 1414.6,
+    "p99": 2231.0,
+    "max": 4672.4,
+    "error_rate": 0.26037,
+    "pass": false
+   }
+  },
+  "5": {
+   "read": {
+    "count": 77999,
+    "rps": null,
+    "p50": 16.7,
+    "p95": 1425.8,
+    "p99": 2565.3,
+    "max": 7510.5,
+    "error_rate": 0.59698,
+    "pass": false
+   },
+   "list": {
+    "count": 15601,
+    "rps": null,
+    "p50": 20.7,
+    "p95": 1874.0,
+    "p99": 2980.6,
+    "max": 7410.2,
+    "error_rate": 0.58317,
+    "pass": false
+   },
+   "write": {
+    "count": 18177,
+    "rps": null,
+    "p50": 23.7,
+    "p95": 3920.0,
+    "p99": 5804.5,
+    "max": 11839.3,
+    "error_rate": 0.56649,
+    "pass": false
+   },
+   "ui": {
+    "count": 14801,
+    "rps": null,
+    "p50": 21.4,
+    "p95": 1451.5,
+    "p99": 2626.1,
+    "max": 6862.0,
+    "error_rate": 0.60989,
+    "pass": false
+   },
+   "mcp": {
+    "count": 6241,
+    "rps": null,
+    "p50": 28.7,
+    "p95": 1151.1,
+    "p99": 1986.4,
+    "max": 5043.1,
+    "error_rate": 0,
+    "pass": false
+   },
+   "usage-post": {
+    "count": 15601,
+    "rps": null,
+    "p50": 17.3,
+    "p95": 1601.0,
+    "p99": 2820.1,
+    "max": 6496.4,
+    "error_rate": 0.60496,
+    "pass": false
+   }
+  }
+ },
+ "first_break": [
+  "1",
+  "ui"
+ ],
+ "pass": null
+}

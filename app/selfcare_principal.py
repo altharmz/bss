@@ -9,8 +9,10 @@ from app.events.types import BASES
 PRINCIPAL = "selfcare"
 ROLE = "selfcare"
 LOGIN_HEADER = "x-bss-customer-login-id"
+CUSTOMER_HEADER = "x-bss-customer-id"
 BSS_API_BASE = "/tmf-api/bss/v1"
 BSS_ACCOUNT = f"{BSS_API_BASE}/billingAccount/{{account_id}}"
+NUMBER_OWNER = f"{BSS_API_BASE}/numberOwner"
 request_principal: ContextVar[str | None] = ContextVar("request_principal", default=None)
 
 # Each entry names the resource and its installed item route. Payment method reads are
@@ -55,6 +57,7 @@ OPERATIONS = frozenset(
         ("PATCH", f"{BSS_ACCOUNT}/autoTopup"),
         ("GET", f"{BSS_ACCOUNT}/firstCharge"),
         ("GET", f"{BSS_ACCOUNT}/transactions"),
+        ("GET", NUMBER_OWNER),
     }
 )
 _PATHS = tuple((method, compile_path(path)[0]) for method, path in OPERATIONS)

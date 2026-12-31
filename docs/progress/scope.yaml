@@ -21,6 +21,7 @@ items:
   - {id: api.bss.autoTopup.patch, area: api, stage: 5, method: PATCH, path: "/tmf-api/bss/v1/billingAccount/{account_id}/autoTopup", title: "Set a self-care auto top-up rule"}
   - {id: api.bss.firstCharge.get, area: api, stage: 5, method: GET, path: "/tmf-api/bss/v1/billingAccount/{account_id}/firstCharge", title: "Quote the first prepaid charge for self-care"}
   - {id: api.bss.transactions.list, area: api, stage: 5, method: GET, path: "/tmf-api/bss/v1/billingAccount/{account_id}/transactions", title: "Read self-care transactions with running balances"}
+  - {id: api.bss.numberOwner.get, area: api, stage: 5, method: GET, path: "/tmf-api/bss/v1/numberOwner", title: "Find the customer who has a phone number, for self-care sign-in"}
   - {id: db.usage_consumption_report, area: db, stage: 5, table: usage_consumption_report, title: "Usage consumption report snapshots"}
   - {id: api.tmf677.report.create, area: api, stage: 5, method: POST, path: "/tmf-api/usageConsumption/v5/usageConsumptionReport", title: "Create usage consumption report"}
   - {id: api.tmf677.report.get, area: api, stage: 5, method: GET, path: "/tmf-api/usageConsumption/v5/usageConsumptionReport/{report_id}", title: "Retrieve usage consumption report"}
@@ -660,6 +661,8 @@ items:
   - {id: ui.subscriber.prepaid.transfer.acknowledgement, area: ui, stage: 5, title: "Transfer acknowledgement checkbox"}
   - {id: ui.subscriber.prepaid.transfer.balances, area: ui, stage: 5, title: "Transfer available and ledger before and after"}
   - {id: ui.subscriber.prepaid.orderWatch, area: ui, stage: 5, title: "Accepted prepaid order followed through its command: waiting, scheduled, needs top-up, technical failure"}
+  - {id: ui.subscriber.networkOrderWatch, area: ui, stage: 5, title: "Accepted postpaid order followed until the network answers: waiting, completed, refused with its reason"}
+  - {id: ui.subscriber.notOnNetwork, area: ui, stage: 5, title: "Mark on a postpaid line the network never activated"}
   - {id: ui.subscriber.prepaid.failedCommands, area: ui, stage: 5, title: "Needs-attention panel of technically failed prepaid commands with Retry"}
   - {id: ui.subscriber.prepaid.history, area: ui, stage: 5, title: "Balance actions panel: TMF654 balanceActionHistory of the account and transfers it received"}
   - {id: ui.subscriber.prepaid.historyDetail, area: ui, stage: 5, title: "Balance action dialog: one action fetched fresh, with transfer parties and cost"}
@@ -895,6 +898,7 @@ items:
   - {id: worker.wholeRunFailure, area: worker, stage: 4, title: "A whole-run failure does not advance past its date; retried with backoff"}
   - {id: worker.completedAllOk, area: worker, stage: 4, title: "A run is completed only when every member account is ok"}
   - {id: worker.storedRunCounts, area: worker, stage: 5, title: "Run member and outcome counts are stored, recounted by the coordinator while a run runs and equal to the live recount once it is closed"}
+  - {id: worker.runPause, area: worker, stage: 5, title: "A long billing run does not hold up the usage feed and prepaid work: the coordinator does them between two accounts, about once a minute, and the bills are those of a run without a pause (#911)"}
   - {id: worker.parallelBilling, area: worker, stage: 5, title: "A billing worker pool drains the run's queue beside the coordinator: the digest is equal with 1, 2 and 4 workers, a killed billing worker or coordinator bills nobody twice (#782)"}
   - {id: worker.parallelReview, area: worker, stage: 5, title: "The full prepaid review's lifecycle and entitlement passes are drained by the coordinator and the billing worker pool: the outcome is equal with 1, 2 and 4 workers, a killed drainer reviews nobody twice and skips nobody (#783)"}
   - {id: worker.requestQueue, area: worker, stage: 4, title: "Catch-up and retry requests from the UI queue are processed"}
@@ -905,6 +909,7 @@ items:
   - {id: worker.simInventory, area: worker, stage: 5, title: "Activation picks a SIM or eSIM from stock; a SIM swap moves the line to another SIM when the network confirms"}
   - {id: worker.networkProvisioning, area: worker, stage: 5, title: "Prepaid order items send their network command and complete only when the network confirms"}
   - {id: worker.networkTmf641Adapter, area: worker, stage: 5, title: "BSS_NETWORK_ADAPTER=tmf641 sends each network command as a TMF641 service order (looked up by externalId before a resend) and polls it to its final state (issue 661)"}
+  - {id: worker.stripeAdapter, area: worker, stage: 5, title: "BSS_PAYMENT_ADAPTER=stripe charges saved cards through Stripe in test mode: a PaymentIntent created, stored, then confirmed off session; a refused one is cancelled (issue 922)"}
   - {id: worker.networkAsyncAnswers, area: worker, stage: 5, title: "A network command the network accepts (acknowledged) is polled, never resent, until completed or failed; no final answer in time exhausts it (issue 660)"}
   - {id: worker.e911Address, area: worker, stage: 5, title: "A Wi-Fi calling line has a validated E911 address (sent, else the service address), sent to the network; a change is an order, sent as update_e911 and taken on confirmation"}
   - {id: worker.taxEngine, area: worker, stage: 5, title: "Prepaid charges are taxed by the tax engine for the account's service address; an unavailable engine retries and books nothing"}

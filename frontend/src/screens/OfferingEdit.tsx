@@ -580,12 +580,7 @@ function PriceBody({
               </Button>
             </div>
           ))}
-        <ChangeHistory
-          resource="productOfferingPrice"
-          id={price.id}
-          narrow
-          note="Change price is not recorded here."
-        />
+        <ChangeHistory resource="productOfferingPrice" id={price.id} narrow />
       </div>
     </Dialog>
   );

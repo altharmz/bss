@@ -1,7 +1,8 @@
 # Network provisioning (issue #183, epic #182)
 
-Every order item that changes a prepaid line sends the matching command to the network
-through an adapter, and the item completes only when the network confirms. The network is
+Every order item that changes a line sends the matching command to the network through an
+adapter, and the item completes only when the network confirms (prepaid lines since #183,
+postpaid lines since #733: [below](#postpaid-lines-2026-12-29-issue-733)). The network is
 a placeholder today: `BSS_NETWORK_ADAPTER=stub` (default; an unknown value fails startup,
 `app/config.py`), or `tmf641`, a TMF641 service ordering client
 ([below](#tmf641-client-adapter-2026-12-23-issue-661)). The interface, the stub and the
@@ -126,6 +127,39 @@ Decided following TMF under the standing delegation.
   customer with half of what they asked for. TMF622 allows but does not require
   `partial`. The refused line's item carries the `networkRefused` error; the fix is a new
   order.
+
+## Postpaid lines (2026-12-29, issue #733)
+
+Until #733 postpaid orders sent nothing: a postpaid line was never activated, and dunning
+suspended it in the BSS only. The human decided to suspend for real, for new lines only.
+
+- **What is sent:** the commands a prepaid order sends, with the same worker, retries, backoff,
+  operator Retry and late answers.
+- **New lines only, no backfill.** Every new line is activated. A change or an end sends a
+  command only when the network confirmed the line's activation (`network_commands.activated`);
+  an older line gets none and its orders complete at once, as before. The UI marks such a line
+  *Not on the network* (`onNetwork: false` in the account's product list).
+- **How the order waits.** There is no prepaid command: the TMF622 order stays `inProgress`
+  with everything recorded and nothing in effect (a new line is `pendingActive`, a status
+  change not applied, an offering change not announced, a new SIM `reserved`). After the
+  network pass of each wake-up, `app/worker/postpaid.py` settles the orders the network has
+  answered: all confirmed, everything takes effect and the order completes; one refused,
+  everything is undone and the order fails (`networkRefused`). An order is all or nothing.
+  Settling has its own transaction, after the answers are stored: it locks the order first, as
+  a cancellation does, so the two never wait for each other.
+- **Dated orders** wait for their date and settle that day; they completed at once before.
+- **Billing holds by itself.** A run sees a product, its end or its offering change only once
+  the order that made it completed ([billing-core.md](billing-core.md)), so there is no new
+  billing rule: an unconfirmed line is not charged, a refused one never is, and after a late
+  confirmation the next run bills from the ordered date. Charges continue while suspended.
+- **One open order per product:** another change or end is rejected (`networkOrderOpen`) until
+  the network has answered or the open order is cancelled.
+- **Cancellation:** possible until the network accepted a command of the order; it undoes the
+  same things as a refusal. Afterwards 409: place a new order to change it back.
+- **Wi-Fi calling is sent as off (safety).** It needs an E911 address, and only prepaid lines
+  record one ([below](#e911-address-issue-201)); without it an emergency call over Wi-Fi would
+  carry no location. Add-ons and devices also stay prepaid-only.
+- **Index:** `product_order_in_progress_idx` (migration 0123, partial) finds the open orders.
 
 ## Cancellation
 

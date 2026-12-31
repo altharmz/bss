@@ -7,6 +7,7 @@ import {
   type PrepaidCommand,
 } from '../api/commands';
 import { ApiError, explain } from '../api/client';
+import { loadOrder } from '../api/orders';
 import { usePolled } from '../api/usePolled';
 import { useResource } from '../api/useResource';
 import { useSystemContext } from '../app/context';
@@ -78,20 +79,82 @@ function TechnicalFailure({
   );
 }
 
-/** Follows an accepted prepaid order through its command (see the file comment). */
-export function OrderWatch({
-  watched,
-  accountId,
-  onTopUp,
-  onSettled,
-  onDismiss,
-}: {
+interface OrderWatchProps {
   watched: Watched;
   accountId?: string;
   onTopUp?: (amount: string) => void;
   onSettled: (message: string) => void;
   onDismiss: () => void;
-}) {
+}
+
+/** A postpaid order has no command of its own: it stays in progress until the network has
+ * answered (docs/decisions/network.md "Postpaid lines"), so the order itself is followed. */
+function NetworkOrderWatch({ watched, accountId, onSettled, onDismiss }: OrderWatchProps) {
+  const order = usePolled(
+    `network-order:${watched.id}`,
+    () => loadOrder(watched.id),
+    (o) => o.state === 'inProgress',
+    POLL_MS,
+    watched.until,
+  );
+  const state = order.status === 'ok' ? order.data.state : undefined;
+  const reason =
+    order.status === 'ok' ? (order.data.productOrderErrorMessage?.[0]?.reason ?? null) : null;
+  const settled = state !== undefined && state !== 'inProgress';
+  const settle = useEffectEvent(onSettled);
+  useEffect(() => {
+    if (state === 'completed' || state === 'cancelled') settle(`${watched.label} ${state}`);
+  }, [state, watched.label]);
+  const failure = order.status === 'error' ? order.error : order.refreshError;
+  return (
+    <div className="subscriber-watch" data-ui="ui.subscriber.networkOrderWatch" role="status">
+      <WatchProgress
+        lastCheckedAt={order.lastCheckedAt}
+        phase={state === 'completed' ? 'completed' : settled ? 'rejected' : 'waiting'}
+      >
+        {failure !== null ? (
+          <>
+            Could not check {watched.label} ({explain(failure)}).{' '}
+            <Button small onClick={order.retry}>
+              Check again
+            </Button>
+          </>
+        ) : state === 'failed' ? (
+          <>
+            The network refused <strong>{watched.label}</strong>
+            {reason !== null && `: ${reason}`}. Nothing changed and nothing is charged.
+          </>
+        ) : settled ? (
+          <>
+            {watched.label} {state}
+          </>
+        ) : (
+          <>
+            {watched.label} accepted, waiting for the network. It takes effect when the network
+            confirms; follow it in{' '}
+            <a
+              className="bss-link"
+              href={`/orders?${accountId === undefined ? '' : `account=${accountId}&`}state=all`}
+            >
+              Orders
+            </a>
+            .{' '}
+            <Button small onClick={order.refresh}>
+              Check now
+            </Button>
+          </>
+        )}{' '}
+        <Button small onClick={onDismiss}>
+          Dismiss
+        </Button>
+      </WatchProgress>
+    </div>
+  );
+}
+
+/** Follows an accepted prepaid order through its command (see the file comment). */
+export function OrderWatch(props: OrderWatchProps) {
+  const { watched, accountId, onTopUp, onSettled, onDismiss } = props;
   const context = useSystemContext();
   const command = usePolled(
     `order:${watched.id}`,
@@ -123,6 +186,9 @@ export function OrderWatch({
       Check now
     </Button>
   );
+  if (command.status === 'error' && asHttp(command.error, 404)) {
+    return <NetworkOrderWatch {...props} />;
+  }
   return (
     <div className="subscriber-watch" data-ui="ui.subscriber.prepaid.orderWatch" role="status">
       <WatchProgress

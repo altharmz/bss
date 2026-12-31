@@ -575,7 +575,8 @@ the required `scripts/docs/` registry and notes edits. No commit or deployment m
   tomorrow (the next midnight); 409 if there is no open-ended price in that currency or
   a price already starts on or after `validFrom`. Existing products pick up the new price
   from their first billing period starting on or after `validFrom` (the core prices each
-  period at its first billable day); new orders from `validFrom`.
+  period at its first billable day); new orders from `validFrom`. It emits the TMF620 events
+  of its parts (#905, [events.md](events.md)).
 - **Offering code (migration 0003; 0024):** the `externalIdentifier[]` entry `{id:
   <code>, externalIdentifierType: "offeringCode", owner: "bss", @type:
   ExternalIdentifier}`, at most one among any other identifiers. `owner` may be omitted

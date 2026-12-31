@@ -19,3 +19,13 @@ def check_secret_lengths(app_env: str, secrets: dict[str, str]) -> None:
             f"{', '.join(short)} must be at least {MIN_SECRET_LENGTH} characters with"
             f" APP_ENV={app_env!r} (generate one with `openssl rand -hex 32`)"
         )
+
+
+def check_stripe_key(key: str) -> None:
+    """Raise ValueError unless this is a secret or restricted key of Stripe's test mode. Never
+    says what the key is: it may be a live one."""
+    if not key.startswith(("sk_test_", "rk_test_")):
+        raise ValueError(
+            "BSS_PAYMENT_ADAPTER=stripe needs BSS_STRIPE_SECRET_KEY, a test-mode key"
+            " (sk_test_ or rk_test_); a live key is refused"
+        )

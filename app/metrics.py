@@ -106,6 +106,14 @@ STATEMENT_TIMEOUT = Counter(
     registry=None,
 )
 APP_METRICS |= {"bss_http_statement_timeout"}
+SELFCARE_UNBOUND = Counter(
+    "bss_selfcare_unbound",
+    "Self-care requests not bound to one customer (app/selfcare_binding.py): refused, or only"
+    " logged with BSS_SELFCARE_BINDING=warn.",
+    ["method", "route", "reason"],
+    registry=None,
+)
+APP_METRICS |= {"bss_selfcare_unbound"}
 
 
 class AppProcesses(Collector):

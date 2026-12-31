@@ -202,12 +202,14 @@ def _address_problems(request, account, kinds=None):
     ]
 
 
-def sim_swap_problems(conn, request, start):
+def sim_swap_problems(conn, request, start, *, only=None):
     """A SIM swap is an order of its own on a line: the IMSI alone changes, and no other
-    swap or activation of the line waits for the network."""
+    swap or activation of the line waits for the network. `only`: the products to check."""
     found = []
     for item in request.items:
         if item.action != "modify" or numbers.references(item) is None:
+            continue
+        if only is not None and item.product_id not in only:
             continue
         product, line = network._line_profile(conn, item)
         moved = numbers.changes(conn, item, product, start)
@@ -222,7 +224,7 @@ def sim_swap_problems(conn, request, start):
                 (
                     item.item_id,
                     "simSwapAlone",
-                    "swap the SIM of a prepaid line in an order of its own, changing nothing else",
+                    "swap the SIM of a network line in an order of its own, changing nothing else",
                 )
             )
         elif sims.reserved_of(conn, product["id"]) is not None:

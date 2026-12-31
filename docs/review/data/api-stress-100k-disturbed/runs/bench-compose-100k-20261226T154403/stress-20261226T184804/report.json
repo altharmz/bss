@@ -1,0 +1,473 @@
+{
+ "scenario": "stress",
+ "mult": "1",
+ "started": "2026-12-26T15:52:33+00:00",
+ "ended": "2026-12-26T16:34:58+00:00",
+ "seconds": 2545,
+ "worker_settle_seconds": 4,
+ "feed_rate": 0.0,
+ "feed_hour": -1,
+ "mcp_tokens": 15,
+ "k6_exit": 99,
+ "context": {
+  "lscpu": "CPU NODE SOCKET CORE L1d:L1i:L2:L3 ONLINE\n  0    0      0    0 0:0:0:0          yes\n  1    0      0    0 0:0:0:0          yes\n  2    0      0    1 1:1:1:0          yes\n  3    0      0    1 1:1:1:0          yes\n  4    0      0    2 2:2:2:0          yes\n  5    0      0    2 2:2:2:0          yes\n  6    0      0    3 3:3:3:0          yes\n  7    0      0    3 3:3:3:0          yes\n  8    0      0    4 4:4:4:0          yes\n  9    0      0    4 4:4:4:0          yes\n 10    0      0    5 5:5:5:0          yes\n 11    0      0    5 5:5:5:0          yes\n",
+  "sut": {
+   "lt-db": {
+    "cpuset": "4-7",
+    "cpus": null,
+    "memory_mb": 3072
+   },
+   "lt-app": {
+    "cpuset": "4-7",
+    "cpus": 3.0,
+    "memory_mb": 1536
+   },
+   "lt-worker": {
+    "cpuset": "4-7",
+    "cpus": 3.0,
+    "memory_mb": 1024
+   },
+   "lt-mcp": {
+    "cpuset": "4-7",
+    "cpus": 0.5,
+    "memory_mb": 256
+   }
+  },
+  "k6_cpuset": "8-9",
+  "sut_cpuset": "4-7",
+  "other_containers": {
+   "count": 12,
+   "cpu_percent": 62.2
+  },
+  "host": "laptop CPU (Ryzen 5 PRO 4650U) in WSL2, the SUT on a 4-CPU cpuset; not a server"
+ },
+ "groups": {
+  "read": {
+   "count": 171749,
+   "rps": 67.49,
+   "p50": 59.9,
+   "p95": 478.8,
+   "p99": 692.5,
+   "max": 3329.5,
+   "error_rate": 0.282,
+   "pass": false
+  },
+  "list": {
+   "count": 34349,
+   "rps": 13.5,
+   "p50": 68.0,
+   "p95": 657.2,
+   "p99": 959.8,
+   "max": 3401.5,
+   "error_rate": 0.31002,
+   "pass": false
+  },
+  "write": {
+   "count": 52938,
+   "rps": 20.8,
+   "p50": 134.8,
+   "p95": 1423.4,
+   "p99": 2072.6,
+   "max": 5116.6,
+   "error_rate": 0.1995,
+   "pass": false
+  },
+  "auth": {
+   "count": 160,
+   "rps": 0.06,
+   "p50": 144.5,
+   "p95": 691.0,
+   "p99": 895.5,
+   "max": 1024.0,
+   "error_rate": 0.25,
+   "pass": false
+  },
+  "ui": {
+   "count": 52272,
+   "rps": 20.54,
+   "p50": 88.3,
+   "p95": 595.4,
+   "p99": 965.5,
+   "max": 2637.4,
+   "error_rate": 0.18851,
+   "pass": false
+  },
+  "mcp": {
+   "count": 13740,
+   "rps": 5.4,
+   "p50": 45.6,
+   "p95": 414.2,
+   "p99": 634.5,
+   "max": 2354.4,
+   "error_rate": 0,
+   "pass": true
+  },
+  "usage-post": {
+   "count": 34349,
+   "rps": 13.5,
+   "p50": 79.8,
+   "p95": 505.6,
+   "p99": 718.1,
+   "max": 2631.2,
+   "error_rate": 0.26065,
+   "pass": false
+  }
+ },
+ "containers": {
+  "lt-db": {
+   "cpu_avg": 104.2,
+   "cpu_max": 253.7,
+   "mem_avg_mb": 2481.7,
+   "mem_max_mb": 2815.0,
+   "mem_growth": 0.312
+  },
+  "lt-app": {
+   "cpu_avg": 190.7,
+   "cpu_max": 275.4,
+   "mem_avg_mb": 927.8,
+   "mem_max_mb": 1244.2,
+   "mem_growth": 0.995
+  },
+  "lt-worker": {
+   "cpu_avg": 1.5,
+   "cpu_max": 32.8,
+   "mem_avg_mb": 91.3,
+   "mem_max_mb": 93.4,
+   "mem_growth": 0.016
+  },
+  "lt-mcp": {
+   "cpu_avg": 5.1,
+   "cpu_max": 15.0,
+   "mem_avg_mb": 145.6,
+   "mem_max_mb": 154.9,
+   "mem_growth": 0.008
+  }
+ },
+ "platform_total": {
+  "cpu_avg": 301.6,
+  "cpu_max": 410.8,
+  "mem_avg_mb": 3646.5,
+  "mem_max_mb": 4160.4
+ },
+ "idle": {
+  "cpu_avg": 19.5,
+  "cpu_max": 205.6,
+  "mem_avg_mb": 2477.6,
+  "mem_max_mb": 2498.5
+ },
+ "feed": {
+  "samples": 0,
+  "max_lag_seconds": null,
+  "last_lag_seconds": null,
+  "max_queued": null,
+  "records_made": null
+ },
+ "pool_timeouts": 0,
+ "pg_stats": "15889|829384.5|52.20|15889|SELECT balance_ledger_check(acct)\n25396|430893.3|16.97|25396|INSERT INTO usage_record (id, network_record_id, kind, quantity, roaming, throttled, msisdn, imsi, event_at, event_date, product_id, billing_account_id, status,\n30095|327955.5|10.90|30095|SELECT a.id, ( (SELECT coalesce(sum(amount), $2) FROM payment WHERE billing_account_id = a.id AND status = $3) - (SELECT coalesce(sum(amount + tax_amount), $4) \n18189|321515.0|17.68|695015|SELECT p.id, p.received_at, p.amount, coalesce((SELECT sum(amount) FROM bill_allocation WHERE payment_id = p.id), $2) + coalesce((SELECT sum(amount) FROM refund\n45678|319754.1|7.00|191066|SELECT a.id, ( (SELECT coalesce(sum(amount), $2) FROM payment WHERE billing_account_id = a.id AND status = $3) - (SELECT coalesce(sum(amount + tax_amount), $4) \n4713|298124.9|63.26|98973|SELECT *, (SELECT octet_length(d.pdf) FROM customer_bill_document d WHERE d.customer_bill_id = customer_bill.id) AS pdf_size, (SELECT d.rendered_at FROM custome\n21907|255792.6|11.68|21907|EXISTS ( SELECT FROM funding_hold h WHERE h.billing_account_id = NEW.billing_account_id AND h.amount <> coalesce((SELECT sum(s.amount) FROM funding_hold_source \n9871|199929.8|20.25|9871|INSERT INTO balance_action (kind, status, billing_account_id, currency, bucket_id, request, amount, reason, description, failure_reason, operator, requested_at,\n15548|174572.5|11.23|15548|UPDATE product_order_item SET state = $1 WHERE id = $2 RETURNING *\n26425|170820.8|6.46|26425|SELECT * FROM \"billing_account\" WHERE id = $1 FOR UPDATE\n91660|169722.0|1.85|251644|SELECT * FROM \"billing_account\" WHERE id = ANY($1)\n61916|152029.1|2.46|61916|INSERT INTO event (id, api, event_type, resource, resource_id, occurred_at, payload, operator, request_id) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)\n4679|141657.8|30.28|98259|WITH page AS (SELECT id, created_at, $3 AS inventory FROM product UNION ALL SELECT id, created_at, $4 FROM inventory_product ORDER BY created_at, id OFFSET $1 L\n7652|138115.5|18.05|160692|SELECT * FROM \"billing_account\" ORDER BY created_at, id OFFSET $1 LIMIT $2\n23788|134349.0|5.65|23788|INSERT INTO idempotency_key (operator, method, route, key, request_hash, status_code, response, location, created_at, retained) VALUES ($1, $2, $3, $4, $5, $6, \n33|133115.7|4033.81|0|SELECT c.*, coalesce(s.observed_at IS NULL OR c.attempted_at > s.observed_at OR EXISTS (SELECT FROM bundle_renewal_quote q WHERE q.command_id = c.id) OR p.termi\n15889|133036.8|8.37|15889|INSERT INTO payment (billing_account_id, currency, amount, received_at, payment_method, status, payment_method_name, payment_method_type) VALUES ($1, $2, $3, $4\n257208|116452.4|0.45|257208|SELECT u.*, s.token_hash FROM app_session s JOIN app_user u USING (username) WHERE s.token_hash = $1 AND NOT u.disabled AND u.role <> $4 AND s.expires_at > $2 A\n41427|108732.9|2.62|126783|SELECT * FROM \"billing_account\" WHERE \"customer_id\" = ANY($1) ORDER BY created_at, id\n31463|105902.3|3.37|316764|WITH rates AS MATERIALIZED ( SELECT customer_bill_id, amount, applied_tax FROM applied_customer_billing_rate WHERE customer_bill_id = ANY($1) ), net AS ( SELECT\n",
+ "steps": {
+  "1": {
+   "read": {
+    "count": 15749,
+    "rps": null,
+    "p50": 18.0,
+    "p95": 47.5,
+    "p99": 85.8,
+    "max": 818.3,
+    "error_rate": 0,
+    "pass": true
+   },
+   "list": {
+    "count": 3149,
+    "rps": null,
+    "p50": 34.7,
+    "p95": 82.7,
+    "p99": 141.1,
+    "max": 660.3,
+    "error_rate": 0,
+    "pass": true
+   },
+   "write": {
+    "count": 5405,
+    "rps": null,
+    "p50": 40.7,
+    "p95": 120.9,
+    "p99": 206.1,
+    "max": 899.6,
+    "error_rate": 0,
+    "pass": true
+   },
+   "auth": {
+    "count": 40,
+    "rps": null,
+    "p50": 83.6,
+    "p95": 185.9,
+    "p99": 221.6,
+    "max": 232.4,
+    "error_rate": 0,
+    "pass": true
+   },
+   "ui": {
+    "count": 5981,
+    "rps": null,
+    "p50": 33.6,
+    "p95": 81.4,
+    "p99": 147.0,
+    "max": 759.2,
+    "error_rate": 0,
+    "pass": true
+   },
+   "mcp": {
+    "count": 1259,
+    "rps": null,
+    "p50": 26.6,
+    "p95": 59.4,
+    "p99": 86.5,
+    "max": 396.6,
+    "error_rate": 0,
+    "pass": true
+   },
+   "usage-post": {
+    "count": 3149,
+    "rps": null,
+    "p50": 31.3,
+    "p95": 59.9,
+    "p99": 102.1,
+    "max": 470.2,
+    "error_rate": 0,
+    "pass": true
+   }
+  },
+  "2": {
+   "read": {
+    "count": 31125,
+    "rps": null,
+    "p50": 38.3,
+    "p95": 219.8,
+    "p99": 736.2,
+    "max": 3329.5,
+    "error_rate": 0.01844,
+    "pass": false
+   },
+   "list": {
+    "count": 6225,
+    "rps": null,
+    "p50": 57.5,
+    "p95": 294.1,
+    "p99": 1074.4,
+    "max": 3401.5,
+    "error_rate": 0.0151,
+    "pass": false
+   },
+   "write": {
+    "count": 11032,
+    "rps": null,
+    "p50": 67.5,
+    "p95": 431.5,
+    "p99": 1410.8,
+    "max": 5116.6,
+    "error_rate": 0.01079,
+    "pass": false
+   },
+   "auth": {
+    "count": 20,
+    "rps": null,
+    "p50": 151.8,
+    "p95": 318.6,
+    "p99": 476.5,
+    "max": 516.0,
+    "error_rate": 0,
+    "pass": true
+   },
+   "ui": {
+    "count": 11796,
+    "rps": null,
+    "p50": 62.0,
+    "p95": 251.1,
+    "p99": 695.7,
+    "max": 2637.4,
+    "error_rate": 0.01356,
+    "pass": false
+   },
+   "mcp": {
+    "count": 2490,
+    "rps": null,
+    "p50": 49.1,
+    "p95": 207.6,
+    "p99": 592.1,
+    "max": 2354.4,
+    "error_rate": 0,
+    "pass": true
+   },
+   "usage-post": {
+    "count": 6225,
+    "rps": null,
+    "p50": 45.4,
+    "p95": 235.6,
+    "p99": 846.9,
+    "max": 2631.2,
+    "error_rate": 0.01863,
+    "pass": false
+   }
+  },
+  "3": {
+   "read": {
+    "count": 46875,
+    "rps": null,
+    "p50": 170.1,
+    "p95": 449.9,
+    "p99": 616.7,
+    "max": 1419.5,
+    "error_rate": 0.18669,
+    "pass": false
+   },
+   "list": {
+    "count": 9375,
+    "rps": null,
+    "p50": 206.5,
+    "p95": 619.8,
+    "p99": 842.4,
+    "max": 1839.5,
+    "error_rate": 0.1888,
+    "pass": false
+   },
+   "write": {
+    "count": 15391,
+    "rps": null,
+    "p50": 286.9,
+    "p95": 1236.2,
+    "p99": 1688.5,
+    "max": 2956.2,
+    "error_rate": 0.1228,
+    "pass": false
+   },
+   "auth": {
+    "count": 25,
+    "rps": null,
+    "p50": 378.3,
+    "p95": 677.1,
+    "p99": 844.0,
+    "max": 892.4,
+    "error_rate": 0.2,
+    "pass": false
+   },
+   "ui": {
+    "count": 15829,
+    "rps": null,
+    "p50": 162.1,
+    "p95": 558.9,
+    "p99": 822.7,
+    "max": 1889.8,
+    "error_rate": 0.11207,
+    "pass": false
+   },
+   "mcp": {
+    "count": 3750,
+    "rps": null,
+    "p50": 135.0,
+    "p95": 396.4,
+    "p99": 548.7,
+    "max": 890.2,
+    "error_rate": 0,
+    "pass": true
+   },
+   "usage-post": {
+    "count": 9375,
+    "rps": null,
+    "p50": 199.3,
+    "p95": 453.3,
+    "p99": 610.9,
+    "max": 1310.5,
+    "error_rate": 0.15147,
+    "pass": false
+   }
+  },
+  "5": {
+   "read": {
+    "count": 78000,
+    "rps": null,
+    "p50": 71.7,
+    "p95": 542.8,
+    "p99": 742.1,
+    "max": 1458.9,
+    "error_rate": 0.5014,
+    "pass": false
+   },
+   "list": {
+    "count": 15600,
+    "rps": null,
+    "p50": 12.6,
+    "p95": 750.7,
+    "p99": 1023.6,
+    "max": 1863.1,
+    "error_rate": 0.56314,
+    "pass": false
+   },
+   "write": {
+    "count": 21110,
+    "rps": null,
+    "p50": 211.9,
+    "p95": 1748.6,
+    "p99": 2293.4,
+    "max": 3612.8,
+    "error_rate": 0.40512,
+    "pass": false
+   },
+   "auth": {
+    "count": 75,
+    "rps": null,
+    "p50": 311.0,
+    "p95": 786.8,
+    "p99": 932.3,
+    "max": 1024.0,
+    "error_rate": 0.46667,
+    "pass": false
+   },
+   "ui": {
+    "count": 18666,
+    "rps": null,
+    "p50": 137.0,
+    "p95": 769.3,
+    "p99": 1097.7,
+    "max": 1925.1,
+    "error_rate": 0.4243,
+    "pass": false
+   },
+   "mcp": {
+    "count": 6241,
+    "rps": null,
+    "p50": 19.1,
+    "p95": 474.2,
+    "p99": 686.3,
+    "max": 1603.0,
+    "error_rate": 0,
+    "pass": true
+   },
+   "usage-post": {
+    "count": 15600,
+    "rps": null,
+    "p50": 163.6,
+    "p95": 570.2,
+    "p99": 763.6,
+    "max": 1284.4,
+    "error_rate": 0.47545,
+    "pass": false
+   }
+  }
+ },
+ "first_break": [
+  "2",
+  "read"
+ ],
+ "reconcile_failures": [],
+ "manifest": "bench-compose-100k-20261226T154403",
+ "checks": {
+  "thresholds (k6 exit 0)": false,
+  "k6 summary collected": true,
+  "requests": 359560,
+  "error_rate": 0.24611,
+  "all endpoint groups measured": true,
+  "no dropped iterations": true,
+  "reconciles": true
+ },
+ "pass": null
+}

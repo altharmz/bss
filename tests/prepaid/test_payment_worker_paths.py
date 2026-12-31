@@ -1,8 +1,8 @@
 """The payment worker's failure and race paths (#480), against the real test database.
 
 A scripted gateway stands in for the adapter: it raises or answers what each test needs,
-so every path ends in a checked command state, balance and set of financial rows, and a
-resend always carries the command's own key."""
+so every path ends in a checked command state, balance and set of financial rows. A command
+takes money through one gateway reference at most (#920)."""
 
 from datetime import timedelta
 from decimal import Decimal as D
@@ -22,29 +22,37 @@ from tests.builders.prepaid.prepaid_posting import TZ
 
 
 class Gateway(StubPayment):
-    """The stub, with scripted failures: `on_charge` / `on_result` are raised or returned
-    once per call, in order; afterwards it behaves as the stub."""
+    """The stub, with scripted failures: `on_prepare` / `on_charge` / `on_result` are raised or
+    returned once per call, in order; afterwards it behaves as the stub."""
 
-    def __init__(self, on_charge=(), on_result=()):
+    def __init__(self):
         super().__init__()
-        self.on_charge = list(on_charge)
-        self.on_result = list(on_result)
+        self.on_prepare = []
+        self.on_charge = []
+        self.on_result = []
+        self.confirmations: list[str] = []  # every call to charge
         self.results: list[str] = []
 
-    def charge(self, key, token, amount, currency):
-        if self.on_charge:
+    def prepare(self, key, token, amount, currency):
+        if self.on_prepare:
             self.attempts.append(key)
-            raise self.on_charge.pop(0)
-        super().charge(key, token, amount, currency)
+            raise self.on_prepare.pop(0)
+        return super().prepare(key, token, amount, currency)
 
-    def result(self, key):
-        self.results.append(key)
+    def charge(self, gateway_ref):
+        self.confirmations.append(gateway_ref)
+        if self.on_charge:
+            raise self.on_charge.pop(0)
+        super().charge(gateway_ref)
+
+    def result(self, gateway_ref):
+        self.results.append(gateway_ref)
         if self.on_result:
             scripted = self.on_result.pop(0)
             if isinstance(scripted, Exception):
                 raise scripted
             return scripted
-        return super().result(key)
+        return super().result(gateway_ref)
 
 
 @pytest.fixture
@@ -101,7 +109,7 @@ def queued_topup(api, db_conn, funds="10", token="tok_visa"):
 
 
 def test_a_decline_at_submission_is_final_and_records_nothing(api, db_conn, gateway):
-    gateway.on_charge = [PaymentDeclined("insufficient_funds: try another card")]
+    gateway.on_prepare = [PaymentDeclined("insufficient_funds: try another card")]
     acc, cid = queued_topup(api, db_conn)
     assert process(db_conn, api) == [UUID(cid)]
     declined = command(db_conn, cid)
@@ -109,12 +117,12 @@ def test_a_decline_at_submission_is_final_and_records_nothing(api, db_conn, gate
     assert declined["decline_reason"] == "insufficient_funds: try another card"
     process(db_conn, api, minutes=60)
     assert gateway.attempts == [cid]  # never sent again
-    assert gateway.results == []  # nothing to read
+    assert gateway.confirmations == gateway.results == []  # nothing to take or read
     assert balance(db_conn, acc) == D("10") and money_rows(db_conn, acc) == (0, 0)
 
 
 def test_an_unexpected_error_is_retried_with_the_same_key_and_charges_once(api, db_conn, gateway):
-    gateway.on_charge = [ConnectionResetError("peer reset"), RuntimeError()]
+    gateway.on_prepare = [ConnectionResetError("peer reset"), RuntimeError()]
     acc, cid = queued_topup(api, db_conn)
     process(db_conn, api)
     first = command(db_conn, cid)
@@ -148,21 +156,23 @@ def test_a_failed_or_empty_result_read_leaves_the_charge_sent_until_an_answer(
     assert process(db_conn, api, minutes=3) == [UUID(cid)]
     confirmed = command(db_conn, cid)
     assert confirmed["state"] == "confirmed" and confirmed["gateway_ref"] == f"stub_ch_{cid}"
-    assert gateway.results == [cid, cid, cid]
-    assert gateway.attempts == [cid]  # read again, never charged again
+    assert gateway.results == [f"stub_ch_{cid}"] * 3
+    assert gateway.confirmations == [f"stub_ch_{cid}"]  # read again, never charged again
     assert balance(db_conn, acc) == D("35") and money_rows(db_conn, acc) == (1, 1)
 
 
-def test_a_result_without_a_gateway_reference_is_kept_under_the_command_id(api, db_conn, gateway):
-    acc, cid = queued_topup(api, db_conn)
+def test_the_reference_is_stored_with_the_charge_and_a_decline_without_a_reason_is_named(
+    api, db_conn, gateway
+):
+    _, cid = queued_topup(api, db_conn)
     process(db_conn, api)
-    gateway.on_result = [ChargeResult("succeeded"), ChargeResult("declined")]
+    sent = command(db_conn, cid)
+    assert (sent["state"], sent["gateway_ref"]) == ("sent", f"stub_ch_{cid}")
+    gateway.on_result = [ChargeResult("declined")]
     process(db_conn, api, minutes=1)
-    assert command(db_conn, cid)["gateway_ref"] == cid
-    other = topup(api, acc, key="k-2").json()["id"]
-    process(db_conn, api, minutes=2)
-    process(db_conn, api, minutes=3)
-    assert command(db_conn, other)["decline_reason"] == "declined by the gateway"
+    declined = command(db_conn, cid)
+    assert declined["decline_reason"] == "declined by the gateway"
+    assert declined["gateway_ref"] == f"stub_ch_{cid}"
 
 
 def test_a_checkpoint_stops_the_pass_before_the_next_command(api, db_conn, gateway):
@@ -194,7 +204,7 @@ def test_a_command_another_worker_handled_after_the_scan_is_not_sent(
 
     monkeypatch.setattr(commands, "to_send", raced_send)
     assert process(db_conn, api) == []
-    assert gateway.attempts == []  # not sent: it was no longer pending under the lock
+    assert gateway.attempts == []  # not sent: it was no longer pending
     assert balance(db_conn, acc) == D("10") and money_rows(db_conn, acc) == (0, 0)
 
 
@@ -212,7 +222,7 @@ def test_a_result_another_worker_recorded_after_the_scan_is_not_read_again(
 
     monkeypatch.setattr(commands, "awaiting", raced_read)
     assert process(db_conn, api, minutes=1) == []
-    assert gateway.results == []  # not read: no longer sent under the lock
+    assert gateway.results == []  # not read: no longer sent
     assert balance(db_conn, acc) == D("10") and money_rows(db_conn, acc) == (0, 0)
 
 

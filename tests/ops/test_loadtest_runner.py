@@ -1,11 +1,22 @@
 """Guard against measuring the wrong billing date and hiding failed endpoint groups."""
 
 import json
+import threading
 from datetime import UTC, date, datetime
 
 import pytest
 
-from loadtest.run import billing_date, feed_lag, feed_of, groups_of, mcp_tokens, settled, sut_total
+from loadtest import run as runner
+from loadtest.run import (
+    billing_date,
+    feed_checks,
+    feed_lag,
+    feed_of,
+    groups_of,
+    mcp_tokens,
+    settled,
+    sut_total,
+)
 
 
 def test_billing_night_catches_up_the_first_unbilled_date_before_today():
@@ -81,6 +92,15 @@ def test_feed_lag_counts_only_the_measured_window():
     assert feed_lag("", None)["max_lag_seconds"] is None
 
 
+def test_every_scenario_with_a_feed_judges_its_lag_billing_night_included():
+    for scenario in ("steady", "soak", "billing-night"):
+        rate, _ = feed_of(scenario)
+        assert feed_checks(rate, {"max_lag_seconds": 299.0}) == {"feed lag < 5 min": True}
+        assert feed_checks(rate, {"max_lag_seconds": 1720.7}) == {"feed lag < 5 min": False}
+        assert feed_checks(rate, {"max_lag_seconds": None}) == {"feed lag < 5 min": False}
+    assert feed_checks(feed_of("smoke")[0], {"max_lag_seconds": None}) == {}
+
+
 def test_the_run_waits_for_a_finished_wake_up_and_a_caught_up_feed():
     woke = 'lt-worker-1  | {"msg": "wake-up: Tick(...)"}\n'
     assert not settled(LOG, feed=True)  # no wake-up finished yet
@@ -118,3 +138,33 @@ def test_the_whole_stack_is_summed_per_sample(tmp_path):
     }
     path.write_text("")
     assert sut_total(path) is None
+
+
+def test_only_the_night_and_the_soak_keep_the_feed_in_a_controlled_run():
+    """#862: the API benchmarks measure the API alone; a feed needs a clock that runs."""
+    for scenario in ("smoke", "steady", "stress"):
+        assert runner.bench_feed(scenario) == (0.0, -1)
+        assert runner.bench_settings(scenario) == ([], {})
+    for scenario in ("soak", "billing-night"):
+        assert runner.bench_feed(scenario) == feed_of(scenario)
+        options, environment = runner.bench_settings(scenario)
+        assert options == ["--at", runner.BENCH_AT]
+        assert environment["LOADTEST_WORKER_FAKE_CLOCK"] == "running"
+        assert float(environment["LOADTEST_STUB_USAGE_RATE"]) == feed_of(scenario)[0]
+
+
+def test_the_nights_run_is_timed_on_the_hosts_clock(monkeypatch):
+    """#862: under a controlled run the worker's started_at and finished_at are on the
+    business date, so neither the window nor the duration may come from them."""
+    rows = ["", "running|1766181600||100|0|0", "completed|1766181600|1766181600|100|100|0"]
+    # running first seen at 1000, ended at 1300 (each read of a run also checks the dump's slot)
+    clock = iter([1000.0, 1000.0, 1300.0, 1300.0])
+    monkeypatch.setattr(runner, "psql", lambda sql: rows.pop(0))
+    monkeypatch.setattr(runner.time, "time", lambda: next(clock))
+    monkeypatch.setattr(runner.subprocess, "run", lambda *args, **kwargs: None)
+    monkeypatch.setattr(runner, "DUMP_AFTER", 300)
+    result = {}
+    runner.billing_watch(date(2026, 11, 5), result, threading.Event(), every=0)
+    assert result["run_seconds"] == 300.0
+    assert result["run_started"] == datetime.fromtimestamp(1000, UTC).isoformat()
+    assert result["run_finished"] == datetime.fromtimestamp(1300, UTC).isoformat()

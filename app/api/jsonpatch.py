@@ -37,7 +37,7 @@ def operations(doc: Any) -> list[dict[str, Any]]:
         where = f"operation {n}"
         if not isinstance(op, dict):
             raise bad_request(f"{where}: must be an object")
-        if op.get("op") not in OPS:
+        if not isinstance(op.get("op"), str) or op["op"] not in OPS:
             raise bad_request(f"{where}: op must be one of {', '.join(sorted(OPS))}")
         if not isinstance(op.get("path"), str):
             raise bad_request(f"{where}: path must be a string (a JSON Pointer)")

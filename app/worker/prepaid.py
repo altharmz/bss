@@ -27,7 +27,7 @@ from app.repository import balance_actions, billing, funding
 from app.repository import prepaid_commands as commands
 from app.repository._sql import Row, fetch_all, fetch_one, present
 from app.repository.prepaid_commands import renewal_id
-from app.worker import network, payments, rating, review, usage
+from app.worker import network, payments, postpaid, rating, review, usage
 from app.worker import ports as port_numbers
 from app.worker.process import Checkpoint, Heartbeat
 from app.worker.runs import ensure_ownership
@@ -191,6 +191,7 @@ def process_commands(
     ensure_ownership(conn)
     now = clock.now()
     network.process_network(conn, clock=clock, tz=tz, checkpoint=checkpoint, heartbeat=heartbeat)
+    postpaid.settle_orders(conn, clock=clock, tz=tz, checkpoint=checkpoint, heartbeat=heartbeat)
     payments.process_payments(conn, clock=clock, tz=tz, checkpoint=checkpoint, heartbeat=heartbeat)
     port_numbers.process_ports(conn, clock=clock, tz=tz, checkpoint=checkpoint, heartbeat=heartbeat)
     usage.process_usage(conn, clock=clock, tz=tz, checkpoint=checkpoint, heartbeat=heartbeat)

@@ -35,6 +35,52 @@ their count.
 |---|---|---|---|
 | [api-steady-10k](api-steady-10k/summary.md) | k6's `steady` mix at 1x for 30 min (`SCENARIO=steady`), `10k` dataset, business date 22 December 2026, revision `f5bd417`; the usage feed off; the system under test on CPUs `4-7`, k6 on `8-9`; the lab's api at 5 pods | 3 Compose, 3 lab | [loadtest-results.md](../../loadtest-results.md#compose-against-kubernetes-791) |
 | [api-steady-10k-disturbed](api-steady-10k-disturbed/summary.md) | the same benchmark's two runs that stood out (one per platform), rerun from a fresh prepare and left out of `api-steady-10k`; kept for the record | 1 Compose, 1 lab | the same section, "Two disturbed runs" |
+| [api-steady-100k](api-steady-100k/summary.md) | the same at 1x on `100k` (the dump `seed100k-settled-20261220`, business date 20 December 2026), revision `6e0b10ce` | 1 Compose, 1 lab | [loadtest-results.md](../../loadtest-results.md#compose-against-kubernetes-at-100k-862) |
+| [api-stress-100k](api-stress-100k/summary.md) | k6's `stress` steps 1x, 2x, 3x and 5x (`SCENARIO=stress`), otherwise as `api-steady-100k` | 1 Compose, 1 lab | the same |
+| [api-steady-100k-disturbed](api-steady-100k-disturbed/summary.md) | two earlier Compose runs, left out: the lab's worker was busy during the first; the workstation was in use around the second and its state was not recorded. Both missed the error target | 2 Compose | "Set-aside runs", below |
+| [api-stress-100k-disturbed](api-stress-100k-disturbed/summary.md) | four Compose runs, left out by the validity rule | 4 Compose | the same |
+| [api-stress-10k](api-stress-10k/summary.md) | `stress` on `10k` (`seed10k-20261221`, business date 22 December 2026), revision `6d3cc770`; the lab's api at 5 pods | 1 Compose, 1 lab | [loadtest-results.md](../../loadtest-results.md#compose-against-kubernetes-at-100k-862) |
+| [api-stress-100k-5pods-899](api-stress-100k-5pods-899/summary.md) | `api-stress-100k`'s lab run at revision `01e4032e`, with #899's liveness probe; its report lists the restarts, the database's one by the kernel (#914) | 1 lab | the same |
+| [api-stress-100k-5pods-914](api-stress-100k-5pods-914/summary.md) | the same at revision `f765b8d5`, with #914's memory limit of 5 GiB for the database: no restart of it | 1 lab | the same |
+| [soak-100k](soak-100k/summary.md) | the 1x mix for 6 h with the usage feed on (`SCENARIO=soak DURATION=6h`), `100k`, revision `6d3cc770` | 1 Compose | the same |
+| [billing-night-100k](billing-night-100k/summary.md) | 20 % of the mix for 2 h, one daily run of 100,000 accounts (5 November 2026) and a `pg_dump` (`SCENARIO=billing-night`), `100k`, revision `6d3cc770` | 1 Compose | the same |
+| [ingestion-100k](ingestion-100k/runs/bench-compose-100k-20261229T215915/report.md) | the usage feed at 70 records/s for 60 min, the worker alone (`make loadtest-ingest`); the run's own files, `make bench-summary` does not read them | 1 Compose | the same |
+| [api-scale-100k](api-scale-100k/summary.md) | `api-stress-100k`'s lab run with the api held at 1, 2, 3 and 4 pods (`REPLICAS=`) | 4 lab, one per count | [loadtest-results.md](../../loadtest-results.md#compose-against-kubernetes-at-100k-862) |
+| [api-scale-hpa-100k](api-scale-hpa-100k/summary.md) | the same with the count left to the autoscaler, 2 to 5 pods (`REPLICAS=hpa`); summarized apart | 1 lab | the same |
+| [api-scale-10k](api-scale-10k/summary.md), [api-scale-hpa-10k](api-scale-hpa-10k/summary.md) | the same two on `10k` (`seed10k-20261221`, business date 22 December 2026) | 5 lab, one per count | the same |
+| [billing-scale-100k](billing-scale-100k/summary.md) | one daily billing run of 100,000 accounts (the catch-up of 5 November 2026) with 1, 2 and 4 workers held (`make lab-bench-scale NAME=billing-scale`); no k6 | 3 lab, one per count | [loadtest-results.md](../../loadtest-results.md#compose-against-kubernetes-at-100k-862) |
+| [billing-keda-100k](billing-keda-100k/summary.md) | the same run with the pool left to KEDA, from 0; summarized apart, as KEDA chooses the count | 1 lab | the same |
+| [billing-scale-10k](billing-scale-10k/summary.md), [billing-keda-10k](billing-keda-10k/summary.md) | the same two on `10k`: the scheduled run of 22 December 2026, 10,000 accounts | 4 lab, one per count | the same |
+| [review-scale-100k](review-scale-100k/summary.md) | the full prepaid review of 21 December 2026 with 1, 2 and 4 workers held (`make lab-bench-scale NAME=review-scale`): the lifecycle and entitlement passes, 2,313 accounts; no k6 | 3 lab, one per count | the same |
+| [review-scale-10k](review-scale-10k/summary.md) | the same on `10k`, 22 December 2026: 768 accounts | 3 lab, one per count | the same |
+
+## #862's campaign
+
+Reduced on 26 December 2026 to **one run per benchmark**, so none of its figures has a
+measured spread, and "spot-check the spread" does not apply. A run is repeated only when
+it is invalid, never for its figures; a missed target stays a result.
+
+**Validity rule**, fixed after the first three 100k runs and before every later one (#862,
+26 December). A run is invalid when, during its load, Windows enters or leaves standby, or
+Windows' own processes use more than 1.5 CPUs in three or more minutes, or a fixed CPU
+probe takes more than 1.5 times its median over the run in three or more minutes. Windows'
+CPU use and the probe are recorded beside each run.
+
+**Set-aside runs.** Every one of them reconciled:
+
+| Run | Why |
+|---|---|
+| `steady-20261226T115455` | the lab was not idle (its worker was catching up renewals, about 0.9 CPU); before the rule |
+| `steady-20261226T125059` | the workstation was in use and no host record exists, so it is no evidence either way; before the rule |
+| `stress-20261226T133639` | standby entered and left during step 1x; no host record; before the rule |
+| `stress-20261226T184804` | standby entered during step 2x |
+| `stress-20261226T195047` | standby left and entered; 16 busy and 10 slow minutes |
+| `stress-20261226T212502` | standby left; 8 busy and 5 slow minutes |
+| `stress-20261228T065033` | the lab's `10k` half, first attempt: 8 busy and 6 slow minutes |
+| `stress-20261229T062904` | Compose's `10k` half, first attempt: 11 busy and 7 slow minutes |
+
+The cause of the errors in the two steady runs is not proven: a rerun with a quiet lab had
+more of them, the valid run on a quiet workstation had none.
 
 The rest of #791's campaign (steady at 100k, stress, horizontal scaling, the billing and
 review scaling, ingestion, the combined night and the soak) is #862 (#826 added the
@@ -44,4 +90,4 @@ row here.
 A steady run's numbers in `summary.md` are over its steady window, from 60 s after the
 first paced request to the last; its `report.md` keeps k6's whole-run numbers. Raw files
 of every run (k6's CSV, the samples, the logs) are kept on the workstation in
-`~/.local/share/bss/loadtest/reports-791/`.
+`~/.local/share/bss/loadtest/reports-791/` and `reports-862/`.

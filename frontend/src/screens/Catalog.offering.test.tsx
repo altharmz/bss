@@ -430,7 +430,7 @@ describe('offering detail, edit and delete', () => {
       fireEvent.click(within(price).getByRole('button', { name: 'Show history' }));
       expect(await within(price).findByText('Created')).toBeTruthy();
       expect(within(price).getByText('bob')).toBeTruthy();
-      expect(within(price).getByText(/Change price is not recorded here/)).toBeTruthy();
+      expect(within(price).queryByText(/not recorded here/)).toBeNull(); // Change price is (#905)
       fireEvent.click(within(detail).getByRole('button', { name: 'Show history' }));
       expect(await within(detail).findByText('Status changed')).toBeTruthy();
       expect(within(detail).getByText('alice')).toBeTruthy();

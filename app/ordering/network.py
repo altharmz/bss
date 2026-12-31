@@ -1,12 +1,13 @@
-"""Which prepaid order items send a network command, and recording them at acceptance.
+"""Which order items send a network command, and recording them at acceptance.
 
 A network line is an offering whose specification declares network profile
 characteristics (app/network/profile.py). Items on other offerings send nothing. The
 command is created in the acceptance transaction; the billing worker sends it and the
-order's own command waits for the confirmation (app/worker/network.py).
+order's own command waits for the confirmation (app/worker/network.py). A postpaid order has
+no command of its own: it waits in progress (`plan_postpaid`, app/worker/postpaid.py).
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, datetime
 from typing import Any
 from uuid import UUID
@@ -119,6 +120,23 @@ def plan(conn, request, start) -> list[Planned]:
         if found is not None:
             planned.append(Planned(item.item_id, kind, found, item.product_id))
     return planned
+
+
+def plan_postpaid(conn, request, start) -> list[Planned]:
+    """The commands of a postpaid order (#733): those of `plan` for new lines and for lines
+    the network activated. A line from before #733 was never activated: nothing is sent for
+    it and its orders complete at once. Add-ons are a prepaid product and send nothing."""
+    named = [item.product_id for item in request.items if item.product_id is not None]
+    on_network = network_commands.activated(conn, named)
+    items = tuple(
+        item
+        for item in request.items
+        if (item.action == "add" and add_on_parent(item) is None) or item.product_id in on_network
+    )
+    return [
+        replace(planned, profile=profile.without_wifi_calling(planned.profile))
+        for planned in plan(conn, replace(request, items=items), start)
+    ]
 
 
 def add_on_parent(item) -> UUID | None:

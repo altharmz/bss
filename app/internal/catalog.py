@@ -9,6 +9,10 @@ transaction, so the change is one internal operation: in one transaction it ends
 current price exactly at midnight of `validFrom` and creates the successor, attached,
 from that moment - never a gap, never an overlap. All of it happens or none of it.
 
+The change emits what TMF620 would for its parts, in the same transaction (#905): an
+AttributeValueChangeEvent for the ended price, a CreateEvent for the successor and an
+AttributeValueChangeEvent for the offering, whose price list grew.
+
 Existing products pick up the new price from their first billing period that starts on
 or after `validFrom` (the core prices each period at its first billable day); new orders
 from `validFrom`.
@@ -24,11 +28,15 @@ from fastapi import APIRouter
 from psycopg.types.range import Range
 from pydantic import Field, field_validator
 
+from app.api.catalog.models import API
+from app.api.catalog.offering import offering_body
+from app.api.catalog.price import price_body
 from app.api.common import Money, TmfModel, money, parse, parse_id
 from app.api.deps import ClockDep, JsonBody, Tx
 from app.api.errors import conflict, not_found, unprocessable
 from app.api.tmfjson import TmfJSONResponse
 from app.config import settings
+from app.events import emit
 from app.repository import catalog
 
 BASE = "/internal/v1/productOffering"
@@ -92,6 +100,10 @@ def price_change(offering_id: str, body: JsonBody, tx: Tx, clock: ClockDep) -> T
                 f"a recurring price in {data.currency} already starts on or after"
                 f" {data.valid_from}: change the price from a later date"
             )
+        offering_before = emit.before(
+            conn, API, "productOffering", lambda: offering_body(conn, offering)
+        )
+        price_before = emit.before(conn, API, "productOfferingPrice", lambda: price_body(old))
         # end first, then insert: the EXCLUDE constraint is checked per statement
         ended = catalog.update_product_offering_price(
             conn, old["id"], {"valid_for": Range(old["valid_for"].lower, switch, "[)")}
@@ -108,6 +120,27 @@ def price_change(offering_id: str, body: JsonBody, tx: Tx, clock: ClockDep) -> T
             name=f"{offering['name']} {old['recurring_period']} from {data.valid_from}",
             lifecycle_status=old["lifecycle_status"],
         )
+        now = clock.now()
+        emit.changed(
+            conn,
+            API,
+            "productOfferingPrice",
+            price_before,
+            price_body(ended),
+            at=now,
+            state="lifecycleStatus",
+        )
+        emit.created(conn, API, "productOfferingPrice", lambda: price_body(new), at=now)
+        if offering_before is not None:
+            emit.changed(
+                conn,
+                API,
+                "productOffering",
+                offering_before,
+                offering_body(conn, offering),
+                at=now,
+                state="lifecycleStatus",
+            )
     new_href = _price_href(new["id"])
     return TmfJSONResponse(
         {

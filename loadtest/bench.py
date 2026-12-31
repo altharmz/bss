@@ -625,7 +625,8 @@ def ensure_compose_template(dataset, dump, dump_path, dump_sha, database, fresh)
 
 def cmd_prepare(args):
     day = business_date(args.date)
-    dump = dataset_dump(args.dataset, args.dump)
+    # DUMP= of make loadtest-bench-api and loadtest-ingest arrives in the environment (#862)
+    dump = dataset_dump(args.dataset, args.dump or os.environ.get("DUMP"))
     dump_path = DUMPS / f"{dump}.dump"
     if not dump_path.is_file():
         raise RuntimeError(f"no {dump_path} (make loadtest-dump or lab-dump writes one)")

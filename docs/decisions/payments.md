@@ -1,11 +1,10 @@
 # Payment gateway: saved cards, card top-ups, auto top-up (issue #185, epic #182)
 
 A subscriber keeps a card on file and tops up the prepaid balance by card, once or
-automatically, through a gateway adapter. The gateway is a placeholder today:
-`BSS_PAYMENT_ADAPTER=stub` (default; an unknown value fails startup, `app/config.py`). The
-interface and the stub are in `app/integrations/payment/`; a real gateway (Stripe or
-similar) is a later issue (#203) and keeps this contract. Its keys and a public webhook URL
-are created by the human. The design was approved on the issue; the UI is issue 185b.
+automatically, through a gateway adapter. `BSS_PAYMENT_ADAPTER` is `stub` (the default, which
+every environment runs) or `stripe`, [in test mode](#stripe-in-test-mode-922); an unknown value
+fails startup (`app/config.py`). The interface and the adapters are in
+`app/integrations/payment/`. The keys and a public webhook URL are created by the human. The design was approved on the issue; the UI is issue 185b.
 
 ## No card number, ever (PCI)
 
@@ -60,28 +59,96 @@ an account is 409.
 
 ## Gateway commands
 
-`payment_command` (migration 0054): one per card top-up or automatic top-up; its `id` is the
-idempotency key sent to the gateway, so every resend names the same charge. States:
-`pending` (to send, or retried after a temporary error), `sent` (the gateway has it, its
-result is awaited), `confirmed`, `declined` (final), `exhausted`, `cancelled` (reserved).
+`payment_command` (migration 0054): one per card top-up or automatic top-up. `gateway_ref`
+is the one gateway charge that may ever take its money ([below](#prepare-store-confirm-920)).
+States: `pending` (to prepare, or retried after a temporary error), `sent` (the reference is
+stored; its confirmation may have been asked for and its result is awaited), `confirmed`,
+`declined` (final), `exhausted` (it could not be prepared; no money was taken), `cancelled`
+(reserved).
 Kind `refund` exists in the table and the adapter has `refund(key, gateway_ref, amount)`,
 but nothing creates or sends a refund command in this slice (adapter only).
 
 The adapter contract: `card(token)` tells the card behind a token (brand, last four, expiry;
 `CardRejected` for a token the gateway does not accept), so TMF670 saves a card from the token alone
-(#523; the self-care app does it through TMF670, [self-care.md](self-care.md)); `charge(key, token, amount, currency)` only submits (raises
-`PaymentDeclined` for an immediate refusal, `PaymentTemporary` when the answer is unknown);
-`result(key)` returns `succeeded`, `declined` (with a reason) or `None` while undecided. A
-real gateway also pushes the result to a webhook that records the same result.
+(#523; the self-care app does it through TMF670, [self-care.md](self-care.md)); `prepare(key, token, amount, currency)` creates the charge without taking money and returns
+its reference; `charge(ref)` takes the money, at most once per reference (both raise
+`PaymentDeclined` for a final refusal and `PaymentTemporary` when the answer is unknown);
+`result(ref)` returns `succeeded`, `declined` (with a reason), `unconfirmed` (no money was
+asked for) or `None` while undecided. A real gateway's webhook will only prompt the same read
+(#923).
 
 The worker (`app/worker/payments.py`, called in every prepaid dispatch right after the
 network commands) does, per wake-up: start automatic top-ups; submit the due `pending`
 charges (-> `sent`); read the result of the charges that were `sent` **before this wake-up**
-(the stub therefore confirms on the next one). Temporary errors retry with backoff (1, 5,
-15, 60 minutes) and the command is `exhausted` after `payment_max_attempts` (5); the
-internal `POST /internal/v1/payment/command/{id}/retry` (409 in any other state) returns it to
-`pending` with the same key and request. The request (token, amount, currency) is built when
-the command is made and resent unchanged.
+(the stub therefore confirms on the next one). Temporary errors while preparing retry with
+backoff (1, 5, 15, 60 minutes) and the command is `exhausted` after `payment_max_attempts`
+(5); the internal `POST /internal/v1/payment/command/{id}/retry` (409 in any other state)
+returns it to `pending` with the same request. The request (token, amount, currency) is built
+when the command is made and never changes.
+
+### Prepare, store, confirm (#920)
+
+Approved by the human on 31 December 2026. Before it, a charge was one call repeated with the
+command's id as idempotency key. That is safe only while the gateway remembers the key: Stripe
+may forget one after 24 hours, and a later retry would then charge again.
+
+- **The order is the guarantee.** The worker prepares the charge (no money), commits its
+  reference with the state `sent`, and only then confirms that reference. A crash before the
+  commit leaves a prepared charge that nobody confirms; a crash after it leaves a reference to
+  read. `tests/prepaid/test_payment_charge_steps.py` stops the worker at each step.
+- **An unclear answer is not a failure.** After the confirmation was asked for, the money may
+  be taken, so the command stays `sent` whatever the number of errors, and its result is read
+  on every wake-up. It is confirmed again, with the same backoff, only when the gateway says
+  `unconfirmed`. The price: a gateway that is down leaves commands `sent` until it is back;
+  `BssQueueStuck` reports them. Only `exhausted` commands can be retried by an operator, and
+  those took no money.
+- **No gateway call in a transaction.** Each step reads the command, calls, then locks it and
+  records only if it is still in the state (and awaits the charge) that was read. A command
+  another worker handled meanwhile is left alone, and what was prepared for it is never
+  confirmed. Saving a card (`card(token)`) asks the gateway before its transaction begins.
+- **A card that needs the customer present** is a decline: nobody is there to answer the bank.
+  The adapter must cancel the charge so that it cannot succeed later.
+- **Commands from before the change** have no reference. A `sent` one is prepared again and an
+  `exhausted` one on its retry. That is safe because only the stub was ever deployed with the
+  old contract, so none of them took money. No migration: `gateway_ref` was there, nullable.
+- **Rejected:** a fresh idempotency key on each retry (it charges twice when the first answer
+  was lost); searching the gateway by the command's id (Stripe's search can lag by a minute or
+  more, so "not found" proves nothing).
+- **Next:** Stripe's webhook (#923), and the reconciliation with the switch and rollback (#924).
+
+### Stripe in test mode (#922)
+
+`app/integrations/payment/stripe.py`, slice B of the design approved on #920.
+
+- **One PaymentIntent per command**, created unconfirmed with the command's id in its metadata
+  (`bss_command`, for the reconciliation), confirmed `off_session`, read by its id. Its
+  customer is read from the PaymentMethod.
+- **No idempotency keys.** For a day Stripe replays the first answer of a key, a 500 included,
+  and later forgets it. The stored PaymentIntent is what prevents a second charge. A repeated
+  `prepare` or a card saved after a lost answer can leave an unconfirmed PaymentIntent or an
+  empty Customer at Stripe, which take no money.
+- **A refusal is final only once the PaymentIntent is cancelled.** Stripe returns a refused one
+  to `requires_payment_method`, from where it could be confirmed again. When the cancellation
+  gets no answer the command stays `sent` and the next read cancels it; when Stripe refuses to
+  cancel because the money was taken, the charge succeeded.
+- **The reason** is Stripe's code and message, without the `decline_code`: Stripe asks not to
+  tell a customer that a card is reported lost or stolen.
+- **Amounts** go in the currency's minor unit by Stripe's list (none for JPY and others, two
+  decimals that must be 00 for ISK and UGX). An amount that is not exact is declined before any
+  request, and so is a three-decimal currency (KWD and others), which the list does not explain.
+- **One Customer per saved card**, without a name, email or id of ours. A removed card stays
+  attached at Stripe; detaching it is not part of this slice.
+- **Test mode only.** Startup and the adapter take `sk_test_` and `rk_test_` keys only, and an
+  answer with `livemode: true` is an error.
+- **A gateway that does not answer** ends the worker's pass over the charges after three calls
+  in a row: each costs the whole timeout, and network commands, usage and renewals wait behind
+  them. Saving a card then is a 503 `gatewayUnavailable` with `Retry-After`, nothing saved.
+- **No SDK.** Seven requests over the standard library, as in the TMF641 adapter; the SDK would
+  add dependencies and its own retries with keys of its own.
+- **Tests.** `tests/prepaid/test_payment_stripe.py` runs against our fake, which keeps state and
+  needs no account or network. `make stripe-shapes` sends every kind of request to Stripe's own
+  `stripe-mock` (pinned; no state), which checks it against the published OpenAPI; it needs the
+  image, so it is not in the suite. Run it when the adapter or the pinned version changes.
 
 ## Card top-up
 
@@ -146,6 +213,5 @@ top-up, `isAutoTopup` true) and is linked to the renewal command. See
 ## Not in this slice
 
 The admin UI (payment methods on the subscriber card, "Top up by card", auto top-up
-settings: issue 185b), refunds to the card, a gateway webhook endpoint, and a real gateway
-(#203). Decimal and the injected clock apply as everywhere: amounts are `numeric(12,2)`,
+settings: issue 185b), refunds to the card, and a gateway webhook endpoint (#923). Decimal and the injected clock apply as everywhere: amounts are `numeric(12,2)`,
 only `app/clock.py` reads the time.

@@ -5,7 +5,7 @@ from urllib.parse import urlsplit
 from pydantic import AliasChoices, Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-from app.secret_rules import LOCAL_ENVS, check_secret_lengths
+from app.secret_rules import LOCAL_ENVS, check_secret_lengths, check_stripe_key
 
 
 class Settings(BaseSettings):
@@ -131,10 +131,22 @@ class Settings(BaseSettings):
             "BSS_TAX_REQUIRE_SERVICE_ADDRESS", "tax_require_service_address"
         ),
     )
-    # Payment gateway (docs/decisions/payments.md). Only the stub exists; an unknown value
-    # fails startup. Temporary errors: attempts before an operator must retry.
-    payment_adapter: Literal["stub"] = Field(
+    # Payment gateway (docs/decisions/payments.md): `stub` (the default) or `stripe`, test mode
+    # only (#922); an unknown value fails startup. Temporary errors: attempts before an
+    # operator must retry.
+    payment_adapter: Literal["stub", "stripe"] = Field(
         default="stub", validation_alias=AliasChoices("BSS_PAYMENT_ADAPTER", "payment_adapter")
+    )
+    # The Stripe adapter only: its test-mode secret key (required with it; a live key fails
+    # startup) and the seconds one request may take.
+    stripe_secret_key: str = Field(
+        default="", validation_alias=AliasChoices("BSS_STRIPE_SECRET_KEY", "stripe_secret_key")
+    )
+    stripe_timeout: float = Field(
+        default=10.0,
+        gt=0,
+        le=120,
+        validation_alias=AliasChoices("BSS_STRIPE_TIMEOUT", "stripe_timeout"),
     )
     payment_max_attempts: int = Field(default=5, ge=1)
     # Customer notifications (docs/decisions/notifications.md). Only the `log` sender exists;
@@ -195,6 +207,9 @@ class Settings(BaseSettings):
     bss_service_secret: str = ""
     bss_smoke_secret: str = ""
     bss_selfcare_secret: str = ""
+    # warn logs and counts the self-care requests not bound to one customer, enforce
+    # refuses them (app/selfcare_binding.py, #732)
+    bss_selfcare_binding: Literal["warn", "enforce"] = "warn"
 
     @field_validator("bss_max_in_flight", mode="before")
     @classmethod
@@ -222,6 +237,8 @@ class Settings(BaseSettings):
             self.bss_max_in_flight = self.db_pool_size
         if self.network_adapter == "tmf641":
             check_tmf641_url(self.app_env, self.tmf641_url)
+        if self.payment_adapter == "stripe":
+            check_stripe_key(self.stripe_secret_key)
         return self
 
 

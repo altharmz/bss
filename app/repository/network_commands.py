@@ -123,6 +123,54 @@ def activated(conn: psycopg.Connection, product_ids: list[UUID]) -> set[UUID]:
     return {row["product_id"] for row in rows}
 
 
+def is_postpaid(conn: psycopg.Connection, account_id: UUID) -> bool:
+    query = "SELECT 1 FROM billing_account WHERE id = %s AND rating_type = 'postpaid'"
+    return fetch_one(conn, query, (account_id,)) is not None
+
+
+def answered_postpaid_orders(conn: psycopg.Connection) -> list[UUID]:
+    """The postpaid orders in progress whose network commands are all confirmed, or one of
+    them refused, oldest first."""
+    rows = fetch_all(
+        conn,
+        "SELECT o.id FROM product_order o JOIN billing_account a ON a.id = o.billing_account_id"
+        " WHERE o.state = 'inProgress' AND a.rating_type = 'postpaid'"
+        " AND EXISTS (SELECT FROM network_command n WHERE n.product_order_id = o.id"
+        "  AND n.state IN ('confirmed', 'refused'))"
+        " AND (EXISTS (SELECT FROM network_command n WHERE n.product_order_id = o.id"
+        "  AND n.state = 'refused')"
+        " OR NOT EXISTS (SELECT FROM network_command n WHERE n.product_order_id = o.id"
+        "  AND n.state NOT IN ('confirmed', 'cancelled')))"
+        " ORDER BY o.order_date, o.id",
+    )
+    return [row["id"] for row in rows]
+
+
+def waiting_order(conn: psycopg.Connection, product_id: UUID) -> UUID | None:
+    """The order in progress that waits for the network's answer about this product."""
+    row = fetch_one(
+        conn,
+        "SELECT o.id FROM product_order_item i JOIN product_order o ON o.id = i.product_order_id"
+        " WHERE i.product_id = %s AND i.action <> 'noChange' AND o.state = 'inProgress'"
+        " AND EXISTS (SELECT FROM network_command n WHERE n.product_order_id = o.id) LIMIT 1",
+        (product_id,),
+    )
+    return None if row is None else row["id"]
+
+
+def confirmed_item(conn: psycopg.Connection, order_item_id: UUID) -> bool:
+    """Whether the network confirmed the command of this order item."""
+    return (
+        fetch_one(
+            conn,
+            "SELECT 1 FROM network_command WHERE product_order_item_id = %s"
+            " AND purpose = 'order' AND state = 'confirmed'",
+            (order_item_id,),
+        )
+        is not None
+    )
+
+
 def cancel_superseded_pool(conn: psycopg.Connection, product_id: UUID, keep: UUID) -> None:
     """An unsent dataPool command of the line other than `keep` names an old size."""
     conn.execute(

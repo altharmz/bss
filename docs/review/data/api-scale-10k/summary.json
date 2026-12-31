@@ -1,0 +1,3040 @@
+{
+ "benchmark": "api-scale-10k",
+ "sets": [
+  {
+   "platform": "lab",
+   "dataset": "10k",
+   "runs": [
+    "stress-20261228T010907"
+   ],
+   "manifests": [
+    "bench-lab-10k-20261227T220635"
+   ],
+   "revisions": [
+    "6e0b10ce9da034de03db4723c2597698bcf01ab8"
+   ],
+   "start_states": [
+    "daaca85069e9c123ed04be313ce425f3c3b86595e7397a8bf3b7ddd771ab2a0f"
+   ],
+   "passed": 0,
+   "reconciled": 1,
+   "throughput": {
+    "median": 131.7,
+    "min": 131.7,
+    "max": 131.7,
+    "runs": 1
+   },
+   "answered": {
+    "median": 77.52,
+    "min": 77.52,
+    "max": 77.52,
+    "runs": 1
+   },
+   "error_rate": {
+    "median": 0.41136,
+    "min": 0.41136,
+    "max": 0.41136,
+    "runs": 1
+   },
+   "window": null,
+   "whole_run": {
+    "passed": 0,
+    "error_rate": {
+     "median": 0.41136,
+     "min": 0.41136,
+     "max": 0.41136,
+     "runs": 1
+    }
+   },
+   "groups": {
+    "auth": {
+     "p50": {
+      "median": 70.8,
+      "min": 70.8,
+      "max": 70.8,
+      "runs": 1
+     },
+     "p95": {
+      "median": 83.9,
+      "min": 83.9,
+      "max": 83.9,
+      "runs": 1
+     },
+     "p99": {
+      "median": 86.7,
+      "min": 86.7,
+      "max": 86.7,
+      "runs": 1
+     },
+     "rps": {
+      "median": 0.01,
+      "min": 0.01,
+      "max": 0.01,
+      "runs": 1
+     },
+     "error_rate": {
+      "median": 0,
+      "min": 0,
+      "max": 0,
+      "runs": 1
+     }
+    },
+    "list": {
+     "p50": {
+      "median": 76.7,
+      "min": 76.7,
+      "max": 76.7,
+      "runs": 1
+     },
+     "p95": {
+      "median": 373.7,
+      "min": 373.7,
+      "max": 373.7,
+      "runs": 1
+     },
+     "p99": {
+      "median": 507.5,
+      "min": 507.5,
+      "max": 507.5,
+      "runs": 1
+     },
+     "rps": {
+      "median": 13.2,
+      "min": 13.2,
+      "max": 13.2,
+      "runs": 1
+     },
+     "error_rate": {
+      "median": 0.43174,
+      "min": 0.43174,
+      "max": 0.43174,
+      "runs": 1
+     }
+    },
+    "mcp": {
+     "p50": {
+      "median": 56.3,
+      "min": 56.3,
+      "max": 56.3,
+      "runs": 1
+     },
+     "p95": {
+      "median": 264.3,
+      "min": 264.3,
+      "max": 264.3,
+      "runs": 1
+     },
+     "p99": {
+      "median": 374.5,
+      "min": 374.5,
+      "max": 374.5,
+      "runs": 1
+     },
+     "rps": {
+      "median": 5.28,
+      "min": 5.28,
+      "max": 5.28,
+      "runs": 1
+     },
+     "error_rate": {
+      "median": 0,
+      "min": 0,
+      "max": 0,
+      "runs": 1
+     }
+    },
+    "read": {
+     "p50": {
+      "median": 66.5,
+      "min": 66.5,
+      "max": 66.5,
+      "runs": 1
+     },
+     "p95": {
+      "median": 320.8,
+      "min": 320.8,
+      "max": 320.8,
+      "runs": 1
+     },
+     "p99": {
+      "median": 427.1,
+      "min": 427.1,
+      "max": 427.1,
+      "runs": 1
+     },
+     "rps": {
+      "median": 66.0,
+      "min": 66.0,
+      "max": 66.0,
+      "runs": 1
+     },
+     "error_rate": {
+      "median": 0.4229,
+      "min": 0.4229,
+      "max": 0.4229,
+      "runs": 1
+     }
+    },
+    "ui": {
+     "p50": {
+      "median": 56.9,
+      "min": 56.9,
+      "max": 56.9,
+      "runs": 1
+     },
+     "p95": {
+      "median": 284.4,
+      "min": 284.4,
+      "max": 284.4,
+      "runs": 1
+     },
+     "p99": {
+      "median": 390.5,
+      "min": 390.5,
+      "max": 390.5,
+      "runs": 1
+     },
+     "rps": {
+      "median": 16.36,
+      "min": 16.36,
+      "max": 16.36,
+      "runs": 1
+     },
+     "error_rate": {
+      "median": 0.45685,
+      "min": 0.45685,
+      "max": 0.45685,
+      "runs": 1
+     }
+    },
+    "usage-post": {
+     "p50": {
+      "median": 48.8,
+      "min": 48.8,
+      "max": 48.8,
+      "runs": 1
+     },
+     "p95": {
+      "median": 320.1,
+      "min": 320.1,
+      "max": 320.1,
+      "runs": 1
+     },
+     "p99": {
+      "median": 426.7,
+      "min": 426.7,
+      "max": 426.7,
+      "runs": 1
+     },
+     "rps": {
+      "median": 13.2,
+      "min": 13.2,
+      "max": 13.2,
+      "runs": 1
+     },
+     "error_rate": {
+      "median": 0.49396,
+      "min": 0.49396,
+      "max": 0.49396,
+      "runs": 1
+     }
+    },
+    "write": {
+     "p50": {
+      "median": 106.6,
+      "min": 106.6,
+      "max": 106.6,
+      "runs": 1
+     },
+     "p95": {
+      "median": 594.4,
+      "min": 594.4,
+      "max": 594.4,
+      "runs": 1
+     },
+     "p99": {
+      "median": 852.1,
+      "min": 852.1,
+      "max": 852.1,
+      "runs": 1
+     },
+     "rps": {
+      "median": 17.65,
+      "min": 17.65,
+      "max": 17.65,
+      "runs": 1
+     },
+     "error_rate": {
+      "median": 0.37226,
+      "min": 0.37226,
+      "max": 0.37226,
+      "runs": 1
+     }
+    }
+   },
+   "components": {
+    "api": {
+     "cpu_avg": {
+      "median": 145.0,
+      "min": 145.0,
+      "max": 145.0,
+      "runs": 1
+     },
+     "cpu_max": {
+      "median": 182.4,
+      "min": 182.4,
+      "max": 182.4,
+      "runs": 1
+     },
+     "mem_avg_mb": {
+      "median": 290.5,
+      "min": 290.5,
+      "max": 290.5,
+      "runs": 1
+     },
+     "mem_max_mb": {
+      "median": 293.0,
+      "min": 293.0,
+      "max": 293.0,
+      "runs": 1
+     }
+    },
+    "db": {
+     "cpu_avg": {
+      "median": 66.5,
+      "min": 66.5,
+      "max": 66.5,
+      "runs": 1
+     },
+     "cpu_max": {
+      "median": 93.8,
+      "min": 93.8,
+      "max": 93.8,
+      "runs": 1
+     },
+     "mem_avg_mb": {
+      "median": 1090.3,
+      "min": 1090.3,
+      "max": 1090.3,
+      "runs": 1
+     },
+     "mem_max_mb": {
+      "median": 1253.0,
+      "min": 1253.0,
+      "max": 1253.0,
+      "runs": 1
+     }
+    },
+    "ingress": {
+     "cpu_avg": {
+      "median": 15.6,
+      "min": 15.6,
+      "max": 15.6,
+      "runs": 1
+     },
+     "cpu_max": {
+      "median": 27.7,
+      "min": 27.7,
+      "max": 27.7,
+      "runs": 1
+     },
+     "mem_avg_mb": {
+      "median": 169.4,
+      "min": 169.4,
+      "max": 169.4,
+      "runs": 1
+     },
+     "mem_max_mb": {
+      "median": 201.0,
+      "min": 201.0,
+      "max": 201.0,
+      "runs": 1
+     }
+    },
+    "mcp": {
+     "cpu_avg": {
+      "median": 4.6,
+      "min": 4.6,
+      "max": 4.6,
+      "runs": 1
+     },
+     "cpu_max": {
+      "median": 45.5,
+      "min": 45.5,
+      "max": 45.5,
+      "runs": 1
+     },
+     "mem_avg_mb": {
+      "median": 160.5,
+      "min": 160.5,
+      "max": 160.5,
+      "runs": 1
+     },
+     "mem_max_mb": {
+      "median": 176.0,
+      "min": 176.0,
+      "max": 176.0,
+      "runs": 1
+     }
+    },
+    "platform: argocd": {
+     "cpu_avg": {
+      "median": 3.0,
+      "min": 3.0,
+      "max": 3.0,
+      "runs": 1
+     },
+     "cpu_max": {
+      "median": 21.8,
+      "min": 21.8,
+      "max": 21.8,
+      "runs": 1
+     },
+     "mem_avg_mb": {
+      "median": 635.8,
+      "min": 635.8,
+      "max": 635.8,
+      "runs": 1
+     },
+     "mem_max_mb": {
+      "median": 752.0,
+      "min": 752.0,
+      "max": 752.0,
+      "runs": 1
+     }
+    },
+    "platform: cert-manager": {
+     "cpu_avg": {
+      "median": 0.5,
+      "min": 0.5,
+      "max": 0.5,
+      "runs": 1
+     },
+     "cpu_max": {
+      "median": 0.9,
+      "min": 0.9,
+      "max": 0.9,
+      "runs": 1
+     },
+     "mem_avg_mb": {
+      "median": 102.0,
+      "min": 102.0,
+      "max": 102.0,
+      "runs": 1
+     },
+     "mem_max_mb": {
+      "median": 103.0,
+      "min": 103.0,
+      "max": 103.0,
+      "runs": 1
+     }
+    },
+    "platform: cnpg-system": {
+     "cpu_avg": {
+      "median": 0.4,
+      "min": 0.4,
+      "max": 0.4,
+      "runs": 1
+     },
+     "cpu_max": {
+      "median": 0.6,
+      "min": 0.6,
+      "max": 0.6,
+      "runs": 1
+     },
+     "mem_avg_mb": {
+      "median": 33.0,
+      "min": 33.0,
+      "max": 33.0,
+      "runs": 1
+     },
+     "mem_max_mb": {
+      "median": 33.0,
+      "min": 33.0,
+      "max": 33.0,
+      "runs": 1
+     }
+    },
+    "platform: keda": {
+     "cpu_avg": {
+      "median": 0.9,
+      "min": 0.9,
+      "max": 0.9,
+      "runs": 1
+     },
+     "cpu_max": {
+      "median": 1.2,
+      "min": 1.2,
+      "max": 1.2,
+      "runs": 1
+     },
+     "mem_avg_mb": {
+      "median": 87.1,
+      "min": 87.1,
+      "max": 87.1,
+      "runs": 1
+     },
+     "mem_max_mb": {
+      "median": 88.0,
+      "min": 88.0,
+      "max": 88.0,
+      "runs": 1
+     }
+    },
+    "platform: kube-system": {
+     "cpu_avg": {
+      "median": 1.3,
+      "min": 1.3,
+      "max": 1.3,
+      "runs": 1
+     },
+     "cpu_max": {
+      "median": 1.5,
+      "min": 1.5,
+      "max": 1.5,
+      "runs": 1
+     },
+     "mem_avg_mb": {
+      "median": 86.3,
+      "min": 86.3,
+      "max": 86.3,
+      "runs": 1
+     },
+     "mem_max_mb": {
+      "median": 89.0,
+      "min": 89.0,
+      "max": 89.0,
+      "runs": 1
+     }
+    },
+    "platform: monitoring": {
+     "cpu_avg": {
+      "median": 8.7,
+      "min": 8.7,
+      "max": 8.7,
+      "runs": 1
+     },
+     "cpu_max": {
+      "median": 29.0,
+      "min": 29.0,
+      "max": 29.0,
+      "runs": 1
+     },
+     "mem_avg_mb": {
+      "median": 1198.0,
+      "min": 1198.0,
+      "max": 1198.0,
+      "runs": 1
+     },
+     "mem_max_mb": {
+      "median": 1265.0,
+      "min": 1265.0,
+      "max": 1265.0,
+      "runs": 1
+     }
+    },
+    "web": {
+     "cpu_avg": {
+      "median": 0.2,
+      "min": 0.2,
+      "max": 0.2,
+      "runs": 1
+     },
+     "cpu_max": {
+      "median": 0.2,
+      "min": 0.2,
+      "max": 0.2,
+      "runs": 1
+     },
+     "mem_avg_mb": {
+      "median": 7.0,
+      "min": 7.0,
+      "max": 7.0,
+      "runs": 1
+     },
+     "mem_max_mb": {
+      "median": 7.0,
+      "min": 7.0,
+      "max": 7.0,
+      "runs": 1
+     }
+    },
+    "worker": {
+     "cpu_avg": {
+      "median": 4.8,
+      "min": 4.8,
+      "max": 4.8,
+      "runs": 1
+     },
+     "cpu_max": {
+      "median": 28.2,
+      "min": 28.2,
+      "max": 28.2,
+      "runs": 1
+     },
+     "mem_avg_mb": {
+      "median": 181.0,
+      "min": 181.0,
+      "max": 181.0,
+      "runs": 1
+     },
+     "mem_max_mb": {
+      "median": 181.0,
+      "min": 181.0,
+      "max": 181.0,
+      "runs": 1
+     }
+    }
+   },
+   "platform_total": {
+    "cpu_avg": {
+     "median": 305.7,
+     "min": 305.7,
+     "max": 305.7,
+     "runs": 1
+    },
+    "cpu_max": {
+     "median": 389.4,
+     "min": 389.4,
+     "max": 389.4,
+     "runs": 1
+    },
+    "mem_avg_mb": {
+     "median": 8012.5,
+     "min": 8012.5,
+     "max": 8012.5,
+     "runs": 1
+    },
+    "mem_max_mb": {
+     "median": 8256.4,
+     "min": 8256.4,
+     "max": 8256.4,
+     "runs": 1
+    }
+   },
+   "idle": {
+    "cpu_avg": {
+     "median": 57.6,
+     "min": 57.6,
+     "max": 57.6,
+     "runs": 1
+    },
+    "mem_avg_mb": {
+     "median": 7297.2,
+     "min": 7297.2,
+     "max": 7297.2,
+     "runs": 1
+    }
+   },
+   "steps": {
+    "1": {
+     "answered": {
+      "median": 54.49,
+      "min": 54.49,
+      "max": 54.49,
+      "runs": 1
+     },
+     "error_rate": {
+      "median": 0.00315,
+      "min": 0.00315,
+      "max": 0.00315,
+      "runs": 1
+     },
+     "p95": {
+      "median": 170.5,
+      "min": 170.5,
+      "max": 170.5,
+      "runs": 1
+     },
+     "p99": {
+      "median": 276.6,
+      "min": 276.6,
+      "max": 276.6,
+      "runs": 1
+     },
+     "missed": [
+      "ui"
+     ]
+    },
+    "2": {
+     "answered": {
+      "median": 88.2,
+      "min": 88.2,
+      "max": 88.2,
+      "runs": 1
+     },
+     "error_rate": {
+      "median": 0.14199,
+      "min": 0.14199,
+      "max": 0.14199,
+      "runs": 1
+     },
+     "p95": {
+      "median": 680.3,
+      "min": 680.3,
+      "max": 680.3,
+      "runs": 1
+     },
+     "p99": {
+      "median": 864.3,
+      "min": 864.3,
+      "max": 864.3,
+      "runs": 1
+     },
+     "missed": [
+      "list",
+      "read",
+      "ui",
+      "usage-post",
+      "write"
+     ]
+    },
+    "3": {
+     "answered": {
+      "median": 86.22,
+      "min": 86.22,
+      "max": 86.22,
+      "runs": 1
+     },
+     "error_rate": {
+      "median": 0.40224,
+      "min": 0.40224,
+      "max": 0.40224,
+      "runs": 1
+     },
+     "p95": {
+      "median": 679.7,
+      "min": 679.7,
+      "max": 679.7,
+      "runs": 1
+     },
+     "p99": {
+      "median": 896.7,
+      "min": 896.7,
+      "max": 896.7,
+      "runs": 1
+     },
+     "missed": [
+      "list",
+      "read",
+      "ui",
+      "usage-post",
+      "write"
+     ]
+    },
+    "5": {
+     "answered": {
+      "median": 81.21,
+      "min": 81.21,
+      "max": 81.21,
+      "runs": 1
+     },
+     "error_rate": {
+      "median": 0.63929,
+      "min": 0.63929,
+      "max": 0.63929,
+      "runs": 1
+     },
+     "p95": {
+      "median": 518.8,
+      "min": 518.8,
+      "max": 518.8,
+      "runs": 1
+     },
+     "p99": {
+      "median": 828.3,
+      "min": 828.3,
+      "max": 828.3,
+      "runs": 1
+     },
+     "missed": [
+      "list",
+      "read",
+      "ui",
+      "usage-post",
+      "write"
+     ]
+    }
+   },
+   "replicas": 1
+  },
+  {
+   "platform": "lab",
+   "dataset": "10k",
+   "runs": [
+    "stress-20261228T021547"
+   ],
+   "manifests": [
+    "bench-lab-10k-20261227T231311"
+   ],
+   "revisions": [
+    "6e0b10ce9da034de03db4723c2597698bcf01ab8"
+   ],
+   "start_states": [
+    "daaca85069e9c123ed04be313ce425f3c3b86595e7397a8bf3b7ddd771ab2a0f"
+   ],
+   "passed": 0,
+   "reconciled": 1,
+   "throughput": {
+    "median": 134.37,
+    "min": 134.37,
+    "max": 134.37,
+    "runs": 1
+   },
+   "answered": {
+    "median": 91.0,
+    "min": 91.0,
+    "max": 91.0,
+    "runs": 1
+   },
+   "error_rate": {
+    "median": 0.3228,
+    "min": 0.3228,
+    "max": 0.3228,
+    "runs": 1
+   },
+   "window": null,
+   "whole_run": {
+    "passed": 0,
+    "error_rate": {
+     "median": 0.3228,
+     "min": 0.3228,
+     "max": 0.3228,
+     "runs": 1
+    }
+   },
+   "groups": {
+    "auth": {
+     "p50": {
+      "median": 73.4,
+      "min": 73.4,
+      "max": 73.4,
+      "runs": 1
+     },
+     "p95": {
+      "median": 86.2,
+      "min": 86.2,
+      "max": 86.2,
+      "runs": 1
+     },
+     "p99": {
+      "median": 87.2,
+      "min": 87.2,
+      "max": 87.2,
+      "runs": 1
+     },
+     "rps": {
+      "median": 0.01,
+      "min": 0.01,
+      "max": 0.01,
+      "runs": 1
+     },
+     "error_rate": {
+      "median": 0,
+      "min": 0,
+      "max": 0,
+      "runs": 1
+     }
+    },
+    "list": {
+     "p50": {
+      "median": 125.7,
+      "min": 125.7,
+      "max": 125.7,
+      "runs": 1
+     },
+     "p95": {
+      "median": 743.7,
+      "min": 743.7,
+      "max": 743.7,
+      "runs": 1
+     },
+     "p99": {
+      "median": 1111.3,
+      "min": 1111.3,
+      "max": 1111.3,
+      "runs": 1
+     },
+     "rps": {
+      "median": 13.2,
+      "min": 13.2,
+      "max": 13.2,
+      "runs": 1
+     },
+     "error_rate": {
+      "median": 0.34387,
+      "min": 0.34387,
+      "max": 0.34387,
+      "runs": 1
+     }
+    },
+    "mcp": {
+     "p50": {
+      "median": 82.7,
+      "min": 82.7,
+      "max": 82.7,
+      "runs": 1
+     },
+     "p95": {
+      "median": 454.2,
+      "min": 454.2,
+      "max": 454.2,
+      "runs": 1
+     },
+     "p99": {
+      "median": 700.2,
+      "min": 700.2,
+      "max": 700.2,
+      "runs": 1
+     },
+     "rps": {
+      "median": 5.28,
+      "min": 5.28,
+      "max": 5.28,
+      "runs": 1
+     },
+     "error_rate": {
+      "median": 7e-05,
+      "min": 7e-05,
+      "max": 7e-05,
+      "runs": 1
+     }
+    },
+    "read": {
+     "p50": {
+      "median": 103.1,
+      "min": 103.1,
+      "max": 103.1,
+      "runs": 1
+     },
+     "p95": {
+      "median": 544.6,
+      "min": 544.6,
+      "max": 544.6,
+      "runs": 1
+     },
+     "p99": {
+      "median": 808.0,
+      "min": 808.0,
+      "max": 808.0,
+      "runs": 1
+     },
+     "rps": {
+      "median": 66.01,
+      "min": 66.01,
+      "max": 66.01,
+      "runs": 1
+     },
+     "error_rate": {
+      "median": 0.34386,
+      "min": 0.34386,
+      "max": 0.34386,
+      "runs": 1
+     }
+    },
+    "ui": {
+     "p50": {
+      "median": 96.4,
+      "min": 96.4,
+      "max": 96.4,
+      "runs": 1
+     },
+     "p95": {
+      "median": 542.2,
+      "min": 542.2,
+      "max": 542.2,
+      "runs": 1
+     },
+     "p99": {
+      "median": 844.7,
+      "min": 844.7,
+      "max": 844.7,
+      "runs": 1
+     },
+     "rps": {
+      "median": 18.07,
+      "min": 18.07,
+      "max": 18.07,
+      "runs": 1
+     },
+     "error_rate": {
+      "median": 0.32452,
+      "min": 0.32452,
+      "max": 0.32452,
+      "runs": 1
+     }
+    },
+    "usage-post": {
+     "p50": {
+      "median": 102.5,
+      "min": 102.5,
+      "max": 102.5,
+      "runs": 1
+     },
+     "p95": {
+      "median": 603.2,
+      "min": 603.2,
+      "max": 603.2,
+      "runs": 1
+     },
+     "p99": {
+      "median": 865.9,
+      "min": 865.9,
+      "max": 865.9,
+      "runs": 1
+     },
+     "rps": {
+      "median": 13.2,
+      "min": 13.2,
+      "max": 13.2,
+      "runs": 1
+     },
+     "error_rate": {
+      "median": 0.37821,
+      "min": 0.37821,
+      "max": 0.37821,
+      "runs": 1
+     }
+    },
+    "write": {
+     "p50": {
+      "median": 150.2,
+      "min": 150.2,
+      "max": 150.2,
+      "runs": 1
+     },
+     "p95": {
+      "median": 1137.3,
+      "min": 1137.3,
+      "max": 1137.3,
+      "runs": 1
+     },
+     "p99": {
+      "median": 1692.0,
+      "min": 1692.0,
+      "max": 1692.0,
+      "runs": 1
+     },
+     "rps": {
+      "median": 18.6,
+      "min": 18.6,
+      "max": 18.6,
+      "runs": 1
+     },
+     "error_rate": {
+      "median": 0.28388,
+      "min": 0.28388,
+      "max": 0.28388,
+      "runs": 1
+     }
+    }
+   },
+   "components": {
+    "api": {
+     "cpu_avg": {
+      "median": 159.6,
+      "min": 159.6,
+      "max": 159.6,
+      "runs": 1
+     },
+     "cpu_max": {
+      "median": 207.7,
+      "min": 207.7,
+      "max": 207.7,
+      "runs": 1
+     },
+     "mem_avg_mb": {
+      "median": 595.0,
+      "min": 595.0,
+      "max": 595.0,
+      "runs": 1
+     },
+     "mem_max_mb": {
+      "median": 603.0,
+      "min": 603.0,
+      "max": 603.0,
+      "runs": 1
+     }
+    },
+    "db": {
+     "cpu_avg": {
+      "median": 81.2,
+      "min": 81.2,
+      "max": 81.2,
+      "runs": 1
+     },
+     "cpu_max": {
+      "median": 106.8,
+      "min": 106.8,
+      "max": 106.8,
+      "runs": 1
+     },
+     "mem_avg_mb": {
+      "median": 1418.3,
+      "min": 1418.3,
+      "max": 1418.3,
+      "runs": 1
+     },
+     "mem_max_mb": {
+      "median": 1678.0,
+      "min": 1678.0,
+      "max": 1678.0,
+      "runs": 1
+     }
+    },
+    "ingress": {
+     "cpu_avg": {
+      "median": 16.3,
+      "min": 16.3,
+      "max": 16.3,
+      "runs": 1
+     },
+     "cpu_max": {
+      "median": 31.5,
+      "min": 31.5,
+      "max": 31.5,
+      "runs": 1
+     },
+     "mem_avg_mb": {
+      "median": 176.6,
+      "min": 176.6,
+      "max": 176.6,
+      "runs": 1
+     },
+     "mem_max_mb": {
+      "median": 234.0,
+      "min": 234.0,
+      "max": 234.0,
+      "runs": 1
+     }
+    },
+    "mcp": {
+     "cpu_avg": {
+      "median": 4.5,
+      "min": 4.5,
+      "max": 4.5,
+      "runs": 1
+     },
+     "cpu_max": {
+      "median": 45.5,
+      "min": 45.5,
+      "max": 45.5,
+      "runs": 1
+     },
+     "mem_avg_mb": {
+      "median": 160.4,
+      "min": 160.4,
+      "max": 160.4,
+      "runs": 1
+     },
+     "mem_max_mb": {
+      "median": 185.0,
+      "min": 185.0,
+      "max": 185.0,
+      "runs": 1
+     }
+    },
+    "platform: argocd": {
+     "cpu_avg": {
+      "median": 2.7,
+      "min": 2.7,
+      "max": 2.7,
+      "runs": 1
+     },
+     "cpu_max": {
+      "median": 18.0,
+      "min": 18.0,
+      "max": 18.0,
+      "runs": 1
+     },
+     "mem_avg_mb": {
+      "median": 603.1,
+      "min": 603.1,
+      "max": 603.1,
+      "runs": 1
+     },
+     "mem_max_mb": {
+      "median": 757.0,
+      "min": 757.0,
+      "max": 757.0,
+      "runs": 1
+     }
+    },
+    "platform: cert-manager": {
+     "cpu_avg": {
+      "median": 0.5,
+      "min": 0.5,
+      "max": 0.5,
+      "runs": 1
+     },
+     "cpu_max": {
+      "median": 0.9,
+      "min": 0.9,
+      "max": 0.9,
+      "runs": 1
+     },
+     "mem_avg_mb": {
+      "median": 102.1,
+      "min": 102.1,
+      "max": 102.1,
+      "runs": 1
+     },
+     "mem_max_mb": {
+      "median": 103.0,
+      "min": 103.0,
+      "max": 103.0,
+      "runs": 1
+     }
+    },
+    "platform: cnpg-system": {
+     "cpu_avg": {
+      "median": 0.4,
+      "min": 0.4,
+      "max": 0.4,
+      "runs": 1
+     },
+     "cpu_max": {
+      "median": 0.7,
+      "min": 0.7,
+      "max": 0.7,
+      "runs": 1
+     },
+     "mem_avg_mb": {
+      "median": 32.2,
+      "min": 32.2,
+      "max": 32.2,
+      "runs": 1
+     },
+     "mem_max_mb": {
+      "median": 33.0,
+      "min": 33.0,
+      "max": 33.0,
+      "runs": 1
+     }
+    },
+    "platform: keda": {
+     "cpu_avg": {
+      "median": 0.9,
+      "min": 0.9,
+      "max": 0.9,
+      "runs": 1
+     },
+     "cpu_max": {
+      "median": 1.2,
+      "min": 1.2,
+      "max": 1.2,
+      "runs": 1
+     },
+     "mem_avg_mb": {
+      "median": 88.0,
+      "min": 88.0,
+      "max": 88.0,
+      "runs": 1
+     },
+     "mem_max_mb": {
+      "median": 88.0,
+      "min": 88.0,
+      "max": 88.0,
+      "runs": 1
+     }
+    },
+    "platform: kube-system": {
+     "cpu_avg": {
+      "median": 1.2,
+      "min": 1.2,
+      "max": 1.2,
+      "runs": 1
+     },
+     "cpu_max": {
+      "median": 1.5,
+      "min": 1.5,
+      "max": 1.5,
+      "runs": 1
+     },
+     "mem_avg_mb": {
+      "median": 86.6,
+      "min": 86.6,
+      "max": 86.6,
+      "runs": 1
+     },
+     "mem_max_mb": {
+      "median": 89.0,
+      "min": 89.0,
+      "max": 89.0,
+      "runs": 1
+     }
+    },
+    "platform: monitoring": {
+     "cpu_avg": {
+      "median": 8.5,
+      "min": 8.5,
+      "max": 8.5,
+      "runs": 1
+     },
+     "cpu_max": {
+      "median": 14.7,
+      "min": 14.7,
+      "max": 14.7,
+      "runs": 1
+     },
+     "mem_avg_mb": {
+      "median": 1114.1,
+      "min": 1114.1,
+      "max": 1114.1,
+      "runs": 1
+     },
+     "mem_max_mb": {
+      "median": 1173.0,
+      "min": 1173.0,
+      "max": 1173.0,
+      "runs": 1
+     }
+    },
+    "web": {
+     "cpu_avg": {
+      "median": 0.2,
+      "min": 0.2,
+      "max": 0.2,
+      "runs": 1
+     },
+     "cpu_max": {
+      "median": 0.2,
+      "min": 0.2,
+      "max": 0.2,
+      "runs": 1
+     },
+     "mem_avg_mb": {
+      "median": 7.0,
+      "min": 7.0,
+      "max": 7.0,
+      "runs": 1
+     },
+     "mem_max_mb": {
+      "median": 7.0,
+      "min": 7.0,
+      "max": 7.0,
+      "runs": 1
+     }
+    },
+    "worker": {
+     "cpu_avg": {
+      "median": 4.3,
+      "min": 4.3,
+      "max": 4.3,
+      "runs": 1
+     },
+     "cpu_max": {
+      "median": 19.8,
+      "min": 19.8,
+      "max": 19.8,
+      "runs": 1
+     },
+     "mem_avg_mb": {
+      "median": 181.0,
+      "min": 181.0,
+      "max": 181.0,
+      "runs": 1
+     },
+     "mem_max_mb": {
+      "median": 181.0,
+      "min": 181.0,
+      "max": 181.0,
+      "runs": 1
+     }
+    }
+   },
+   "platform_total": {
+    "cpu_avg": {
+     "median": 328.8,
+     "min": 328.8,
+     "max": 328.8,
+     "runs": 1
+    },
+    "cpu_max": {
+     "median": 418.0,
+     "min": 418.0,
+     "max": 418.0,
+     "runs": 1
+    },
+    "mem_avg_mb": {
+     "median": 8589.7,
+     "min": 8589.7,
+     "max": 8589.7,
+     "runs": 1
+    },
+    "mem_max_mb": {
+     "median": 9053.6,
+     "min": 9053.6,
+     "max": 9053.6,
+     "runs": 1
+    }
+   },
+   "idle": {
+    "cpu_avg": {
+     "median": 69.7,
+     "min": 69.7,
+     "max": 69.7,
+     "runs": 1
+    },
+    "mem_avg_mb": {
+     "median": 7403.8,
+     "min": 7403.8,
+     "max": 7403.8,
+     "runs": 1
+    }
+   },
+   "steps": {
+    "1": {
+     "answered": {
+      "median": 54.37,
+      "min": 54.37,
+      "max": 54.37,
+      "runs": 1
+     },
+     "error_rate": {
+      "median": 0.00161,
+      "min": 0.00161,
+      "max": 0.00161,
+      "runs": 1
+     },
+     "p95": {
+      "median": 135.6,
+      "min": 135.6,
+      "max": 135.6,
+      "runs": 1
+     },
+     "p99": {
+      "median": 221.4,
+      "min": 221.4,
+      "max": 221.4,
+      "runs": 1
+     },
+     "missed": [
+      "ui"
+     ]
+    },
+    "2": {
+     "answered": {
+      "median": 103.74,
+      "min": 103.74,
+      "max": 103.74,
+      "runs": 1
+     },
+     "error_rate": {
+      "median": 0.02316,
+      "min": 0.02316,
+      "max": 0.02316,
+      "runs": 1
+     },
+     "p95": {
+      "median": 833.9,
+      "min": 833.9,
+      "max": 833.9,
+      "runs": 1
+     },
+     "p99": {
+      "median": 1301.5,
+      "min": 1301.5,
+      "max": 1301.5,
+      "runs": 1
+     },
+     "missed": [
+      "list",
+      "read",
+      "ui",
+      "usage-post",
+      "write"
+     ]
+    },
+    "3": {
+     "answered": {
+      "median": 108.89,
+      "min": 108.89,
+      "max": 108.89,
+      "runs": 1
+     },
+     "error_rate": {
+      "median": 0.26611,
+      "min": 0.26611,
+      "max": 0.26611,
+      "runs": 1
+     },
+     "p95": {
+      "median": 1334.3,
+      "min": 1334.3,
+      "max": 1334.3,
+      "runs": 1
+     },
+     "p99": {
+      "median": 1843.1,
+      "min": 1843.1,
+      "max": 1843.1,
+      "runs": 1
+     },
+     "missed": [
+      "list",
+      "read",
+      "ui",
+      "usage-post",
+      "write"
+     ]
+    },
+    "5": {
+     "answered": {
+      "median": 96.98,
+      "min": 96.98,
+      "max": 96.98,
+      "runs": 1
+     },
+     "error_rate": {
+      "median": 0.57548,
+      "min": 0.57548,
+      "max": 0.57548,
+      "runs": 1
+     },
+     "p95": {
+      "median": 1225.8,
+      "min": 1225.8,
+      "max": 1225.8,
+      "runs": 1
+     },
+     "p99": {
+      "median": 1787.0,
+      "min": 1787.0,
+      "max": 1787.0,
+      "runs": 1
+     },
+     "missed": [
+      "list",
+      "read",
+      "ui",
+      "usage-post",
+      "write"
+     ]
+    }
+   },
+   "replicas": 2
+  },
+  {
+   "platform": "lab",
+   "dataset": "10k",
+   "runs": [
+    "stress-20261228T032316"
+   ],
+   "manifests": [
+    "bench-lab-10k-20261228T001956"
+   ],
+   "revisions": [
+    "6e0b10ce9da034de03db4723c2597698bcf01ab8"
+   ],
+   "start_states": [
+    "daaca85069e9c123ed04be313ce425f3c3b86595e7397a8bf3b7ddd771ab2a0f"
+   ],
+   "passed": 0,
+   "reconciled": 1,
+   "throughput": {
+    "median": 133.78,
+    "min": 133.78,
+    "max": 133.78,
+    "runs": 1
+   },
+   "answered": {
+    "median": 89.49,
+    "min": 89.49,
+    "max": 89.49,
+    "runs": 1
+   },
+   "error_rate": {
+    "median": 0.33103,
+    "min": 0.33103,
+    "max": 0.33103,
+    "runs": 1
+   },
+   "window": null,
+   "whole_run": {
+    "passed": 0,
+    "error_rate": {
+     "median": 0.33103,
+     "min": 0.33103,
+     "max": 0.33103,
+     "runs": 1
+    }
+   },
+   "groups": {
+    "auth": {
+     "p50": {
+      "median": 74.4,
+      "min": 74.4,
+      "max": 74.4,
+      "runs": 1
+     },
+     "p95": {
+      "median": 90.6,
+      "min": 90.6,
+      "max": 90.6,
+      "runs": 1
+     },
+     "p99": {
+      "median": 93.5,
+      "min": 93.5,
+      "max": 93.5,
+      "runs": 1
+     },
+     "rps": {
+      "median": 0.01,
+      "min": 0.01,
+      "max": 0.01,
+      "runs": 1
+     },
+     "error_rate": {
+      "median": 0,
+      "min": 0,
+      "max": 0,
+      "runs": 1
+     }
+    },
+    "list": {
+     "p50": {
+      "median": 125.6,
+      "min": 125.6,
+      "max": 125.6,
+      "runs": 1
+     },
+     "p95": {
+      "median": 1114.0,
+      "min": 1114.0,
+      "max": 1114.0,
+      "runs": 1
+     },
+     "p99": {
+      "median": 1662.8,
+      "min": 1662.8,
+      "max": 1662.8,
+      "runs": 1
+     },
+     "rps": {
+      "median": 13.2,
+      "min": 13.2,
+      "max": 13.2,
+      "runs": 1
+     },
+     "error_rate": {
+      "median": 0.34786,
+      "min": 0.34786,
+      "max": 0.34786,
+      "runs": 1
+     }
+    },
+    "mcp": {
+     "p50": {
+      "median": 85.0,
+      "min": 85.0,
+      "max": 85.0,
+      "runs": 1
+     },
+     "p95": {
+      "median": 685.6,
+      "min": 685.6,
+      "max": 685.6,
+      "runs": 1
+     },
+     "p99": {
+      "median": 1097.0,
+      "min": 1097.0,
+      "max": 1097.0,
+      "runs": 1
+     },
+     "rps": {
+      "median": 5.28,
+      "min": 5.28,
+      "max": 5.28,
+      "runs": 1
+     },
+     "error_rate": {
+      "median": 0,
+      "min": 0,
+      "max": 0,
+      "runs": 1
+     }
+    },
+    "read": {
+     "p50": {
+      "median": 87.3,
+      "min": 87.3,
+      "max": 87.3,
+      "runs": 1
+     },
+     "p95": {
+      "median": 778.9,
+      "min": 778.9,
+      "max": 778.9,
+      "runs": 1
+     },
+     "p99": {
+      "median": 1198.4,
+      "min": 1198.4,
+      "max": 1198.4,
+      "runs": 1
+     },
+     "rps": {
+      "median": 65.99,
+      "min": 65.99,
+      "max": 65.99,
+      "runs": 1
+     },
+     "error_rate": {
+      "median": 0.36179,
+      "min": 0.36179,
+      "max": 0.36179,
+      "runs": 1
+     }
+    },
+    "ui": {
+     "p50": {
+      "median": 96.3,
+      "min": 96.3,
+      "max": 96.3,
+      "runs": 1
+     },
+     "p95": {
+      "median": 810.2,
+      "min": 810.2,
+      "max": 810.2,
+      "runs": 1
+     },
+     "p99": {
+      "median": 1367.2,
+      "min": 1367.2,
+      "max": 1367.2,
+      "runs": 1
+     },
+     "rps": {
+      "median": 17.63,
+      "min": 17.63,
+      "max": 17.63,
+      "runs": 1
+     },
+     "error_rate": {
+      "median": 0.31099,
+      "min": 0.31099,
+      "max": 0.31099,
+      "runs": 1
+     }
+    },
+    "usage-post": {
+     "p50": {
+      "median": 98.8,
+      "min": 98.8,
+      "max": 98.8,
+      "runs": 1
+     },
+     "p95": {
+      "median": 909.5,
+      "min": 909.5,
+      "max": 909.5,
+      "runs": 1
+     },
+     "p99": {
+      "median": 1310.9,
+      "min": 1310.9,
+      "max": 1310.9,
+      "runs": 1
+     },
+     "rps": {
+      "median": 13.2,
+      "min": 13.2,
+      "max": 13.2,
+      "runs": 1
+     },
+     "error_rate": {
+      "median": 0.3739,
+      "min": 0.3739,
+      "max": 0.3739,
+      "runs": 1
+     }
+    },
+    "write": {
+     "p50": {
+      "median": 159.0,
+      "min": 159.0,
+      "max": 159.0,
+      "runs": 1
+     },
+     "p95": {
+      "median": 1814.5,
+      "min": 1814.5,
+      "max": 1814.5,
+      "runs": 1
+     },
+     "p99": {
+      "median": 2733.1,
+      "min": 2733.1,
+      "max": 2733.1,
+      "runs": 1
+     },
+     "rps": {
+      "median": 18.47,
+      "min": 18.47,
+      "max": 18.47,
+      "runs": 1
+     },
+     "error_rate": {
+      "median": 0.29241,
+      "min": 0.29241,
+      "max": 0.29241,
+      "runs": 1
+     }
+    }
+   },
+   "components": {
+    "api": {
+     "cpu_avg": {
+      "median": 162.2,
+      "min": 162.2,
+      "max": 162.2,
+      "runs": 1
+     },
+     "cpu_max": {
+      "median": 211.1,
+      "min": 211.1,
+      "max": 211.1,
+      "runs": 1
+     },
+     "mem_avg_mb": {
+      "median": 897.2,
+      "min": 897.2,
+      "max": 897.2,
+      "runs": 1
+     },
+     "mem_max_mb": {
+      "median": 912.0,
+      "min": 912.0,
+      "max": 912.0,
+      "runs": 1
+     }
+    },
+    "db": {
+     "cpu_avg": {
+      "median": 82.6,
+      "min": 82.6,
+      "max": 82.6,
+      "runs": 1
+     },
+     "cpu_max": {
+      "median": 112.9,
+      "min": 112.9,
+      "max": 112.9,
+      "runs": 1
+     },
+     "mem_avg_mb": {
+      "median": 1707.9,
+      "min": 1707.9,
+      "max": 1707.9,
+      "runs": 1
+     },
+     "mem_max_mb": {
+      "median": 2057.0,
+      "min": 2057.0,
+      "max": 2057.0,
+      "runs": 1
+     }
+    },
+    "ingress": {
+     "cpu_avg": {
+      "median": 17.8,
+      "min": 17.8,
+      "max": 17.8,
+      "runs": 1
+     },
+     "cpu_max": {
+      "median": 31.2,
+      "min": 31.2,
+      "max": 31.2,
+      "runs": 1
+     },
+     "mem_avg_mb": {
+      "median": 180.8,
+      "min": 180.8,
+      "max": 180.8,
+      "runs": 1
+     },
+     "mem_max_mb": {
+      "median": 229.0,
+      "min": 229.0,
+      "max": 229.0,
+      "runs": 1
+     }
+    },
+    "mcp": {
+     "cpu_avg": {
+      "median": 4.6,
+      "min": 4.6,
+      "max": 4.6,
+      "runs": 1
+     },
+     "cpu_max": {
+      "median": 45.5,
+      "min": 45.5,
+      "max": 45.5,
+      "runs": 1
+     },
+     "mem_avg_mb": {
+      "median": 160.4,
+      "min": 160.4,
+      "max": 160.4,
+      "runs": 1
+     },
+     "mem_max_mb": {
+      "median": 181.0,
+      "min": 181.0,
+      "max": 181.0,
+      "runs": 1
+     }
+    },
+    "platform: argocd": {
+     "cpu_avg": {
+      "median": 3.1,
+      "min": 3.1,
+      "max": 3.1,
+      "runs": 1
+     },
+     "cpu_max": {
+      "median": 16.3,
+      "min": 16.3,
+      "max": 16.3,
+      "runs": 1
+     },
+     "mem_avg_mb": {
+      "median": 602.9,
+      "min": 602.9,
+      "max": 602.9,
+      "runs": 1
+     },
+     "mem_max_mb": {
+      "median": 803.0,
+      "min": 803.0,
+      "max": 803.0,
+      "runs": 1
+     }
+    },
+    "platform: cert-manager": {
+     "cpu_avg": {
+      "median": 0.5,
+      "min": 0.5,
+      "max": 0.5,
+      "runs": 1
+     },
+     "cpu_max": {
+      "median": 0.9,
+      "min": 0.9,
+      "max": 0.9,
+      "runs": 1
+     },
+     "mem_avg_mb": {
+      "median": 102.0,
+      "min": 102.0,
+      "max": 102.0,
+      "runs": 1
+     },
+     "mem_max_mb": {
+      "median": 103.0,
+      "min": 103.0,
+      "max": 103.0,
+      "runs": 1
+     }
+    },
+    "platform: cnpg-system": {
+     "cpu_avg": {
+      "median": 0.6,
+      "min": 0.6,
+      "max": 0.6,
+      "runs": 1
+     },
+     "cpu_max": {
+      "median": 6.6,
+      "min": 6.6,
+      "max": 6.6,
+      "runs": 1
+     },
+     "mem_avg_mb": {
+      "median": 29.4,
+      "min": 29.4,
+      "max": 29.4,
+      "runs": 1
+     },
+     "mem_max_mb": {
+      "median": 33.0,
+      "min": 33.0,
+      "max": 33.0,
+      "runs": 1
+     }
+    },
+    "platform: keda": {
+     "cpu_avg": {
+      "median": 0.9,
+      "min": 0.9,
+      "max": 0.9,
+      "runs": 1
+     },
+     "cpu_max": {
+      "median": 3.2,
+      "min": 3.2,
+      "max": 3.2,
+      "runs": 1
+     },
+     "mem_avg_mb": {
+      "median": 79.9,
+      "min": 79.9,
+      "max": 79.9,
+      "runs": 1
+     },
+     "mem_max_mb": {
+      "median": 89.0,
+      "min": 89.0,
+      "max": 89.0,
+      "runs": 1
+     }
+    },
+    "platform: kube-system": {
+     "cpu_avg": {
+      "median": 1.2,
+      "min": 1.2,
+      "max": 1.2,
+      "runs": 1
+     },
+     "cpu_max": {
+      "median": 1.7,
+      "min": 1.7,
+      "max": 1.7,
+      "runs": 1
+     },
+     "mem_avg_mb": {
+      "median": 86.6,
+      "min": 86.6,
+      "max": 86.6,
+      "runs": 1
+     },
+     "mem_max_mb": {
+      "median": 89.0,
+      "min": 89.0,
+      "max": 89.0,
+      "runs": 1
+     }
+    },
+    "platform: monitoring": {
+     "cpu_avg": {
+      "median": 8.3,
+      "min": 8.3,
+      "max": 8.3,
+      "runs": 1
+     },
+     "cpu_max": {
+      "median": 32.9,
+      "min": 32.9,
+      "max": 32.9,
+      "runs": 1
+     },
+     "mem_avg_mb": {
+      "median": 1116.7,
+      "min": 1116.7,
+      "max": 1116.7,
+      "runs": 1
+     },
+     "mem_max_mb": {
+      "median": 1214.0,
+      "min": 1214.0,
+      "max": 1214.0,
+      "runs": 1
+     }
+    },
+    "web": {
+     "cpu_avg": {
+      "median": 0.2,
+      "min": 0.2,
+      "max": 0.2,
+      "runs": 1
+     },
+     "cpu_max": {
+      "median": 0.2,
+      "min": 0.2,
+      "max": 0.2,
+      "runs": 1
+     },
+     "mem_avg_mb": {
+      "median": 7.0,
+      "min": 7.0,
+      "max": 7.0,
+      "runs": 1
+     },
+     "mem_max_mb": {
+      "median": 7.0,
+      "min": 7.0,
+      "max": 7.0,
+      "runs": 1
+     }
+    },
+    "worker": {
+     "cpu_avg": {
+      "median": 3.3,
+      "min": 3.3,
+      "max": 3.3,
+      "runs": 1
+     },
+     "cpu_max": {
+      "median": 15.3,
+      "min": 15.3,
+      "max": 15.3,
+      "runs": 1
+     },
+     "mem_avg_mb": {
+      "median": 181.0,
+      "min": 181.0,
+      "max": 181.0,
+      "runs": 1
+     },
+     "mem_max_mb": {
+      "median": 181.0,
+      "min": 181.0,
+      "max": 181.0,
+      "runs": 1
+     }
+    }
+   },
+   "platform_total": {
+    "cpu_avg": {
+     "median": 337.4,
+     "min": 337.4,
+     "max": 337.4,
+     "runs": 1
+    },
+    "cpu_max": {
+     "median": 414.5,
+     "min": 414.5,
+     "max": 414.5,
+     "runs": 1
+    },
+    "mem_avg_mb": {
+     "median": 9297.6,
+     "min": 9297.6,
+     "max": 9297.6,
+     "runs": 1
+    },
+    "mem_max_mb": {
+     "median": 9800.0,
+     "min": 9800.0,
+     "max": 9800.0,
+     "runs": 1
+    }
+   },
+   "idle": {
+    "cpu_avg": {
+     "median": 64.8,
+     "min": 64.8,
+     "max": 64.8,
+     "runs": 1
+    },
+    "mem_avg_mb": {
+     "median": 7756.0,
+     "min": 7756.0,
+     "max": 7756.0,
+     "runs": 1
+    }
+   },
+   "steps": {
+    "1": {
+     "answered": {
+      "median": 54.26,
+      "min": 54.26,
+      "max": 54.26,
+      "runs": 1
+     },
+     "error_rate": {
+      "median": 0.00133,
+      "min": 0.00133,
+      "max": 0.00133,
+      "runs": 1
+     },
+     "p95": {
+      "median": 126.9,
+      "min": 126.9,
+      "max": 126.9,
+      "runs": 1
+     },
+     "p99": {
+      "median": 229.8,
+      "min": 229.8,
+      "max": 229.8,
+      "runs": 1
+     },
+     "missed": [
+      "ui"
+     ]
+    },
+    "2": {
+     "answered": {
+      "median": 104.93,
+      "min": 104.93,
+      "max": 104.93,
+      "runs": 1
+     },
+     "error_rate": {
+      "median": 0.01185,
+      "min": 0.01185,
+      "max": 0.01185,
+      "runs": 1
+     },
+     "p95": {
+      "median": 1116.1,
+      "min": 1116.1,
+      "max": 1116.1,
+      "runs": 1
+     },
+     "p99": {
+      "median": 1725.1,
+      "min": 1725.1,
+      "max": 1725.1,
+      "runs": 1
+     },
+     "missed": [
+      "list",
+      "read",
+      "ui",
+      "usage-post",
+      "write"
+     ]
+    },
+    "3": {
+     "answered": {
+      "median": 105.49,
+      "min": 105.49,
+      "max": 105.49,
+      "runs": 1
+     },
+     "error_rate": {
+      "median": 0.28345,
+      "min": 0.28345,
+      "max": 0.28345,
+      "runs": 1
+     },
+     "p95": {
+      "median": 2047.7,
+      "min": 2047.7,
+      "max": 2047.7,
+      "runs": 1
+     },
+     "p99": {
+      "median": 2908.8,
+      "min": 2908.8,
+      "max": 2908.8,
+      "runs": 1
+     },
+     "missed": [
+      "list",
+      "read",
+      "ui",
+      "usage-post",
+      "write"
+     ]
+    },
+    "5": {
+     "answered": {
+      "median": 93.37,
+      "min": 93.37,
+      "max": 93.37,
+      "runs": 1
+     },
+     "error_rate": {
+      "median": 0.58956,
+      "min": 0.58956,
+      "max": 0.58956,
+      "runs": 1
+     },
+     "p95": {
+      "median": 2057.4,
+      "min": 2057.4,
+      "max": 2057.4,
+      "runs": 1
+     },
+     "p99": {
+      "median": 2996.2,
+      "min": 2996.2,
+      "max": 2996.2,
+      "runs": 1
+     },
+     "missed": [
+      "list",
+      "read",
+      "ui",
+      "usage-post",
+      "write"
+     ]
+    }
+   },
+   "replicas": 3
+  },
+  {
+   "platform": "lab",
+   "dataset": "10k",
+   "runs": [
+    "stress-20261228T043045"
+   ],
+   "manifests": [
+    "bench-lab-10k-20261228T012813"
+   ],
+   "revisions": [
+    "6e0b10ce9da034de03db4723c2597698bcf01ab8"
+   ],
+   "start_states": [
+    "daaca85069e9c123ed04be313ce425f3c3b86595e7397a8bf3b7ddd771ab2a0f"
+   ],
+   "passed": 0,
+   "reconciled": 1,
+   "throughput": {
+    "median": 133.2,
+    "min": 133.2,
+    "max": 133.2,
+    "runs": 1
+   },
+   "answered": {
+    "median": 87.51,
+    "min": 87.51,
+    "max": 87.51,
+    "runs": 1
+   },
+   "error_rate": {
+    "median": 0.34304,
+    "min": 0.34304,
+    "max": 0.34304,
+    "runs": 1
+   },
+   "window": null,
+   "whole_run": {
+    "passed": 0,
+    "error_rate": {
+     "median": 0.34304,
+     "min": 0.34304,
+     "max": 0.34304,
+     "runs": 1
+    }
+   },
+   "groups": {
+    "auth": {
+     "p50": {
+      "median": 77.1,
+      "min": 77.1,
+      "max": 77.1,
+      "runs": 1
+     },
+     "p95": {
+      "median": 96.9,
+      "min": 96.9,
+      "max": 96.9,
+      "runs": 1
+     },
+     "p99": {
+      "median": 98.4,
+      "min": 98.4,
+      "max": 98.4,
+      "runs": 1
+     },
+     "rps": {
+      "median": 0.01,
+      "min": 0.01,
+      "max": 0.01,
+      "runs": 1
+     },
+     "error_rate": {
+      "median": 0,
+      "min": 0,
+      "max": 0,
+      "runs": 1
+     }
+    },
+    "list": {
+     "p50": {
+      "median": 106.9,
+      "min": 106.9,
+      "max": 106.9,
+      "runs": 1
+     },
+     "p95": {
+      "median": 1526.7,
+      "min": 1526.7,
+      "max": 1526.7,
+      "runs": 1
+     },
+     "p99": {
+      "median": 2448.6,
+      "min": 2448.6,
+      "max": 2448.6,
+      "runs": 1
+     },
+     "rps": {
+      "median": 13.2,
+      "min": 13.2,
+      "max": 13.2,
+      "runs": 1
+     },
+     "error_rate": {
+      "median": 0.36117,
+      "min": 0.36117,
+      "max": 0.36117,
+      "runs": 1
+     }
+    },
+    "mcp": {
+     "p50": {
+      "median": 64.3,
+      "min": 64.3,
+      "max": 64.3,
+      "runs": 1
+     },
+     "p95": {
+      "median": 894.7,
+      "min": 894.7,
+      "max": 894.7,
+      "runs": 1
+     },
+     "p99": {
+      "median": 1535.0,
+      "min": 1535.0,
+      "max": 1535.0,
+      "runs": 1
+     },
+     "rps": {
+      "median": 5.28,
+      "min": 5.28,
+      "max": 5.28,
+      "runs": 1
+     },
+     "error_rate": {
+      "median": 7e-05,
+      "min": 7e-05,
+      "max": 7e-05,
+      "runs": 1
+     }
+    },
+    "read": {
+     "p50": {
+      "median": 68.8,
+      "min": 68.8,
+      "max": 68.8,
+      "runs": 1
+     },
+     "p95": {
+      "median": 1072.0,
+      "min": 1072.0,
+      "max": 1072.0,
+      "runs": 1
+     },
+     "p99": {
+      "median": 1775.1,
+      "min": 1775.1,
+      "max": 1775.1,
+      "runs": 1
+     },
+     "rps": {
+      "median": 65.99,
+      "min": 65.99,
+      "max": 65.99,
+      "runs": 1
+     },
+     "error_rate": {
+      "median": 0.38028,
+      "min": 0.38028,
+      "max": 0.38028,
+      "runs": 1
+     }
+    },
+    "ui": {
+     "p50": {
+      "median": 95.2,
+      "min": 95.2,
+      "max": 95.2,
+      "runs": 1
+     },
+     "p95": {
+      "median": 1124.2,
+      "min": 1124.2,
+      "max": 1124.2,
+      "runs": 1
+     },
+     "p99": {
+      "median": 1962.0,
+      "min": 1962.0,
+      "max": 1962.0,
+      "runs": 1
+     },
+     "rps": {
+      "median": 17.22,
+      "min": 17.22,
+      "max": 17.22,
+      "runs": 1
+     },
+     "error_rate": {
+      "median": 0.30338,
+      "min": 0.30338,
+      "max": 0.30338,
+      "runs": 1
+     }
+    },
+    "usage-post": {
+     "p50": {
+      "median": 82.6,
+      "min": 82.6,
+      "max": 82.6,
+      "runs": 1
+     },
+     "p95": {
+      "median": 1283.8,
+      "min": 1283.8,
+      "max": 1283.8,
+      "runs": 1
+     },
+     "p99": {
+      "median": 1999.4,
+      "min": 1999.4,
+      "max": 1999.4,
+      "runs": 1
+     },
+     "rps": {
+      "median": 13.2,
+      "min": 13.2,
+      "max": 13.2,
+      "runs": 1
+     },
+     "error_rate": {
+      "median": 0.38444,
+      "min": 0.38444,
+      "max": 0.38444,
+      "runs": 1
+     }
+    },
+    "write": {
+     "p50": {
+      "median": 138.8,
+      "min": 138.8,
+      "max": 138.8,
+      "runs": 1
+     },
+     "p95": {
+      "median": 2548.6,
+      "min": 2548.6,
+      "max": 2548.6,
+      "runs": 1
+     },
+     "p99": {
+      "median": 3915.0,
+      "min": 3915.0,
+      "max": 3915.0,
+      "runs": 1
+     },
+     "rps": {
+      "median": 18.3,
+      "min": 18.3,
+      "max": 18.3,
+      "runs": 1
+     },
+     "error_rate": {
+      "median": 0.30224,
+      "min": 0.30224,
+      "max": 0.30224,
+      "runs": 1
+     }
+    }
+   },
+   "components": {
+    "api": {
+     "cpu_avg": {
+      "median": 159.2,
+      "min": 159.2,
+      "max": 159.2,
+      "runs": 1
+     },
+     "cpu_max": {
+      "median": 208.5,
+      "min": 208.5,
+      "max": 208.5,
+      "runs": 1
+     },
+     "mem_avg_mb": {
+      "median": 1182.2,
+      "min": 1182.2,
+      "max": 1182.2,
+      "runs": 1
+     },
+     "mem_max_mb": {
+      "median": 1211.0,
+      "min": 1211.0,
+      "max": 1211.0,
+      "runs": 1
+     }
+    },
+    "db": {
+     "cpu_avg": {
+      "median": 82.9,
+      "min": 82.9,
+      "max": 82.9,
+      "runs": 1
+     },
+     "cpu_max": {
+      "median": 112.2,
+      "min": 112.2,
+      "max": 112.2,
+      "runs": 1
+     },
+     "mem_avg_mb": {
+      "median": 1999.7,
+      "min": 1999.7,
+      "max": 1999.7,
+      "runs": 1
+     },
+     "mem_max_mb": {
+      "median": 2362.0,
+      "min": 2362.0,
+      "max": 2362.0,
+      "runs": 1
+     }
+    },
+    "ingress": {
+     "cpu_avg": {
+      "median": 18.2,
+      "min": 18.2,
+      "max": 18.2,
+      "runs": 1
+     },
+     "cpu_max": {
+      "median": 32.9,
+      "min": 32.9,
+      "max": 32.9,
+      "runs": 1
+     },
+     "mem_avg_mb": {
+      "median": 184.3,
+      "min": 184.3,
+      "max": 184.3,
+      "runs": 1
+     },
+     "mem_max_mb": {
+      "median": 265.0,
+      "min": 265.0,
+      "max": 265.0,
+      "runs": 1
+     }
+    },
+    "mcp": {
+     "cpu_avg": {
+      "median": 4.6,
+      "min": 4.6,
+      "max": 4.6,
+      "runs": 1
+     },
+     "cpu_max": {
+      "median": 45.5,
+      "min": 45.5,
+      "max": 45.5,
+      "runs": 1
+     },
+     "mem_avg_mb": {
+      "median": 160.8,
+      "min": 160.8,
+      "max": 160.8,
+      "runs": 1
+     },
+     "mem_max_mb": {
+      "median": 185.0,
+      "min": 185.0,
+      "max": 185.0,
+      "runs": 1
+     }
+    },
+    "platform: argocd": {
+     "cpu_avg": {
+      "median": 3.1,
+      "min": 3.1,
+      "max": 3.1,
+      "runs": 1
+     },
+     "cpu_max": {
+      "median": 12.7,
+      "min": 12.7,
+      "max": 12.7,
+      "runs": 1
+     },
+     "mem_avg_mb": {
+      "median": 608.2,
+      "min": 608.2,
+      "max": 608.2,
+      "runs": 1
+     },
+     "mem_max_mb": {
+      "median": 732.0,
+      "min": 732.0,
+      "max": 732.0,
+      "runs": 1
+     }
+    },
+    "platform: cert-manager": {
+     "cpu_avg": {
+      "median": 0.5,
+      "min": 0.5,
+      "max": 0.5,
+      "runs": 1
+     },
+     "cpu_max": {
+      "median": 1.0,
+      "min": 1.0,
+      "max": 1.0,
+      "runs": 1
+     },
+     "mem_avg_mb": {
+      "median": 102.7,
+      "min": 102.7,
+      "max": 102.7,
+      "runs": 1
+     },
+     "mem_max_mb": {
+      "median": 104.0,
+      "min": 104.0,
+      "max": 104.0,
+      "runs": 1
+     }
+    },
+    "platform: cnpg-system": {
+     "cpu_avg": {
+      "median": 0.6,
+      "min": 0.6,
+      "max": 0.6,
+      "runs": 1
+     },
+     "cpu_max": {
+      "median": 6.5,
+      "min": 6.5,
+      "max": 6.5,
+      "runs": 1
+     },
+     "mem_avg_mb": {
+      "median": 30.5,
+      "min": 30.5,
+      "max": 30.5,
+      "runs": 1
+     },
+     "mem_max_mb": {
+      "median": 37.0,
+      "min": 37.0,
+      "max": 37.0,
+      "runs": 1
+     }
+    },
+    "platform: keda": {
+     "cpu_avg": {
+      "median": 0.8,
+      "min": 0.8,
+      "max": 0.8,
+      "runs": 1
+     },
+     "cpu_max": {
+      "median": 2.5,
+      "min": 2.5,
+      "max": 2.5,
+      "runs": 1
+     },
+     "mem_avg_mb": {
+      "median": 83.0,
+      "min": 83.0,
+      "max": 83.0,
+      "runs": 1
+     },
+     "mem_max_mb": {
+      "median": 93.0,
+      "min": 93.0,
+      "max": 93.0,
+      "runs": 1
+     }
+    },
+    "platform: kube-system": {
+     "cpu_avg": {
+      "median": 1.2,
+      "min": 1.2,
+      "max": 1.2,
+      "runs": 1
+     },
+     "cpu_max": {
+      "median": 1.7,
+      "min": 1.7,
+      "max": 1.7,
+      "runs": 1
+     },
+     "mem_avg_mb": {
+      "median": 87.3,
+      "min": 87.3,
+      "max": 87.3,
+      "runs": 1
+     },
+     "mem_max_mb": {
+      "median": 90.0,
+      "min": 90.0,
+      "max": 90.0,
+      "runs": 1
+     }
+    },
+    "platform: monitoring": {
+     "cpu_avg": {
+      "median": 8.5,
+      "min": 8.5,
+      "max": 8.5,
+      "runs": 1
+     },
+     "cpu_max": {
+      "median": 17.9,
+      "min": 17.9,
+      "max": 17.9,
+      "runs": 1
+     },
+     "mem_avg_mb": {
+      "median": 1132.2,
+      "min": 1132.2,
+      "max": 1132.2,
+      "runs": 1
+     },
+     "mem_max_mb": {
+      "median": 1216.0,
+      "min": 1216.0,
+      "max": 1216.0,
+      "runs": 1
+     }
+    },
+    "web": {
+     "cpu_avg": {
+      "median": 0.2,
+      "min": 0.2,
+      "max": 0.2,
+      "runs": 1
+     },
+     "cpu_max": {
+      "median": 0.2,
+      "min": 0.2,
+      "max": 0.2,
+      "runs": 1
+     },
+     "mem_avg_mb": {
+      "median": 7.0,
+      "min": 7.0,
+      "max": 7.0,
+      "runs": 1
+     },
+     "mem_max_mb": {
+      "median": 8.0,
+      "min": 8.0,
+      "max": 8.0,
+      "runs": 1
+     }
+    },
+    "worker": {
+     "cpu_avg": {
+      "median": 2.9,
+      "min": 2.9,
+      "max": 2.9,
+      "runs": 1
+     },
+     "cpu_max": {
+      "median": 21.6,
+      "min": 21.6,
+      "max": 21.6,
+      "runs": 1
+     },
+     "mem_avg_mb": {
+      "median": 183.0,
+      "min": 183.0,
+      "max": 183.0,
+      "runs": 1
+     },
+     "mem_max_mb": {
+      "median": 189.0,
+      "min": 189.0,
+      "max": 189.0,
+      "runs": 1
+     }
+    }
+   },
+   "platform_total": {
+    "cpu_avg": {
+     "median": 335.3,
+     "min": 335.3,
+     "max": 335.3,
+     "runs": 1
+    },
+    "cpu_max": {
+     "median": 408.5,
+     "min": 408.5,
+     "max": 408.5,
+     "runs": 1
+    },
+    "mem_avg_mb": {
+     "median": 9854.6,
+     "min": 9854.6,
+     "max": 9854.6,
+     "runs": 1
+    },
+    "mem_max_mb": {
+     "median": 10462.0,
+     "min": 10462.0,
+     "max": 10462.0,
+     "runs": 1
+    }
+   },
+   "idle": {
+    "cpu_avg": {
+     "median": 60.2,
+     "min": 60.2,
+     "max": 60.2,
+     "runs": 1
+    },
+    "mem_avg_mb": {
+     "median": 8155.0,
+     "min": 8155.0,
+     "max": 8155.0,
+     "runs": 1
+    }
+   },
+   "steps": {
+    "1": {
+     "answered": {
+      "median": 54.4,
+      "min": 54.4,
+      "max": 54.4,
+      "runs": 1
+     },
+     "error_rate": {
+      "median": 0.00034,
+      "min": 0.00034,
+      "max": 0.00034,
+      "runs": 1
+     },
+     "p95": {
+      "median": 121.9,
+      "min": 121.9,
+      "max": 121.9,
+      "runs": 1
+     },
+     "p99": {
+      "median": 278.5,
+      "min": 278.5,
+      "max": 278.5,
+      "runs": 1
+     },
+     "missed": []
+    },
+    "2": {
+     "answered": {
+      "median": 105.14,
+      "min": 105.14,
+      "max": 105.14,
+      "runs": 1
+     },
+     "error_rate": {
+      "median": 0.00814,
+      "min": 0.00814,
+      "max": 0.00814,
+      "runs": 1
+     },
+     "p95": {
+      "median": 1250.9,
+      "min": 1250.9,
+      "max": 1250.9,
+      "runs": 1
+     },
+     "p99": {
+      "median": 1989.8,
+      "min": 1989.8,
+      "max": 1989.8,
+      "runs": 1
+     },
+     "missed": [
+      "list",
+      "read",
+      "ui",
+      "usage-post",
+      "write"
+     ]
+    },
+    "3": {
+     "answered": {
+      "median": 102.58,
+      "min": 102.58,
+      "max": 102.58,
+      "runs": 1
+     },
+     "error_rate": {
+      "median": 0.29749,
+      "min": 0.29749,
+      "max": 0.29749,
+      "runs": 1
+     },
+     "p95": {
+      "median": 2826.8,
+      "min": 2826.8,
+      "max": 2826.8,
+      "runs": 1
+     },
+     "p99": {
+      "median": 4110.0,
+      "min": 4110.0,
+      "max": 4110.0,
+      "runs": 1
+     },
+     "missed": [
+      "list",
+      "read",
+      "ui",
+      "usage-post",
+      "write"
+     ]
+    },
+    "5": {
+     "answered": {
+      "median": 87.84,
+      "min": 87.84,
+      "max": 87.84,
+      "runs": 1
+     },
+     "error_rate": {
+      "median": 0.61176,
+      "min": 0.61176,
+      "max": 0.61176,
+      "runs": 1
+     },
+     "p95": {
+      "median": 2988.6,
+      "min": 2988.6,
+      "max": 2988.6,
+      "runs": 1
+     },
+     "p99": {
+      "median": 4396.0,
+      "min": 4396.0,
+      "max": 4396.0,
+      "runs": 1
+     },
+     "missed": [
+      "list",
+      "mcp",
+      "read",
+      "ui",
+      "usage-post",
+      "write"
+     ]
+    }
+   },
+   "replicas": 4
+  }
+ ],
+ "efficiency": {
+  "lab 10k": {
+   "1": 1.0,
+   "2": 0.587,
+   "3": 0.385,
+   "4": 0.282
+  }
+ }
+}

@@ -3,7 +3,7 @@
 Usage: lab.py tools | up | stop | start | down | status | build | secrets | apply
               | restore NAME | dump NAME | smoke | e2e | check | netcheck | monitoring
               | monitoring-generate | monitoring-check | autoscaling | tls | ca
-              | experiment NAME | logs-on | logs-off | logs-check
+              | experiment NAME | bench-scale NAME | logs-on | logs-off | logs-check
 
 `tools` installs kubectl, k3d, kustomize, helm, kubeconform and kube-linter into
 ~/.local/bin (LAB_BIN overrides), each pinned to one version and verified by SHA-256
@@ -641,6 +641,14 @@ def bench_api():
     return lab_bench_api.cmd_bench_api()
 
 
+def bench_scale(name):
+    """make lab-bench-scale: scripts/lab_bench_scale.py, imported only when it runs (#862).
+    Not paused around: each count's make lab-bench-prepare pins and pauses Argo CD."""
+    import lab_bench_scale  # noqa: PLC0415 - it imports this module
+
+    return lab_bench_scale.cmd_bench_scale(name)
+
+
 def gitops():
     """make lab-gitops: scripts/lab_gitops.py, imported only when it runs (#785)."""
     import lab_gitops  # noqa: PLC0415 - it imports this module
@@ -708,6 +716,7 @@ COMMANDS = {
     "bench-prepare": bench("prepare"),
     "bench-release": bench("release"),
     "bench-api": bench_api,
+    "bench-scale": bench_scale,
     "logs-on": logs("on"),
     "logs-off": logs("off"),
     "logs-check": logs("check"),
@@ -716,6 +725,7 @@ ARGUMENTS = {
     "restore": "NAME",
     "dump": "NAME",
     "experiment": "NAME",
+    "bench-scale": "NAME",
 }  # commands that take one argument
 
 
