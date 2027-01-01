@@ -1,16 +1,16 @@
 """Tracing of API requests and their SQL (#935, docs/decisions/platform.md, K-13 "Tracing"):
 off by default, nothing of a customer in a span, and no request that waits for the collector."""
 
+import asyncio
 import json
 import logging
 import socket
 import subprocess
 import sys
-import threading
 import time
-from http.server import BaseHTTPRequestHandler, HTTPServer
 
 import anyio
+import httpx2
 import psycopg
 import pytest
 from opentelemetry import trace as otel
@@ -18,9 +18,12 @@ from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 from psycopg import sql
 from pydantic import ValidationError
+from starlette.testclient import TestClient
 
 from app import db, tracing
 from app.config import Settings, settings
+from tests.collector import collector
+from tests.mcpclient import Mcp
 
 CUSTOMERS = "/tmf-api/customer/v5/customer"
 INDIVIDUALS = "/tmf-api/partyManagement/v5/individual"
@@ -310,29 +313,13 @@ def configured(api, migrated_db_url, monkeypatch):
 
 
 def test_the_spans_reach_the_collector(api, configured):
-    received = []
-
-    class Collector(BaseHTTPRequestHandler):
-        def do_POST(self):  # noqa: N802
-            received.append((self.path, self.rfile.read(int(self.headers["Content-Length"]))))
-            self.send_response(200)
-            self.end_headers()
-
-        def log_message(self, *args):
-            pass
-
-    server = HTTPServer(("127.0.0.1", 0), Collector)
-    threading.Thread(target=server.serve_forever, daemon=True).start()
-    try:
-        configured(server.server_address[1])
+    with collector() as kept:
+        configured(int(kept.url.split(":")[2].split("/")[0]))
         api.client.get(f"{CUSTOMERS}?limit=1")
         tracing.stop()  # sends what is left
-    finally:
-        server.shutdown()
-        server.server_close()
-    assert received and all(path == "/v1/traces" for path, _ in received)
-    sent = b"".join(body for _, body in received)
-    assert b"bss-api" in sent and b"db.query.text" in sent and b"SELECT" in sent
+    names = [span.name for span in kept.spans()]
+    assert f"GET {CUSTOMERS}" in names and "SELECT" in names and "db.pool.wait" in names
+    assert b"bss-api" in b"".join(kept.bodies)
 
 
 @pytest.mark.parametrize("answering", [False, True], ids=["refused", "silent"])
@@ -355,3 +342,111 @@ def test_a_dead_collector_neither_fails_nor_blocks_a_request(api, configured, an
         started = time.perf_counter()
         tracing.stop()
         assert time.perf_counter() - started < tracing.STOP_TIMEOUT + 1
+
+
+# --- a trace of its own: tool calls and the worker (#936) ---
+
+
+@pytest.fixture
+def connector(api, spans, mcp_settings):
+    """The MCP connector before the app, each in a context of its own as in two processes."""
+    from app.main import app
+    from bss_mcp.clock import FixedClock
+    from bss_mcp.server import build_app
+    from bss_mcp.store import Store
+
+    class Apart(httpx2.ASGITransport):
+        async def handle_async_request(self, request):
+            return await asyncio.create_task(super().handle_async_request(request))
+
+    clock = FixedClock()
+    store = Store(mcp_settings.mcp_store, clock)
+    mcp_app = build_app(mcp_settings, clock=clock, store=store, transport=Apart(app=app))
+    with TestClient(mcp_app, base_url="https://mcp.test") as client:
+        spans.clear()
+        yield Mcp(client, store, clock)
+
+
+def test_one_trace_from_a_tool_call_to_its_sql(connector, spans):
+    token = connector.token("demo", "read")
+    failed, _ = connector.result(token, "list_customers", {"limit": 1})
+    assert not failed
+    (tool,) = by_name(spans, "tool list_customers")
+    (request,) = by_name(spans, f"GET {CUSTOMERS}")
+    assert tool.parent is None and tool.kind is otel.SpanKind.SERVER
+    assert request.parent.span_id == tool.context.span_id
+    assert tool.attributes["bss.outcome"] == 200
+    assert tool.attributes["bss.request_id"] == request.attributes["bss.request_id"]
+    statements = by_name(spans, "SELECT")
+    assert request.context.span_id in {s.parent.span_id for s in statements}
+    assert {s.context.trace_id for s in spans.get_finished_spans()} == {tool.context.trace_id}
+
+
+def test_no_value_of_a_tool_call_appears_in_its_spans(connector, spans):
+    token = connector.token("demo", "write")
+    person = {"givenName": "Zebulon", "familyName": "Quackenbush"}
+    failed, made = connector.result(token, "create_individual", {"body": person})
+    assert not failed, made
+    connector.result(token, "search_parties", {"q": "Quackenbush"})
+    connector.result(token, "get_individual", {"individual_id": "not-a-uuid-Zebulon"})
+    connector.result(token, "Quackenbush", {})  # a tool's name is the caller's text
+    found = text_of(spans)
+    assert "tool create_individual" in found and "tool unknown" in found
+    for value in ("Zebulon", "Quackenbush", made["body"]["id"], token):
+        assert value not in found, value
+
+
+def test_a_tool_call_does_not_wait_for_a_silent_collector(mcp, configured):
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        sock.listen(1)
+        configured(sock.getsockname()[1])
+        token = mcp.token("demo", "read")
+        started = time.perf_counter()
+        for _ in range(5):
+            failed, _ = mcp.result(token, "list_customers", {"limit": 1})
+            assert not failed
+        assert time.perf_counter() - started < tracing.EXPORT_TIMEOUT
+        tracing.stop()
+
+
+def test_a_call_that_is_not_sampled_tells_the_app_so(api, mcp_settings, spans):
+    tracing.stop()
+    exporter = InMemorySpanExporter()
+    tracing.install("test", SimpleSpanProcessor(exporter), 0.0)
+    with tracing.root("tool x"):
+        assert tracing.trace_id() is None
+        header = tracing.traceparent()
+    assert int(header[-2:], 16) & 1 == 0  # the sampled bit
+    assert tracing.traceparent() is None
+    tracing.stop()
+    tracing.install("test", SimpleSpanProcessor(exporter), 1.0)
+    in_request(
+        lambda: None, [(b"traceparent", header.encode()), (b"x-bss-service", SECRET.encode())]
+    )
+    assert exporter.get_finished_spans() == ()
+
+
+def test_a_trace_inside_another_is_its_own_and_the_outer_goes_on(spans):
+    with tracing.root("wake-up"):
+        outer = tracing.trace_id()
+        with pytest.raises(ValueError, match="secret"), tracing.root("account"):
+            assert tracing.trace_id() != outer
+            raise ValueError("a secret of a customer")
+        assert tracing.trace_id() == outer
+        with tracing.child("after"):
+            pass
+    (account,) = by_name(spans, "account")
+    assert account.parent is None and account.attributes["error.type"] == "ValueError"
+    (after,), (wake,) = by_name(spans, "after"), by_name(spans, "wake-up")
+    assert after.context.trace_id == wake.context.trace_id
+    assert "secret" not in text_of(spans)
+
+
+def test_one_trace_has_a_bounded_number_of_spans(spans):
+    with tracing.root("wake-up"):
+        for _ in range(tracing.MAX_CHILDREN + 7):
+            with tracing.child("SELECT"):
+                pass
+    assert len(by_name(spans, "SELECT")) == tracing.MAX_CHILDREN
+    assert by_name(spans, "wake-up")[0].attributes["bss.spans_left_out"] == 7

@@ -7,6 +7,7 @@ from typing import Any
 import anyio
 import httpx2
 
+from app import tracing
 from app.logsetup import REQUEST_ID_HEADER, request_id
 from bss_mcp.clock import Clock
 
@@ -51,6 +52,8 @@ class Bss:
             headers["X-Bss-Service"] = self.service_secret
         if rid := request_id.get():
             headers[REQUEST_ID_HEADER] = rid  # one MCP call and its app request share an ID
+        if self.service_secret and (parent := tracing.traceparent()):
+            headers["traceparent"] = parent  # the app follows it only with that secret
         if credential_version is not None:
             headers["X-Bss-Credential-Version"] = str(credential_version)
         if content_type:

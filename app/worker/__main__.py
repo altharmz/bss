@@ -31,7 +31,7 @@ from zoneinfo import ZoneInfo
 
 import psycopg
 
-from app import logsetup, schema_version
+from app import logsetup, schema_version, tracing
 from app.clock import FixedClock
 from app.config import settings
 from app.integrations.network.usage_load import LoadRefused, check_allowed
@@ -85,6 +85,7 @@ def main(argv: list[str] | None = None) -> int:
         liveness.touch()
         return stop.is_set()
 
+    tracing.start("bss-worker" if args.role == "coordinator" else "bss-billing-worker")
     conn: psycopg.Connection | None = None
     failed = False
     # independent of the tick: a long billing run still sees a log level change (#274)
@@ -103,6 +104,7 @@ def main(argv: list[str] | None = None) -> int:
         finally:
             if poller is not None:
                 poller.stop()
+            tracing.stop()
     try:
         while True:
             logsetup.request_id.set(f"wake-{uuid.uuid4().hex[:8]}")  # one tick, one ID
@@ -113,14 +115,15 @@ def main(argv: list[str] | None = None) -> int:
                     if schema.status == "behind":
                         print(f"worker: {schema.describe()}: run the migration", file=sys.stderr)
                         return 2
-                result = tick(
-                    conn,
-                    clock=clock,
-                    tz=tz,
-                    run_at=run_at,
-                    checkpoint=checkpoint,
-                    heartbeat=liveness.touch,
-                )
+                with tracing.root("wake-up"):
+                    result = tick(
+                        conn,
+                        clock=clock,
+                        tz=tz,
+                        run_at=run_at,
+                        checkpoint=checkpoint,
+                        heartbeat=liveness.touch,
+                    )
                 liveness.touch()
                 log.info("wake-up: %s", result)
                 memory.trim(settings.worker_malloc_trim)
@@ -141,6 +144,7 @@ def main(argv: list[str] | None = None) -> int:
             poller.stop()
         if conn is not None:
             conn.close()  # releases the ownership lock
+        tracing.stop()
     return 1 if args.once and failed else 0
 
 

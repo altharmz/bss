@@ -169,6 +169,8 @@ services:
       MCP_PUBLIC_URL: ${MCP_PUBLIC_URL:?use scripts/task-compose}
       MCP_STORE: /data/mcp.db
       BSS_SERVICE_SECRET: ${BSS_SERVICE_SECRET:-}
+      BSS_TRACING_URL: ${BSS_TRACING_URL:-}
+      BSS_TRACING_SAMPLE: ${BSS_TRACING_SAMPLE:-0.1}
     depends_on:
       app:
         condition: service_healthy
