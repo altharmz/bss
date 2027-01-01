@@ -6,8 +6,9 @@ Usage: lab_traces.py on | off | check
   sets the root Application's `traces` value, which adds the Application traces (Tempo from
   its pinned chart with deploy/k8s/traces, in the namespace `traces`), Grafana's Tempo data
   source, and the component deploy/k8s/components/tracing to the Applications bss (the
-  collector's address) and bss-database (the path to it), and waits until every Application is Synced and
-  Healthy. SAMPLE is the share of the requests traced, 0 to 1; unset keeps the component's.
+  collector's address) and bss-database (the path to it), and waits until every Application
+  is Synced and Healthy. SAMPLE is the share of the requests traced, 0 to 1; unset keeps
+  the component's.
 - off (make lab-traces-off): clears both values; Argo CD prunes the Application traces and
   rolls bss back to pods without the address. Then the namespace goes, and the target checks
   that nothing of the profile is left, in bss neither.
