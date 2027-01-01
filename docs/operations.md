@@ -357,7 +357,9 @@ command `acknowledged` (`GET /internal/v1/network/command?state=acknowledged` is
 
 - `stub` (the default): the deterministic stand-in; every environment runs it today.
 - `stripe`: Stripe in test mode, with `BSS_STRIPE_SECRET_KEY` (a `sk_test_` or `rk_test_` key)
-  and `BSS_STRIPE_TIMEOUT` seconds per request (default 10).
+  and `BSS_STRIPE_TIMEOUT` seconds per request (default 10). `BSS_STRIPE_WEBHOOK_SECRET`
+  turns on its webhook ([payments.md](decisions/payments.md#stripes-webhook-923)); without it
+  the worker's polling alone reads the charges.
 
 Any other value, or `stripe` without a test-mode key, fails startup; a live key is refused.
 Switching is the human's, and is described with the reconciliation (#924): a card saved with

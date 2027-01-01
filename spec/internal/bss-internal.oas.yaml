@@ -1072,6 +1072,31 @@ paths:
         '400': {$ref: '#/components/responses/Error'}
         '404': {$ref: '#/components/responses/Error'}
         '409': {$ref: '#/components/responses/Error'}
+  /payment/stripe/webhook:
+    post:
+      summary: Stripe tells that a charge changed (signed by Stripe, no session).
+      description: >-
+        Accepted only with a valid Stripe-Signature over the raw body, at most five minutes
+        old. Nothing of the event is recorded: the PaymentIntent it names is read at Stripe and
+        recorded as the billing worker does, once. 404 unless BSS_PAYMENT_ADAPTER is stripe and
+        BSS_STRIPE_WEBHOOK_SECRET is set; 400 invalidSignature; 503 when Stripe does not answer
+        (it sends the event again).
+      security: []
+      parameters:
+        - name: Stripe-Signature
+          in: header
+          required: true
+          schema: {type: string}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, additionalProperties: true}
+      responses:
+        '204': {description: 'Accepted, also when nothing changed'}
+        '400': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '503': {$ref: '#/components/responses/Error'}
   /sim/batch:
     get:
       summary: Stocked SIM and eSIM batches with their counts by state (issue 186).

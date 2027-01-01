@@ -508,6 +508,7 @@ items:
   - {id: api.internal.paymentCommand.list, area: api, stage: 5, method: GET, path: /internal/v1/payment/command, title: "List card charges with state, decline reason and attempts"}
   - {id: api.internal.paymentCommand.get, area: api, stage: 5, method: GET, path: "/internal/v1/payment/command/{command_id}", title: "Get a card charge"}
   - {id: api.internal.paymentCommand.retry, area: api, stage: 5, method: POST, path: "/internal/v1/payment/command/{command_id}/retry", title: "Return an exhausted card charge to pending"}
+  - {id: api.internal.stripeWebhook, area: api, stage: 5, method: POST, path: /internal/v1/payment/stripe/webhook, title: "Stripe webhook: a signed event makes the BSS read that charge at once (issue 923)"}
 
   # ---------------- api: service ----------------
   - {id: api.service.livez, area: api, stage: 5, method: GET, path: /livez, title: "Process-only liveness, no database (K-07)"}

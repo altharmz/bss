@@ -35,6 +35,7 @@ from app.clock import Clock
 from app.config import settings
 from app.events import emit
 from app.integrations.payment import (
+    ChargeResult,
     PaymentDeclined,
     PaymentTemporary,
     PaymentUnreachable,
@@ -218,8 +219,14 @@ def read_result(conn: psycopg.Connection, uid: UUID, now: datetime) -> bool:
             return False
         confirm(conn, sent, now)
         return True
+    return record_result(conn, sent, result, now)
+
+
+def record_result(conn: psycopg.Connection, sent: Row, result: ChargeResult, now: datetime) -> bool:
+    """Record what the gateway decided on the charge `sent` was read with, once: False when
+    the worker or a webhook (app/internal/stripe_webhook.py) has recorded it meanwhile."""
     with conn.transaction():
-        cmd = _locked(conn, uid)
+        cmd = _locked(conn, sent["id"])
         if not _same_charge(cmd, sent):
             return False
         if result.status == "declined":
