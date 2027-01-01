@@ -17,13 +17,14 @@ and Stripe is told nothing about the person.
 
 Test mode only: a live key is refused here and at startup, and so is any answer that says
 `livemode`. The HTTP client is the standard library's, as in the TMF641 adapter: seven
-requests, no retries behind our back, no dependency.
+requests and a list, no retries behind our back, no dependency.
 """
 
 import http.client
 import json
 import re
 import ssl
+from collections.abc import Iterator
 from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Any
@@ -225,6 +226,33 @@ class StripePayment:
 
     def result(self, gateway_ref: str) -> ChargeResult | None:
         return self._outcome(self._intent(gateway_ref))
+
+    def find(self, gateway_ref: str) -> dict[str, Any] | None:
+        """The PaymentIntent as it is, never closed as `result` does; None: unknown at Stripe."""
+        status, answer = self._call("GET", f"/payment_intents/{self._intent_id(gateway_ref)}")
+        if status == 404:
+            return None
+        if status != 200:
+            raise self._unexpected("payment intent", status, answer)
+        return answer
+
+    def charges(self, since: datetime, until: datetime) -> Iterator[dict[str, Any]]:
+        """Every PaymentIntent created in [since, until), for the reconciliation (#924)."""
+        query = {
+            "limit": "100",
+            "created[gte]": str(int(since.timestamp())),
+            "created[lt]": str(int(until.timestamp())),
+        }
+        while True:
+            status, page = self._call("GET", f"/payment_intents?{urlencode(query)}")
+            if status != 200:
+                raise self._unexpected("payment intents", status, page)
+            if any(intent.get("livemode") for intent in page["data"]):  # the page has none itself
+                raise LiveMode("Stripe payment intents: a charge of the live mode")
+            yield from page["data"]
+            if not page["has_more"]:
+                return
+            query["starting_after"] = page["data"][-1]["id"]
 
     def refund(self, key: str, gateway_ref: str, amount: Decimal) -> str:
         raise NotImplementedError("refunds to the card are not implemented (#920)")

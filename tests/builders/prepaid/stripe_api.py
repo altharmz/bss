@@ -12,9 +12,10 @@ a (status, body), or `DROP`, which handles the request and closes without an ans
 
 import json
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
-from urllib.parse import parse_qsl
+from urllib.parse import parse_qsl, urlsplit
 
 KEY = "sk_test_fake"
 DROP = "drop"
@@ -50,6 +51,7 @@ class FakeStripe:
         self.recorded: list[tuple[str, str, dict[str, str]]] = []
         self.headers: list[dict[str, str]] = []
         self.livemode = False
+        self.page_size = 100
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), self._handler())
         self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
 
@@ -81,10 +83,12 @@ class FakeStripe:
     def decide(self, intent_id: str) -> None:
         self.intents[intent_id]["status"] = "succeeded"
         self.taken[intent_id] = self.intents[intent_id]["amount"]
+        self.intents[intent_id]["amount_received"] = self.intents[intent_id]["amount"]
 
     # -- the requests ------------------------------------------------------------------
 
     def handle(self, method: str, path: str, form: dict[str, str]) -> tuple[int, Any]:
+        path, query = urlsplit(path).path, urlsplit(path).query
         parts = path.removeprefix("/v1/").split("/")
         if parts == ["customers"]:
             self.customers.append(f"cus_{len(self.customers) + 1}")
@@ -102,7 +106,7 @@ class FakeStripe:
                 found["customer"] = form["customer"]
             return 200, self._live(found)
         if parts == ["payment_intents"]:
-            return self._create(form)
+            return self._create(form) if method == "POST" else self._list(dict(parse_qsl(query)))
         if parts[0] == "payment_intents" and parts[1] in self.intents:
             intent = self.intents[parts[1]]
             if parts[2:] == ["confirm"]:
@@ -143,8 +147,22 @@ class FakeStripe:
             "metadata": {"bss_command": form["metadata[bss_command]"]},
             "status": "requires_confirmation",
             "last_payment_error": None,
+            "created": int(time.time()),
+            "amount_received": 0,
         }
         return 200, self._live(self.intents[intent_id])
+
+    def _list(self, query: dict[str, str]) -> tuple[int, Any]:
+        """Newest first, `page_size` at a time, as Stripe lists them."""
+        assert set(query) - {"starting_after"} == {"limit", "created[gte]", "created[lt]"}
+        since, until = int(query["created[gte]"]), int(query["created[lt]"])
+        found = [i for i in reversed(self.intents.values()) if since <= i["created"] < until]
+        if "starting_after" in query:
+            ids = [i["id"] for i in found]
+            found = found[ids.index(query["starting_after"]) + 1 :]
+        size = min(self.page_size, int(query["limit"]))
+        page = [self._live(i) for i in found[:size]]
+        return 200, {"object": "list", "data": page, "has_more": len(found) > size}
 
     def _confirm(self, intent: dict[str, Any], form: dict[str, str]) -> tuple[int, Any]:
         assert form == {"off_session": "true"}

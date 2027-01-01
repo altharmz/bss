@@ -9,8 +9,9 @@ the same test card, as a real gateway issues a new token each time a card is ent
 A repeated key gets the
 first reference, and a reference charged again counts as one charge in `charges`. The
 reference itself says whether the card is declined, so a charge prepared before the process
-restarted is still answered. The BSS reads `result` on the worker's next wake-up after the
-charge was confirmed.
+restarted is still answered. A reference that is not the stub's (a charge sent to Stripe before
+a switch back) is never answered: the stub knows nothing about that money (#924). The BSS reads
+`result` on the worker's next wake-up after the charge was confirmed.
 """
 
 from decimal import Decimal
@@ -73,14 +74,21 @@ class StubPayment:
         return ref
 
     def charge(self, gateway_ref: str) -> None:
+        self._ours(gateway_ref)
         self.charges.setdefault(self._key(gateway_ref), self.prepared.get(gateway_ref))
 
     def result(self, gateway_ref: str) -> ChargeResult | None:
+        self._ours(gateway_ref)
         if self._key(gateway_ref) not in self.charges:
             return ChargeResult("unconfirmed")
         if gateway_ref.endswith(DECLINED_REF):
             return ChargeResult("declined", reason="card_declined: the card was declined")
         return ChargeResult("succeeded")
+
+    @staticmethod
+    def _ours(gateway_ref: str) -> None:
+        if not gateway_ref.startswith(REF):
+            raise PaymentTemporary(f"stub: {gateway_ref} is a charge of another gateway")
 
     @staticmethod
     def _key(gateway_ref: str) -> str:

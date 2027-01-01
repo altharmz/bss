@@ -17,6 +17,7 @@ targets; do not invent commands** (`make help`).
 | `make migrate` | `alembic upgrade head` against the local stack |
 | `make seed` | demo data (US names, USD amounts, numbered mobile, categories and catalogs) **through the public TMF API** with a FixedClock that walks 120 days forward, billing each day; refuses `APP_ENV=prod` and any database but the local one; a second run is a no-op (`tests/seed.py`, `tests/ops/test_seed.py`) |
 | `make worker-once` | one wake-up of the billing worker, then exit (there is no long-running local worker) |
+| `make stripe-reconcile [DAYS=7]` | Stripe's charges against the card payments, both ways, read-only ([below](#payment-adapter)) |
 | `make -s voucher-issue COUNT= AMOUNT= CURRENCY=` / `make voucher-list [UNREDEEMED=1]` | issue prepaid vouchers (codes once, as CSV on stdout) / count them by amount and currency, never codes ([Prepaid vouchers](#prepaid-issuing-vouchers)) |
 | `make psql` | interactive psql in the local db (the db port is not published) |
 | `make test` | `pytest -n auto` in the app container |
@@ -362,8 +363,42 @@ command `acknowledged` (`GET /internal/v1/network/command?state=acknowledged` is
   the worker's polling alone reads the charges.
 
 Any other value, or `stripe` without a test-mode key, fails startup; a live key is refused.
-Switching is the human's, and is described with the reconciliation (#924): a card saved with
-one adapter cannot be charged by the other.
+
+A card saved with one adapter cannot be charged by the other. With `stripe`, a card of the
+stub is declined ("save it again"). The stub takes any token, so after the way back a card of
+Stripe "succeeds" with no money behind it: remove those cards first.
+
+**The switch** is the human's:
+
+1. Create the test-mode key at Stripe and, for the webhook, an endpoint for
+   `https://<host>/internal/v1/payment/stripe/webhook` with the events listed in
+   [payments.md](decisions/payments.md#stripes-webhook-923). Its signing secret is
+   `BSS_STRIPE_WEBHOOK_SECRET`.
+2. Wait until no charge is open: `GET /internal/v1/payment/command?state=sent` and
+   `?state=pending` are empty. A `sent` charge of the other adapter stays `sent`.
+3. Set `BSS_PAYMENT_ADAPTER=stripe`, `BSS_STRIPE_SECRET_KEY` and `BSS_STRIPE_WEBHOOK_SECRET`
+   for the app **and** the worker, then restart both. Locally they are read from `.env`;
+   `compose.prod.yaml` passes none of them yet, so they are added there (names only).
+4. Remove the stub's cards and save them again. Until then automatic top-ups, scheduled
+   top-ups and renewals by card are declined.
+5. Save Stripe's test card 4242 4242 4242 4242 through its form, top up with it and run the
+   reconciliation.
+
+**The way back** to the stub: stop new charges, wait as in step 2, run the reconciliation and
+keep its output, remove the cards saved at Stripe, set `BSS_PAYMENT_ADAPTER=stub` for both and
+restart. Keep the key set: the reconciliation still needs it. A charge left `sent` stays so and
+is logged on every wake-up; it is settled by switching to `stripe` again.
+
+**Reconciliation** ([payments.md](decisions/payments.md#reconciliation-with-stripe-924)):
+`make stripe-reconcile DAYS=7` locally, `python -m app.payment_reconciliation --days 7` in the
+app's container elsewhere. It changes nothing. Exit 0: everything matches; 1: it printed a
+`DIFFERENT` line per charge; 2: it could not compare. For a difference, open the PaymentIntent
+at Stripe and `GET /internal/v1/payment/command/{id}`:
+
+- *took …, no payment is recorded yet*: the worker is not reading it; check the worker first.
+- *took …, no such command* or *a charge the command did not store*: refund it at Stripe.
+- *recorded a payment; at Stripe it is …*: the balance rose without money; correct it with a
+  new adjustment, never by editing rows.
 
 ## Backups
 
