@@ -114,7 +114,6 @@ may forget one after 24 hours, and a later retry would then charge again.
 - **Rejected:** a fresh idempotency key on each retry (it charges twice when the first answer
   was lost); searching the gateway by the command's id (Stripe's search can lag by a minute or
   more, so "not found" proves nothing).
-- **Next:** the reconciliation with the switch and rollback (#924).
 
 ### Stripe in test mode (#922)
 
@@ -143,7 +142,7 @@ may forget one after 24 hours, and a later retry would then charge again.
 - **A gateway that does not answer** ends the worker's pass over the charges after three calls
   in a row: each costs the whole timeout, and network commands, usage and renewals wait behind
   them. Saving a card then is a 503 `gatewayUnavailable` with `Retry-After`, nothing saved.
-- **No SDK.** Seven requests over the standard library, as in the TMF641 adapter; the SDK would
+- **No SDK.** Seven requests and a list over the standard library, as in the TMF641 adapter; the SDK would
   add dependencies and its own retries with keys of its own.
 - **Tests.** `tests/prepaid/test_payment_stripe.py` runs against our fake, which keeps state and
   needs no account or network. `make stripe-shapes` sends every kind of request to Stripe's own
@@ -174,6 +173,31 @@ wake-up.
 - **Polling stays**, so a lost webhook only delays.
 - **Rejected:** recording from the event (order and duplicates would matter); only waking the worker
   (a wake-up does its other work first).
+
+### Reconciliation with Stripe (#924)
+
+`python -m app.payment_reconciliation [--days 7]` (`make stripe-reconcile`), slice D of the
+design approved on #920. Read-only on both sides: it lists, reads and prints.
+
+- **Stripe to BSS.** Every PaymentIntent of the period with a `bss_command` in its metadata.
+  Money taken must be on the PaymentIntent that command stored, for its amount and currency,
+  and recorded as its payment. The command is looked up whatever its age.
+- **BSS to Stripe.** Every command of the period that is `sent` or `confirmed`. One whose
+  PaymentIntent was not in the list is read by its id, so an edge of the period, or a BSS
+  clock that differs from Stripe's, is no difference.
+- **Waiting is not a difference** for an hour after the PaymentIntent was created; the worker
+  reads a charge on every wake-up.
+- **It reports and never repairs.** A difference means a fault in the flow above or a change
+  by hand at Stripe; a person decides which side is right.
+- **Not compared:** refunds made at Stripe (#920 leaves them out) and fees. Money counts as
+  taken by `amount_received`, which a refund does not lower.
+- **It asks Stripe whatever `BSS_PAYMENT_ADAPTER` is**, so it also works after a switch back.
+  Commands charged by the stub are counted apart.
+- **The stub refuses a reference that is not its own.** Before, it told the worker that such a
+  charge was unconfirmed and then that it succeeded, so after a switch back a charge still
+  `sent` at Stripe would have raised the balance without anyone asking Stripe.
+- **No screen, API or schedule.** Every environment runs the stub; a command is enough until
+  one does not.
 
 ## Card top-up
 

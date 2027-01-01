@@ -6,6 +6,8 @@ state, so it says nothing about retries or declines: tests/prepaid/test_payment_
 """
 
 import os
+import re
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal as D
 
 import pytest
@@ -28,9 +30,12 @@ def requests_and_answers():
             except PaymentDeclined:
                 pass
             client.result(ref)
+        now = datetime.now(UTC)
+        assert len(list(client.charges(now - timedelta(days=1), now + timedelta(days=1)))) == 2
         seen = {}
         for method, path, form in fake.recorded:
             shape = f"{method} {path.replace('pm_2', 'pm_1').replace('pi_2', 'pi_1')}"
+            shape = re.sub(r"=\d{10}", "=", shape)
             seen.setdefault(shape, (method, path.removeprefix("/v1"), form))
         return {shape: (*sent, fake) for shape, sent in seen.items()}
 
@@ -41,6 +46,7 @@ SENT = requests_and_answers()
 def test_every_kind_of_request_is_covered():
     assert sorted(SENT) == [
         "GET /v1/payment_intents/pi_1",
+        "GET /v1/payment_intents?limit=100&created%5Bgte%5D=&created%5Blt%5D=",
         "GET /v1/payment_methods/pm_1",
         "POST /v1/customers",
         "POST /v1/payment_intents",

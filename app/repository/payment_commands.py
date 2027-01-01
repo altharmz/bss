@@ -31,6 +31,18 @@ def by_client_key(conn: psycopg.Connection, account_id: UUID, key: str) -> Row |
     )
 
 
+def for_reconciliation(conn: psycopg.Connection, *, since: datetime, ids: list[UUID]) -> list[Row]:
+    """The commands created since then and those named, with the payment each recorded."""
+    return fetch_all(
+        conn,
+        "SELECT c.id, c.state, c.gateway_ref, c.amount, c.currency,"
+        " p.amount AS paid_amount, p.currency AS paid_currency"
+        " FROM payment_command c LEFT JOIN payment p ON p.id = c.payment_id"
+        " WHERE c.created_at >= %s OR c.id = ANY(%s) ORDER BY c.created_at, c.id",
+        (since, ids),
+    )
+
+
 def insert(
     conn: psycopg.Connection,
     *,
