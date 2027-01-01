@@ -809,6 +809,13 @@ argo-cd 10.20.12, SHA-256-verified, images by digest, the namespace `argocd` at
   alone. Rejected: a health check of our own for the Cluster (Argo CD's built-in one
   already reports it Progressing until it is Ready; the race is in the Application's
   health, not the Cluster's).
+- **`make lab-gitops` repeats a sync of the root that Argo CD gave up** (#927). Argo CD never
+  repeats an automated sync of the same commit and values once its retries are used up, and
+  a first pull over a slow connection (up to 14 minutes) outlasts them. The wait patches an
+  `operation` onto the root, with the same retries. Only onto the root: it applies the
+  Applications and runs nothing itself, while the sync of `bss` runs the migration, whose
+  failure is a finding (K-08). Rejected: more retries or a longer backoff in git (any number
+  is a guess about a connection, and it also slows a sync that fails for a real reason).
 - **The migration is the PreSync hook of `bss`, and the database is in `bss-database`
   (K-08).** A PreSync hook runs before anything of its Application is applied, so a
   migration in the same Application as the database would wait forever on a fresh
