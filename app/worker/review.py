@@ -24,6 +24,7 @@ from zoneinfo import ZoneInfo
 
 import psycopg
 
+from app import tracing
 from app.clock import Clock
 from app.repository import review_queue
 from app.worker.process import Checkpoint, Heartbeat
@@ -82,9 +83,10 @@ class ReviewDrain:
             self.last = account_id
             if generation != self.generation:  # once per generation (#305's once per pass)
                 self.generation, self.settings = generation, self.review_pass.settings(conn)
-            self.acted += self.review_pass.account(
-                conn, account_id, self.settings, self.clock, self.tz
-            )
+            with tracing.root("review account", {"bss.pass": name}):
+                self.acted += self.review_pass.account(
+                    conn, account_id, self.settings, self.clock, self.tz
+                )
         self.processed += 1
         self.longest = max(self.longest, time.monotonic() - started)
         if self.on_account is not None:

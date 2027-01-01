@@ -44,6 +44,7 @@ from starlette.responses import JSONResponse
 from starlette.routing import Route
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
+from app import tracing
 from app.logsetup import LevelPoller, RequestLogMiddleware
 from bss_mcp import metrics, schema
 from bss_mcp.audit import audit
@@ -300,6 +301,13 @@ def build_app(
         )
 
     async def call_tool(ctx: Any, params: types.CallToolRequestParams) -> types.CallToolResult:
+        """One trace per call (#936): the tool's name, which a caller chooses, only when it is
+        one of ours; never the arguments or the answer."""
+        name = params.name if params.name in tools else "unknown"
+        with tracing.root(f"tool {name}", kind=tracing.SpanKind.SERVER):
+            return await run_tool(ctx, params)
+
+    async def run_tool(ctx: Any, params: types.CallToolRequestParams) -> types.CallToolResult:
         token = caller(ctx.request.scope)
         assert token is not None and token.subject is not None
         principal = token.subject
@@ -307,6 +315,10 @@ def build_app(
         started = time.perf_counter()  # a duration, not the wall clock
 
         def done(outcome: str | int) -> None:
+            failed = outcome in ("timeout", "unreachable") or (
+                isinstance(outcome, int) and outcome >= 500
+            )
+            tracing.note("bss.outcome", outcome, error=failed)
             audit(
                 clock,
                 event="tool_call",
@@ -429,11 +441,15 @@ def build_app(
             log.info("tools: %d generated from the app's operations", len(tools))
         await bss.identify(clock, settings.mcp_identity_wait)
         log.info("identity check: %s is bss", settings.bss_api_url)
-        async with anyio.create_task_group() as tasks, manager.run():
-            if settings.log_poll_seconds:
-                tasks.start_soon(poll_log_level)
-            yield
-            tasks.cancel_scope.cancel()
+        tracing.start("bss-mcp")
+        try:
+            async with anyio.create_task_group() as tasks, manager.run():
+                if settings.log_poll_seconds:
+                    tasks.start_soon(poll_log_level)
+                yield
+                tasks.cancel_scope.cancel()
+        finally:
+            tracing.stop()
         await bss.aclose()
 
     auth_limit = RateLimit(clock, settings.mcp_auth_rate_per_min)

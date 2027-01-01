@@ -36,6 +36,7 @@ from tests import apidata, scratch_db, timeline
 from tests.builders.worker.worker_failures import accounts_with_products
 from tests.builders.worker.worker_process import DEC1, DEC2, NOV20, add, at, run, set_currency
 from tests.builders.worker.worker_signals import finish, start, wait_until_blocked
+from tests.collector import attributes, collector
 from tests.conftest import _create_database, _drop_database
 from tests.timeline import TZ
 
@@ -217,6 +218,53 @@ def test_the_digest_is_equal_with_1_2_and_4_workers(dataset, clone, tmp_path):
         assert (billed > 0) == (workers > 1), (workers, billed)
     assert results[2]["digest"] == results[1]["digest"]
     assert results[4]["digest"] == results[1]["digest"]
+
+
+@pytest.mark.capability("worker.parallelBilling")
+def test_the_digest_is_equal_with_tracing_on_and_with_a_dead_collector(
+    dataset, clone, tmp_path, monkeypatch
+):
+    """#936. One trace per account, no value of a customer in any, and a billing run that
+    does not care whether anybody listens."""
+    _, ids = dataset
+    baseline = clone()
+    run_with_pool(baseline, tmp_path, 1)
+    expected = result(baseline, ids)["digest"]
+
+    monkeypatch.setenv("BSS_TRACING_SAMPLE", "1")
+    traced = clone()
+    with collector() as kept:
+        monkeypatch.setenv("BSS_TRACING_URL", kept.url)
+        run_with_pool(traced, tmp_path, 2)  # the coordinator and one worker of the pool
+    assert result(traced, ids)["digest"] == expected
+
+    spans = kept.spans()
+    accounts = [s for s in spans if s.name == "bill account"]
+    (wake,) = [s for s in spans if s.name == "wake-up"]
+    assert len({s.trace_id for s in accounts} | {wake.trace_id}) == len(accounts) + 1
+    assert not any(s.parent_span_id for s in [*accounts, wake])
+    of_dec2 = [s for s in accounts if attributes(s)["bss.run_date"] == DEC2.isoformat()]
+    assert len(of_dec2) >= HEALTHY + 2  # the others: the retry of Dec 1's failed account
+    failed = [s for s in of_dec2 if attributes(s).get("bss.outcome") == "failed"]
+    assert failed and all(s.status.code == 2 and not s.status.message for s in failed)
+    assert attributes(wake)["bss.request_id"].startswith("wake-")
+    for account in accounts:
+        inside = [s for s in spans if s.parent_span_id == account.span_id]
+        assert inside and {s.trace_id for s in inside} == {account.trace_id}
+    with psycopg.connect(traced) as conn:
+        names = conn.execute(
+            "SELECT given_name FROM party UNION SELECT family_name FROM party"
+            " UNION SELECT name FROM customer UNION SELECT name FROM billing_account"
+        ).fetchall()
+    assert names
+    text = kept.text()
+    for value in [*(n for (n,) in names if n), *map(str, ids["healthy"]), str(ids["x2"])]:
+        assert value not in text, value
+
+    dead = clone()
+    monkeypatch.setenv("BSS_TRACING_URL", "http://127.0.0.1:9/v1/traces")  # nobody listens
+    run_with_pool(dead, tmp_path, 2)
+    assert result(dead, ids)["digest"] == expected
 
 
 @pytest.mark.capability("worker.parallelBilling")

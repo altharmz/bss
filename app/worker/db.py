@@ -12,6 +12,7 @@ from typing import Any
 
 import psycopg
 
+from app import tracing
 from app.config import settings
 from app.db import configure_json_loader
 from app.repository._sql import present
@@ -65,6 +66,7 @@ def connect(
         **parameters,
     )
     configure_json_loader(conn)
+    tracing.trace_connection(conn)
     return conn
 
 

@@ -42,6 +42,7 @@ from zoneinfo import ZoneInfo
 
 import psycopg
 
+from app import tracing
 from app.billing.adapter import RunPrices, bill_account, visible_before
 from app.billing.model import BillingError
 from app.clock import Clock
@@ -189,7 +190,9 @@ class DateRun:
             if account_id is None:
                 return False
             self.last = account_id
-            self._account(account_id)
+            # a trace of its own: a run of 100,000 accounts is not one (#936)
+            with tracing.root("bill account", {"bss.run_date": self.run_date.isoformat()}):
+                self._account(account_id)
         return True
 
     def _account(self, account_id: UUID) -> None:
@@ -218,6 +221,8 @@ class DateRun:
                 prices=self.prices,
             )
         except BillingError as error:
+            tracing.note("bss.outcome", "failed", error=True)
+            tracing.note("error.type", type(error).__name__)
             billing.record_outcome(
                 conn,
                 run_id,
@@ -228,6 +233,7 @@ class DateRun:
             )
         else:
             billing.record_outcome(conn, run_id, account_id, "ok", now=now)
+            tracing.note("bss.outcome", "ok")
 
     def report(self, who: str) -> None:
         """The drainer's share of the run, for the log: its accounts and its slowest."""

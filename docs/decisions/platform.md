@@ -784,6 +784,19 @@ optional lab profile (#937), then the measured overhead (#938).
 - **Sampling at the entry point**, 10 % by default (`BSS_TRACING_SAMPLE`). A request that is not
   sampled has no spans. A caller's `traceparent` counts only with the MCP connector's service
   secret: anyone else could choose what is sampled.
+- **An MCP tool call is the entry point of its request** (#936): one trace from the tool (its
+  name, and only a name of ours) to the SQL. The connector sends its decision also when it did
+  not sample, so the API does not start a trace without the call.
+- **In the worker every wake-up and every account is a trace of its own**, each sampled by
+  itself (#936, decided by the agent under the human's approval of 1 January 2027). A run of
+  100,000 accounts is then about 10,000 small traces at 10 %, found by `bss.run_date` or by the
+  `wake-…` id, not one trace nobody can open. An account's trace holds its outcome and never its
+  id: the log line of its failure has both. Claiming an account belongs to the wake-up; an idle
+  billing worker of the pool, which looks every 2 s, makes no spans.
+- **One span has at most 500 children**; the rest are counted in `bss.spans_left_out`. It bounds a
+  long wake-up, and the queue drops what a full-sampling run makes faster than it is sent.
+- **Rejected:** one trace per run with the accounts inside (too big to keep or open, and lost as
+  a whole by one decision); sampling only the run (all accounts or none).
 - **Limits for #938:** at 10 % at most 5 % more API CPU and 5 % higher p95. Full sampling is
   measured without a limit.
 - **Possible later:** linking a queued command to the request that caused it (a schema change).

@@ -1,16 +1,18 @@
-"""Distributed tracing (#935, docs/decisions/platform.md "Tracing"): spans of an API request,
-its wait for a pooled connection and its SQL statements, sent to an OpenTelemetry collector.
+"""Distributed tracing (#935, #936, docs/decisions/platform.md "Tracing"): spans of an API
+request, its wait for a pooled connection and its SQL statements, of an MCP tool call, of a
+worker's wake-up and of each account it bills or reviews, sent to an OpenTelemetry collector.
 
-Off until `BSS_TRACING_URL` is set: then `start` (the app's lifespan) makes a tracer provider of
-our own. It is never the global one, so spans of other libraries cannot reach our collector.
+Off until `BSS_TRACING_URL` is set: then `start` (each process's beginning) makes a tracer
+provider of our own. It is never the global one, so spans of other libraries cannot reach our
+collector.
 
 What a span may hold is decided here and nowhere else: the method, the route template, the
 status, the request id, a statement's text with its placeholders, an exception's type and
-SQLSTATE. Never a parameter, a composed value, a query string, a body, a header or an
-exception's message (PostgreSQL's quote the row). So the SDK's own recording of exceptions, which
-copies the message, is not used.
+SQLSTATE, a tool's name, a run's date. Never a parameter, a composed value, a query string,
+a body, a header or an exception's message (PostgreSQL's quote the row). So the SDK's own
+recording of exceptions, which copies the message, is not used.
 
-A request that is not sampled has no span at all and costs one lookup per statement.
+What is not sampled has no span at all and costs one lookup per statement.
 """
 
 import hmac
@@ -40,23 +42,28 @@ BATCH_DELAY_MS = 5000
 EXPORT_TIMEOUT = 3.0  # seconds for one batch, retries included
 STOP_TIMEOUT = 2.0  # seconds a stopping process gives the last batch
 MAX_TEXT = 4096  # characters of one attribute: the longest statements are cut
+MAX_CHILDREN = 500  # spans inside one: a long wake-up must not become one huge trace
 
 log = logging.getLogger("app.tracing")
 
 
-@dataclass(frozen=True)
+@dataclass
 class Active:
-    """The sampled request being handled: its span, and what its child spans are made with."""
+    """The sampled work being done: its span, and what its child spans are made with."""
 
     tracer: Tracer
     span: Span
     context: Context
     request_id: str
+    children: int = 0  # started, and those beyond MAX_CHILDREN that were not
 
 
 _provider: Any = None
 _tracer: Tracer | None = None
 _active: ContextVar[Active | None] = ContextVar("trace", default=None)
+# what a call to the API says of the trace; set for an unsampled one too, so the API keeps
+# the decision instead of making its own
+_traceparent: ContextVar[str | None] = ContextVar("traceparent", default=None)
 
 
 # --- start and stop ------------------------------------------------------------------------
@@ -114,9 +121,14 @@ def enabled() -> bool:
 
 
 def trace_id() -> str | None:
-    """The trace of the current request, for its log lines; None when it is not sampled."""
+    """The trace of the current work, for its log lines; None when it is not sampled."""
     active = _active.get()
     return None if active is None else f"{active.span.get_span_context().trace_id:032x}"
+
+
+def traceparent() -> str | None:
+    """The header for a call to the API; None outside a `root` and while tracing is off."""
+    return _traceparent.get()
 
 
 # --- spans ---------------------------------------------------------------------------------
@@ -132,17 +144,75 @@ def _failed(span: Span, exc: BaseException) -> None:
 
 
 @contextmanager
+def root(
+    name: str,
+    attributes: dict[str, str] | None = None,
+    *,
+    kind: SpanKind = SpanKind.INTERNAL,
+) -> Iterator[None]:
+    """A trace of its own for one piece of work, sampled by itself: inside another one too (an
+    account of a wake-up), which goes on after it."""
+    tracer = _tracer
+    if tracer is None:
+        yield
+        return
+    from app.logsetup import request_id as current  # which imports this module
+
+    request_id = current.get() or ""
+    span = tracer.start_span(name, context=Context(), kind=kind, attributes=attributes)
+    context = span.get_span_context()
+    active = None
+    if span.is_recording():
+        if request_id:
+            span.set_attribute("bss.request_id", request_id)
+        active = Active(tracer, span, set_span_in_context(span, Context()), request_id)
+    sent = f"00-{context.trace_id:032x}-{context.span_id:016x}-{int(context.trace_flags):02x}"
+    outer, outer_sent = _active.set(active), _traceparent.set(sent)
+    try:
+        yield
+    except BaseException as exc:
+        _failed(span, exc)
+        raise
+    finally:
+        _end(span, active)
+        _active.reset(outer)
+        _traceparent.reset(outer_sent)
+
+
+def _end(span: Span, active: Active | None) -> None:
+    if active is not None and active.children > MAX_CHILDREN:
+        span.set_attribute("bss.spans_left_out", active.children - MAX_CHILDREN)
+    span.end()
+
+
+def note(name: str, value: str | int, *, error: bool = False) -> None:
+    """An attribute of the current trace's first span: a word or a code of ours, never data."""
+    active = _active.get()
+    if active is not None:
+        active.span.set_attribute(name, value)
+        if error:
+            active.span.set_status(Status(StatusCode.ERROR))
+
+
+@contextmanager
 def child(name: str, attributes: dict[str, str] | None = None) -> Iterator[None]:
-    """A span inside the current request's; nothing when it is not sampled."""
+    """A span inside the current one; nothing when that is not sampled or has enough."""
     active = _active.get()
     if active is None:
+        yield
+        return
+    active.children += 1
+    if active.children > MAX_CHILDREN:
         yield
         return
     span = active.tracer.start_span(
         name,
         context=active.context,
         kind=SpanKind.CLIENT,
-        attributes={"bss.request_id": active.request_id, **(attributes or {})},
+        attributes={
+            **({"bss.request_id": active.request_id} if active.request_id else {}),
+            **(attributes or {}),
+        },
     )
     try:
         yield
@@ -196,7 +266,8 @@ class TracingMiddleware:
             await self.app(scope, receive, send)
             return
         request_id = str(scope.get("state", {}).get("request_id", ""))
-        _active.set(Active(tracer, span, set_span_in_context(span, Context()), request_id))
+        active = Active(tracer, span, set_span_in_context(span, Context()), request_id)
+        _active.set(active)
         status = {"code": 500}  # an exception before the response start is a 500
 
         async def capture(message: Message) -> None:
@@ -223,7 +294,7 @@ class TracingMiddleware:
             )
             if status["code"] >= 500:
                 span.set_status(Status(StatusCode.ERROR))
-            span.end()
+            _end(span, active)
 
 
 # --- SQL -----------------------------------------------------------------------------------
@@ -252,7 +323,8 @@ def _statement(query: Any) -> Any:
 
 
 class TracedCursor(psycopg.Cursor[Any]):
-    """Every statement of the app's pool runs through one of these two (app/db.py)."""
+    """Every statement of the app's pool (app/db.py) and of the worker's connection
+    (app/worker/db.py) runs through one of these two."""
 
     def execute(self, query: Any, params: Any = None, **kwargs: Any) -> Any:
         if _active.get() is None:
@@ -279,7 +351,7 @@ class TracedServerCursor(psycopg.ServerCursor[Any]):
 
 
 def trace_connection(conn: psycopg.Connection) -> None:
-    """Called for each new connection of the pool; changes nothing while tracing is off."""
+    """Called for each new connection; changes nothing while tracing is off."""
     if enabled():
         conn.cursor_factory = TracedCursor
         conn.server_cursor_factory = TracedServerCursor
