@@ -12,6 +12,7 @@ from psycopg.pq import TransactionStatus
 from psycopg.types.json import set_json_loads
 from psycopg_pool import ConnectionPool
 
+from app import tracing
 from app.config import settings
 
 # One pool per database URL (docs/decisions/infra.md, "DB connection pool"): the
@@ -26,6 +27,11 @@ _loads = partial(json.loads, parse_float=Decimal)
 def configure_json_loader(conn: psycopg.Connection) -> None:
     """Read JSON and JSONB fractions as Decimal on this connection."""
     set_json_loads(_loads, conn)
+
+
+def _configure(conn: psycopg.Connection) -> None:
+    configure_json_loader(conn)
+    tracing.trace_connection(conn)
 
 
 def _pool(url: str) -> ConnectionPool:
@@ -43,7 +49,7 @@ def _pool(url: str) -> ConnectionPool:
                 max_size=settings.db_pool_size,
                 # waiting for a free connection is bounded like a connect
                 timeout=settings.db_connect_timeout,
-                configure=configure_json_loader,
+                configure=_configure,
                 # a connection broken by a database restart is replaced, not handed out
                 check=ConnectionPool.check_connection,
                 # a failed connect is retried with a doubling delay (1, 2, 4 ... 64 s)
@@ -62,7 +68,8 @@ def connection() -> Iterator[psycopg.Connection]:
     """A pooled connection. Whatever the caller left uncommitted is rolled back, as
     closing a connection did."""
     pool = _pool(settings.database_url)
-    conn = pool.getconn()
+    with tracing.pool_wait():
+        conn = pool.getconn()
     try:
         yield conn
     finally:

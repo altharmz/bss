@@ -51,6 +51,9 @@ services:
       BSS_PAYMENT_ADAPTER: ${BSS_PAYMENT_ADAPTER:-stub}
       BSS_STRIPE_SECRET_KEY: ${BSS_STRIPE_SECRET_KEY:-}
       BSS_STRIPE_WEBHOOK_SECRET: ${BSS_STRIPE_WEBHOOK_SECRET:-}
+      # Tracing, off without a collector's URL (docs/decisions/platform.md, K-13)
+      BSS_TRACING_URL: ${BSS_TRACING_URL:-}
+      BSS_TRACING_SAMPLE: ${BSS_TRACING_SAMPLE:-0.1}
     depends_on:
       db:
         condition: service_healthy
@@ -134,6 +137,7 @@ services:
       BSS_PAYMENT_ADAPTER: stub
       BSS_STRIPE_SECRET_KEY: ""
       BSS_STRIPE_WEBHOOK_SECRET: ""
+      BSS_TRACING_URL: ""  # nor does it send spans anywhere
     profiles: [tools]
     depends_on:
       db:

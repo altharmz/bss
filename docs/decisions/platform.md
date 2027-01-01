@@ -758,6 +758,38 @@ values in `deploy/k8s/logs`) and adds Grafana's Loki data source
   `X-Request-Id`, and the lines found through Grafana's data source (the path a person
   takes in Explore), with the profile's memory against the 700 MB budget.
 
+### Tracing (#935 to #938)
+
+Approved by the human on 1 January 2027 (from #921). Part A, `app/tracing.py`, traces an API
+request and its SQL; the MCP connector and the billing worker follow (#936), then Tempo as an
+optional lab profile (#937), then the measured overhead (#938).
+
+- **Off until `BSS_TRACING_URL` is set.** The OpenTelemetry SDK and its OTLP/HTTP exporter are
+  in the production image and not even imported before that. No auto-instrumentation package.
+  Only the local stack passes the setting on (`compose.override.yaml`); the lab gets it with
+  Tempo (#937), and production's compose file does not name it.
+- **A tracer provider of our own, never the global one.** `opentelemetry-api` is installed
+  through `mcp`, whose spans must not reach our collector.
+- **Spans:** the request (method, route template, status), the wait for a pooled connection,
+  each statement (its text with placeholders, by a cursor class on the pool). Every span has the
+  request id, every log line of a traced request the trace id. Commits, rollbacks and the
+  fetches of a server-side cursor have no span.
+- **Nothing of a customer.** No parameter, query string, body, header or exception message. A
+  value composed into a statement (`sql.Literal`) becomes `?`, and so does anything whose kind is
+  not known. An error is its type and SQLSTATE: PostgreSQL's messages quote the row, so the
+  SDK's recording of exceptions is not used.
+- **A collector that is down costs no request anything.** Spans wait in a queue of 2,048 per
+  process and the oldest go when it is full; one batch gets 3 s, and a stopping process 2 s
+  for the last (the SDK alone waits up to 30 s).
+- **Sampling at the entry point**, 10 % by default (`BSS_TRACING_SAMPLE`). A request that is not
+  sampled has no spans. A caller's `traceparent` counts only with the MCP connector's service
+  secret: anyone else could choose what is sampled.
+- **Limits for #938:** at 10 % at most 5 % more API CPU and 5 % higher p95. Full sampling is
+  measured without a limit.
+- **Possible later:** linking a queued command to the request that caused it (a schema change).
+- **Rejected:** auto-instrumentation (it records what we do not choose, and patches libraries
+  globally); tail sampling in a collector (every span is then made and sent).
+
 ## K-14: GitOps with anonymous, read-only Argo CD
 
 **Context.** The lab should be rebuilt from git alone, and autoscaled workloads must not be
