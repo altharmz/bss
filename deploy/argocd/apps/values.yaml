@@ -18,3 +18,10 @@ loadtest: false
 # the namespace logs) and Grafana's Loki data source. Set by make lab-logs-on (or
 # make lab-gitops / lab-up with LOGS=1), cleared by make lab-logs-off.
 logs: false
+# The optional traces profile (K-13, #937): true adds the Application traces (Tempo in the
+# namespace traces), Grafana's Tempo data source, and the tracing component (deploy/k8s/
+# components/tracing) to the Applications bss and bss-database. Set by make lab-traces-on (or make lab-gitops /
+# lab-up with TRACES=1), cleared by make lab-traces-off. tracesSample: the share of requests
+# traced, "" for the component's own (make lab-traces-on SAMPLE=).
+traces: false
+tracesSample: ""

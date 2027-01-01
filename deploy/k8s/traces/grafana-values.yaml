@@ -1,0 +1,16 @@
+# Grafana's Tempo data source while the traces profile is on (K-13, #937): a further values
+# file of the Argo CD Application kube-prometheus-stack, added only when the root
+# Application's `traces` value is true (deploy/argocd/apps/templates/platform.yaml). A
+# provisioning file of its own: Helm merges the map of files, so it needs no copy of the
+# Prometheus entry and stands beside the logs profile's.
+grafana:
+  datasources:
+    traces.yaml:
+      apiVersion: 1
+      datasources:
+        # Tempo in `traces` (tempo-values.yaml), which admits Grafana by its NetworkPolicy.
+        - name: Tempo
+          type: tempo
+          uid: tempo
+          url: http://tempo.traces:3200/
+          access: proxy

@@ -9,6 +9,7 @@ the rendered cases need kustomize and helm (make lab-tools, or ones on PATH).
 import copy
 import json
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -46,15 +47,34 @@ def helm(*args):
     )
 
 
-def apps(images=None, revision=None, loadtest=None):
+def apps(images=None, revision=None, loadtest=None, traces=None):
     """The app-of-apps rendered: {(kind, name): doc}."""
     args = gitops.apps_template(lab.tool("helm"), images=images or {"bss": BSS, "web": WEB})
     if revision:
         args += ["--set", f"revision={revision}"]
     if loadtest is not None:
         args += ["--set", f"loadtest={str(loadtest).lower()}"]
+    if traces is not None:
+        args += ["--set", f"traces={str(traces).lower()}"]
     result = subprocess.run(args, capture_output=True, text=True, check=True)  # noqa: S603
     return {(d["kind"], d["metadata"]["name"]): d for d in yaml.safe_load_all(result.stdout) if d}
+
+
+def rendered_as_argo_cd(names, docs):
+    """{name: documents} of the Applications `names` of the app-of-apps `docs`: their
+    components added to their own kustomization.yaml, as Argo CD's `kustomize edit add
+    component` does, so the file's own patches run after them."""
+    parts = {}
+    with tempfile.TemporaryDirectory(prefix="bss-lab-argo-") as temporary:
+        shutil.copytree(ROOT / "deploy", Path(temporary) / "deploy")
+        for name in names:
+            source = docs["Application", name]["spec"]["source"]
+            path = Path(temporary) / source["path"] / "kustomization.yaml"
+            file = yaml.safe_load(path.read_text())
+            file["components"] = source.get("kustomize", {}).get("components", [])
+            path.write_text(yaml.safe_dump(file))
+            parts[name] = rendered(path.parent)
+    return parts
 
 
 def sources(app):
@@ -249,6 +269,20 @@ class SplitTests(unittest.TestCase):
     def test_the_applications_hold_every_object_exactly_once(self):
         self.assertEqual(gitops.split_findings(self.parts, self.wholes), [])
 
+    def test_a_component_s_objects_are_in_the_applications_exactly_once(self):
+        """Each Application deletes the other's kinds, a component's too: tracing's
+        NetworkPolicy was in neither while only bss had the component (#937)."""
+        for name in ("loadtest", "tracing"):
+            docs = apps(loadtest=name == "loadtest", traces=name == "tracing")
+            parts = rendered_as_argo_cd(("bss-database", "bss"), docs)
+            whole = manifests.render_with(
+                manifests.LOCAL, [manifests.COMPONENTS / name], lab.tool("kustomize")
+            )
+            wholes = {"overlays/local": whole}
+            self.assertEqual(
+                gitops.split_findings({**self.parts, **parts}, {**self.wholes, **wholes}), [], name
+            )
+
     def test_the_migration_is_a_presync_hook_after_the_database(self):
         job = manifests.find(self.parts["bss"], "Job", "bss-migrate")
         annotations = job["metadata"]["annotations"]
@@ -372,7 +406,13 @@ class RootApplicationTests(unittest.TestCase):
         self.assertTrue((ROOT / gitops.APPS_PATH / "Chart.yaml").is_file())
         self.assertEqual(
             source["helm"]["valuesObject"],
-            {"revision": "issue-785-branch", "images": {"bss": BSS, "web": WEB}, "logs": False},
+            {
+                "revision": "issue-785-branch",
+                "images": {"bss": BSS, "web": WEB},
+                "logs": False,
+                "traces": False,
+                "tracesSample": "",
+            },
         )
         self.assertEqual(root["spec"]["syncPolicy"]["automated"], gitops.AUTOMATED)
 

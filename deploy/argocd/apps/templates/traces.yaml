@@ -1,0 +1,53 @@
+# The optional traces profile (K-13, #937), rendered only while the root Application's
+# `traces` value is true (make lab-traces-on, or make lab-gitops / lab-up with TRACES=1; make
+# lab-traces-off clears it): Tempo from its pinned chart (the version and SHA-256 are
+# scripts/lab_traces.py's; make lab-gitops and lab-traces-on check the repository's index),
+# with the values and the NetworkPolicies of deploy/k8s/traces, into the namespace traces.
+# Its finalizer makes Argo CD delete everything it created when the root prunes it, Tempo's
+# volume with its StatefulSet; make lab-traces-off then removes the namespace. (The
+# condition sits in comments, so the file stays YAML for the checks that read it unrendered.)
+# {{- if .Values.traces }}
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: traces
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "0"
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: bss-lab
+  sources:
+    - repoURL: https://grafana-community.github.io/helm-charts
+      chart: tempo
+      targetRevision: 3.2.2
+      helm:
+        releaseName: tempo
+        valueFiles:
+          - $values/deploy/k8s/traces/tempo-values.yaml
+    - repoURL: "{{ .Values.repoURL }}"
+      targetRevision: "{{ .Values.revision }}"
+      ref: values
+    - repoURL: "{{ .Values.repoURL }}"
+      targetRevision: "{{ .Values.revision }}"
+      path: deploy/k8s/traces/policy
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: traces
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    managedNamespaceMetadata:
+      labels:
+        pod-security.kubernetes.io/enforce: restricted
+        pod-security.kubernetes.io/audit: restricted
+        pod-security.kubernetes.io/warn: restricted
+    syncOptions:
+      - CreateNamespace=true
+      - ServerSideApply=true
+    retry:
+      limit: 5
+      backoff: {duration: 15s, factor: 2, maxDuration: 3m}
+# {{- end }}

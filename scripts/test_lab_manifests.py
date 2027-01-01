@@ -302,15 +302,15 @@ class OverlayRuleTests(Rendered):
 
 
 class ComponentRuleTests(Rendered):
-    """The loadtest component (K-04, K-17, #786): the only component, and it adds only the
-    test environment and the pinned clock."""
+    """The components (K-04): loadtest (K-17, #786), which adds only the test environment and
+    the pinned clock, and tracing (#937), the collector's address, the share and its path."""
 
     def component(self):
         return yaml.safe_load((manifests.LOADTEST / "kustomization.yaml").read_text())
 
-    def test_loadtest_is_the_only_component_and_keeps_the_rule(self):
+    def test_the_components_are_these_and_keep_the_rule(self):
         names = sorted(p.name for p in manifests.COMPONENTS.iterdir() if p.is_dir())
-        self.assertEqual(names, ["loadtest"])
+        self.assertEqual(names, ["loadtest", "tracing"])
         self.assertEqual(manifests.components_violations(), [])
 
     def test_the_component_adds_the_test_environment_and_the_clock_and_nothing_else(self):
@@ -390,7 +390,7 @@ class ComponentRuleTests(Rendered):
         with self.subTest("another component"):
             self.assertEqual(
                 manifests.component_violations("fast-clock", self.component()),
-                ["components/fast-clock: the only component allowed is loadtest (K-04)"],
+                ["components/fast-clock: the only component allowed is loadtest or tracing (K-04)"],
             )
         with self.subTest("a kustomization, not a component"):
             component = {**self.component(), "kind": "Kustomization"}
@@ -821,6 +821,26 @@ class NetworkPolicyTests(Rendered):
                     self.local, source.endpoint, target.endpoint, path.port, path.protocol
                 )
                 self.assertEqual(allowed, path.allowed)
+
+    def test_with_the_traces_profile_bss_reaches_tempo_and_nothing_else_changes(self):
+        """#937: the component's policy and Tempo's own allow exactly TRACING_PATHS beside
+        PATHS; without the component nothing in bss has the path."""
+        kustomize = lab.tool("kustomize")
+        on = manifests.render_with(manifests.LOCAL, [manifests.TRACING], kustomize)
+        on += manifests.render(manifests.K8S / "traces" / "policy", kustomize)
+        for path in netcheck.PATHS + netcheck.TRACING_PATHS:
+            source, target = netcheck.PEERS[path.source], netcheck.PEERS[path.target]
+            with self.subTest(f"{path.source} -> {path.target}:{path.port}"):
+                found = manifests.network_allows(
+                    on, source.endpoint, target.endpoint, path.port, path.protocol
+                )
+                self.assertEqual(found, path.allowed)
+        tempo = netcheck.PEERS["tempo"].endpoint
+        grafana = manifests.Endpoint("monitoring", {"app.kubernetes.io/name": "grafana"})
+        self.assertTrue(manifests.network_allows(on, grafana, tempo, 3200))
+        api = netcheck.PEERS["api"].endpoint
+        self.assertFalse(manifests.network_allows(on, api, tempo, 3200))  # sends, never reads
+        self.assertFalse(manifests.network_allows(self.local, api, tempo, 4318))
 
     def test_only_api_the_workers_and_the_migration_job_reach_the_database(self):
         database = netcheck.PEERS["db"].endpoint

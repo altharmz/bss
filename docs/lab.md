@@ -47,6 +47,7 @@ plain clone `make local-workspace NAME=<name>` creates one without GitHub or an 
 | `make lab-monitoring-check` | check the Prometheus targets, the alert rules and the stack's memory | [Monitoring](#monitoring) |
 | `make lab-monitoring-generate` | regenerate the rules and dashboards after a change to `ops/monitoring` | [Monitoring](#monitoring) |
 | `make lab-logs-on`, `make lab-logs-off`, `make lab-logs-check` | turn the optional Loki and Alloy profile on, off, and check it | [Logs (optional)](#logs-optional) |
+| `make lab-traces-on`, `make lab-traces-off`, `make lab-traces-check` | turn the optional Tempo profile and bss's tracing on, off, and check it | [Traces (optional)](#traces-optional) |
 | `make lab-restore`, `make lab-dump` | load a dataset's dump into the lab, or save the lab's database | [Restore a dataset](#restore-a-dataset) |
 | `make lab-experiment` | run one failure, scaling or memory experiment | [Experiments](#experiments) |
 | `make lab-experiments` | run the experiment suite unattended, each from a controlled state | [Experiments](#experiments) |
@@ -154,7 +155,8 @@ again on the same content. It runs these checks and reports every failure:
 | KEDA chart images | an image of the KEDA chart, rendered offline with `deploy/k8s/autoscaling/keda-values.yaml`, without a digest ([Autoscaling](#autoscaling)) |
 | cert-manager chart images | an image of the cert-manager chart, rendered offline with `deploy/k8s/tls/cert-manager-values.yaml`, without a digest (the ACME solver's, which the controller names in an argument, included; [TLS](#tls)) |
 | Loki and Alloy chart images | an image of either chart of the logs profile, rendered offline with its values in `deploy/k8s/logs`, without a digest ([Logs (optional)](#logs-optional)) |
-| Argo CD app-of-apps | `deploy/argocd/apps` does not render with placeholder digests (with the logs profile off and on), an Application or AppProject (or `deploy/argocd/namespace.yaml`) does not match its schema, or the render holds a Secret ([GitOps](#gitops)) |
+| Tempo chart images | the same for the traces profile's chart and `deploy/k8s/traces` ([Traces (optional)](#traces-optional)) |
+| Argo CD app-of-apps | `deploy/argocd/apps` does not render with placeholder digests (with the optional profiles off and on), an Application or AppProject (or `deploy/argocd/namespace.yaml`) does not match its schema, or the render holds a Secret ([GitOps](#gitops)) |
 | Argo CD split | the kustomizations of `bss-database`, `bss`, `bss-monitoring`, `bss-autoscaling` and `bss-tls` do not hold every object of the renders they split exactly once, unchanged but for Argo CD's sync options |
 | Argo CD and CloudNativePG chart images | an image of either chart, rendered offline with its values in `deploy/argocd`, without a digest |
 
@@ -747,6 +749,40 @@ role of the profile was left, and Grafana listed only Prometheus.
 Turn the profile off before a controlled run (K-17, [Measurement mode](#measurement-mode)):
 it reads every pod's log through the API server, which a measurement should not share.
 `make lab-logs-on` refuses while Argo CD's automated sync is paused.
+
+### Traces (optional)
+
+Tempo and the spans of bss are off by default (K-13, #937). On a lab that Argo CD manages,
+with images built from a commit that has `app/tracing.py` (#935, `make lab-build`):
+
+```sh
+make lab-traces-on             # every tenth request; SAMPLE=1 traces all of them
+make lab-traces-check          # an MCP call's trace, from the tool down to its SQL
+make lab-traces-off            # bss stops sending, Tempo and its volume are deleted
+```
+
+`TRACES=1` (with `SAMPLE=` if wanted) does the same on `make lab-gitops` and `make lab-up`.
+`make lab-gitops` without `TRACES` keeps the profile as it is. Turning it on or off, or
+changing `SAMPLE`, restarts the api, the workers and the MCP connector, which get the
+collector's address in their environment.
+
+To look at traces, open Grafana, **Explore**, and choose **Tempo**:
+
+| To find | Query |
+|---|---|
+| one request, when it was sampled | `{ span.bss.request_id = "<its X-Request-Id>" }` |
+| slow requests of one route | `{ name = "GET /tmf-api/customer/v5/customer" && duration > 500ms }` |
+| long waits for a database connection | `{ name = "db.pool.wait" && duration > 50ms }` |
+| the accounts of one billing run that failed | `{ span.bss.run_date = "2026-12-20" && span.bss.outcome = "failed" }` |
+
+A traced request's log lines carry its `trace_id`, so a line found in Loki leads to its trace.
+A span never holds a name, a number, an id of a customer or a parameter
+([platform.md](decisions/platform.md), K-13, "Tracing").
+
+- **Kept:** 24 hours, on a 2 GB volume that goes with the profile.
+- **Memory budget:** 300 MB, checked by `make lab-traces-check`.
+- **Network:** only the api, the connector and the workers reach Tempo's port 4318, and only
+  Grafana its port 3200. `make lab-netcheck` tries those paths too while the profile is on.
 
 ### Availability
 

@@ -1,0 +1,68 @@
+# Tracing in bss (K-13, #937): applied to the Applications bss (which keeps the env entries)
+# and bss-database (which keeps the NetworkPolicy) only while the root Application's `traces`
+# value is true (make lab-traces-on), so with the profile off no pod has the address and
+# nothing is exported (app/tracing.py). It adds the collector's address and the
+# share of traced requests to the four roles that make spans, and the one NetworkPolicy they
+# need to reach it. The share is changed by make lab-traces-on SAMPLE=, which the
+# Application bss patches in. scripts/lab_manifests.py holds what a component may do.
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+resources:
+  - networkpolicy.yaml
+patches:
+  - target:
+      kind: Deployment
+      name: api
+    patch: |-
+      - op: add
+        path: /spec/template/spec/containers/0/env/-
+        value:
+          name: BSS_TRACING_URL
+          value: http://tempo.traces.svc.cluster.local:4318/v1/traces
+      - op: add
+        path: /spec/template/spec/containers/0/env/-
+        value:
+          name: BSS_TRACING_SAMPLE
+          value: "0.1"
+  - target:
+      kind: Deployment
+      name: worker
+    patch: |-
+      - op: add
+        path: /spec/template/spec/containers/0/env/-
+        value:
+          name: BSS_TRACING_URL
+          value: http://tempo.traces.svc.cluster.local:4318/v1/traces
+      - op: add
+        path: /spec/template/spec/containers/0/env/-
+        value:
+          name: BSS_TRACING_SAMPLE
+          value: "0.1"
+  - target:
+      kind: Deployment
+      name: billing-worker
+    patch: |-
+      - op: add
+        path: /spec/template/spec/containers/0/env/-
+        value:
+          name: BSS_TRACING_URL
+          value: http://tempo.traces.svc.cluster.local:4318/v1/traces
+      - op: add
+        path: /spec/template/spec/containers/0/env/-
+        value:
+          name: BSS_TRACING_SAMPLE
+          value: "0.1"
+  - target:
+      kind: Deployment
+      name: mcp
+    patch: |-
+      - op: add
+        path: /spec/template/spec/containers/0/env/-
+        value:
+          name: BSS_TRACING_URL
+          value: http://tempo.traces.svc.cluster.local:4318/v1/traces
+      - op: add
+        path: /spec/template/spec/containers/0/env/-
+        value:
+          name: BSS_TRACING_SAMPLE
+          value: "0.1"

@@ -53,6 +53,7 @@ COMPONENT = "app.kubernetes.io/component"
 PROBE_LABEL = "bss-netcheck"  # every probe pod and namespace carries it
 OTHER_NAMESPACE = "bss-netcheck"  # created for the run and deleted after it
 MONITORING = "monitoring"  # Prometheus's namespace (#779)
+TRACES = "traces"  # the optional traces profile's namespace (#937)
 TOKEN_PATH = "/var/run/secrets/kubernetes.io/serviceaccount"  # noqa: S105 - a path, no secret
 
 CONNECTED, TIMEOUT_, UNREACHABLE, REFUSED, UNRESOLVED, ERROR = (
@@ -170,6 +171,11 @@ PEERS = {
         manifests.Endpoint(None, {}, ip="10.43.0.1"),
         address="kubernetes.default.svc.cluster.local.",
     ),
+    "tempo": Peer(
+        "Tempo (#937)",
+        manifests.Endpoint(TRACES, {NAME: "tempo"}),
+        address="tempo.traces.svc.cluster.local.",
+    ),
     "internet": Peer("internet", manifests.Endpoint(None, {}, ip=INTERNET), address=INTERNET),
 }
 
@@ -224,6 +230,18 @@ PATHS = (
     # the control: without policies the internet answers, so the denials above are real
     Path("outside", "internet", 443, True, control=True),
 )
+
+# Tried too while the traces profile is on (make lab-traces-on, #937).
+TRACING_PATHS = (
+    *(Path(s, "tempo", 4318, True) for s in ("api", "mcp", "worker", "billing-worker")),
+    *(Path(s, "tempo", 4318, False) for s in ("web", "migrate", "other", "outside", "prometheus")),
+)
+
+
+def wanted_paths():
+    """PATHS, with the tracing ones while Tempo's namespace is there."""
+    on = workloads.kubectl("get", "namespace", TRACES, check=False).returncode == 0
+    return PATHS + TRACING_PATHS if on else PATHS
 
 
 # --- outcomes --------------------------------------------------------------------------
@@ -808,6 +826,7 @@ def cmd_netcheck():
     image = workloads.built_images()[workloads.LOCAL_IMAGE]
     step = install_step()
     database = database_pod(step)
+    paths = wanted_paths()
     cluster = Cluster(image)
     with interruptible(), billing_pool():
         try:
@@ -815,8 +834,8 @@ def cmd_netcheck():
             pods = bss_pods()
             execs = sources(pods, database[0], step)
             with ThreadPoolExecutor(max_workers=8) as pool:
-                results = list(pool.map(lambda p: attempt(p, database, execs), PATHS))
-            rows = judge([Row(p, *r) for p, r in zip(PATHS, results, strict=True)])
+                results = list(pool.map(lambda p: attempt(p, database, execs), paths))
+            rows = judge([Row(p, *r) for p, r in zip(paths, results, strict=True)])
         finally:
             cluster.cleanup()
     security = [*token_rows(pods), admission()]

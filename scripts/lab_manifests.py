@@ -6,7 +6,7 @@ scripts/test_lab_manifests.py, which checks every rule below on the rendered out
 - `overlay_violations`: the `local` overlay patches only sizing, replicas, placement,
   storage and PostgreSQL parameters, and names the lab registry for its two images (K-04,
   portability rule 3).
-- `component_violations`: the only component is `loadtest`, and it adds nothing but
+- `component_violations`: the only components are `loadtest` and `tracing`, which add nothing but
   APP_ENV=test to the api and the workers and WORKER_FAKE_NOW (from the ConfigMap
   bss-loadtest) to the workers (K-04, K-17, #786).
 - `connection_budget`: the workloads can never open more connections than PostgreSQL's
@@ -175,18 +175,33 @@ LOADTEST_ENV = {
 }
 ENV_PATH = "/spec/template/spec/containers/0/env/-"
 COMPONENT_KEYS = {"apiVersion", "kind", "patches"}
+# The tracing component (K-13, #937): the collector's address and the share of traced
+# requests for the four roles that make spans, and the NetworkPolicy of the path to it.
+TRACING = COMPONENTS / "tracing"
+TRACING_ENVS = (
+    {"name": "BSS_TRACING_URL", "value": "http://tempo.traces.svc.cluster.local:4318/v1/traces"},
+    {"name": "BSS_TRACING_SAMPLE", "value": "0.1"},
+)
+TRACING_ENV = dict.fromkeys(("api", "worker", "billing-worker", "mcp"), TRACING_ENVS)
+# component -> (its env entries per Deployment, its resources, what they are)
+COMPONENT_RULES = {
+    LOADTEST.name: (LOADTEST_ENV, None, "the test environment or the pinned clock"),
+    TRACING.name: (TRACING_ENV, ["networkpolicy.yaml"], "the tracing settings"),
+}
 
 
 def component_violations(name, kustomization):
     """Every way a parsed component kustomization.yaml breaks the rule (K-04): only the
-    component `loadtest` exists, and it only adds LOADTEST_ENV's entries; empty when it
-    keeps it."""
-    if name != LOADTEST.name:
-        return [f"components/{name}: the only component allowed is {LOADTEST.name} (K-04)"]
-    found = [
-        f"{key}: not allowed in the loadtest component"
-        for key in kustomization.keys() - COMPONENT_KEYS
-    ]
+    components of COMPONENT_RULES exist, and they only add their own env entries and
+    resources; empty when it keeps it."""
+    if name not in COMPONENT_RULES:
+        allowed = " or ".join(COMPONENT_RULES)
+        return [f"components/{name}: the only component allowed is {allowed} (K-04)"]
+    entries, resources, what = COMPONENT_RULES[name]
+    keys = COMPONENT_KEYS | ({"resources"} if resources else set())
+    found = [f"{key}: not allowed in the {name} component" for key in kustomization.keys() - keys]
+    if resources and kustomization.get("resources") != resources:
+        found.append(f"resources: must be exactly {', '.join(resources)}")
     if kustomization.get("kind") != "Component":
         found.append("kind: must be Component")
     for entry in kustomization.get("patches", []):
@@ -199,9 +214,9 @@ def component_violations(name, kustomization):
         if (
             set(target) != {"kind", "name"}
             or target.get("kind") != "Deployment"
-            or deployment not in LOADTEST_ENV
+            or deployment not in entries
         ):
-            found.append(f"patches: {target}: only the Deployments {', '.join(LOADTEST_ENV)}")
+            found.append(f"patches: {target}: only the Deployments {', '.join(entries)}")
             continue
         if "path" in entry or not isinstance(operations, list):
             found.append(f"patches: {deployment}: only inline JSON patches (op/path/value lists)")
@@ -210,12 +225,12 @@ def component_violations(name, kustomization):
             allowed = (
                 operation.get("op") == "add"
                 and operation.get("path") == ENV_PATH
-                and operation.get("value") in LOADTEST_ENV[deployment]
+                and operation.get("value") in entries[deployment]
             )
             if not allowed:
                 found.append(
                     f"patches: {deployment} {operation.get('op')} {operation.get('path')}"
-                    f" {operation.get('value')}: not the test environment or the pinned clock"
+                    f" {operation.get('value')}: not {what}"
                 )
     return found
 

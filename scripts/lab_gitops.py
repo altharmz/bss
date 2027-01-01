@@ -1,6 +1,6 @@
 """lab_gitops.py: the lab from git alone, through Argo CD (K-14, #785).
 
-Usage: lab_gitops.py install   (make lab-gitops [REVISION=<commit or branch>] [LOGS=1|0])
+Usage: lab_gitops.py install   (make lab-gitops [REVISION=] [LOGS=1|0] [TRACES=1|0])
 
 - install: Argo CD from the pinned chart (verified by its SHA-256) with
   deploy/argocd/argocd-values.yaml into the namespace `argocd` (no Dex, no notifications,
@@ -45,6 +45,7 @@ import lab_logs
 import lab_manifests as manifests
 import lab_monitoring
 import lab_tls
+import lab_traces
 import lab_workloads as workloads
 import yaml
 
@@ -187,6 +188,20 @@ LOGS_PLATFORM = (
 )
 
 
+# The traces profile's chart (#937), checked when the profile is turned on.
+TRACES_PLATFORM = (
+    Platform(
+        lab_traces.APP,
+        lab_traces.TEMPO_REPOSITORY,
+        "tempo",
+        lab_traces.TEMPO_CHART,
+        lab_traces.TEMPO_VALUES,
+        lab_traces.TEMPO_RELEASE,
+        lab_traces.NAMESPACE,
+    ),
+)
+
+
 def kubectl(*args, check=True, text_input=None):
     return workloads.kubectl(*args, check=check, text_input=text_input)
 
@@ -215,9 +230,10 @@ def app_images(images):
     return {"bss": images[workloads.LOCAL_IMAGE], "web": images[workloads.LOCAL_WEB_IMAGE]}
 
 
-def root_application(rev, images, logs=False):
+def root_application(rev, images, logs=False, traces=(False, "")):
     """The root Application: deploy/argocd/apps at `rev`, its Helm values the revision, the
-    images by digest and whether the logs profile is on - the only state not in git."""
+    images by digest and whether the logs and the traces profile are on - the only state
+    not in git."""
     return {
         "apiVersion": "argoproj.io/v1alpha1",
         "kind": "Application",
@@ -238,6 +254,7 @@ def root_application(rev, images, logs=False):
                         "revision": rev,
                         "images": app_images(images),
                         "logs": bool(logs),
+                        **lab_traces.root_patch(*traces)["spec"]["source"]["helm"]["valuesObject"],
                     },
                 },
             },
@@ -555,7 +572,8 @@ def grafana_secret():
 def cmd_install():
     started = time.monotonic()
     rev = revision()
-    logs = lab_logs.wanted()
+    logs, traces = lab_logs.wanted(), lab_traces.wanted()
+    share = lab_traces.sample()
     workloads.require_cluster()
     images = workloads.built_images()
     workloads.require_secrets()
@@ -567,7 +585,10 @@ def cmd_install():
         )
     if logs is None:  # a re-run keeps the profile as the root Application has it
         logs = lab_logs.enabled(application(ROOT_APP))
-    verify_charts(PLATFORM + LOGS_PLATFORM if logs else PLATFORM)
+    was_on, was_share = lab_traces.setting(application(ROOT_APP))
+    traces = was_on if traces is None else traces
+    share = share or was_share
+    verify_charts(PLATFORM + (LOGS_PLATFORM if logs else ()) + (TRACES_PLATFORM if traces else ()))
     kubectl("apply", "-f", str(NAMESPACE_FILE))
     print(f"lab-gitops: Argo CD chart {CHART.version} (Argo CD {APP_VERSION})")
     with tempfile.TemporaryDirectory(prefix="bss-lab-argocd-") as directory:
@@ -577,9 +598,10 @@ def cmd_install():
             "--wait", "--timeout", "10m", "--hide-notes",
         )  # fmt: skip
     grafana_secret()
-    workloads.apply([root_application(rev, images, logs)], attempts=12)
+    workloads.apply([root_application(rev, images, logs, (traces, share))], attempts=12)
     print(f"lab-gitops: Application {ROOT_APP} reads {APPS_PATH} at {rev} from {REPOSITORY}")
     print(f"lab-gitops: the logs profile is {'on' if logs else 'off'} (make lab-logs-on|off)")
+    print(f"lab-gitops: the traces profile is {'on' if traces else 'off'} (make lab-traces-on|off)")
     wait_settled()
     secrets = repository_secrets()
     if secrets:
@@ -650,9 +672,9 @@ def split_findings(parts, wholes):
     return found
 
 
-def apps_template(helm_binary, apps=APPS, images=None, logs=False):
+def apps_template(helm_binary, apps=APPS, images=None, logs=False, traces=False, sample=""):
     """The `helm template` command of the app-of-apps with placeholder digests (or
-    `images`), and the logs profile on when `logs`, which needs no cluster and no network."""
+    `images`), and the profiles on when `logs` and `traces`; no cluster, no network."""
     zero = "sha256:" + "0" * 64
     images = images or {
         "bss": f"{workloads.LOCAL_IMAGE}@{zero}",
@@ -662,4 +684,6 @@ def apps_template(helm_binary, apps=APPS, images=None, logs=False):
         helm_binary, "template", ROOT_APP, str(apps), "--namespace", NAMESPACE,
         "--set", f"images.bss={images['bss']}", "--set", f"images.web={images['web']}",
         "--set", f"logs={'true' if logs else 'false'}",
+        "--set", f"traces={'true' if traces else 'false'}",
+        "--set-string", f"tracesSample={sample}",
     ]  # fmt: skip
