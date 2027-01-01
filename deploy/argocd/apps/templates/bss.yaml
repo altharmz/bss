@@ -15,6 +15,13 @@ spec:
     repoURL: "{{ .Values.repoURL }}"
     targetRevision: "{{ .Values.revision }}"
     path: deploy/argocd/bss-database
+    # The traces profile (#937): the tracing component here too, for its NetworkPolicy. The
+    # kustomization deletes bss's kinds after it, as bss's deletes this one's.
+    # {{- if .Values.traces }}
+    kustomize:
+      components:
+        - ../../k8s/components/tracing
+    # {{- end }}
   destination:
     server: https://kubernetes.default.svc
     namespace: bss

@@ -806,7 +806,7 @@ optional lab profile (#937), then the measured overhead (#938).
 **Implementation (#937): the traces profile.** `make lab-traces-on` sets the root Application's
 `traces` value; the app-of-apps then renders the Application `traces` (Tempo 3.1.2 from the
 community chart 3.2.2, SHA-256-verified, its image by digest), Grafana's Tempo data source,
-and the component `deploy/k8s/components/tracing` on the Application bss
+and the component `deploy/k8s/components/tracing` on the Applications bss and bss-database
 ([lab.md](../lab.md#traces-optional)). As the logs profile, but:
 
 - **bss's side is a Kustomize component**, the second one K-04 allows: the collector's address
@@ -814,6 +814,10 @@ and the component `deploy/k8s/components/tracing` on the Application bss
   the profile off no pod has the address, so none exports. Rejected: an address that is always
   set (bss would send into nothing, and log it), and the ConfigMap `bss-config` (pods do not
   restart when it changes).
+- **Both Applications of bss get the component** (K-14's split): each deletes the other's
+  kinds after it, so bss keeps the env entries and bss-database the NetworkPolicy. With the
+  component on bss alone the policy was in neither and every export was refused; a test now
+  holds each component to the split.
 - **`SAMPLE=` is the root's value `tracesSample`**, patched over the component by the
   Application: #938 compares shares at one commit, so the share cannot be in git.
 - **Its own provisioning file in Grafana** (`traces.yaml`). Helm merges the map of files, so no

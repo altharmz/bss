@@ -6,6 +6,7 @@ digest, the restricted profile, 24 hours kept, OTLP over HTTP alone), and make l
 (make lab-tools, or one on PATH) and fetch the pinned chart into the lab-tools cache.
 """
 
+import copy
 import json
 import subprocess
 import sys
@@ -59,8 +60,12 @@ class ApplicationTests(unittest.TestCase):
         stack = self.on["kube-prometheus-stack"]["spec"]["sources"][0]["helm"]["valueFiles"]
         self.assertEqual(stack[-1], "$values/deploy/k8s/traces/grafana-values.yaml")
         self.assertEqual(self.on["bss"]["spec"]["source"]["kustomize"]["components"], [COMPONENT])
+        # bss-database holds bss's NetworkPolicies, the component's with them, and gets nothing else
+        database = copy.deepcopy(self.on["bss-database"])
+        self.assertEqual(database["spec"]["source"].pop("kustomize"), {"components": [COMPONENT]})
+        self.assertEqual(database, self.off["bss-database"])
         for name, app in self.off.items():
-            if name not in ("kube-prometheus-stack", "bss"):
+            if name not in ("kube-prometheus-stack", "bss", "bss-database"):
                 self.assertEqual(self.on[name], app, name)
 
     def test_beside_measurement_mode_and_the_logs_profile(self):
