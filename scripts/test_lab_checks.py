@@ -566,6 +566,7 @@ class PrePushTests(CommitRepository):
             "lab_autoscaling.py",
             "lab_gitops.py",
             "lab_logs.py",
+            "lab_traces.py",
             "lab_manifests.py",
             "lab_monitoring.py",
             "lab_tls.py",

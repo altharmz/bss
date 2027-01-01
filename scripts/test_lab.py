@@ -357,6 +357,7 @@ class MakefileTests(unittest.TestCase):
                 *("lab-bench-prepare", "lab-bench-release", "lab-bench-api"),
                 "lab-bench-scale",
                 *("lab-logs-on", "lab-logs-off", "lab-logs-check"),
+                *("lab-traces-on", "lab-traces-off", "lab-traces-check"),
             ],
         )
         for target, recipe in recipes:

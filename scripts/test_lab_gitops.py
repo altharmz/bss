@@ -372,7 +372,13 @@ class RootApplicationTests(unittest.TestCase):
         self.assertTrue((ROOT / gitops.APPS_PATH / "Chart.yaml").is_file())
         self.assertEqual(
             source["helm"]["valuesObject"],
-            {"revision": "issue-785-branch", "images": {"bss": BSS, "web": WEB}, "logs": False},
+            {
+                "revision": "issue-785-branch",
+                "images": {"bss": BSS, "web": WEB},
+                "logs": False,
+                "traces": False,
+                "tracesSample": "",
+            },
         )
         self.assertEqual(root["spec"]["syncPolicy"]["automated"], gitops.AUTOMATED)
 

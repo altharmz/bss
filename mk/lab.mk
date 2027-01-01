@@ -2,13 +2,13 @@
 ## scripts/lab.py. Every target here is in the `lab` group, none in `ops`
 ## (scripts/test_make_help.py). Guide: docs/lab.md; decisions: docs/decisions/platform.md.
 
-.PHONY: lab-tools lab-up lab-stop lab-start lab-down lab-status lab-build lab-secrets lab-apply lab-restore lab-dump lab-smoke lab-e2e lab-check lab-netcheck lab-monitoring lab-monitoring-generate lab-monitoring-check lab-autoscaling lab-tls lab-ca lab-gitops lab-experiment lab-experiments lab-bench-prepare lab-bench-release lab-bench-api lab-bench-scale lab-logs-on lab-logs-off lab-logs-check
+.PHONY: lab-tools lab-up lab-stop lab-start lab-down lab-status lab-build lab-secrets lab-apply lab-restore lab-dump lab-smoke lab-e2e lab-check lab-netcheck lab-monitoring lab-monitoring-generate lab-monitoring-check lab-autoscaling lab-tls lab-ca lab-gitops lab-experiment lab-experiments lab-bench-prepare lab-bench-release lab-bench-api lab-bench-scale lab-logs-on lab-logs-off lab-logs-check lab-traces-on lab-traces-off lab-traces-check
 
 lab-tools: ## [lab] Install the pinned, SHA-256-verified lab tools into ~/.local/bin (kubectl, k3d, kustomize, helm, kubeconform, kube-linter); no sudo
 	@python3 -B -u "$(HARNESS_DIR)scripts/lab.py" tools
 
-lab-up: ## [lab] Create (or start) the k3d lab: 1 server, 3 agents, a local registry; waits for 4 Ready nodes; warns below 20 GB of Docker memory; LOGS=1 turns the logs profile on (on a GitOps lab; else make lab-gitops LOGS=1 does)
-	@LOGS="$(LOGS)" python3 -B -u "$(HARNESS_DIR)scripts/lab.py" up
+lab-up: ## [lab] Create (or start) the k3d lab: 1 server, 3 agents, a local registry; waits for 4 Ready nodes; warns below 20 GB of Docker memory; LOGS=1 turns the logs profile on (on a GitOps lab; else make lab-gitops LOGS=1 does), TRACES=1 the traces profile
+	@LOGS="$(LOGS)" TRACES="$(TRACES)" SAMPLE="$(SAMPLE)" python3 -B -u "$(HARNESS_DIR)scripts/lab.py" up
 
 lab-stop: ## [lab] Stop the lab's nodes and registry, freeing CPU and memory (kept for lab-start)
 	@python3 -B -u "$(HARNESS_DIR)scripts/lab.py" stop
@@ -90,8 +90,8 @@ lab-ca: ## [lab] Export the in-cluster CA's certificate (never its key) to ~/.lo
 # GitOps (#785), run by scripts/lab_gitops.py: Argo CD from the pinned chart and the root
 # Application of the app-of-apps deploy/argocd, read anonymously from the public repository.
 
-lab-gitops: ## [lab] Install Argo CD (no Dex, no notifications, no repository credential) and the root Application reading deploy/argocd anonymously from github.com/altharmz/bss at REVISION (default master), with the lab-build digests as its image override (not in git); waits until every Application is Synced and Healthy (REVISION=<commit or branch>) (LOGS=1|0: the logs profile on or off; unset keeps it)
-	@REVISION="$(REVISION)" LOGS="$(LOGS)" python3 -B -u "$(HARNESS_DIR)scripts/lab.py" gitops
+lab-gitops: ## [lab] Install Argo CD (no Dex, no notifications, no repository credential) and the root Application reading deploy/argocd anonymously from github.com/altharmz/bss at REVISION (default master), with the lab-build digests as its image override (not in git); waits until every Application is Synced and Healthy (REVISION=<commit or branch>) (LOGS=1|0: the logs profile on or off; unset keeps it) (TRACES=1|0 [SAMPLE=<share>]: the traces profile)
+	@REVISION="$(REVISION)" LOGS="$(LOGS)" TRACES="$(TRACES)" SAMPLE="$(SAMPLE)" python3 -B -u "$(HARNESS_DIR)scripts/lab.py" gitops
 
 # Failure experiments and the autoscaling run (#780), run by scripts/lab_experiment.py: k6
 # outside the cluster, three phases judged apart, make reconcile before and after, a report
@@ -139,3 +139,15 @@ lab-logs-off: ## [lab] Turn the logs profile off: Argo CD deletes Loki, Alloy an
 
 lab-logs-check: ## [lab] With the logs profile on: a request through the ingress, its X-Request-Id found in Loki through Grafana's data source, the lines printed; the profile's memory within 700 MB (kubectl top)
 	@python3 -B -u "$(HARNESS_DIR)scripts/lab.py" logs-check
+
+# The optional traces profile (#937), run by scripts/lab_traces.py: Tempo as the Argo CD
+# Application traces, Grafana's Tempo data source, and bss's tracing, only while it is on.
+
+lab-traces-on: ## [lab] Turn the optional traces profile on (GitOps lab, an image with app/tracing.py): Tempo (24 hours), Grafana's Tempo data source, and bss sending the spans of its requests, MCP calls and billing there; waits until every Application is Synced and Healthy ([SAMPLE=<share of requests traced, 0 to 1>], default 0.1)
+	@SAMPLE="$(SAMPLE)" python3 -B -u "$(HARNESS_DIR)scripts/lab.py" traces-on
+
+lab-traces-off: ## [lab] Turn the traces profile off: bss stops sending, Argo CD deletes Tempo and its volume, then the namespace traces goes; checks that nothing of it is left
+	@python3 -B -u "$(HARNESS_DIR)scripts/lab.py" traces-off
+
+lab-traces-check: ## [lab] With the traces profile on: MCP calls until one was sampled, its trace found in Tempo through Grafana's data source from the tool call down to a SQL statement; the profile's memory within 300 MB (kubectl top)
+	@python3 -B -u "$(HARNESS_DIR)scripts/lab.py" traces-check

@@ -1,0 +1,7 @@
+# The traces profile's NetworkPolicies (K-11, #937), a source of the Application traces: the
+# chart's own policy admits one port to everyone or to labelled clients, not two kinds of peer.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: traces
+resources:
+  - networkpolicies.yaml

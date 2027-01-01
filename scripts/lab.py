@@ -4,6 +4,7 @@ Usage: lab.py tools | up | stop | start | down | status | build | secrets | appl
               | restore NAME | dump NAME | smoke | e2e | check | netcheck | monitoring
               | monitoring-generate | monitoring-check | autoscaling | tls | ca
               | experiment NAME | bench-scale NAME | logs-on | logs-off | logs-check
+              | traces-on | traces-off | traces-check
 
 `tools` installs kubectl, k3d, kustomize, helm, kubeconform and kube-linter into
 ~/.local/bin (LAB_BIN overrides), each pinned to one version and verified by SHA-256
@@ -24,7 +25,8 @@ scripts/lab_monitoring.py; `autoscaling` (#784), KEDA and the billing workers'
 ScaledObject, in scripts/lab_autoscaling.py; `tls` and `ca` (#787), cert-manager, the
 in-cluster CA and its exported certificate, in scripts/lab_tls.py; `logs-on`, `logs-off`
 and `logs-check` (#788), the optional logs profile (Loki and Alloy), in scripts/lab_logs.py,
-which `up` also turns on with LOGS=1 on a lab Argo CD manages.
+which `up` also turns on with LOGS=1 on a lab Argo CD manages; `traces-on`, `traces-off` and
+`traces-check` (#937), the optional traces profile (Tempo), in scripts/lab_traces.py (TRACES=1).
 Decisions: docs/decisions/platform.md (K-03). Guide: docs/lab.md.
 """
 
@@ -495,6 +497,10 @@ def cmd_up():
         import lab_logs  # noqa: PLC0415 - it imports this module
 
         lab_logs.after_up()
+    if (os.environ.get("TRACES") or "").strip():
+        import lab_traces  # noqa: PLC0415 - it imports this module
+
+        lab_traces.after_up()
     return 0
 
 
@@ -618,6 +624,18 @@ def logs(name):
     return command
 
 
+def traces(name):
+    """make lab-traces-on, lab-traces-off and lab-traces-check: scripts/lab_traces.py,
+    imported only when it runs (#937)."""
+
+    def command():
+        import lab_traces  # noqa: PLC0415 - it imports this module
+
+        return getattr(lab_traces, f"cmd_{name}")()
+
+    return command
+
+
 def experiment(name):
     """make lab-experiment: scripts/lab_experiment.py, imported only when it runs (#780)."""
     import lab_experiment  # noqa: PLC0415 - it imports this module
@@ -720,6 +738,9 @@ COMMANDS = {
     "logs-on": logs("on"),
     "logs-off": logs("off"),
     "logs-check": logs("check"),
+    "traces-on": traces("on"),
+    "traces-off": traces("off"),
+    "traces-check": traces("check"),
 }
 ARGUMENTS = {
     "restore": "NAME",

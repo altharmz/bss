@@ -53,9 +53,35 @@ spec:
       # and the workers under APP_ENV=test, the workers on the business date of the
       # ConfigMap bss-loadtest; make lab-bench-release turns it off. (The condition sits
       # in comments, so the file stays YAML for the checks that read it unrendered.)
-      # {{- if .Values.loadtest }}
+      # The traces profile (#937, make lab-traces-on): the tracing component, and the share
+      # of traced requests when SAMPLE= gave one, over the component's own.
+      # {{- if or .Values.loadtest .Values.traces }}
       components:
+        # {{- if .Values.loadtest }}
         - ../../k8s/components/loadtest
+        # {{- end }}
+        # {{- if .Values.traces }}
+        - ../../k8s/components/tracing
+        # {{- end }}
+      # {{- end }}
+      # {{- if and .Values.traces .Values.tracesSample }}
+      patches:
+        # {{- range $name := list "api" "worker" "billing-worker" "mcp" }}
+        - target: {kind: Deployment, name: "{{ $name }}"}
+          patch: |-
+            apiVersion: apps/v1
+            kind: Deployment
+            metadata:
+              name: {{ $name }}
+            spec:
+              template:
+                spec:
+                  containers:
+                    - name: {{ $name }}
+                      env:
+                        - name: BSS_TRACING_SAMPLE
+                          value: "{{ $.Values.tracesSample }}"
+        # {{- end }}
       # {{- end }}
   destination:
     server: https://kubernetes.default.svc

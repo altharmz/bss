@@ -1,0 +1,29 @@
+# The one path tracing adds (K-11, #937): the roles that make spans to Tempo's OTLP port in
+# `traces`. Policies add up, so everything else stays as deploy/k8s/base has it.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: tracing
+  namespace: bss
+  annotations:
+    ignore-check.kube-linter.io/dangling-networkpolicypeer-podselector: >-
+      the peer is Tempo's pod, which its chart creates in another namespace
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: bss
+    matchExpressions:
+      - key: app.kubernetes.io/component
+        operator: In
+        values: [api, mcp, worker, billing-worker]
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: traces
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: tempo
+      ports:
+        - {protocol: TCP, port: 4318}

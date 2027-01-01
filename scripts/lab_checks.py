@@ -55,6 +55,7 @@ import lab_logs
 import lab_manifests as manifests
 import lab_monitoring
 import lab_tls
+import lab_traces
 import lab_workloads
 import yaml
 
@@ -123,7 +124,8 @@ CRD_SOURCES = (
 # The charts make lab-check renders offline (their images pinned by digest): fetched and
 # verified by make lab-tools with the schemas. The monitoring chart is a CRD source too.
 # Argo CD's chart and the CloudNativePG chart its Application installs (#785),
-# cert-manager's (#787), and Loki's and Alloy's of the logs profile (#788).
+# cert-manager's (#787), Loki's and Alloy's of the logs profile (#788) and
+# Tempo's of the traces profile (#937).
 CHARTS = (
     lab_monitoring.CHART,
     lab_autoscaling.CHART,
@@ -132,6 +134,7 @@ CHARTS = (
     lab_tls.CHART,
     lab_logs.LOKI_CHART,
     lab_logs.ALLOY_CHART,
+    lab_traces.TEMPO_CHART,
 )
 CONVERTER = 1  # the version of crd_schemas: a change installs the schemas again
 
@@ -291,7 +294,7 @@ def targets(k8s=K8S):
         p for p in (k8s / "overlays").glob("*") if (p / "kustomization.yaml").is_file()
     )
     found = [(f"overlays/{p.name}", p, None) for p in overlays]
-    for name in ("monitoring", "autoscaling", "tls"):
+    for name in ("monitoring", "autoscaling", "tls", "traces/policy"):
         if (k8s / name / "kustomization.yaml").is_file():
             found.append((name, k8s / name, None))
     for component in sorted((k8s / "components").glob("*")):
@@ -647,14 +650,30 @@ def run_checks(
         )
     logs = k8s / "logs"
     for name, chart, values, release in (
-        ("Loki", lab_logs.LOKI_CHART, logs / "loki-values.yaml", lab_logs.LOKI_RELEASE),
-        ("Alloy", lab_logs.ALLOY_CHART, logs / "alloy-values.yaml", lab_logs.ALLOY_RELEASE),
+        (
+            "Loki",
+            lab_logs.LOKI_CHART,
+            logs / "loki-values.yaml",
+            (lab_logs.LOKI_RELEASE, lab_logs.NAMESPACE),
+        ),
+        (
+            "Alloy",
+            lab_logs.ALLOY_CHART,
+            logs / "alloy-values.yaml",
+            (lab_logs.ALLOY_RELEASE, lab_logs.NAMESPACE),
+        ),
+        (
+            "Tempo",
+            lab_traces.TEMPO_CHART,
+            k8s / "traces" / "tempo-values.yaml",
+            (lab_traces.TEMPO_RELEASE, lab_traces.NAMESPACE),
+        ),
     ):
         if values.is_file():
             step(
                 f"{name} chart images by digest",
                 lambda c=chart, v=values, r=release: chart_images(
-                    v, lab.tool("helm"), chart=c, release=(r, lab_logs.NAMESPACE)
+                    v, lab.tool("helm"), chart=c, release=r
                 ),
                 show=True,
             )
@@ -667,23 +686,28 @@ def run_checks(
 
 
 def gitops_checks(step, listed, argocd, renders, failures, schemas, kustomize, kubeconform_bin):
-    """deploy/argocd (#785): the app-of-apps (with the logs profile off and on, #788) and
+    """deploy/argocd (#785): the app-of-apps (with the optional profiles off and on, #788, #937) and
     Argo CD's namespace against their schemas, no Secret, the bss Applications an exact split
     of the renders above, and the two charts by digest. The split is checked only when its
     sources passed: a broken base fails once, by name, above."""
     helm = lab.tool("helm")
 
-    def apps(logs=False):
-        result = tool_run(lab_gitops.apps_template(helm, argocd / "apps", logs=logs))
+    def apps(profiles=False):
+        share = "0.5" if profiles else ""
+        result = tool_run(
+            lab_gitops.apps_template(
+                helm, argocd / "apps", logs=profiles, traces=profiles, sample=share
+            )
+        )
         if result.returncode:
             raise Failed(result.stderr.strip() or f"helm exited {result.returncode}")
         return result.stdout + "---\n" + (argocd / "namespace.yaml").read_text()
 
-    logs = step("render the Argo CD app-of-apps with the logs profile", lambda: apps(True))
-    if logs is not None:
+    profiles = step("render the Argo CD app-of-apps with the profiles", lambda: apps(True))
+    if profiles is not None:
         step(
-            "kubeconform the Argo CD app-of-apps with the logs profile",
-            lambda: kubeconform(logs, schemas, kubeconform_bin),
+            "kubeconform the Argo CD app-of-apps with the profiles",
+            lambda: kubeconform(profiles, schemas, kubeconform_bin),
             show=True,
         )
     text = step("render the Argo CD app-of-apps", apps)

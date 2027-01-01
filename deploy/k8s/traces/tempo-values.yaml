@@ -1,0 +1,77 @@
+# Tempo for the lab's optional traces profile (K-13, #937): the values the Argo CD
+# Application traces installs the pinned chart with (scripts/lab_traces.py: the version, its
+# SHA-256 and the release), into the namespace `traces`, only while the profile is on (make
+# lab-traces-on, or make lab-gitops / lab-up with TRACES=1). One pod on a local volume. The
+# image is pinned by digest (public-repository rules); make lab-check renders the chart
+# offline and finds none without one.
+#
+# bss's pods send their spans here over OTLP/HTTP (app/tracing.py; deploy/k8s/components/
+# tracing gives them the address); Grafana reads them through grafana-values.yaml's data
+# source. Who may connect: policy/.
+
+fullnameOverride: tempo
+
+tempo:
+  tag: 3.1.2@sha256:9864b014568ad47fb5e8aab0a7b177c93fd4c0de73d80b2d7375a17cf0b0a731
+  resources:
+    requests: {cpu: 50m, memory: 128Mi}
+    limits: {memory: 384Mi}
+  # The Go runtime collects harder before the limit ends the pod.
+  extraEnv:
+    - name: GOMEMLIMIT
+      value: 256MiB
+  securityContext:
+    allowPrivilegeEscalation: false
+    readOnlyRootFilesystem: true
+    capabilities:
+      drop: [ALL]
+
+securityContext:
+  runAsNonRoot: true
+  runAsUser: 10001
+  runAsGroup: 10001
+  fsGroup: 10001
+  seccompProfile:
+    type: RuntimeDefault
+
+# No Kubernetes API calls: Tempo needs no token.
+serviceAccount:
+  automountServiceAccountToken: false
+
+# The volume goes with the StatefulSet: turning the profile off deletes the traces.
+persistence:
+  enabled: true
+  enableStatefulSetAutoDeletePVC: true
+  size: 2Gi
+
+# Written out instead of the chart's template, whose receivers cannot be switched off: OTLP
+# over HTTP alone, which is what app/tracing.py speaks; 24 hours kept; nothing to the
+# internet (no usage reports). The chart's Service still names its other ports, where
+# nothing listens and which the NetworkPolicy closes.
+config: |
+  multitenancy_enabled: false
+  usage_report:
+    reporting_enabled: false
+  server:
+    http_listen_port: 3200
+  distributor:
+    receivers:
+      otlp:
+        protocols:
+          http:
+            endpoint: 0.0.0.0:4318
+  backend_scheduler:
+    provider:
+      compaction:
+        compaction:
+          block_retention: 24h
+  backend_worker:
+    compaction:
+      block_retention: 24h
+  storage:
+    trace:
+      backend: local
+      local:
+        path: /var/tempo/traces
+      wal:
+        path: /var/tempo/wal

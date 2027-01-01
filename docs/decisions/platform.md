@@ -803,6 +803,29 @@ optional lab profile (#937), then the measured overhead (#938).
 - **Rejected:** auto-instrumentation (it records what we do not choose, and patches libraries
   globally); tail sampling in a collector (every span is then made and sent).
 
+**Implementation (#937): the traces profile.** `make lab-traces-on` sets the root Application's
+`traces` value; the app-of-apps then renders the Application `traces` (Tempo 3.1.2 from the
+community chart 3.2.2, SHA-256-verified, its image by digest), Grafana's Tempo data source,
+and the component `deploy/k8s/components/tracing` on the Application bss
+([lab.md](../lab.md#traces-optional)). As the logs profile, but:
+
+- **bss's side is a Kustomize component**, the second one K-04 allows: the collector's address
+  and the share for the four roles that make spans, and the one NetworkPolicy to Tempo. With
+  the profile off no pod has the address, so none exports. Rejected: an address that is always
+  set (bss would send into nothing, and log it), and the ConfigMap `bss-config` (pods do not
+  restart when it changes).
+- **`SAMPLE=` is the root's value `tracesSample`**, patched over the component by the
+  Application: #938 compares shares at one commit, so the share cannot be in git.
+- **Its own provisioning file in Grafana** (`traces.yaml`). Helm merges the map of files, so no
+  entry is repeated and it stands beside the logs profile's.
+- **The chart's configuration is written out**, because its receivers cannot be switched off:
+  OTLP over HTTP alone. Its Service still names the other ports; nothing listens there.
+- **NetworkPolicies as a third source** (`deploy/k8s/traces/policy`): the chart has no place for
+  extra objects, and its own policy admits one port only. Tempo may call nobody.
+- **The proof makes MCP calls until one is sampled**, at most 50, so it needs no second sampling
+  rule in the product for the check.
+- **Memory:** a container with these settings held 115 MiB after 45 s of 1,200 spans a second.
+
 ## K-14: GitOps with anonymous, read-only Argo CD
 
 **Context.** The lab should be rebuilt from git alone, and autoscaled workloads must not be
