@@ -83,6 +83,7 @@ APP_COMPONENTS = {"api", "worker", "billing-worker", "migrate"}
 # The lab runs one replica of each of these cluster services; a stopped node must not hold
 # one (node-stop moves them first): Traefik, the only ingress, and CoreDNS.
 SINGLETONS = ("app.kubernetes.io/name=traefik", "k8s-app=kube-dns")
+MOVE_LIMIT = 180  # s for their replacements, whose image the other node may have to pull
 DRILL = {"BSS_HEALTH_DRILL": "unhealthy"}  # app/config.py: /healthz answers 503
 
 
@@ -609,7 +610,7 @@ def rollback(run):
 
 def all_pods():
     """Every pod of the cluster: namespace, name, node, labels, whether it mounts a volume
-    claim."""
+    claim, is Ready and is being deleted."""
     items = json.loads(ex.kubectl("get", "pods", "-A", "-o", "json").stdout)["items"]
     return [
         {
@@ -618,6 +619,10 @@ def all_pods():
             "node": i["spec"].get("nodeName"),
             "labels": i["metadata"].get("labels", {}),
             "claims": any("persistentVolumeClaim" in v for v in i["spec"].get("volumes") or []),
+            "ready": any(
+                c["type"] == "Ready" and c["status"] == "True"
+                for c in i.get("status", {}).get("conditions") or []
+            ),
             "deleting": "deletionTimestamp" in i["metadata"],
         }
         for i in items
@@ -670,10 +675,28 @@ def singletons_on(pods, node):
     return found
 
 
+def singletons_moved(pods, node, moving):
+    """Each pod of `moving` gone, and a Ready replacement of it on another node."""
+    gone = {name for name, _ in moving}
+    if any(p["namespace"] == "kube-system" and p["name"] in gone for p in pods):
+        return False
+    for _, selector in moving:
+        key, value = selector.split("=")
+        if not any(
+            p["namespace"] == "kube-system" and p["labels"].get(key) == value
+            and p["node"] != node and p["ready"] and not p["deleting"]
+            for p in pods
+        ):  # fmt: skip
+            return False
+    return True
+
+
 def move_singletons(run, node):
     """Traefik and CoreDNS off `node` before it is stopped: the node cordoned, their pods
     deleted, their replacements Ready on another node, the node uncordoned. The lab runs one
-    of each; the experiment is about bss's pods (docs/decisions/platform.md, K-16)."""
+    of each; the experiment is about bss's pods (docs/decisions/platform.md, K-16).
+    Not `kubectl wait -l`: it also waits for the deleted pod to be Ready, and fails or
+    passes on it by the order of the pod names (#929)."""
     moving = singletons_on(all_pods(), node)
     if not moving:
         return
@@ -681,11 +704,10 @@ def move_singletons(run, node):
     try:
         for name, _ in moving:
             ex.kubectl("-n", "kube-system", "delete", "pod", name, "--wait=false")
-        for _, selector in moving:
-            ex.kubectl(
-                "-n", "kube-system", "wait", "--for=condition=Ready", "pod", "-l", selector,
-                "--timeout=180s",
-            )  # fmt: skip
+        ex.wait_for(
+            lambda: singletons_moved(all_pods(), node, moving),
+            MOVE_LIMIT, f"node-stop: {', '.join(n for n, _ in moving)} moved off {node}", every=2,
+        )  # fmt: skip
     finally:
         ex.kubectl("uncordon", node, check=False)
     run.event(f"node-stop: {', '.join(n for n, _ in moving)} moved off {node} first")
