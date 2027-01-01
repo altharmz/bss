@@ -381,12 +381,12 @@ the error target of one group.
 | The usage feed waits while the daily run bills | resolved (#911): the run pauses about once a minute for the feed. The 100k billing night of 31 December shows a lag of at most 124 s, against 1,721 s before |
 | `billing-autoscale` had no passing run since its harness fix (#894) | resolved: it passed at 100k on 31 December |
 | UI requests miss the 0.1 % error target in the 1x step of most lab stress runs (0.25 to 1.4 %) | open; in the four runs examined every failure is a 503, in small bursts, most of them from the calls the subscriber page makes in parallel. That fits the bound on requests in flight; it is not proven. Operators should rarely notice: the UI sends a refused read again (`frontend/src/api/client.ts`) |
-| `node-stop` failed in the final validation: one 504 in 12,052 requests, sent just after the stopped node's pods left the endpoints (#930) | open; whether the criterion should allow the ingress a short delay is the human's decision |
+| `node-stop` failed in the final validation: one 504 in 12,052 requests, sent just after the stopped node's pods left the endpoints (#930) | open, accepted as such by the human on 1 January 2027; whether the criterion should allow the ingress a short delay is decided in #930 |
 | `node-stop` can also stop in its own preparation, by chance (#929) | open; a fault of the harness, no effect on the application |
 | A stopped node may not start again: the lab holds about 115 of the host's default 128 inotify instances | documented ([Troubleshooting](../lab.md#troubleshooting)); the host's limit has to be raised by its owner |
 | A slow first download of the images leaves `make lab-gitops` stuck, and running it again does not restart the sync (#927) | open; worked around by hand |
 | `make test` fails in a local workspace: two tests of the harness meet its refusal to commit and push (#928) | open; the suite passes in a task worktree |
-| "No diff in the production files since the initiative began" does not hold as written ([section 9](#9-security-delivery-and-limits)) | the human decides whether to accept the exception |
+| "No diff in the production files since the initiative began" does not hold as written ([section 9](#9-security-delivery-and-limits)) | accepted by the human on 1 January 2027 |
 | `mcp` is unavailable during its own rollout | accepted for the lab |
 | `pillow` has an advisory without a fixed release (#857) | accepted until 2027-02-22 |
 
