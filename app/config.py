@@ -30,6 +30,11 @@ class Settings(BaseSettings):
     # GET /metrics (app/metrics.py): empty = off (404), else the bearer token the scraper sends.
     # The same value for the app and mcp. BSS_BUILD is the image tag, shown as bss_build_info.
     bss_metrics_token: str = ""
+    # Tracing (app/tracing.py, #935): the collector's OTLP/HTTP URL for traces, for example
+    # http://tempo:4318/v1/traces. Empty = off: no exporter starts and nothing is sent. The
+    # share of the requests that is traced, decided when one arrives.
+    bss_tracing_url: str = ""
+    bss_tracing_sample: float = Field(default=0.1, ge=0, le=1)
     build: str = Field(default="dev", validation_alias=AliasChoices("BSS_BUILD", "build"))
     database_url: str = "postgresql://app:app@db:5432/app"
     # Seconds per connection attempt, and the longest a request waits for a pooled
@@ -244,9 +249,20 @@ class Settings(BaseSettings):
             self.bss_max_in_flight = self.db_pool_size
         if self.network_adapter == "tmf641":
             check_tmf641_url(self.app_env, self.tmf641_url)
+        check_tracing_url(self.bss_tracing_url)
         if self.payment_adapter == "stripe":
             check_stripe_key(self.stripe_secret_key)
         return self
+
+
+def check_tracing_url(url: str) -> None:
+    """BSS_TRACING_URL is empty or an absolute http(s) URL without credentials: the exporter
+    logs it when the collector does not answer."""
+    if not url:
+        return
+    parts = urlsplit(url)
+    if parts.scheme not in ("http", "https") or not parts.hostname or parts.username or parts.query:
+        raise ValueError("BSS_TRACING_URL must be an http(s) URL with a host and no credentials")
 
 
 def check_tmf641_url(app_env: str, url: str) -> None:

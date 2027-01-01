@@ -15,6 +15,7 @@ from app import (
     overload,
     schema_version,
     status,
+    tracing,
     warmup,
 )
 from app.auth import SelfcareCredentialMiddleware, authenticate
@@ -32,6 +33,7 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
     The schema version is read once here (#722); the gate reads it again while behind.
     What the first requests would build is built here (#825): uvicorn accepts connections
     in this process only once the lifespan has started."""
+    tracing.start("bss-api")
     warmup.run(_app)
     schema_version.GATE.reset()
     schema_version.GATE.refresh()
@@ -41,6 +43,7 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
     finally:
         if poller is not None:
             poller.stop()
+        tracing.stop()
 
 
 # operationId = the handler's function name (e.g. create_payment), not FastAPI's
@@ -67,6 +70,7 @@ app.add_middleware(schema_version.SchemaGateMiddleware)  # inside the log: a ref
 app.add_middleware(overload.InFlightLimitMiddleware)  # inside: rejections logged, counted
 app.add_middleware(SelfcareCredentialMiddleware)
 app.add_middleware(metrics.HttpMetricsMiddleware)
+app.add_middleware(tracing.TracingMiddleware)
 app.add_middleware(logsetup.RequestLogMiddleware)  # added last = outermost
 metrics.set_build_info()
 

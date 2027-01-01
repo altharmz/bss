@@ -22,6 +22,7 @@ from typing import IO, Any
 import psycopg
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
+from app import tracing
 from app.config import settings
 
 # our loggers get LOG_LEVEL (#274 changes only these); everything else stays at WARNING
@@ -86,6 +87,7 @@ def redact(text: str) -> str:
 class RequestIdFilter(logging.Filter):
     def filter(self, record: logging.LogRecord) -> bool:
         record.request_id = request_id.get()
+        record.trace_id = tracing.trace_id()
         return True
 
 
@@ -120,6 +122,9 @@ class JsonFormatter(logging.Formatter):
         rid = getattr(record, "request_id", None)
         if rid:
             entry["request_id"] = rid
+        trace = getattr(record, "trace_id", None)
+        if trace:
+            entry["trace_id"] = trace
         for field in EXTRA_FIELDS:
             value = record.__dict__.get(field)
             if value is not None:
