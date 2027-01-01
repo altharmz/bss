@@ -228,5 +228,34 @@ class ReplicasTests(unittest.TestCase):
         self.assertEqual(found["efficiency"]["lab 100k"], {"1": 1.0, "2": 0.9, "4": 0.8})
 
 
+class StepTests(unittest.TestCase):
+    """A stress run's load steps and its traces (#938)."""
+
+    def test_step_is_whole_minutes(self):
+        self.assertEqual(api.step_minutes(""), 10)
+        self.assertEqual(api.step_minutes("4m"), 4)
+        for text in ("4", "90s", "0m", "1.5m", "4m; x"):
+            with self.assertRaises(lab.LabError):
+                api.step_minutes(text)
+
+    def test_the_windows_are_counted_back_from_the_end(self):
+        windows = api.step_windows(10_000, 4)
+        self.assertEqual(list(windows), ["1", "2", "3", "5"])
+        self.assertEqual(windows["5"], (9805, 9955))
+        self.assertEqual(windows["1"], (9805 - 3 * 270, 9955 - 3 * 270))
+
+    def test_the_report_says_where_the_time_went(self):
+        part = {"mean_ms": 5.0, "share": 0.25}
+        row = {"requests": 9, "p50": 20.0, "p95": 40.0, "statements": 3.0, "statement_ms": 1.5,
+               "wait": part, "sql": part, "other": {"mean_ms": 10.0, "share": 0.5}}  # fmt: skip
+        text = "\n".join(api.traces_markdown({"2": row, "5": None}))
+        self.assertIn(
+            "| 2 | 9 | 20.0 | 40.0 | 5.0 ms, 25% | 5.0 ms, 25% | 10.0 ms, 50% | 3.0 | 1.5 |", text
+        )
+        self.assertIn("| 5 | 0 |", text)
+        self.assertEqual(api.traces_markdown(None), [])
+        self.assertIn("not read (gone)", api.traces_markdown({"error": "gone"})[1])
+
+
 if __name__ == "__main__":
     unittest.main()

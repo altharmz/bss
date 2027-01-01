@@ -1,7 +1,8 @@
 """lab_bench_api.py: `make lab-bench-api`, the API benchmark on the lab (#791).
 
     make lab-bench-api SCENARIO=steady|stress|smoke DATASET=10k|100k DATE=YYYY-MM-DD
-                       [RUNS=3] [REVISION=<commit SHA>] [DURATION=30m] [REPLICAS=N|hpa]
+                       [RUNS=3] [REVISION=<commit SHA>] [DURATION=30m] [STEP=10m]
+                       [REPLICAS=N|hpa]
 
 The lab's side of the Compose against Kubernetes comparison; `make loadtest-bench-api`
 (loadtest/run.py) is the load-test stack's. RUNS controlled runs (K-17), each:
@@ -31,6 +32,11 @@ The lab's side of the Compose against Kubernetes comparison; `make loadtest-benc
    `scale` records the api's pods (`replicas`, or `autoscaler: free` with REPLICAS=hpa),
    so make bench-summary BY=replicas gives the scaling efficiency.
 
+With the traces profile on (make lab-traces-on SAMPLE=, #938) the run is traced: its `scale`
+records the share as `sample` (0 when off) for make bench-summary BY=sample, and `traces` how
+the time of the traced requests divides into waiting for a connection, SQL and the rest, per
+load step in a stress run.
+
 After the last run make lab-bench-release gives the lab back to the revision Argo CD
 followed (automated sync and self-heal on). The usage feed stays off, as in
 make loadtest-bench-api: the API is measured alone; the feed has its own benchmark (#789).
@@ -38,6 +44,7 @@ make loadtest-bench-api: the API is measured alone; the feed has its own benchma
 
 import json
 import os
+import re
 import subprocess
 import sys
 import threading
@@ -48,6 +55,8 @@ from pathlib import Path
 import lab
 import lab_bench
 import lab_experiment as ex
+import lab_logs
+import lab_traces
 
 sys.path.insert(0, str(lab.ROOT))
 from loadtest import run as compose_run  # noqa: E402 - the repository root on the path first
@@ -60,6 +69,8 @@ IDLE_SECONDS = 120
 SAMPLE_SECONDS = 15
 END_GRACE = 600  # seconds k6 may run past its scenario's length
 SCENARIO_SECONDS = {"smoke": 120, "steady": 30 * 60, "stress": 42 * 60}
+STRESS_STEPS = ("1", "2", "3", "5")  # main.js's STEPS; each after a 30 s ramp
+RAMP, STEP_MARGIN = 30, 45  # seconds; the margin keeps a step's figures clear of its edges
 # bss pods by the start of their name; everything else is the platform, per namespace
 COMPONENTS = ("billing-worker", "api", "worker", "web", "mcp", "bss-db")
 
@@ -422,6 +433,32 @@ def api_line(report):
     return f"api held at {scale.get('replicas', report.get('api_replicas'))} pods"
 
 
+def traces_markdown(traces):
+    """Where the traced requests' time went, per window; nothing for a run without tracing."""
+    if not traces:
+        return []
+    if "error" in traces:
+        return ["", f"Traces: not read ({traces['error']})."]
+    lines = [
+        "",
+        "| Traced requests | Count | p50 ms | p95 ms | Connection wait | SQL | The rest |"
+        " Statements | ms each |",
+        "|---|---|---|---|---|---|---|---|---|",
+    ]
+    for name, row in traces.items():
+        if row is None:
+            lines.append(f"| {name} | 0 | - | - | - | - | - | - | - |")
+            continue
+        parts = " | ".join(
+            f"{row[p]['mean_ms']} ms, {row[p]['share']:.0%}" for p in ("wait", "sql", "other")
+        )
+        lines.append(
+            f"| {name} | {row['requests']} | {row['p50']} | {row['p95']} | {parts} |"
+            f" {row['statements']} | {row['statement_ms']} |"
+        )
+    return lines
+
+
 def report_markdown(report):
     verdict = {True: "PASS", False: "FAIL", None: "a ceiling, no verdict"}[report["pass"]]
     lines = [
@@ -451,6 +488,7 @@ def report_markdown(report):
     if report.get("idle"):
         lines += ["", f"Idle before the load (all nodes): CPU {report['idle']['cpu_avg']} %,"
                       f" memory {report['idle']['mem_avg_mb']} MiB."]  # fmt: skip
+    lines += traces_markdown(report.get("traces"))
     lines += restarts_markdown(report.get("restarts"))
     lines += ["", "```", json.dumps(report["checks"], indent=1), "```"]
     if report.get("reconcile_failures"):
@@ -458,7 +496,40 @@ def report_markdown(report):
     return "\n".join(lines) + "\n"
 
 
-def measure(scenario, manifest_dir, duration, replicas=None):
+def step_minutes(text):
+    """STEP=: whole minutes per load step of a stress run (main.js takes no other)."""
+    text = (text or "").strip() or "10m"
+    if not re.fullmatch(r"[1-9][0-9]?m", text):
+        raise lab.LabError(f"STEP={text!r}: whole minutes, such as 4m")
+    return int(text[:-1])
+
+
+def step_windows(ended, minutes):
+    """{step: (start, end)} of a stress run's load steps, counted back from its end (setup's
+    paced sign-ins come before the first), without the margins."""
+    length = minutes * 60 + RAMP
+    windows = {}
+    for i, step in enumerate(reversed(STRESS_STEPS)):
+        end = ended - i * length
+        windows[step] = (end - minutes * 60 + STEP_MARGIN, end - STEP_MARGIN)
+    return dict(reversed(windows.items()))
+
+
+def traced(windows):
+    """How the traced requests of each window spent their time, through Grafana."""
+    import lab_tls  # noqa: PLC0415 - only on a traced run
+
+    password = lab_logs.grafana_password()
+    found = {}
+    for name, (start, end) in windows.items():
+        rows = lab_traces.requests_between(
+            start, end, lambda p: lab_traces.grafana_get(p, password, lab_tls.urlopen)
+        )
+        found[name] = lab_traces.time_shares(rows)
+    return found
+
+
+def measure(scenario, manifest_dir, duration, replicas=None, minutes=10):
     """One run on the prepared lab, the api's pods as REPLICAS= says; its report."""
     names = node_containers()
     before_cpus = pin_nodes(names, SUT_CPUS)
@@ -482,12 +553,17 @@ def measure(scenario, manifest_dir, duration, replicas=None):
         run.create_operators()
         run.create_tokens(ex.mcp_tokens(5 if scenario == "stress" else 1))
         extra = ["-e", f"DURATION={duration}"] if duration else []
+        if scenario == "stress":
+            extra += ["-e", f"STEP={minutes}m"]
         if scenario == "steady" and not duration:
             extra = ["-e", "DURATION=30m"]
         before_restarts = restart_state(names)
         started = time.time()
         run.start_k6(scenario, extra)
-        run.wait_k6_end(SCENARIO_SECONDS[scenario] + END_GRACE)
+        length = SCENARIO_SECONDS[scenario]
+        if scenario == "stress":
+            length = len(STRESS_STEPS) * (minutes * 60 + RAMP)
+        run.wait_k6_end(length + END_GRACE)
         ended = run.event(f"k6 {scenario} ended")
         run.stop_k6()
         try:
@@ -534,6 +610,25 @@ def measure(scenario, manifest_dir, duration, replicas=None):
             "events": run.events,
         }
     )
+    sample = json.loads((manifest_dir / "manifest.json").read_text())["configuration"].get(
+        "tracing_sample", 0.0
+    )
+    report["scale"]["sample"] = sample
+    windows = {"run": (started + 60, ended)}
+    if scenario == "stress":
+        windows = step_windows(ended, minutes)
+        report["step_components"] = {
+            step: component_stats(window(sampler.rows, *edges)) for step, edges in windows.items()
+        }
+        report["step_totals"] = {
+            step: series_stats([r["nodes"] for r in window(sampler.rows, *edges)])
+            for step, edges in windows.items()
+        }
+    if sample:
+        try:
+            report["traces"] = traced(windows)
+        except (lab.LabError, OSError, ValueError) as error:
+            report["traces"] = {"error": str(error)[:200]}  # the rest is still worth its report
     report["checks"] = checks_of(summary, groups, failures)
     report["error_rate"] = report["checks"]["error_rate"]
     if scenario == "stress":
@@ -566,6 +661,7 @@ def cmd_bench_api():
     runs = int((environ.get("RUNS") or "3").strip())
     duration = (environ.get("DURATION") or "").strip()
     replicas = replicas_setting(environ.get("REPLICAS"))
+    minutes = step_minutes(environ.get("STEP"))
     worst = 0
     try:
         for number in range(1, runs + 1):
@@ -575,7 +671,7 @@ def cmd_bench_api():
             saved = (lab_bench.saved_state() or {}).get("manifest")
             if not saved:
                 raise lab.LabError("make lab-bench-prepare recorded no run manifest")
-            report = measure(scenario, Path(saved).parent, duration, replicas)
+            report = measure(scenario, Path(saved).parent, duration, replicas, minutes)
             if report["pass"] is False:
                 worst = 1
     finally:

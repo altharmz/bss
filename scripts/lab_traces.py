@@ -28,6 +28,7 @@ import json
 import os
 import re
 import secrets
+import statistics
 import sys
 import time
 import urllib.error
@@ -102,6 +103,13 @@ def setting(root):
     """(on, share) as the root Application has them."""
     values = (root or {}).get("spec", {}).get("source", {}).get("helm", {}).get("valuesObject", {})
     return bool(values.get("traces")), str(values.get("tracesSample") or "")
+
+
+def share(root):
+    """The share of the requests traced as a number; 0 with the profile off."""
+    on, given = setting(root)
+    default = next(e["value"] for e in manifests.TRACING_ENVS if e["name"] == "BSS_TRACING_SAMPLE")
+    return float(given or default) if on else 0.0
 
 
 def patch_root(on, share=""):
@@ -270,6 +278,11 @@ def spans(answer):
                         "id": span.get("spanId"),
                         "parent": span.get("parentSpanId") or None,
                         "attributes": attributes(span.get("attributes", [])),
+                        "ms": (
+                            int(span.get("endTimeUnixNano", 0))
+                            - int(span.get("startTimeUnixNano", 0))
+                        )
+                        / 1e6,
                     }
                 )
     return found
@@ -389,6 +402,78 @@ def cmd_check():
         raise lab.LabError("the profile is over its memory budget")
     print("lab-traces-check: an MCP call's trace reaches down to its SQL in Grafana")
     return 0
+
+
+# --- where the time of the requests went (make lab-bench-api, #938) --------------------------
+
+SLICES = 6  # a search returns the newest traces: a window is asked for in parts
+REQUESTS = '{ resource.service.name = "bss-api" && kind = server }'
+
+
+def breakdown(found):
+    """Per API request of a trace: its route, its milliseconds, and how many of them it
+    waited for a pooled connection, ran SQL, and did anything else (Python, and waiting for
+    a CPU or the interpreter). A request runs its statements one after the other."""
+    rows = []
+    for request in (
+        s for s in found if s["service"] == "bss-api" and "http.route" in s["attributes"]
+    ):
+        inside = [s for s in found if s["parent"] == request["id"]]
+        wait = sum(s["ms"] for s in inside if s["name"] == "db.pool.wait")
+        sql = [s["ms"] for s in inside if "db.query.text" in s["attributes"]]
+        rows.append(
+            {
+                "route": request["name"],
+                "total": request["ms"],
+                "wait": wait,
+                "sql": sum(sql),
+                "statements": len(sql),
+                "other": max(0.0, request["ms"] - wait - sum(sql)),
+            }
+        )
+    return rows
+
+
+def time_shares(rows):
+    """Over the requests: their median and p95, each part's mean and its share of the time."""
+    if not rows:
+        return None
+    totals = sorted(r["total"] for r in rows)
+    whole = sum(totals) or 1.0
+    return {
+        "requests": len(rows),
+        "p50": round(statistics.median(totals), 1),
+        "p95": round(totals[int(0.95 * (len(totals) - 1))], 1),
+        "statements": round(statistics.mean(r["statements"] for r in rows), 1),
+        "statement_ms": round(
+            sum(r["sql"] for r in rows) / (sum(r["statements"] for r in rows) or 1), 2
+        ),
+        **{
+            part: {
+                "mean_ms": round(statistics.mean(r[part] for r in rows), 1),
+                "share": round(sum(r[part] for r in rows) / whole, 3),
+            }
+            for part in ("wait", "sql", "other")
+        },
+    }
+
+
+def requests_between(start, end, get, limit=300):
+    """The breakdown of up to `limit` traced requests spread over [start, end]."""
+    rows, seen, length = [], set(), (end - start) / SLICES
+    for i in range(SLICES):
+        query = {
+            "q": REQUESTS,
+            "start": int(start + i * length),
+            "end": int(start + (i + 1) * length),
+            "limit": limit // SLICES,
+        }
+        answer = get("/api/search?" + urllib.parse.urlencode(query)) or {}
+        for hit in answer.get("traces") or []:
+            if hit["traceID"] not in seen:
+                seen.add(hit["traceID"])
+                rows += breakdown(spans(get(f"/api/v2/traces/{hit['traceID']}")))
+    return rows
 
 
 def after_up():

@@ -105,6 +105,16 @@ class ManifestHashTests(unittest.TestCase):
         kinds = {d["kind"] for d in self.docs}
         self.assertTrue({"ScaledObject", "ServiceMonitor", "Cluster", "Job"} <= kinds, kinds)
 
+    def test_a_traced_run_s_manifests_have_the_tracing_component(self):
+        """#938: a run with the traces profile on is another configuration, and says so."""
+        with patch.object(lab_bench, "git_archive", return_value=deploy_archive()):
+            docs = lab_bench.pinned_docs(SHA, IMAGES, lab.tool("kustomize"), 0.1)
+        api = manifests.find(docs, "Deployment", "api")["spec"]["template"]["spec"]
+        names = [e["name"] for e in api["containers"][0]["env"]]
+        self.assertIn("BSS_TRACING_URL", names)
+        self.assertNotIn("BSS_TRACING_URL", json.dumps(self.docs))
+        self.assertNotEqual(lab_bench.manifests_sha256(docs), lab_bench.manifests_sha256(self.docs))
+
     def test_the_hash_ignores_the_order_and_sees_every_change(self):
         digest = lab_bench.manifests_sha256(self.docs)
         self.assertEqual(lab_bench.manifests_sha256(list(reversed(self.docs))), digest)

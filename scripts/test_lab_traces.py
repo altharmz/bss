@@ -307,6 +307,69 @@ class CheckTests(unittest.TestCase):
             self.find({}, status=401)
 
 
+def span(name, parent, ms, **given):
+    service = "bss-api"
+    return {
+        "service": service, "name": name, "id": name, "parent": parent, "ms": ms,
+        "attributes": given,
+    }  # fmt: skip
+
+
+class TimeTests(unittest.TestCase):
+    """Where a request's time went (#938)."""
+
+    FOUND = (
+        span("GET /a", None, 100.0, **{"http.route": "/a"}),
+        span("db.pool.wait", "GET /a", 10.0),
+        span("SELECT", "GET /a", 25.0, **{"db.query.text": "SELECT 1"}),
+        span("UPDATE", "GET /a", 15.0, **{"db.query.text": "UPDATE x"}),
+        span("SELECT", "another", 999.0, **{"db.query.text": "SELECT 2"}),
+    )
+
+    def test_a_request_is_its_wait_its_sql_and_the_rest(self):
+        (row,) = traces.breakdown(list(self.FOUND))
+        self.assertEqual(
+            row,
+            {"route": "GET /a", "total": 100.0, "wait": 10.0, "sql": 40.0, "statements": 2,
+             "other": 50.0},
+        )  # fmt: skip
+
+    def test_the_shares_are_of_the_whole_time(self):
+        rows = traces.breakdown(list(self.FOUND))
+        shares = traces.time_shares([*rows, {**rows[0], "total": 300.0, "other": 250.0}])
+        self.assertEqual((shares["requests"], shares["p50"]), (2, 200.0))
+        self.assertEqual(shares["sql"], {"mean_ms": 40.0, "share": 0.2})
+        self.assertEqual(shares["other"], {"mean_ms": 150.0, "share": 0.75})
+        self.assertEqual((shares["statements"], shares["statement_ms"]), (2.0, 20.0))
+        self.assertIsNone(traces.time_shares([]))
+
+    def test_a_window_is_asked_for_in_parts_and_a_trace_counts_once(self):
+        asked = []
+
+        def get(path):
+            asked.append(path)
+            if path.startswith("/api/search"):
+                return {"traces": [{"traceID": "t"}]}
+            request = ("bss-api", "GET /a", "a", None, {"http.route": "/a"})
+            return trace(request)
+
+        rows = traces.requests_between(1000, 1600, get, limit=60)
+        searches = [p for p in asked if p.startswith("/api/search")]
+        self.assertEqual(len(searches), traces.SLICES)
+        self.assertIn("start=1000&end=1100&limit=10", searches[0])
+        self.assertIn("start=1500&end=1600&limit=10", searches[-1])
+        self.assertEqual(len(rows), 1)
+
+    def test_the_share_of_a_root_application(self):
+        def root(**values):
+            return {"spec": {"source": {"helm": {"valuesObject": values}}}}
+
+        self.assertEqual(traces.share(root()), 0.0)
+        self.assertEqual(traces.share(root(traces=True, tracesSample="")), 0.1)
+        self.assertEqual(traces.share(root(traces=True, tracesSample="1")), 1.0)
+        self.assertEqual(traces.share(root(traces=False, tracesSample="1")), 0.0)
+
+
 class OffTests(unittest.TestCase):
     def test_what_still_sends_is_left_over(self):
         def deployment(name, env):
