@@ -96,6 +96,8 @@ def check_principal(tx, principal: str, version: str) -> None:
 
 
 METRICS_PATH = "/metrics"
+# Signed by Stripe, checked by the endpoint on the raw body (app/internal/stripe_webhook.py)
+STRIPE_WEBHOOK = ("POST", "/internal/v1/payment/stripe/webhook")
 # last_seen_at is refreshed at most this often; the idle expiry is accurate to it (#287)
 IDLE_SLACK_SECONDS = 60
 
@@ -121,6 +123,8 @@ def authenticate(request: Request, tx: Tx, clock: ClockDep, selfcare_body: Selfc
         return
     if (request.method, request.url.path) == ("GET", METRICS_PATH):
         check_metrics_token(request)
+        return
+    if (request.method, request.url.path) == STRIPE_WEBHOOK:
         return
     path = request.url.path
     supplied = request.headers.get("x-bss-service", "")

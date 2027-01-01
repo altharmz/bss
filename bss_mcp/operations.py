@@ -116,6 +116,7 @@ AUTH_OPERATIONS = {
     ("POST", "/internal/v1/session/password"),
     ("POST", "/internal/v1/service/credential-check"),
     ("GET", "/internal/v1/service/log-level"),
+    ("POST", "/internal/v1/payment/stripe/webhook"),
     ("GET", "/internal/v1/users"),
     ("POST", "/internal/v1/users"),
     ("PATCH", "/internal/v1/users/{username}"),

@@ -148,6 +148,12 @@ class Settings(BaseSettings):
         le=120,
         validation_alias=AliasChoices("BSS_STRIPE_TIMEOUT", "stripe_timeout"),
     )
+    # The signing secret (whsec_...) of its webhook endpoint (#923). Empty: the endpoint is
+    # off (404) and the worker's polling alone reads the charges.
+    stripe_webhook_secret: str = Field(
+        default="",
+        validation_alias=AliasChoices("BSS_STRIPE_WEBHOOK_SECRET", "stripe_webhook_secret"),
+    )
     payment_max_attempts: int = Field(default=5, ge=1)
     # Customer notifications (docs/decisions/notifications.md). Only the `log` sender exists;
     # an unknown value fails startup. Send attempts before a message is `failed`; how far back
@@ -231,6 +237,7 @@ class Settings(BaseSettings):
                 "BSS_SMOKE_SECRET": self.bss_smoke_secret,
                 "BSS_SELFCARE_SECRET": self.bss_selfcare_secret,
                 "BSS_METRICS_TOKEN": self.bss_metrics_token,
+                "BSS_STRIPE_WEBHOOK_SECRET": self.stripe_webhook_secret,
             },
         )
         if self.bss_max_in_flight is None:

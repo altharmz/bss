@@ -67,6 +67,11 @@ def check_json_depth(raw: bytes) -> None:
             depth -= 1
 
 
+async def raw_body(request: Request) -> bytes:
+    """The body as it was sent, for a signature over its bytes."""
+    return await request.body()
+
+
 async def _read_json(request: Request) -> Any:
     raw = await request.body()
     check_json_depth(raw)
@@ -153,5 +158,6 @@ async def _current(request: Request) -> dict[str, Any]:
 
 Tx = Annotated[Transaction, Depends(get_transaction)]
 ClockDep = Annotated[Clock, Depends(get_clock)]
+RawBody = Annotated[bytes, Depends(raw_body)]
 JsonBody = Annotated[dict[str, Any], Depends(json_body)]
 MergePatchBody = Annotated[dict[str, Any], Depends(merge_patch_body)]

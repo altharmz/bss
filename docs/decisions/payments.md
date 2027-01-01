@@ -114,7 +114,7 @@ may forget one after 24 hours, and a later retry would then charge again.
 - **Rejected:** a fresh idempotency key on each retry (it charges twice when the first answer
   was lost); searching the gateway by the command's id (Stripe's search can lag by a minute or
   more, so "not found" proves nothing).
-- **Next:** Stripe's webhook (#923), and the reconciliation with the switch and rollback (#924).
+- **Next:** the reconciliation with the switch and rollback (#924).
 
 ### Stripe in test mode (#922)
 
@@ -149,6 +149,31 @@ may forget one after 24 hours, and a later retry would then charge again.
   needs no account or network. `make stripe-shapes` sends every kind of request to Stripe's own
   `stripe-mock` (pinned; no state), which checks it against the published OpenAPI; it needs the
   image, so it is not in the suite. Run it when the adapter or the pinned version changes.
+
+### Stripe's webhook (#923)
+
+`POST /internal/v1/payment/stripe/webhook` (`app/internal/stripe_webhook.py`), slice C of the
+design approved on #920. It makes the BSS read a charge at once, not on the worker's next
+wake-up.
+
+- **Off without `BSS_STRIPE_WEBHOOK_SECRET`** and with any adapter but `stripe` (404). The
+  human creates the endpoint at Stripe and its public URL. It needs the events
+  `payment_intent.succeeded`, `payment_intent.payment_failed`, `payment_intent.canceled` and
+  `payment_intent.requires_action`; any other is accepted and ignored.
+- **The signature is the only authentication.** HMAC-SHA256 over the raw body, at most five
+  minutes old, compared before the body is parsed. Several signatures are allowed, as Stripe
+  sends while a secret is replaced. No session, CSRF header or service credential applies.
+- **An event is never believed, only followed.** The command is found by the id in the
+  PaymentIntent's metadata, so no index on `gateway_ref` and no migration; its stored
+  reference must be that PaymentIntent. Then the PaymentIntent is read at Stripe and recorded
+  by the worker's own step (`record_result`) under the command's lock. Repeated, reordered and
+  replayed events therefore record nothing new, and no event ids are stored.
+- **It never confirms a charge.** One that is still unconfirmed is left to the worker.
+- **No transaction is open** while Stripe is asked. When it does not answer the webhook is a
+  503, so Stripe sends the event again.
+- **Polling stays**, so a lost webhook only delays.
+- **Rejected:** recording from the event (order and duplicates would matter); only waking the worker
+  (a wake-up does its other work first).
 
 ## Card top-up
 
