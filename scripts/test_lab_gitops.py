@@ -425,6 +425,100 @@ class RootApplicationTests(unittest.TestCase):
         self.assertFalse(gitops.settled({}))
 
 
+class GivenUpSyncTests(unittest.TestCase):
+    """#927: Argo CD never repeats an automated sync of a commit that used up its retries."""
+
+    def root(self, phase="Failed", sync="OutOfSync"):
+        root = gitops.root_application(
+            "master", {workloads.LOCAL_IMAGE: BSS, workloads.LOCAL_WEB_IMAGE: WEB}
+        )
+        source = copy.deepcopy(root["spec"]["source"])
+        root["status"] = {
+            "sync": {"status": sync, "revision": "c1", "comparedTo": {"source": source}},
+            "health": {"status": "Healthy"},
+            "operationState": {
+                "phase": phase,
+                "message": "one or more synchronization tasks are not healthy (retried 5 times).",
+                "operation": {"sync": {"revision": "c1", "source": copy.deepcopy(source)}},
+            },
+            "resources": [{"kind": "Application", "name": "keda"}],
+        }
+        return root
+
+    def test_a_failed_sync_of_the_wanted_commit_and_values_is_given_up(self):
+        self.assertTrue(gitops.given_up(self.root()))
+        self.assertTrue(gitops.given_up(self.root(phase="Error")))
+
+    def test_what_argo_cd_does_by_itself_or_a_hand_holds_is_left_alone(self):
+        def changed(change):
+            root = self.root()
+            change(root)
+            return root
+
+        for name, root in {
+            "running": self.root(phase="Running"),
+            "succeeded": self.root(phase="Succeeded"),
+            "already synced": self.root(sync="Synced"),
+            "a start already asked for": changed(lambda r: r.update(operation={"sync": {}})),
+            "automated sync paused": changed(lambda r: r["spec"]["syncPolicy"].pop("automated")),
+            "a new commit": changed(lambda r: r["status"]["sync"].update(revision="c2")),
+            "values not compared yet": changed(
+                lambda r: r["spec"]["source"]["helm"]["valuesObject"].update(logs=True)
+            ),
+            "new values, compared": changed(
+                lambda r: (
+                    r["spec"]["source"]["helm"]["valuesObject"].update(logs=True),
+                    r["status"]["sync"].update(comparedTo={"source": r["spec"]["source"]}),
+                )
+            ),
+            "never synced": changed(lambda r: r["status"].pop("operationState")),
+            "just created": {"metadata": {"name": "lab"}, "spec": self.root()["spec"]},
+        }.items():
+            with self.subTest(name):
+                self.assertFalse(gitops.given_up(root))
+
+    def wait(self, *polls):
+        """wait_settled over the given states of the cluster: the patches it made."""
+        calls = []
+        states = iter(polls)
+        with (
+            patch.object(gitops, "applications", side_effect=lambda: next(states)),
+            patch.object(gitops, "kubectl", side_effect=lambda *a, **_: calls.append(a)),
+            patch.object(gitops.time, "sleep"),
+            patch("builtins.print"),
+        ):
+            gitops.wait_settled()
+        return [(c[c.index("patch") + 2], json.loads(c[-1])) for c in calls]
+
+    def child(self, **state):
+        app = self.root(**state)
+        app["metadata"]["name"] = "keda"
+        return app
+
+    def test_the_wait_starts_the_roots_sync_again_and_goes_on(self):
+        ready = self.child(phase="Succeeded", sync="Synced")
+        running = self.root(phase="Running")
+        patches = self.wait(
+            {"lab": self.root(), "keda": ready},
+            {"lab": running, "keda": ready},
+            {"lab": self.root(), "keda": ready},  # it failed once more
+            {"lab": self.root(phase="Succeeded", sync="Synced"), "keda": ready},
+        )
+        self.assertEqual([name for name, _ in patches], ["lab", "lab"])
+        operation = patches[0][1]["operation"]
+        self.assertEqual(operation["sync"], {"revision": "c1", "prune": True})
+        self.assertEqual(operation["retry"], gitops.RETRY)
+
+    def test_a_failed_sync_of_another_application_is_never_repeated(self):
+        """bss's sync runs the migration: a failed one is a finding (K-08)."""
+        done = self.root(phase="Succeeded", sync="Synced")
+        patches = self.wait(
+            {"lab": done, "keda": self.child()},
+            {"lab": done, "keda": self.child(phase="Succeeded", sync="Synced")},
+        )
+        self.assertEqual(patches, [])
+
+
 class IndexTests(unittest.TestCase):
     platform = gitops.PLATFORM[2]  # keda
 

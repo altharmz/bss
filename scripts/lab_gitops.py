@@ -10,7 +10,8 @@ Usage: lab_gitops.py install   (make lab-gitops [REVISION=<commit or branch>] [L
   only things not in git (K-05). Argo CD then installs, in sync waves, the platform
   (CloudNativePG, kube-prometheus-stack, KEDA, cert-manager), bss-database, bss (the
   migration Job as its PreSync hook) and bss-tls, and bss-monitoring and bss-autoscaling.
-  It waits until every Application is Synced and Healthy and prints the time. LOGS=1
+  It waits until every Application is Synced and Healthy, starting a sync of the root that
+  Argo CD gave up again (#927), and prints the time. LOGS=1
   adds the optional logs profile (Loki and Alloy, scripts/lab_logs.py, #788), LOGS=0
   leaves it out; unset, a re-run keeps what the root Application has.
 
@@ -321,6 +322,37 @@ def stale(app):
     return compared.get(key) != spec.get(key)
 
 
+def given_up(root):
+    """Whether the root Application's last sync failed and Argo CD will not start another: it
+    never repeats an automated sync of the same commit and the same values that used up its
+    retries. A new revision or new digests it syncs by itself."""
+    status = root.get("status", {})
+    last = status.get("operationState", {})
+    tried = last.get("operation", {}).get("sync", {})
+    return (
+        last.get("phase") in ("Failed", "Error")
+        and "operation" not in root  # none is waiting to start
+        and automated(root)  # not while an experiment holds it
+        and status.get("sync", {}).get("status") != "Synced"
+        and not stale(root)
+        and tried.get("revision") == status.get("sync", {}).get("revision")
+        and tried.get("source", root["spec"]["source"]) == root["spec"]["source"]
+    )
+
+
+def sync_again(root):
+    """Start a sync of the root Application as its automated one would be, retries included."""
+    operation = {
+        "initiatedBy": {"username": "make lab-gitops"},
+        "retry": RETRY,
+        "sync": {"revision": root["status"]["sync"]["revision"], "prune": AUTOMATED["prune"]},
+    }
+    kubectl(
+        "-n", NAMESPACE, "patch", "applications.argoproj.io", ROOT_APP, "--type", "merge",
+        "-p", json.dumps({"operation": operation}),
+    )  # fmt: skip
+
+
 def table(apps):
     """One line per Application: name, sync, health, the operation's phase."""
     rows = []
@@ -333,7 +365,11 @@ def table(apps):
 
 
 def wait_settled(timeout=SYNC_TIMEOUT, every=10.0):
-    """Wait until every Application is Synced and Healthy, printing each change."""
+    """Wait until every Application is Synced and Healthy, printing each change. A sync of the
+    root that Argo CD gave up is started again (#927): on a slow connection the platform's
+    images can take longer than its retries. Only the root's: it applies the Applications and
+    runs nothing itself, while a failed sync of bss can be a failed migration (K-08), which is
+    a finding and is never repeated."""
     deadline = time.monotonic() + timeout
     shown = None
     while True:
@@ -344,6 +380,9 @@ def wait_settled(timeout=SYNC_TIMEOUT, every=10.0):
             shown = rows
         if settled(apps):
             return apps
+        if ROOT_APP in apps and given_up(apps[ROOT_APP]):
+            print(f"lab-gitops: the sync of {ROOT_APP} failed; starting it again", flush=True)
+            sync_again(apps[ROOT_APP])
         if time.monotonic() > deadline:
             raise lab.LabError(f"the Applications are not Synced and Healthy after {timeout} s")
         time.sleep(every)

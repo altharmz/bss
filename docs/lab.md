@@ -1005,8 +1005,14 @@ How it is put together:
   migration would wait for a database that is never created. So `bss-database` creates
   the database and what the migration needs first, and the migration is the PreSync hook
   of `bss`. A failed migration fails the sync of `bss` before any Deployment changes; Argo
-  CD retries the sync up to 5 times, then it stays failed until a new revision or a
-  `make lab-gitops`.
+  CD retries the sync up to 5 times, then it stays failed until a new revision or new image
+  digests (`make lab-build lab-gitops`). `make lab-gitops` alone does not repeat it: a failed
+  migration is a finding.
+- **A slow connection.** The root `lab` starts a wave once the one before is Healthy, and its
+  sync fails when an Application goes Degraded, as a long image pull can make it. Argo CD
+  retries 5 times and then never repeats that commit by itself. `make lab-gitops` starts the
+  root's sync again whenever that happened, in the same call and in a later one (#927).
+  After its 30 minutes it stops; run it again, the pulled images are kept.
 - **The waves wait for health.** Argo CD has no health check for Applications by
   default; the values add one, so the root starts a wave once the Applications of the
   wave before report Healthy (Argo CD's own check for a CloudNativePG Cluster keeps
@@ -1493,7 +1499,7 @@ Start with `make lab-status`, then look at the namespace in question
 | `make lab-check` says "run make lab-tools" | the schemas are missing or older than the pins | `make lab-tools` |
 | `make lab-gitops` refuses the lab | the lab was installed with `make lab-apply` (and its siblings) | a lab is either imperative or GitOps: `make lab-down`, `make lab-up`, then the Quick Start |
 | `make lab-apply`, `lab-monitoring`, `lab-autoscaling` or `lab-tls` refuses the lab | Argo CD manages it | use `make lab-gitops`; Argo CD installs the same parts |
-| An Application stays `Progressing` or `Degraded` | a workload is not Ready: often the migration (the PreSync hook of `bss`) or a pod that does not fit | `kubectl -n bss get pods`, `kubectl -n bss logs job/bss-migrate`, `kubectl -n bss describe pod <pod>` (`Insufficient memory` means the Docker allocation); a failed sync is retried 5 times, then `make lab-gitops` starts it again ([GitOps](#gitops)) |
+| An Application stays `Progressing` or `Degraded` | a workload is not Ready: often the migration (the PreSync hook of `bss`) or a pod that does not fit | `kubectl -n bss get pods`, `kubectl -n bss logs job/bss-migrate`, `kubectl -n bss describe pod <pod>` (`Insufficient memory` means the Docker allocation); a failed sync is retried 5 times. After that `make lab-gitops` starts the root `lab` again; a failed `bss` needs a new revision or new digests ([GitOps](#gitops)) |
 | Applications `OutOfSync` and nothing heals them | automated sync is paused: an experiment or a controlled run stopped half-way | `make lab-bench-release` after measurement mode; otherwise `make lab-gitops`, which gives the root its automated sync back |
 | A bss pod in `CreateContainerConfigError` | the loadtest component is on and the ConfigMap `bss-loadtest` is gone | `make lab-bench-release` ([Measurement mode](#measurement-mode)) |
 | The browser warns about the certificate | the in-cluster CA is not trusted | `make lab-ca`, then import the file, or pass `--cacert` to curl ([TLS](#tls)) |
