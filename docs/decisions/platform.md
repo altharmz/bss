@@ -1104,7 +1104,8 @@ nine ([lab.md](../lab.md#experiments)). These details were decided here:
   Traefik and one CoreDNS, which a node-stop would take with it, so they are moved off
   that node first (the node cordoned, their pods deleted, uncordoned once their
   replacements are Ready elsewhere): the experiment is about bss's pods, and a cluster
-  beyond the lab replicates both. Kubernetes notices the node after its grace period and
+  beyond the lab replicates both. The move polls the pods itself: `kubectl wait -l` also waits
+  for the deleted pod, and its name decides whether that fails (#929). Kubernetes notices the node after its grace period and
   evicts its pods after their toleration (300 s by default; 10 s for bss's since #825);
   nothing of the experiment's is tuned. "Errors only from requests in flight on that node" is read as: every failed
   request started before Kubernetes took the node's api and web pods out of the

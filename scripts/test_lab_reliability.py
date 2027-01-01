@@ -354,6 +354,56 @@ class NodeTests(unittest.TestCase):
         self.assertEqual(found, [("traefik-x", "app.kubernetes.io/name=traefik")])
         self.assertEqual(rel.singletons_on(self.pods(), "agent-2"), [])
 
+    def move_traefik(self, old, new):
+        """move_singletons on agent-0, whose Traefik `old` is replaced by `new`: the calls of
+        kubectl, and how often the pods were listed until the move was done."""
+        traefik = {"app.kubernetes.io/name": "traefik"}
+
+        def listed(name, node, **state):
+            return {**self.cluster_pod(name, node, "kube-system", **traefik), **state}
+
+        going = listed(old, "agent-0", ready=True, deleting=True)
+        states = [
+            [listed(old, "agent-0", ready=True)],
+            [going],  # still Ready while it ends: not the replacement
+            [going, listed(new, "agent-1", ready=False)],
+            [going, listed(new, "agent-1", ready=True)],
+            [listed(new, "agent-1", ready=True)],
+        ]
+        with (
+            mock.patch.object(rel, "all_pods", side_effect=states) as pods,
+            mock.patch.object(rel.ex, "kubectl") as kubectl,
+            mock.patch.object(rel.ex.time, "sleep"),
+        ):
+            rel.move_singletons(mock.Mock(), "agent-0")
+        return [c.args for c in kubectl.call_args_list], pods.call_count
+
+    def test_the_move_waits_for_the_replacement_and_never_for_the_deleted_pod(self):
+        """#929: kubectl wait -l also waited for the deleted pod, and failed when its name
+        came after the replacement's."""
+        for old, new in (("traefik-z", "traefik-a"), ("traefik-a", "traefik-z")):
+            with self.subTest(old=old):
+                calls, lists = self.move_traefik(old, new)
+                self.assertEqual(lists, 5)
+                self.assertEqual(
+                    calls,
+                    [
+                        ("cordon", "agent-0"),
+                        ("-n", "kube-system", "delete", "pod", old, "--wait=false"),
+                        ("uncordon", "agent-0"),
+                    ],
+                )
+
+    def test_a_move_that_never_ends_stops_the_experiment_and_uncordons_the_node(self):
+        with (
+            mock.patch.object(rel, "all_pods", return_value=self.pods()),
+            mock.patch.object(rel, "MOVE_LIMIT", 0),
+            mock.patch.object(rel.ex, "kubectl") as kubectl,
+            self.assertRaisesRegex(rel.lab.LabError, "traefik-x moved off agent-0"),
+        ):
+            rel.move_singletons(mock.Mock(), "agent-0")
+        self.assertEqual(kubectl.call_args.args, ("uncordon", "agent-0"))
+
 
 class DatabaseTests(unittest.TestCase):
     def test_the_cut_removes_only_the_rule_that_admits_the_workloads(self):
