@@ -496,6 +496,15 @@ The run after passed (`lab-node-stop-20261226T024720`), the rollout's is
 Prometheus operator were scaled to 0 once Argo CD was paused, to leave the stopped node
 inotify instances to start with; Argo CD put them back.
 
+## The final validation (#793)
+
+1 January 2027, the whole suite on a fresh cluster at `fbc8d575`, `make lab-experiments
+DATASET=100k DATE=2026-12-20 DUMP=seed100k-settled-20261220`: eight of nine pass. `node-stop` fails
+one criterion, by one request (#930), and met two other faults on the way: its preparation (#929)
+and the host's inotify limit. The reports are in
+[review/data/final-validation-100k](review/data/final-validation-100k/suite.md), the account in
+[the review, section 14](review/architecture-performance-100k.md#14-validation).
+
 ## The 1x peak during the daily run (#806)
 
 27 December 2026, k6 at 1x during the catch-up of 5 November (100,000 accounts), KEDA's pool

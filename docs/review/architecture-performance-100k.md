@@ -1,8 +1,5 @@
 # Architecture and Performance Review at 100k subscribers
 
-> **Draft.** The section marked **Pending** waits for the final validation on a fresh
-> cluster. The review is final when no such mark is left.
-
 This review closes the local phase of the Kubernetes initiative
 ([platform.md](../decisions/platform.md#scope)): a k3d lab that runs the same image as
 Docker Compose, validated at 10k and 100k subscribers. It says what was built, what was
@@ -244,27 +241,29 @@ In the order in which they limit the system on this host:
 
 ## 8. Reliability and recovery
 
-The latest result of each experiment at 100k. The API experiments ran under 1x load
-([lab-experiments.md](../lab-experiments.md)):
+The results of the final validation on 1 January 2027, at 100k on a fresh cluster
+([reports](data/final-validation-100k/suite.md), [section 14](#14-validation)). The API experiments
+ran under 1x load. "Failed" leaves out MCP, which is judged apart:
 
 | Experiment | Verdict | What clients saw | Recovery |
 |---|---|---|---|
-| API pod killed | pass | no failed request | replacement Ready after 26.1 s |
-| Node drained | pass | no failed request | drained in 29.2 s |
-| New release rolled out | pass (after #825) | no failed request | every pod on the new image after 157 s |
-| Broken release | pass | no failed request; the bad pod never served | back on the good release 80.1 s after the rollback |
-| Node stopped | pass (after #825) | 827 failed of 12,086, all in flight to the lost node | every pod replaced after 92.6 s |
-| Database primary deleted | pass | 768 failed of 3,082, all 503 | replica Ready after 22.5 s |
-| Database cut off for 2 min | pass | 4,566 failed of 5,806, all 503 | API Ready 15.8 s after the cut |
-| Billing coordinator killed | pass | no failed request | lock taken after 10.5 s; equal digest |
-| Billing autoscaling under faults | pass (#824) | no load | no account billed twice; pool back at 0 |
+| API pod killed | pass | no failed request | replacement Ready after 18.3 s |
+| Node drained | pass | no failed request | drained in 34.3 s |
+| New release rolled out | pass | no failed request | every pod on the new image after 124.7 s |
+| Broken release | pass | no failed request; the bad pod never served | back on the good release 65.5 s after the rollback |
+| Node stopped | **fail, by one request** (#930) | 724 failed of 11,572: 710 sent before the node's pods left the endpoints, 13 without an answer, and one 504 sent just after | every pod replaced after 82.4 s |
+| Database primary deleted | pass | 903 failed of 3,544, all 503 | replica Ready after 23.0 s |
+| Database cut off for 2 min | pass | 5,317 failed of 6,455, all 503 | API Ready 14.7 s after the cut |
+| Billing coordinator killed | pass | no failed request | lock taken after 18.5 s; equal digest |
+| Billing autoscaling under faults | pass | no load | no account billed twice; pool back at 0; equal digest |
 
 - **MCP requests are judged apart.** Its single pod is replaced on every release, so its
   requests fail until the new pod is up.
-- **The last run of the autoscaling experiment is a formal fail** for two reasons in the harness,
-  not in billing ([#824](../lab-experiments.md#the-billing-experiments-under-measurement-mode-824)).
-  Both are fixed, and its rerun at 100k on 31 December passes every criterion: 100,000 accounts
-  billed, none twice, in 655 s from the request, with the uninterrupted run's digest.
+- **The stopped node is the one open result.** It passed on 26 December (#825). Its criterion
+  allows no answered error for a request sent after the pods left the endpoints, and the ingress
+  learns of that a moment later. The cause is likely that delay; it is not proven (#930).
+- **Earlier runs, with their failures and fixes,** are in
+  [lab-experiments.md](../lab-experiments.md).
 
 The experiments found defects that ordinary tests had not: a lost database answered 500 instead
 of 503; the API came back 40 s after its database; a CPU limit throttled new pods into refusing
@@ -280,7 +279,9 @@ cluster. Two exceptions are deliberate: the `monitoring` namespace is `privilege
 exporters, and the database pods keep the token their operator needs.
 
 **Delivery** (K-14). Argo CD reads the public repository without a credential, and nothing writes
-back. A fresh anonymous clone reached a healthy lab in 660 s (#792), from warm image caches.
+back. A fresh anonymous clone reached a healthy lab in 660 s (#792), from warm image caches. On
+1 January 2027, with every image downloaded over a slow connection, the same install needed a
+second start and one manual step ([section 14](#14-validation), #927).
 
 **Production is on its own path** (K-01). The lab needed no change to `compose.prod.yaml` or the
 deploy script. These production paths did change since the initiative began:
@@ -380,9 +381,53 @@ the error target of one group.
 | The usage feed waits while the daily run bills | resolved (#911): the run pauses about once a minute for the feed. The 100k billing night of 31 December shows a lag of at most 124 s, against 1,721 s before |
 | `billing-autoscale` had no passing run since its harness fix (#894) | resolved: it passed at 100k on 31 December |
 | UI requests miss the 0.1 % error target in the 1x step of most lab stress runs (0.25 to 1.4 %) | open; in the four runs examined every failure is a 503, in small bursts, most of them from the calls the subscriber page makes in parallel. That fits the bound on requests in flight; it is not proven. Operators should rarely notice: the UI sends a refused read again (`frontend/src/api/client.ts`) |
+| `node-stop` failed in the final validation: one 504 in 12,052 requests, sent just after the stopped node's pods left the endpoints (#930) | open; whether the criterion should allow the ingress a short delay is the human's decision |
+| `node-stop` can also stop in its own preparation, by chance (#929) | open; a fault of the harness, no effect on the application |
+| A stopped node may not start again: the lab holds about 115 of the host's default 128 inotify instances | documented ([Troubleshooting](../lab.md#troubleshooting)); the host's limit has to be raised by its owner |
+| A slow first download of the images leaves `make lab-gitops` stuck, and running it again does not restart the sync (#927) | open; worked around by hand |
+| `make test` fails in a local workspace: two tests of the harness meet its refusal to commit and push (#928) | open; the suite passes in a task worktree |
+| "No diff in the production files since the initiative began" does not hold as written ([section 9](#9-security-delivery-and-limits)) | the human decides whether to accept the exception |
 | `mcp` is unavailable during its own rollout | accepted for the lab |
 | `pillow` has an advisory without a fixed release (#857) | accepted until 2027-02-22 |
 
 ## 14. Validation
 
-**Pending.** The full sequence from a fresh clone and a fresh cluster has not run yet. Its results, and the recheck of every issue's acceptance criteria, are linked here.
+The full sequence ran on 31 December 2026 and 1 January 2027, from a fresh anonymous clone of
+`master` (`fbc8d575`) and a new cluster. The review's own branch differs from it only in documents.
+**Every step passed except `node-stop`**, and two needed help (marked).
+
+| Step | Result |
+|---|---|
+| Clean installation: `lab-tools`, `lab-up`, `lab-secrets`, `lab-build` | pass; 4 Ready nodes in 62 s, images built in 228 s |
+| GitOps delivery: `lab-gitops` | **passed with help**: failed after 47 min on a slow connection, and the rerun needed the root Application's sync restarted by hand (#927). It then took 29 min, and all 10 Applications were Synced and Healthy |
+| No repository credential in the `argocd` namespace | pass |
+| API, UI, certificate and MCP through the ingress: `lab-smoke` | pass over HTTPS, and again at the end |
+| Browser test through the ingress: `lab-e2e` | pass |
+| Network policies and pod security: `lab-netcheck` | pass, 52 of 52 checks |
+| Monitoring: `lab-monitoring-check` | pass; 0.86 GB of 1.25 GB |
+| Manifests and secrets: `lab-check` | pass |
+| The optional logs profile: `lab-logs-on`, `lab-logs-check`, `lab-logs-off` | pass; a request id finds its log lines in Grafana, 211 MB of 700 MB, nothing left after it is off |
+| Docker Compose: `up`, `smoke`, `mcp-smoke` | pass (`mcp-smoke` ran once before the stack was up, and passed when repeated) |
+| Regression tests: `make test` | pass in the task worktree: 4,378 tests and 62 script suites. In the clone's local workspace two harness tests fail (#928) |
+| Deployment scripts: `deploy-check` | pass |
+| The nine experiments at 100k: `lab-experiments` | **8 of 9 pass**, and so does the reference run ([suite](data/final-validation-100k/suite.md)). `node-stop` fails (below) |
+| Financial reconciliation | passes before and after each of these runs; the three billing digests are equal |
+
+**`node-stop` ran three times.**
+
+1. In the suite it stopped in its preparation, before any node was stopped (#929).
+2. Alone, every pod was replaced after 112 s, but the node did not start again within 600 s: the
+   host was out of inotify instances. This run has no report.
+3. With four of the lab's helpers (cert-manager, Grafana, kube-state-metrics and the Prometheus
+   operator) at 0 to leave room, as in #825, it ran to its end and failed one criterion
+   ([report](data/final-validation-100k/node-stop.md), #930). It was not repeated.
+
+**The workstation** stayed in standby through the experiments. By #862's stricter rule for
+benchmarks the suite's record would not count: the CPU probe was slow in 38 minutes, 33 of them
+while a daily billing run was using the machine. The experiments are judged by their own criteria.
+
+**Not run again:** the benchmarks at 10k and 100k (sections 4 to 7 rest on the committed data),
+the six-hour soak, and the scaling of the API by its autoscaler (#780, #862).
+
+**The acceptance criteria** of every issue of the initiative were checked again. The checklist is a
+comment on [#793](https://github.com/altharmz/bss/issues/793).

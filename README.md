@@ -108,7 +108,8 @@ on a fresh cluster with the tools and Docker images already cached: 433 s in #78
 pulls every platform image into its nodes again, whatever Docker has cached. A cold
 machine adds the downloads: `make lab-tools` about 2 minutes on a slow connection (seconds
 from its cache), the first `make lab-up` about 0.5 GB of images, the first `make
-lab-build` about 2 minutes of the UI's npm packages. The lab then uses about half a CPU
+lab-build` about 2 minutes of the UI's npm packages. On a very slow connection
+`make lab-gitops` can time out and need its sync restarted by hand (#927). The lab then uses about half a CPU
 and 8.6 GiB idle ([measured](docs/loadtest-results.md#compose-against-kubernetes-791)).
 
 **Open it.** Hosts under `.localhost` resolve to this machine without a `hosts` entry:
@@ -187,7 +188,8 @@ rules: [CLAUDE.md](CLAUDE.md).
 - [docs/api/](docs/api/README.md), [docs/db/](docs/db/README.md): generated reference
   (`make docs`).
 - [docs/case-study/](docs/case-study/README.md): the Kubernetes lab as a case study, and
-  [docs/lab.md](docs/lab.md), its runbook.
+  [docs/lab.md](docs/lab.md), its runbook. What it measured and what should come next:
+  the [Architecture and Performance Review](docs/review/architecture-performance-100k.md).
 - [docs/decisions/](docs/decisions/README.md): decision records by area. They bind as much
   as [CLAUDE.md](CLAUDE.md), which holds the working rules for humans and the coding agent
   (workflow, commands, rules, next steps).

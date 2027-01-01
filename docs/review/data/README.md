@@ -54,6 +54,7 @@ their count.
 | [billing-scale-10k](billing-scale-10k/summary.md), [billing-keda-10k](billing-keda-10k/summary.md) | the same two on `10k`: the scheduled run of 22 December 2026, 10,000 accounts | 4 lab, one per count | the same |
 | [review-scale-100k](review-scale-100k/summary.md) | the full prepaid review of 21 December 2026 with 1, 2 and 4 workers held (`make lab-bench-scale NAME=review-scale`): the lifecycle and entitlement passes, 2,313 accounts; no k6 | 3 lab, one per count | the same |
 | [review-scale-10k](review-scale-10k/summary.md) | the same on `10k`, 22 December 2026: 768 accounts | 3 lab, one per count | the same |
+| [final-validation-100k](final-validation-100k/suite.md) | not a benchmark: the nine reliability and scaling experiments of the final validation (#793), 1 January 2027, `100k`, revision `fbc8d575`, one report each. `suite.md` is the suite's own summary; its `node-stop` stopped in its preparation, and [node-stop.md](final-validation-100k/node-stop.md) is the later run alone | 1 lab | [the review, section 14](../architecture-performance-100k.md#14-validation) |
 
 ## #862's campaign
 
