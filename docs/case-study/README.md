@@ -44,8 +44,9 @@ README's [Quick Start](../../README.md#kubernetes-lab).
 
 The goal of the phase ([platform.md](../decisions/platform.md#scope)) is a cloud-native
 system that can grow towards a million subscribers. This phase is local only: a k3d lab,
-validated at 10k and 100k, ending in an Architecture and Performance Review (#793).
-Planning for 1M waits for that review.
+validated at 10k and 100k, ending in the
+[Architecture and Performance Review](../review/architecture-performance-100k.md) (#793),
+which planning for 1M starts from.
 
 ## Architecture
 
@@ -183,7 +184,7 @@ From one restored `seed100k` dump, no load, the billing digest compared at every
 | Memory per worker pod | billing workers about 115 MiB throughout; the coordinator peaks at 302 MiB (268 MiB with the heap trim) | [worker-memory](../lab-experiments.md#worker-memory) | `make lab-experiment NAME=worker-memory VARIANTS=default,trim` |
 
 The speed-up flattens because the database, the workers and the cluster share 6 cores
-of one laptop; where the ceiling lies on real nodes is a question for the review (#793).
+of one laptop; where the ceiling lies on real nodes is a question the [review](../review/architecture-performance-100k.md#10-projections-and-assumptions) leaves to the next phase.
 
 ![Grafana's bss lab: billing pool dashboard over three controlled prepares of the 10k benchmark on 22 and 23 December 2026: at each fresh copy's first wake-up the accounts due rise to about 9,500 and drain within minutes; both worker replicas are available, apart from each prepare's restart, and one holds the billing lock](images/grafana-billing-pool.png)
 

@@ -1007,3 +1007,5 @@ in [billing-worker.md](../billing-worker.md#other-work-during-a-long-run)).
   another look only when one worker cannot do both in time, well above 100k accounts.
 - **Rejected: a pause every N accounts.** An account's time depends on the host; the feed's lag
   is a matter of time.
+- **Measured on 31 December 2026**, the same night at 100k with the pauses: a lag of at most
+  124 s, the run in 1,606 s ([results](../loadtest-results.md#compose-against-kubernetes-at-100k-862)).

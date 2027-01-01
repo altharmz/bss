@@ -44,6 +44,7 @@ their count.
 | [api-stress-100k-5pods-914](api-stress-100k-5pods-914/summary.md) | the same at revision `f765b8d5`, with #914's memory limit of 5 GiB for the database: no restart of it | 1 lab | the same |
 | [soak-100k](soak-100k/summary.md) | the 1x mix for 6 h with the usage feed on (`SCENARIO=soak DURATION=6h`), `100k`, revision `6d3cc770` | 1 Compose | the same |
 | [billing-night-100k](billing-night-100k/summary.md) | 20 % of the mix for 2 h, one daily run of 100,000 accounts (5 November 2026) and a `pg_dump` (`SCENARIO=billing-night`), `100k`, revision `6d3cc770` | 1 Compose | the same |
+| [billing-night-100k-911](billing-night-100k-911/summary.md) | the same with #911, whose pauses let the usage feed run during billing: master at `fbc8d575` (the manifest's `1cb64847` adds only a document) | 1 Compose | the same |
 | [ingestion-100k](ingestion-100k/runs/bench-compose-100k-20261229T215915/report.md) | the usage feed at 70 records/s for 60 min, the worker alone (`make loadtest-ingest`); the run's own files, `make bench-summary` does not read them | 1 Compose | the same |
 | [api-scale-100k](api-scale-100k/summary.md) | `api-stress-100k`'s lab run with the api held at 1, 2, 3 and 4 pods (`REPLICAS=`) | 4 lab, one per count | [loadtest-results.md](../../loadtest-results.md#compose-against-kubernetes-at-100k-862) |
 | [api-scale-hpa-100k](api-scale-hpa-100k/summary.md) | the same with the count left to the autoscaler, 2 to 5 pods (`REPLICAS=hpa`); summarized apart | 1 lab | the same |
@@ -53,6 +54,7 @@ their count.
 | [billing-scale-10k](billing-scale-10k/summary.md), [billing-keda-10k](billing-keda-10k/summary.md) | the same two on `10k`: the scheduled run of 22 December 2026, 10,000 accounts | 4 lab, one per count | the same |
 | [review-scale-100k](review-scale-100k/summary.md) | the full prepaid review of 21 December 2026 with 1, 2 and 4 workers held (`make lab-bench-scale NAME=review-scale`): the lifecycle and entitlement passes, 2,313 accounts; no k6 | 3 lab, one per count | the same |
 | [review-scale-10k](review-scale-10k/summary.md) | the same on `10k`, 22 December 2026: 768 accounts | 3 lab, one per count | the same |
+| [final-validation-100k](final-validation-100k/suite.md) | not a benchmark: the nine reliability and scaling experiments of the final validation (#793), 1 January 2027, `100k`, revision `fbc8d575`, one report each. `suite.md` is the suite's own summary; its `node-stop` stopped in its preparation, and [node-stop.md](final-validation-100k/node-stop.md) is the later run alone | 1 lab | [the review, section 14](../architecture-performance-100k.md#14-validation) |
 
 ## #862's campaign
 
@@ -78,6 +80,9 @@ CPU use and the probe are recorded beside each run.
 | `stress-20261226T212502` | standby left; 8 busy and 5 slow minutes |
 | `stress-20261228T065033` | the lab's `10k` half, first attempt: 8 busy and 6 slow minutes |
 | `stress-20261229T062904` | Compose's `10k` half, first attempt: 11 busy and 7 slow minutes |
+| `billing-night-20261231T160333` | the first complete night with #911: standby left and entered twice, 8 minutes before the end; it had passed, with a lag of at most 123.9 s |
+
+Three more nights with #911 were stopped before their end on 31 December, so they have no report.
 
 The cause of the errors in the two steady runs is not proven: a rerun with a quiet lab had
 more of them, the valid run on a quiet workstation had none.
