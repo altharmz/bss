@@ -322,7 +322,7 @@ class NodeTests(unittest.TestCase):
     def test_errors_only_from_requests_in_flight_on_the_stopped_node(self):
         key = (
             "errors only from requests in flight on the node or sent to it before its pods"
-            " left the endpoints"
+            " left the endpoints and the ingress followed"
         )
         # the pods left the endpoints at 30 s; a 504 that started at 5 s, a request with no
         # answer that started at 40 s (a keep-alive connection through the node)
@@ -334,9 +334,26 @@ class NodeTests(unittest.TestCase):
         found = requests((35.0, "read", 504, 30000.0), (150.0, "read", 503, 20.0))
         criteria, facts = rel.node_stop_judge(found, 0, 200, 30.0)
         self.assertFalse(criteria[key])
-        self.assertEqual(facts["of them, answered"], {"503": 1})
+        self.assertEqual(facts["of them, answered otherwise or later"], {"503": 1})
         # never out of the endpoints: never judged a pass
         self.assertFalse(rel.node_stop_judge(requests(), 0, 200, None)[0][key])
+
+    def test_the_ingress_has_a_moment_to_follow_the_endpoints(self):
+        """#930: Traefik applies a change of the endpoints up to 2.2 s later (measured)."""
+        within = f"of them, 502 or 504 within {rel.INGRESS_LAG:g} s, before the ingress followed"
+
+        def judge(began, status):
+            found = requests((began + 20.0, "read", status, 20_000.0))
+            criteria, facts = rel.node_stop_judge(found, 0, 200, 30.0)
+            return all(criteria.values()), facts[within]
+
+        limit = 30.0 + rel.INGRESS_LAG
+        for status in (502, 504):
+            self.assertEqual(judge(30.1, status), (True, 1))
+            self.assertEqual(judge(limit, status), (True, 1))
+            self.assertEqual(judge(limit + 0.1, status), (False, 0))
+        for status in (500, 503):  # not the ingress failing to reach the node
+            self.assertEqual(judge(30.1, status), (False, 0))
 
     def test_the_window_lasts_until_the_hung_connections_are_gone(self):
         """#825: with the pods replaced after 88 s, requests hung on the stopped node ended

@@ -1121,6 +1121,18 @@ nine ([lab.md](../lab.md#experiments)). These details were decided here:
   load balancer spreads connections over every node, and a connection through a stopped
   one hangs until k6 gives up (60 s), wherever the pods behind it run. The report counts
   each kind.
+- **The ingress has 3 s to follow the endpoints** (#930, 1 January 2027; decided by the
+  agent under the human's approval of that day's design decisions). Traefik learns of a change after the API server has it and applies
+  changes at most every 2 s (`providersThrottleDuration`, its default), so for a moment it
+  still sends requests to a pod that is gone, and the final validation failed by one 504 of
+  12,052 requests. Measured on the idle lab with two probe pods behind Traefik, 40 changes:
+  the last request went to the removed pod 0.6 s (median) and at most 1.8 s after the change,
+  and 1.2 s and at most 2.2 s when another Service had changed just before, as on a node
+  stop. Within 3 s a 502 or 504, Traefik's own answers for a pod it cannot reach, is
+  allowed and counted apart in the report; any other answered error, or one later, still
+  fails. Rejected: allowing nothing (the verdict then depends on whether a request falls into
+  that moment); a shorter throttle in Traefik (it only shrinks it, and it rebuilds the
+  routes more often); any status within the 3 s (a 500 or 503 is the application's).
 - **db-failover** deletes the primary with no grace period after the second instance
   (K-06) has caught up; CloudNativePG promotes the replica. Two instances only for the
   experiment: it scales the Cluster to 2 first and back to 1 at the end (CloudNativePG
@@ -1181,7 +1193,8 @@ had causes of its own ([results](../lab-experiments.md#rollout-and-node-stop-825
 - **node-stop's failure window lasts at least 240 s.** With the pods replaced after about
   90 s, requests that hung on a connection through the stopped node (k6 gives up after
   60 s) ended in the normal phase after. The longer window is judged whole: an answered
-  error after the pods left the endpoints still fails it. Rejected: leaving requests with
+  error after the pods left the endpoints (and the ingress followed, #930) still fails it.
+  Rejected: leaving requests with
   no answer out of the normal phase, which would hide them in every experiment.
 - **The stopped node's database sessions are not the cause.** Sampled every second, the
   standby worker held the billing lock 26 s after the stop (its next try) and no api

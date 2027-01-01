@@ -67,6 +67,12 @@ OUTAGE_SECONDS = 120  # db-outage: how long the database stays cut off
 # when the client next uses it: the last such request ended 187 s after the stop. With the
 # pods replaced after 88 s (#825; 395 s before) they fell into the normal phase after.
 HUNG_CONNECTIONS = 240
+# node-stop: how long after the endpoints changed Traefik may still send a request to a pod of
+# the stopped node, whose answer is then its own 502 or 504. It applies changes at most every
+# 2 s (its providersThrottleDuration) and then needs a moment: 2.2 s at most in 40 changes
+# measured on the lab (#930).
+INGRESS_LAG = 3.0
+UNREACHED = (502, 504)
 NODE_LIMIT = 900  # node-stop: the wait for every pod of the stopped node to be replaced
 REPLICA_TIMEOUT = 1800  # db-failover: the second instance's base backup of the dataset
 WATCH_SECONDS = 1.0
@@ -768,23 +774,30 @@ def first_time(samples, test, since):
 
 def node_stop_judge(requests, t0, t1, out):
     """Errors only from requests in flight on the stopped node: every failed request (mcp
-    apart) started before its pods left the endpoints (`out`), or got no answer at all. A
+    apart) started before its pods left the endpoints (`out`) and the ingress followed
+    (INGRESS_LAG, for its own 502 and 504 only, #930), or got no answer at all. A
     request with no answer that started later went over a keep-alive connection through
     the stopped node: the k3d load balancer spreads connections over every node, and one
     through a stopped node hangs until k6 gives up."""
     failed = failed_in(requests, t0, t1, set(ex.GROUPS) - set(APART))
     late = started_before(failed, out if out is not None else t0)
     answered = [f for f in late if f[2] != 0]
+    after = started_before(answered, (out if out is not None else t0) + INGRESS_LAG)
+    refused = [f for f in answered if f in after or f[2] not in UNREACHED]
     return (
         {
             "errors only from requests in flight on the node or sent to it before its pods"
-            " left the endpoints": out is not None and not answered,
+            " left the endpoints and the ingress followed": out is not None and not refused,
         },
         {
             "failed requests by status": status_counts(failed) or "none",
             "failed requests started after the pods left the endpoints": len(late),
             "of them, no answer (a connection through the stopped node)": len(late) - len(answered),
-            "of them, answered": status_counts(answered) or "none",
+            f"of them, 502 or 504 within {INGRESS_LAG:g} s, before the ingress followed": len(
+                answered
+            )
+            - len(refused),
+            "of them, answered otherwise or later": status_counts(refused) or "none",
         },
     )
 

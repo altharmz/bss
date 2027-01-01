@@ -486,7 +486,8 @@ start again within 600 s, because the host was out of inotify instances
 503, but failed the normal phase after: a client's keep-alive connection through the
 stopped node hangs for k6's 60 s, and the last such request ended 187 s after the stop,
 where the 395 s window of #790 had covered them. The harness now waits for them and judges
-the whole window: an answered error after the pods left the endpoints still fails it.
+the whole window: an answered error after the pods left the endpoints still fails it (since #930 but for
+Traefik's 502 or 504 within 3 s).
 
 The run after passed (`lab-node-stop-20261226T024720`), the rollout's is
 `lab-rollout-20261226T013239`. Copies of the reports are in
@@ -504,6 +505,11 @@ one criterion, by one request (#930), and met two other faults on the way: its p
 and the host's inotify limit. The reports are in
 [review/data/final-validation-100k](review/data/final-validation-100k/suite.md), the account in
 [the review, section 14](review/architecture-performance-100k.md#14-validation).
+
+On 1 January 2027 `node-stop` ran again at 100k for #929 (`3b49f93d`) and passed under the same
+criterion: no error was answered after the pods left the endpoints. Traefik's delay was then
+measured (at most 2.2 s in 40 changes) and the criterion allows it 3 s (#930,
+[platform.md](decisions/platform.md)). Judged again from their saved requests, both runs pass.
 
 ## The 1x peak during the daily run (#806)
 
