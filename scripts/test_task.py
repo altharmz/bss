@@ -57,12 +57,15 @@ class TableTests(unittest.TestCase):
 
 
 class DispatchTests(unittest.TestCase):
-    def run_task(self, target, make_vars=None, **environ):
+    def run_task(self, target, make_vars=None, local=False, **environ):
+        """task.main in a task worktree, or in a local workspace: never in whichever of them
+        the suite itself runs (#928)."""
         module = MagicMock()
         module.main.return_value = 7
         values = {"BSS_MAKE_VARS": make_vars} if make_vars is not None else {}
         with (
             patch.dict(os.environ, {**values, **environ}),
+            patch.object(task, "in_local_workspace", return_value=local),
             patch.object(task.importlib, "import_module", return_value=module) as imported,
             patch.object(sys, "argv", ["task.py"]),
             patch.object(sys, "stderr", io.StringIO()) as stderr,
@@ -108,6 +111,14 @@ class DispatchTests(unittest.TestCase):
                 )
                 self.assertEqual(result, 7)
                 module.main.assert_called_once_with()
+
+    def test_a_local_workspace_runs_nothing_of_the_board_lifecycle(self):
+        for target in sorted(task.BOARD_LIFECYCLE):
+            with self.subTest(target=target):
+                result, imported, _module, _argv, printed = self.run_task(target, local=True)
+                self.assertEqual(result, 1)
+                imported.assert_not_called()
+                self.assertIn(f"make {target}: this is a local workspace", printed)
 
     def test_json_adds_the_flag_for_start_and_new_priority_task(self):
         for target, base in (("start-task", []), ("new-priority-task", ["--new-priority-task"])):
