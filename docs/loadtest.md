@@ -233,7 +233,9 @@ set is one run, the summary says that no figure has a measured spread.
 A steady run's groups are computed from k6's CSV over the steady window, from 60 s after
 the first paced request to the last (the cold start and the sign-ins left out, on both
 platforms alike); its verdict is the window's targets and the reconciliation, with the
-whole run's verdict and errors beside it. It copies each run's manifest, report, k6
+whole run's verdict and errors beside it. A steady run's own `report.json`, `report.md` and exit
+code give the same verdict (#953): `window` holds the window's groups, `whole_run` the whole
+run's verdict and errors, `groups` its figures. The summary copies each run's manifest, report, k6
 summary (without setup's session cookies) and reconciliations under
 `docs/review/data/<NAME>/runs/`; the names of the workstation's other containers become
 their count. What is there: [review/data/README.md](review/data/README.md).
@@ -518,6 +520,10 @@ git): `report.md` and `report.json` (the verdict), `k6-summary.json`, `context.j
 `stats.jsonl` (`docker stats` every 10 s), `metrics.prom` (`/metrics` every 15 s),
 `pg-stats.txt` (the top 20 statements of the run), `worker.log`, `app.log`, `k6.log`
 and `data.json` (the ids k6 sampled; `loadtest/k6-data.sql`).
+`make finish-task` removes `loadtest/out/` with the worktree, but first moves the controlled
+runs (`bench-*` with their run manifest) and the lab's experiments (`lab-*` with a report) to
+`~/.local/share/bss/loadtest/reports-<issue>/` (#954). A run of this target has no
+manifest and is not kept.
 
 | Scenario | What | Time |
 |---|---|---|

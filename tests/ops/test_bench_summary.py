@@ -212,6 +212,63 @@ def test_a_steady_run_passes_without_its_sign_ins_in_the_window(tmp_path):
     assert loaded["pass"] is True
 
 
+PACED = ("read", "list", "write", "ui", "mcp", "usage-post")
+
+
+def judged(tmp_path, refused_at, scenario="steady", **checks):
+    """A run with ten `ui` requests refused `refused_at` seconds into the load, judged as the
+    two runners judge it; written down, so the summary can read it back."""
+    t0 = 1_800_000_000
+    rows = [(t0 - 5, "auth", 100.0, False)]
+    rows += [(t0 + i, g, 20.0, False) for i in range(200) for g in PACED]
+    rows += [(t0 + refused_at, "ui", 1.0, True) for _ in range(10)]
+    doc = report(100.0, 1.0, 100.0) | {"scenario": scenario}
+    doc["checks"] = {
+        "thresholds (k6 exit 0)": False,
+        "every group meets the targets": False,
+        "no dropped iterations": True,
+        "error_rate": 0.008,
+        "reconciles": True,
+        **checks,
+    }
+    run = write_run(tmp_path, "lab", f"{scenario}-{refused_at}-{len(checks)}", doc)
+    k6_csv(run / "k6.csv.gz", rows)
+    summary.judge(doc, run)
+    (run / "report.json").write_text(json.dumps(doc))
+    return doc, summary.load_run(run)
+
+
+def test_refusals_at_the_start_do_not_fail_a_steady_run(tmp_path):
+    """#953: the run's own verdict is the summary's, and the start stays visible."""
+    doc, loaded = judged(tmp_path, refused_at=1)
+    assert doc["pass"] is True and loaded["pass"] is True
+    assert doc["whole_run"] == {"pass": False, "error_rate": 0.008}
+    assert loaded["whole_run"]["pass"] is False
+    assert doc["window"]["failed"] == 0 and set(doc["window"]["groups"]) == set(PACED)
+    text = "\n".join(summary.window_markdown(doc))
+    assert "The whole run, its start included: FAIL, errors 0.800%." in text
+
+
+def test_refusals_in_the_window_still_fail_a_steady_run(tmp_path):
+    doc, loaded = judged(tmp_path, refused_at=100)
+    assert doc["pass"] is False and loaded["pass"] is False
+    assert doc["window"]["groups"]["ui"]["pass"] is False
+
+
+def test_a_steady_run_needs_its_other_checks_too(tmp_path):
+    assert judged(tmp_path, 1, reconciles=False)[0]["pass"] is False
+    assert judged(tmp_path, 1, **{"feed lag < 5 min": False, "x": True})[0]["pass"] is False
+
+
+def test_other_scenarios_and_a_run_without_its_csv_keep_the_whole_run_s_verdict(tmp_path):
+    doc, _ = judged(tmp_path, refused_at=1, scenario="soak")
+    assert doc["pass"] is False and "window" not in doc
+    doc = {"scenario": "steady", "checks": {"reconciles": True, "k6 summary collected": False}}
+    summary.judge(doc, tmp_path)
+    assert doc["pass"] is False and "window" not in doc
+    assert summary.window_markdown(doc) == []
+
+
 def test_a_single_run_says_it_has_no_spread(tmp_path):
     one = write_run(tmp_path, "lab", "1", report(50.0, 40.0, 80.0))
     two = write_run(tmp_path, "lab", "2", report(60.0, 40.0, 80.0))
