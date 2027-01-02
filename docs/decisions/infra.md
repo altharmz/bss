@@ -433,6 +433,9 @@ checks of a pooled connection, two `BEGIN` and `COMMIT`, the session and the `UP
   nothing of it is cached. `last_seen_at` is written when it is due ([users.md](users.md)).
 - **A posted usage record** reads its product and its network id once, not three times and
   twice. The insert still decides when the feed stores the same id at the same moment.
+- **Measured** on the lab at 1x, three runs before and three after: api CPU 9 % lower, the
+  database's 10 %, `read` p95 51.5 to 43.8 ms
+  ([results](../loadtest-results.md#fewer-statements-per-request-952)).
 - **Left alone:** the pool's check of each connection it hands out (it is what replaces a
   connection after a database restart; skipping it for a connection used a moment ago would fail a
   request then); one connection for the check and the handler (it would be held while the body

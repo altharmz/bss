@@ -24,6 +24,7 @@ review (#404) on 24 November; the usage ingestion (#789) on 22 December; Compose
 | Compose against Kubernetes (#791, 23 December) | both pass | `steady` at 1x on `10k`, three runs each on the same four CPUs: every target met on both (slowest p99 143 ms on Compose, 171 ms on the lab); the lab adds 2 to 8 ms at p50 and needs 0.75 CPU and 6.7 GiB more for the same load, the platform's own cost ([below](#compose-against-kubernetes-791)) |
 | Compose against Kubernetes at 100k (#862, from 26 December) | steady passes on both; stress finds each ceiling | one run each: at 1x both pass; at 2x Compose answers 109/s with 0.05 % errors and the lab 86/s with 15 %; the daily run of 100,000 accounts on the lab takes 30, 16 and 10 min with 1, 2 and 4 workers ([below](#compose-against-kubernetes-at-100k-862)) |
 | tracing (#938, 1 January) | 10 %: CPU limit just met, p95 limit missed by 0.7 points | five runs each: 10 % sampling costs 4.9 % more API CPU and 5.7 % on `read` p95 (limits 5 %), full sampling 26 % and 49 %; `stress` with traces: from two pods on the lab's four CPUs are the limit, not the connection pool ([below](#tracing-its-overhead-and-what-limits-the-api-938)) |
+| fewer statements per request (#952, 2 January) | better on every figure | three runs each at 1x: api CPU 9 % and database CPU 10 % lower, `read` p95 51.5 to 43.8 ms, `usage-post` p95 66 to 53 ms ([below](#fewer-statements-per-request-952)) |
 | `prod-shaped` | fails, as expected | at today's production limits the app serves about 16 requests/s of the 47 offered and is killed for memory after 103 s |
 | `prod-shaped` with the request bound (#341, 20 November) | thresholds fail; the app stays up | refuses the excess with 503 at once: memory flat at 228 MiB of 384, about 26 requests/s answered, read p95 499 ms; without the bound the same dump OOM-kills it after 85 s |
 
@@ -1168,6 +1169,37 @@ flight are the lab's Prometheus's
   (115 and 96 answered a second, here 99 and 108). Those are single runs too, of an earlier
   revision, in which the overload still restarted the database (#899, #914); no restart of it
   here.
+
+## Fewer statements per request (#952)
+
+2 January 2027, the lab, `steady` at 1x for 10 min, tracing off, the api held at 5 pods, `100k`
+(`seed100k-settled-20261220`, business date 20 December 2026), the nodes on CPUs `4-7`, k6 on
+`8-9`. Before is `dccf2e5f`, after is `b16dc1f0`, which takes three to six round trips to the
+database out of the busiest requests ([decision](decisions/infra.md#round-trips-of-a-request-2027-01-02-952)).
+Three runs of each, in the order before, after, after, before, before, after; every one from start
+state `b6f4efe4`, and all reconcile. Windows' own CPU use was not recorded.
+
+Over the steady window (the first 60 s left out): medians, with the minimum and maximum in
+brackets ([before](review/data/statements-before-100k/summary.md),
+[after](review/data/statements-after-100k/summary.md)):
+
+| | Before | After | Change |
+|---|---|---|---|
+| api CPU, % of one CPU | 73.6 (72.8-74.1) | 67.1 (67.0-68.2) | **-9 %** |
+| db CPU, % of one CPU | 55.9 (55.4-57.6) | 50.5 (49.9-51.1) | -10 % |
+| `read` p95, ms | 51.5 (51.1-51.6) | 43.8 (41.8-44.2) | **-15 %** |
+| `list` p95, ms | 84.0 (82.5-85.0) | 75.4 (74.7-78.1) | -10 % |
+| `ui` p95, ms | 89.7 (85.4-94.0) | 77.5 (76.1-78.2) | -14 % |
+| `usage-post` p95, ms | 66.1 (65.5-69.8) | 52.8 (50.0-54.2) | -20 % |
+| `write` p95, ms | 122.8 (121.9-123.6) | 117.5 (115.0-119.1) | -4 % |
+
+- **No run after is as slow, or uses as much CPU, as any run before**, in every row. The load is
+  the same: 55.8 and 56.2 requests a second.
+- **All six runs meet the targets in the steady window, without an error.** Over the whole run
+  0.015 to 0.092 % of the requests failed, before and after alike, all outside that window.
+  The change does nothing about those.
+- **Not measured:** the throughput at the ceiling. The CPU per request fell, so it should rise,
+  but no `stress` run was made.
 
 ## Reconciliation (#773)
 
