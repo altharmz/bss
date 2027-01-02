@@ -129,6 +129,21 @@ def backend(path):
     return path == SELF or not NO_BACKEND.search(path)
 
 
+def followed(incoming):
+    """What a merge's `incoming` paths can change for a recorded test result (#959): the
+    paths and the tests that read one of them as data. None when testmon cannot follow one
+    of them: what is not Python, the FULL files and the AREAS, and this map."""
+    for path in incoming:
+        if backend(path) and (
+            not path.endswith(".py")
+            or path == SELF
+            or FULL.search(path)
+            or path.startswith(tuple(AREAS))
+        ):
+            return None
+    return sorted({*incoming, *data_tests(incoming)})
+
+
 # Files outside the harness that a few harness suites read (a name pattern, and the suites
 # under scripts/, #897). A change to one runs exactly these suites, in the hook and in CI:
 # the search by file name finds about 42 for a compose or loadtest/ file, and none for one a
