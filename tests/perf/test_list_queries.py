@@ -98,7 +98,7 @@ def test_product_order_list(api, monkeypatch, url):
     one = statements(api, monkeypatch, f"{url}?limit=1")
     hundred = statements(api, monkeypatch, f"{url}?limit=100")
     assert one == hundred
-    assert hundred == 10  # page + five related reads + session auth and pool checks
+    assert hundred == 9  # page + five related reads + session auth and pool checks
     page = api.client.get(f"{url}?limit=100").json()
     assert len(page) == 100
     for order in page:
@@ -129,7 +129,7 @@ def test_cancel_product_order_list(api, monkeypatch, url):
     one = statements(api, monkeypatch, f"{url}?limit=1")
     hundred = statements(api, monkeypatch, f"{url}?limit=100")
     assert one == hundred
-    assert hundred == 5  # page + session auth and pool checks; no related reads
+    assert hundred == 4  # page + session auth and pool checks; no related reads
     page = api.client.get(f"{url}?limit=100").json()
     assert len(page) == 100
     for cancellation in page:
@@ -158,7 +158,7 @@ def test_payment_list(api, db_conn, monkeypatch, url):
     assert any("paymentItem" not in p for p in expected.values())
     one = statements(api, monkeypatch, f"{url}?limit=1")
     hundred = statements(api, monkeypatch, f"{url}?limit=100")
-    assert one == hundred == 7  # page, accounts, allocations, auth and pool checks
+    assert one == hundred == 6  # page, accounts, allocations, auth and pool checks
     page = api.client.get(f"{url}?limit=100").json()
     assert len(page) == 100
     for payment in page:
@@ -175,7 +175,7 @@ def test_payment_method_list(api, monkeypatch, url):
         expected[method["id"]] = method
     one = statements(api, monkeypatch, f"{url}?limit=1")
     hundred = statements(api, monkeypatch, f"{url}?limit=100")
-    assert one == hundred == 6  # page, accounts, auth and pool checks
+    assert one == hundred == 5  # page, accounts, auth and pool checks
     page = api.client.get(f"{url}?limit=100").json()
     assert len(page) == 100
     for method in page:
@@ -206,7 +206,7 @@ def test_product_usage_list(api, db_conn, monkeypatch, payg, rated, url):  # noq
     assert api.get(f"{url}&limit=1").status_code == 200
     one = statements(api, monkeypatch, f"{url}&limit=1")
     hundred = statements(api, monkeypatch, f"{url}&limit=100")
-    assert one == hundred == (7 if rated else 6)
+    assert one == hundred == (6 if rated else 5)
     page = api.client.get(f"{url}&limit=100").json()
     assert len(page) == 100
     if rated:
@@ -248,7 +248,7 @@ def hundred_bills(api, db_conn):
 def test_customer_bill_list(api, monkeypatch, hundred_bills, url):
     one = statements(api, monkeypatch, f"{url}?limit=1")
     hundred = statements(api, monkeypatch, f"{url}?limit=100")
-    assert one == hundred == 11  # page, six related reads, session auth and pool checks
+    assert one == hundred == 10  # page, six related reads, session auth and pool checks
     page = api.client.get(f"{url}?limit=100").json()
     assert len(page) == 100
     assert sum(bool(b["appliedPayment"]) for b in page) == 2
@@ -270,7 +270,7 @@ def test_customer_bill_list(api, monkeypatch, hundred_bills, url):
 def test_applied_billing_rate_list(api, monkeypatch, hundred_bills, url):
     one = statements(api, monkeypatch, f"{url}?limit=1")
     hundred = statements(api, monkeypatch, f"{url}?limit=100")
-    assert one == hundred == 7  # page, accounts, offerings, session auth and pool checks
+    assert one == hundred == 6  # page, accounts, offerings, session auth and pool checks
     page = api.client.get(f"{url}?limit=100").json()
     assert len(page) == 100
     for body in page:
@@ -297,7 +297,7 @@ def test_bill_cycle_list(api, db_conn, monkeypatch, hundred_bills, url):
     assert api.get(f"{url}?limit=1").status_code == 200  # warm the typed kind filter
     one = statements(api, monkeypatch, f"{url}?limit=1")
     hundred = statements(api, monkeypatch, f"{url}?limit=100")
-    assert one == hundred == 6  # page, due dates, session auth and pool checks
+    assert one == hundred == 5  # page, due dates, session auth and pool checks
     page = api.client.get(f"{url}?limit=100").json()
     assert len(page) == 100
     terms = []
@@ -339,7 +339,7 @@ def test_communication_message_list(api, monkeypatch, url):
         expected[response.json()["id"]] = response.json()
     one = statements(api, monkeypatch, f"{url}?limit=1")
     hundred = statements(api, monkeypatch, f"{url}?limit=100")
-    assert one == hundred == 5  # page, session auth and pool checks; no related reads
+    assert one == hundred == 4  # page, session auth and pool checks; no related reads
     assert len(_same_bodies(api, url, expected)) == 12
 
 
@@ -389,7 +389,7 @@ def test_product_offering_list(api, monkeypatch, url):
         )
     one = statements(api, monkeypatch, f"{url}?limit=1")
     hundred = statements(api, monkeypatch, f"{url}?limit=100")
-    assert one == hundred == 8  # page, specs, prices, categories, auth and pool checks
+    assert one == hundred == 7  # page, specs, prices, categories, auth and pool checks
     page = _same_bodies(api, url)
     assert len(page) == 12
     assert {len(o["productOfferingPrice"]) for o in page} == {0, 1, 2}
@@ -424,8 +424,8 @@ def test_financial_account_list(api, monkeypatch, url):
     # page, owners, linked, billing accounts, balances, auth and pool checks; the ledger
     # schema check is asked once per pooled connection (#305), so only by a fresh one
     schema_check = "to_regclass('funding_consumption')"
-    assert len([q for q in one if schema_check not in q]) == 9
-    assert len([q for q in hundred if schema_check not in q]) == 9
+    assert len([q for q in one if schema_check not in q]) == 8
+    assert len([q for q in hundred if schema_check not in q]) == 8
     page = _same_bodies(api, url)
     assert len(page) == 6
     assert {len(b["accountBalance"]) for b in page} == {0, 1, 2}
@@ -448,7 +448,7 @@ def test_party_account_list(api, monkeypatch, url):
     assert api.get(f"{url}?limit=1").status_code == 200  # warm the typed kind filter
     one = statements(api, monkeypatch, f"{url}?limit=1")
     hundred = statements(api, monkeypatch, f"{url}?limit=100")
-    assert one == hundred == 7  # page, owners, financial accounts, auth and pool checks
+    assert one == hundred == 6  # page, owners, financial accounts, auth and pool checks
     page = _same_bodies(api, url, expected)
     assert sum("financialAccount" in b for b in page) == 3
 
@@ -463,7 +463,7 @@ def test_bill_on_demand_list(api, monkeypatch, url):
         expected[response.json()["id"]] = response.json()
     one = statements(api, monkeypatch, f"{url}?limit=1")
     hundred = statements(api, monkeypatch, f"{url}?limit=100")
-    assert one == hundred == 6  # page, accounts, session auth and pool checks
+    assert one == hundred == 5  # page, accounts, session auth and pool checks
     assert len(_same_bodies(api, url, expected)) == 6
 
 
@@ -493,7 +493,7 @@ def test_balance_action_lists(api, monkeypatch, balance_actions, url):
     name = url.rsplit("/", 1)[1]
     one = statements(api, monkeypatch, f"{url}?limit=1")
     hundred = statements(api, monkeypatch, f"{url}?limit=100")
-    expected = 7 if name == "balanceActionHistory" else 6
+    expected = 6 if name == "balanceActionHistory" else 5
     assert one == hundred == expected  # history adds one scoped number lookup
     page = api.client.get(f"{url}?limit=100").json()
     created = [

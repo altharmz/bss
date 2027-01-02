@@ -31,7 +31,7 @@ from app.api.common import (
     with_meta,
 )
 from app.api.deletes import delete_row, refuse_if_referenced
-from app.api.deps import ClockDep, JsonBody, MergePatchBody, Tx
+from app.api.deps import ClockDep, JsonBody, MergePatchBody, ReadTx, Tx
 from app.api.errors import conflict, not_found, unprocessable
 from app.api.guards import audit_selfcare_write, authorize_contact
 from app.api.party import party_href, party_name
@@ -135,7 +135,7 @@ def _customer_body(row: Row, party: Row, accounts: list[Row]) -> dict[str, Any]:
 
 
 @router.get("/customer")
-def list_customers(request: Request, tx: Tx) -> TmfJSONResponse:
+def list_customers(request: Request, tx: ReadTx) -> TmfJSONResponse:
     query = listing.parse_list_query(
         request,
         filters={
@@ -154,7 +154,7 @@ def list_customers(request: Request, tx: Tx) -> TmfJSONResponse:
 
 
 @router.get("/customer/{customer_id}")
-def get_customer(customer_id: str, request: Request, tx: Tx) -> TmfJSONResponse:
+def get_customer(customer_id: str, request: Request, tx: ReadTx) -> TmfJSONResponse:
     fields = listing.retrieve_fields(request, ATTRIBUTES)
     with tx() as conn:
         row = parties.get_customer(conn, parse_id("customer", customer_id))

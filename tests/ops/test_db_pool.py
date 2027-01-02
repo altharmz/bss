@@ -46,6 +46,17 @@ def test_a_failed_transaction_does_not_reach_the_next_request(pooled):
         assert conn.execute("SELECT 1").fetchone() == (1,)
 
 
+def test_a_reading_connection_comes_back_as_a_transactional_one(pooled):
+    with db.connection(autocommit=True) as conn:
+        first = _backend(conn)
+        assert conn.info.transaction_status == psycopg.pq.TransactionStatus.IDLE
+    with pytest.raises(psycopg.errors.DivisionByZero), db.connection(autocommit=True) as conn:
+        conn.execute("SELECT 1 / 0")
+    with db.connection() as conn:
+        assert _backend(conn) == first
+        assert conn.info.transaction_status == psycopg.pq.TransactionStatus.INTRANS
+
+
 def test_a_connection_the_server_ended_is_replaced(pooled):
     # a database restart (the nightly reboot) ends every pooled connection
     with db.connection() as conn:

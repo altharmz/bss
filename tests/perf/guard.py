@@ -8,6 +8,8 @@ from contextlib import contextmanager
 
 import psycopg
 
+from app.tracing import statement_text
+
 # The test tables are empty, so a sequential scan (and a bitmap scan with a sort of nothing)
 # looks as cheap as the index; turned off, the planner must choose an index that can serve
 # the statement. INDEX_ORDER also wants the index read in order.
@@ -79,3 +81,25 @@ def statements(api, monkeypatch, url: str) -> int:
         response = api.client.get(url)
     assert response.status_code == 200, response.text
     return len(seen)
+
+
+@contextmanager
+def round_trips(monkeypatch) -> Iterator[list[str]]:
+    """Everything psycopg sends to the server while the block runs: the statements as written,
+    and what it sends on its own (BEGIN, COMMIT, ROLLBACK, the pool's empty check)."""
+    seen: list[str] = []
+    real_execute = psycopg.Cursor.execute
+    real_command = psycopg.Connection._exec_command
+
+    def execute(self, query, *args, **kwargs):
+        seen.append(" ".join(statement_text(query).split()))
+        return real_execute(self, query, *args, **kwargs)
+
+    def command(self, sent, *args, **kwargs):
+        seen.append(sent.decode() if isinstance(sent, bytes) else str(sent))
+        return real_command(self, sent, *args, **kwargs)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(psycopg.Cursor, "execute", execute)
+        patch.setattr(psycopg.Connection, "_exec_command", command)
+        yield seen

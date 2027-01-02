@@ -64,18 +64,23 @@ def _pool(url: str) -> ConnectionPool:
 
 
 @contextmanager
-def connection() -> Iterator[psycopg.Connection]:
+def connection(*, autocommit: bool = False) -> Iterator[psycopg.Connection]:
     """A pooled connection. Whatever the caller left uncommitted is rolled back, as
-    closing a connection did."""
+    closing a connection did. With `autocommit` each statement is a transaction of its own,
+    without a BEGIN and a COMMIT sent around them."""
     pool = _pool(settings.database_url)
     with tracing.pool_wait():
         conn = pool.getconn()
     try:
+        if autocommit:
+            conn.autocommit = True  # the client's own switch: nothing is sent
         yield conn
     finally:
         try:
             if conn.info.transaction_status in _OPEN:
                 conn.rollback()
+            if autocommit:
+                conn.autocommit = False
         except psycopg.Error:
             pass  # a broken connection: putconn discards it
         pool.putconn(conn)

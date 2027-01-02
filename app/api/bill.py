@@ -48,7 +48,7 @@ from app.api.common import (
     utc,
     without_nulls,
 )
-from app.api.deps import ClockDep, MergePatchBody, Tx
+from app.api.deps import ClockDep, MergePatchBody, ReadTx, Tx
 from app.api.errors import conflict, not_found
 from app.api.inventory import product_href
 from app.api.tmfjson import TmfJSONResponse
@@ -470,7 +470,7 @@ def _is_billed(raw: str) -> object:
 
 
 @router.get("/customerBill")
-def list_bills(request: Request, tx: Tx) -> TmfJSONResponse:
+def list_bills(request: Request, tx: ReadTx) -> TmfJSONResponse:
     query = listing.parse_list_query(
         request,
         filters={
@@ -488,7 +488,7 @@ def list_bills(request: Request, tx: Tx) -> TmfJSONResponse:
 
 
 @router.get("/customerBill/{bill_id}")
-def get_bill(bill_id: str, request: Request, tx: Tx) -> TmfJSONResponse:
+def get_bill(bill_id: str, request: Request, tx: ReadTx) -> TmfJSONResponse:
     fields = listing.retrieve_fields(request, BILL_ATTRIBUTES)
     with tx() as conn:
         row = billing.get_bill(conn, parse_id("customerBill", bill_id))

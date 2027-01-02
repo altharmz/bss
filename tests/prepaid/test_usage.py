@@ -759,22 +759,19 @@ def test_a_record_the_feed_stores_first_is_answered_as_the_stored_usage(
     db_conn.execute("SET lock_timeout = '5s'")
     db_conn.commit()
     real = usage_repo.by_network_id
-    calls = []
 
     def raced(conn, record_id):
-        found = real(conn, record_id)
-        calls.append(record_id)
-        if len(calls) == 2:  # the request's own check, then ingest's: the feed goes now
-            monkeypatch.setattr(usage_repo, "by_network_id", real)
-            rules.ingest(
-                db_conn,
-                rules.Incoming(network_record_id=record_id, kind="data", quantity=999,
-                               event_at=api.clock.now(), msisdn=None, imsi=None, roaming=False,
-                               throttled=False, international=False, product_id=product["id"]),
-                now=api.clock.now(),
-                tz=billing_tz(),
-            )  # fmt: skip
-            db_conn.commit()
+        found = real(conn, record_id)  # the request's one check (#952): the feed goes now
+        monkeypatch.setattr(usage_repo, "by_network_id", real)
+        rules.ingest(
+            db_conn,
+            rules.Incoming(network_record_id=record_id, kind="data", quantity=999,
+                           event_at=api.clock.now(), msisdn=None, imsi=None, roaming=False,
+                           throttled=False, international=False, product_id=product["id"]),
+            now=api.clock.now(),
+            tz=billing_tz(),
+        )  # fmt: skip
+        db_conn.commit()
         return found
 
     monkeypatch.setattr(usage_repo, "by_network_id", raced)
