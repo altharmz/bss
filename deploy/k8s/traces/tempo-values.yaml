@@ -48,6 +48,13 @@ persistence:
 # over HTTP alone, which is what app/tracing.py speaks; 24 hours kept; nothing to the
 # internet (no usage reports). The chart's Service still names its other ports, where
 # nothing listens and which the NetworkPolicy closes.
+#
+# Two settings keep Tempo inside its memory under a load test that traces every request (#948):
+# - spans beyond 1 MB a second are refused and counted (tempo_discarded_spans_total); bss drops
+#   them and no request waits;
+# - blocks are never merged: a merge took 1.5 CPUs and up to 150 MiB more, every time. One trace
+#   per merged block at most is how to say so: `compaction_disabled` also stops the deletion
+#   of blocks past their 24 hours.
 config: |
   multitenancy_enabled: false
   usage_report:
@@ -65,9 +72,15 @@ config: |
       compaction:
         compaction:
           block_retention: 24h
+          max_compaction_objects: 1
   backend_worker:
     compaction:
       block_retention: 24h
+  overrides:
+    defaults:
+      ingestion:
+        rate_limit_bytes: 1000000
+        burst_size_bytes: 2000000
   storage:
     trace:
       backend: local

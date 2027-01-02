@@ -176,10 +176,21 @@ class TempoChartTests(unittest.TestCase):
             self.config["backend_worker"]["compaction"],
             self.config["backend_scheduler"]["provider"]["compaction"]["compaction"],
         ):
-            self.assertEqual(part, {"block_retention": "24h"})
+            self.assertEqual(part["block_retention"], "24h")
         self.assertFalse(self.config["usage_report"]["reporting_enabled"])
         retention = self.tempo["spec"]["persistentVolumeClaimRetentionPolicy"]
         self.assertEqual(retention["whenDeleted"], "Delete")
+
+    def test_an_overload_costs_spans_and_not_tempo(self):
+        """#948: unbounded, or merging its blocks, Tempo outgrows its container."""
+        defaults = self.config["overrides"]["defaults"]
+        ingestion = defaults["ingestion"]
+        self.assertLessEqual(ingestion["rate_limit_bytes"], 1_000_000)
+        self.assertLessEqual(ingestion["burst_size_bytes"], 2_000_000)
+        scheduled = self.config["backend_scheduler"]["provider"]["compaction"]["compaction"]
+        self.assertEqual(scheduled["max_compaction_objects"], 1)
+        # this switch would keep every block for ever: it stops their deletion too
+        self.assertNotIn("compaction", defaults)
 
     def test_grafana_asks_the_service_where_it_is(self):
         service = shared.find(self.docs, "Service", "tempo")
@@ -301,6 +312,16 @@ class CheckTests(unittest.TestCase):
         for answers in ({}, {1: trace(TOOL)}):
             with self.assertRaisesRegex(lab.LabError, "no whole trace"):
                 self.find(answers)
+
+    def test_the_spans_tempo_refused_are_read_from_its_counters(self):
+        text = (
+            "# TYPE tempo_discarded_spans_total counter\n"
+            'tempo_discarded_spans_total{reason="rate_limited",tenant="single-tenant"} 1.5e+06\n'
+            'tempo_discarded_spans_total{reason="live_traces_exceeded",tenant="a"} 0\n'
+            'tempo_distributor_spans_received_total{tenant="single-tenant"} 9\n'
+        )
+        self.assertEqual(traces.refused(text), {"rate_limited": 1_500_000})
+        self.assertEqual(traces.refused(""), {})
 
     def test_a_refused_call_fails_at_once(self):
         with self.assertRaisesRegex(lab.LabError, "answered 401"):
