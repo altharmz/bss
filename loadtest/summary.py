@@ -153,6 +153,71 @@ def window_groups(durations, failures, warmup=WARMUP):
     return groups, window
 
 
+def window_met(groups):
+    """Whether the steady window holds every paced group, each on #281's targets."""
+    return set(GROUPS) - set(STARTUP_ONLY) <= set(groups) and all(
+        g["pass"] for g in groups.values()
+    )
+
+
+# What a run's checks say about the whole k6 run, its cold start included.
+WHOLE_RUN = (
+    "thresholds (k6 exit 0)",
+    "all endpoint groups measured",
+    "every group meets the targets",
+    "no dropped iterations",
+)
+
+
+def judge(report, directory):
+    """Set a run's `pass` from its checks. A steady run's verdict is the steady window's, as in
+    the summary (K-17, #953): every simulated operator opens a screen at the same instant, and
+    what is refused in those first seconds is no steady state. The whole run's verdict and
+    errors stay beside it in `whole_run`, its figures in `groups`. Without k6's CSV the
+    whole run decides."""
+    checks = {k: v for k, v in report["checks"].items() if isinstance(v, bool)}
+    report["pass"] = all(checks.values())
+    k6_csv = Path(directory) / "k6.csv.gz"
+    if report["scenario"] not in WINDOWED or not k6_csv.is_file():
+        return
+    groups, window = window_groups(*read_csv(k6_csv))
+    report["whole_run"] = {
+        "pass": report["pass"],
+        "error_rate": report["checks"].get("error_rate"),
+    }
+    report["window"] = {**(window or {}), "groups": groups}
+    report["pass"] = window_met(groups) and all(v for k, v in checks.items() if k not in WHOLE_RUN)
+
+
+def window_markdown(report):
+    """The steady window's table, under the verdict it decides; nothing for other runs."""
+    window, whole = report.get("window"), report.get("whole_run")
+    if window is None:
+        return []
+    if not window["groups"]:
+        return [f"No request came after the first {WARMUP} s: no steady window to judge.", ""]
+    lines = [
+        f"The verdict is the steady window's: the first {WARMUP} s of load left out (K-17),"
+        f" {window.get('seconds')} s, {window.get('failed')} of {window.get('requests')}"
+        " requests failed.",
+        "",
+        "| Group, steady window | Requests | RPS | p50 ms | p95 ms | p99 ms | Errors | Pass |",
+        "|---|---|---|---|---|---|---|---|",
+    ]
+    lines += [
+        f"| {g} | {r['count']} | {r['rps']} | {r['p50']} | {r['p95']} | {r['p99']} |"
+        f" {r['error_rate']:.3%} | {'yes' if r['pass'] else 'no'} |"
+        for g, r in window["groups"].items()
+    ]
+    return [
+        *lines,
+        "",
+        f"The whole run, its start included: {'PASS' if whole['pass'] else 'FAIL'},"
+        f" errors {whole['error_rate'] or 0:.3%}.",
+        "",
+    ]
+
+
 def answered(groups):
     """Requests a second that were answered: each group's rate less its errors."""
     return round(
@@ -199,16 +264,12 @@ def load_run(directory):
     if error_rate is None:
         error_rate = checks.get("error_rate")
     whole = {"pass": passed, "error_rate": error_rate, "groups": groups}
+    whole |= report.get("whole_run") or {}  # a run judged by its window (judge)
     k6_csv = directory / "k6.csv.gz"
     if report.get("scenario") in WINDOWED and k6_csv.is_file():
         groups, window = window_groups(*read_csv(k6_csv))
         error_rate = window["error_rate"] if window else None
-        passed = (
-            bool(groups)
-            and set(GROUPS) - set(STARTUP_ONLY) <= set(groups)
-            and all(g["pass"] for g in groups.values())
-            and bool(reconciled)
-        )
+        passed = window_met(groups) and bool(reconciled)
     return {
         "run": directory.name,
         "manifest": directory.parent.name,
