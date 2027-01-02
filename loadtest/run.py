@@ -44,6 +44,10 @@ from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))  # a host tool run as a script
+
+from loadtest import summary as summary_of_runs  # noqa: E402
+
 LT = ["./scripts/task-compose", "--loadtest"]
 SUT = ["lt-db", "lt-app", "lt-worker", "lt-mcp"]
 OUT = Path("loadtest/out")
@@ -300,6 +304,7 @@ def write_markdown(path: Path, report: dict) -> None:
         f"SUT cpuset {report['context']['sut_cpuset']},"
         f" k6 cpuset {report['context']['k6_cpuset']}.",
         "",
+        *summary_of_runs.window_markdown(report),
         "| Group | Requests | RPS | p50 ms | p95 ms | p99 ms | Errors | Pass |",
         "|---|---|---|---|---|---|---|---|",
     ]
@@ -513,8 +518,7 @@ def prepare_bench(dataset: str, day: str, scenario: str) -> Path:
 def reconcile_after(rundir: Path, start_path: Path) -> list[str]:
     """make reconcile after a controlled run, against its start state (bench.py); the
     report saved as reconcile-after.json; the conditions that failed."""
-    sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-    from loadtest import bench  # noqa: PLC0415 - a host tool run as a script
+    from loadtest import bench  # noqa: PLC0415 - only for a controlled run
 
     known = set(OUT.glob("reconcile-*.json"))
     env = {k: v for k, v in os.environ.items() if k not in ("EXPECT", "DATE", "STACK")}
@@ -778,7 +782,7 @@ def measure(args: argparse.Namespace, manifest: Path | None) -> int:
     if args.scenario == "stress" or args.scenario == "prod-shaped":
         report["pass"] = None  # a ceiling to find, not a verdict
     else:
-        report["pass"] = all(v for v in checks.values() if isinstance(v, bool))
+        summary_of_runs.judge(report, rundir)
     (rundir / "report.json").write_text(json.dumps(report, indent=1))
     write_markdown(rundir / "report.md", report)
 

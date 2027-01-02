@@ -60,6 +60,7 @@ import lab_traces
 
 sys.path.insert(0, str(lab.ROOT))
 from loadtest import run as compose_run  # noqa: E402 - the repository root on the path first
+from loadtest import summary as summary_of_runs  # noqa: E402
 
 SCENARIOS = ("smoke", "steady", "stress")
 SUT_CPUS = os.environ.get("LAB_SUT_CPUS", "4-7")
@@ -468,6 +469,7 @@ def report_markdown(report):
         f" Run manifest {report['manifest']}; the nodes on cpuset {report['sut_cpuset']},"
         f" k6 on {report['k6_cpuset']}; {api_line(report)}.",
         "",
+        *summary_of_runs.window_markdown(report),
         "| Group | Requests | RPS | p50 ms | p95 ms | p99 ms | Errors | Pass |",
         "|---|---|---|---|---|---|---|---|",
     ]
@@ -638,7 +640,7 @@ def measure(scenario, manifest_dir, duration, replicas=None, minutes=10):
         report["first_break"] = broken[0] if broken else None
         report["pass"] = None  # a ceiling to find, not a verdict (loadtest/run.py)
     else:
-        report["pass"] = all(v for v in report["checks"].values() if isinstance(v, bool))
+        summary_of_runs.judge(report, run.dir)
     (run.dir / "samples.jsonl").write_text("".join(json.dumps(r) + "\n" for r in sampler.rows))
     (run.dir / "report.json").write_text(json.dumps(report, indent=1, default=str))
     (run.dir / "report.md").write_text(report_markdown(report))

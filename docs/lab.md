@@ -1257,7 +1257,9 @@ each load step of a stress run) runs, RUNS times:
    `docker stats`;
 6. `make reconcile`, which must hold against the start state;
 7. `report.json` and `report.md` in `<manifest dir>/<scenario>-<time>/`, in the stack's
-   format (the groups from k6's summary), for `make bench-summary`. Its `scale` records
+   format (the groups from k6's summary), for `make bench-summary`. A steady run passes when
+   its steady window does, from 60 s after the first paced request ([K-17](decisions/platform.md#k-17-controlled-measurements));
+   the whole run's verdict and errors are beside it. Its `scale` records
    the api's pods: `replicas` (the count held) and `autoscaler: held`, or with
    `REPLICAS=hpa` `autoscaler: free` with the autoscaler's `min` and `max`; both with the
    fewest and most api pods the samples saw (`api_pods_min`, `api_pods_max`). Its
