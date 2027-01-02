@@ -8,6 +8,7 @@ import fcntl
 import json
 import os
 import re
+import shutil
 import stat
 import subprocess
 import sys
@@ -358,6 +359,68 @@ DISPOSABLE = (
 )
 
 
+# A benchmark or experiment run in loadtest/out/, with the file that says it ran: minutes to
+# hours of work that git does not hold, so these leave the worktree before it is removed (#954).
+REPORTS = {"bench-": ("manifest.json",), "lab-": ("report.json", "suite.json")}
+
+
+def report_directory(task):
+    """Where the datasets are too, outside every worktree (docs/loadtest.md)."""
+    data = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share")
+    return data / "bss/loadtest" / f"reports-{task.split('-')[1]}"
+
+
+def files_of(directory):
+    return {
+        str(path.relative_to(directory)): path.lstat().st_size
+        for path in directory.rglob("*")
+        if not path.is_dir() or path.is_symlink()
+    }
+
+
+def keep_reports(root, task):
+    """Move the task's runs out of the worktree; None when it has none. A run that is there
+    already is not touched: another one of the same name gets a number."""
+    out = root / "loadtest/out"
+    runs = [
+        path
+        for path in (sorted(out.iterdir()) if out.is_dir() and not out.is_symlink() else ())
+        if path.is_dir()
+        and not path.is_symlink()
+        and any(
+            path.name.startswith(prefix) and any((path / name).is_file() for name in names)
+            for prefix, names in REPORTS.items()
+        )
+    ]
+    if not runs:
+        return None
+    target = report_directory(task)
+    target.mkdir(parents=True, exist_ok=True)
+    size = 0
+    for run_directory in runs:
+        files = files_of(run_directory)
+        size += sum(files.values())
+        place, number = target / run_directory.name, 1
+        while place.exists() or place.is_symlink():
+            number += 1
+            place = target / f"{run_directory.name}-{number}"
+        try:
+            run_directory.rename(place)
+        except OSError:  # another filesystem, or files a container wrote
+            partial = target / f".{place.name}.partial"
+            shutil.rmtree(partial, ignore_errors=True)
+            shutil.copytree(run_directory, partial, symlinks=True)
+            require(files_of(partial) == files, f"copy of {run_directory.name} is incomplete")
+            partial.rename(place)
+        require(files_of(place) == files, f"{place} is incomplete")
+    kept = {"path": str(target), "runs": len(runs), "megabytes": round(size / 1e6, 1)}
+    print(
+        f"finish-task: {len(runs)} benchmark run(s), {kept['megabytes']} MB, kept in {target}",
+        file=sys.stderr,
+    )
+    return kept
+
+
 def clean_task(root):
     require(
         not query(root, "status", "--porcelain=v1", "--untracked-files=all"),
@@ -489,6 +552,7 @@ def finish_steps(primary, common, slot):
         run(primary, "merge-base", "--is-ancestor", commit, "HEAD")
         # Record task outcome and end timestamps before any disposable resources vanish.
         collections = record(task, "task-completed", 0, 0, slot=slot.name)
+        reports = None
         if root.exists():
             require(
                 not root.is_symlink() and dict(task_repo.worktrees(primary)).get(root) == task,
@@ -520,6 +584,7 @@ def finish_steps(primary, common, slot):
             state["runtime_stopped"] = True
             checkpoint(journal, state)
             clean_task(root)
+            reports = keep_reports(root, task)
             run(primary, "worktree", "remove", "--", str(root))
         require(
             state["runtime_stopped"]
@@ -559,6 +624,8 @@ def finish_steps(primary, common, slot):
             "next_command": "make start-task BSS_TASK_OWNER="
             + os.environ.get("BSS_TASK_OWNER", "<client>"),
         }
+        if reports:
+            outcome["reports"] = reports
         # A closed session's last counter arrives after this response; say how to finish it.
         tail = final_tail_command(task, collections)
         if tail:

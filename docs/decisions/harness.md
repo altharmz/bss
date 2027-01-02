@@ -291,6 +291,15 @@ code runs as a script child, so the guard keeps blocking manual `docker volume`,
 and `system` cleanup by agents. The `clean-tasks` safety net for earlier leftovers was
 removed in the harness audit ([below](#harness-audit-2026-12-13-663)).
 
+**Not disposable: measured runs** (#954, 2 January 2027). A benchmark or a lab experiment takes
+from half an hour to hours, and `loadtest/out/` went with the worktree: the raw data of #948's
+three runs was lost that way. `finish-task` now moves `bench-*` with a run manifest and `lab-*`
+with a report to `~/.local/share/bss/loadtest/reports-<issue>/`, where the datasets are, just
+before it removes the worktree. Nothing there is overwritten (a second run of a name gets a
+number), and a move that fails or is incomplete stops the finish with the worktree in place.
+Rejected: refusing to finish until somebody copied them (every unattended finish would stop). The
+reports stay until the human deletes them; finish-task prints their size.
+
 ## Finish-task removes the task's load-test stack (2026-11-15, #311)
 
 A task that ran `make loadtest-*` could not be finished while any `lt-*` container existed:
