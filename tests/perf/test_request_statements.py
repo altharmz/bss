@@ -56,10 +56,10 @@ def line(api, db_conn, world, stub):
 READS = {
     f"{apidata.CUSTOMER}/{{customer}}": 3,
     f"{apidata.ACCOUNT}/{{account}}": 5,
-    f"{apidata.PRODUCT}/{{product}}": 17,
+    f"{apidata.PRODUCT}/{{product}}": 9,
     f"{BALANCE}/bucket/{{bucket}}": 4,
     f"{BALANCE}/bucket?partyAccount.id={{account}}": 14,
-    f"{INTERNAL}/{{account}}/products": 14,
+    f"{INTERNAL}/{{account}}/products": 13,
     f"{INTERNAL}/{{account}}/settlement": 2,
     f"{INTERNAL}/{{account}}/charges?limit=20": 5,
     f"{INTERNAL}/{{account}}/transactions?limit=20": 2,
@@ -77,6 +77,32 @@ def test_a_read_sends_its_own_statements_and_one_for_the_session(api, line, monk
         assert read_only(seen), (url, seen)
         found[url] = len(seen) - len(OVERHEAD)
     assert found == READS
+
+
+def test_the_account_card_reads_every_line_at_once(api, db_conn, line, world, monkeypatch):
+    def sent():
+        url = f"{INTERNAL}/{line['account']}/products"
+        assert api.client.get(url).status_code == 200
+        with round_trips(monkeypatch) as seen:
+            response = api.client.get(url)
+        assert response.status_code == 200, response.text
+        return len(response.json()), len(seen)
+
+    lines, one = sent()
+    assert lines == 1
+    for value in ("12025550171", "12025550172"):
+        line_on(api, db_conn, world.off, world.acc, value)
+    db_conn.commit()
+    assert sent() == (3, one)
+
+
+def test_the_card_of_an_account_without_a_product_reads_only_them(api, monkeypatch):
+    account = apidata.account(api)
+    url = f"{INTERNAL}/{account['id']}/products"
+    with round_trips(monkeypatch) as seen:
+        response = api.client.get(url)
+    assert (response.status_code, response.json()) == (200, [])
+    assert len(seen) - len(OVERHEAD) == 2  # the account and its open products
 
 
 def test_a_bill_and_the_lists_send_no_transaction_either(api, db_conn, offering, monkeypatch):

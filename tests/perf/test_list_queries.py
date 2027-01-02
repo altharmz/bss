@@ -72,7 +72,7 @@ def test_product_list(api, monkeypatch, url):
     one = statements(api, monkeypatch, f"{url}?limit=1")
     hundred = statements(api, monkeypatch, f"{url}?limit=100")
     assert one == hundred
-    assert hundred <= 20  # +1 since #430: product_term; +1 since #531: bundle members (per page)
+    assert hundred <= 12  # 17 before #958
     page = api.client.get(f"{url}?limit=100").json()
     assert len(page) == 100
     for product in page:

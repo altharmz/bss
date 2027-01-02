@@ -11,10 +11,6 @@ from psycopg import sql
 
 from app.repository._sql import Row, conditions, fetch_all, fetch_one, jsonb, returning
 
-_SERVICE_EXISTS = sql.SQL(
-    "EXISTS (SELECT FROM network_command n WHERE n.product_id = product.id) AS has_network_service"
-)
-
 
 @dataclass(frozen=True)
 class NewProduct:
@@ -98,6 +94,45 @@ def bundle_members(conn: psycopg.Connection, product_ids: list[UUID]) -> dict[UU
     ):
         members.setdefault(row["bundle_product_id"], []).append(row)
     return members
+
+
+def relations_of(conn: psycopg.Connection, product_ids: list[UUID]) -> dict[UUID, Row]:
+    """What a product's body needs of the product's own tables, one row per product (#958):
+    `has_network_service`; the current device (`imei` NULL: none); the commitment term
+    (`commitment` NULL: none); its offering changes (`change_dates`, `change_offering_ids`,
+    `change_item_ids`) and `status_item_ids`, the order items of its status changes, both by
+    change day. A product has at most one current device, one term and one change of a kind
+    a day (unique constraints), so the joins repeat no row."""
+    if not product_ids:
+        return {}
+    rows = fetch_all(
+        conn,
+        """
+        SELECT p.id,
+               EXISTS (SELECT FROM network_command n WHERE n.product_id = p.id)
+                 AS has_network_service,
+               d.imei, d.compatibility, d.reasons,
+               t.name, t.description, t.duration_amount, t.duration_units, t.commitment,
+               c.change_dates, c.change_offering_ids, c.change_item_ids,
+               ARRAY(SELECT s.changed_by_item_id FROM product_status_change s
+                     WHERE s.product_id = p.id ORDER BY s.change_date) AS status_item_ids
+        FROM product p
+        LEFT JOIN product_device d ON d.product_id = p.id AND d.ended_at IS NULL
+        LEFT JOIN product_term t ON t.product_id = p.id
+        LEFT JOIN LATERAL (
+            SELECT coalesce(array_agg(o.change_date ORDER BY o.change_date), '{}')
+                     AS change_dates,
+                   coalesce(array_agg(o.product_offering_id ORDER BY o.change_date), '{}')
+                     AS change_offering_ids,
+                   coalesce(array_agg(o.changed_by_item_id ORDER BY o.change_date), '{}')
+                     AS change_item_ids
+            FROM product_offering_change o WHERE o.product_id = p.id
+        ) c ON true
+        WHERE p.id = ANY(%s)
+        """,
+        (list(product_ids),),
+    )
+    return {row["id"]: row for row in rows}
 
 
 def describe(
@@ -236,7 +271,7 @@ def list_products(
     clause = sql.SQL(" WHERE ") + sql.SQL(" AND ").join(conditions)
     rows = fetch_all(
         conn,
-        sql.SQL("SELECT product.*, {} FROM product").format(_SERVICE_EXISTS)
+        sql.SQL("SELECT * FROM product")
         + clause
         + sql.SQL(" ORDER BY created_at, id OFFSET %s LIMIT %s"),
         [*params, offset, limit + 1],
@@ -563,6 +598,16 @@ def status_changes_of(conn: psycopg.Connection, product_id: UUID) -> list[Row]:
     )
 
 
+def changed_status_on(conn: psycopg.Connection, product_ids: list[UUID], day: date) -> list[Row]:
+    """The applied status changes of these products on `day`, at most one of each."""
+    return fetch_all(
+        conn,
+        "SELECT * FROM product_status_change WHERE product_id = ANY(%s) AND change_date = %s"
+        " AND applied_at IS NOT NULL",
+        (list(product_ids), day),
+    )
+
+
 def change_status(
     conn: psycopg.Connection,
     product_id: UUID,
@@ -881,10 +926,10 @@ def _page_with_inventory(
         + clause
         + sql.SQL(
             " ORDER BY created_at, id OFFSET %s LIMIT %s)"
-            " SELECT page.id AS page_id, page.inventory AS page_inventory, product.*, {}"
+            " SELECT page.id AS page_id, page.inventory AS page_inventory, product.*"
             " FROM page LEFT JOIN product ON NOT page.inventory AND product.id = page.id"
             " ORDER BY page.created_at, page.id"
-        ).format(_SERVICE_EXISTS),
+        ),
         [*params, *params, offset, limit + 1],
     )
     more = len(page) > limit

@@ -69,8 +69,8 @@ from app.ordering import bundles
 from app.ordering import numbers as number_orders
 from app.ordering.network import offering_profile
 from app.ordering.process import ItemRequest, OrderRefused, OrderRequest, place_order
-from app.repository import billing, catalog, orders, parties, products, services
-from app.repository._sql import Row, fetch_all, present, rows_by_id, rows_grouped_by
+from app.repository import billing, catalog, orders, parties, products
+from app.repository._sql import Row, fetch_all, present, rows_grouped_by
 
 API = "TMF637"
 BASE = "/tmf-api/productInventory/v5"
@@ -180,35 +180,69 @@ def product_bodies(conn: psycopg.Connection, rows: list[Row], today: date) -> li
     return [bodies[str(r["id"])] for r in rows]
 
 
+def _accounts(conn: psycopg.Connection, ids: list[UUID]) -> dict[UUID, Row]:
+    """The billing accounts by id, each with its customer's name (`customer_name`)."""
+    if not ids:
+        return {}
+    rows = fetch_all(
+        conn,
+        "SELECT a.*, c.name AS customer_name FROM billing_account a"
+        " JOIN customer c ON c.id = a.customer_id WHERE a.id = ANY(%s)",
+        (list(set(ids)),),
+    )
+    return {row["id"]: row for row in rows}
+
+
+def _offerings(conn: psycopg.Connection, ids: list[UUID]) -> dict[UUID, Row]:
+    """The offerings by id, each with its `specification` (id, name, details), None without."""
+    if not ids:
+        return {}
+    rows = fetch_all(
+        conn,
+        "SELECT o.*, s.name AS specification_name, s.details AS specification_details"
+        " FROM product_offering o"
+        " LEFT JOIN product_specification s ON s.id = o.product_specification_id"
+        " WHERE o.id = ANY(%s)",
+        (list(set(ids)),),
+    )
+    for row in rows:
+        row["specification"] = (
+            None
+            if row["product_specification_id"] is None
+            else {
+                "id": row["product_specification_id"],
+                "name": row["specification_name"],
+                "details": row["specification_details"],
+            }
+        )
+    return {row["id"]: row for row in rows}
+
+
+def _order_items(conn: psycopg.Connection, ids: list[UUID]) -> dict[UUID, Row]:
+    """The order items by id, each with its order's `order_date`."""
+    if not ids:
+        return {}
+    rows = fetch_all(
+        conn,
+        "SELECT i.*, o.order_date FROM product_order_item i"
+        " JOIN product_order o ON o.id = i.product_order_id WHERE i.id = ANY(%s)",
+        (list(set(ids)),),
+    )
+    return {row["id"]: row for row in rows}
+
+
 def inventory_bodies(conn: psycopg.Connection, rows: list[Row]) -> list[dict[str, Any]]:
     """Inventory-only products (#547): what was recorded, with no order, price or
     lifecycle (status is always created)."""
-    accounts = rows_by_id(
-        conn, "billing_account", [r["billing_account_id"] for r in rows if r["billing_account_id"]]
+    accounts = _accounts(conn, [r["billing_account_id"] for r in rows if r["billing_account_id"]])
+    offerings = _offerings(
+        conn, [r["product_offering_id"] for r in rows if r["product_offering_id"]]
     )
-    offerings = rows_by_id(
-        conn,
-        "product_offering",
-        [r["product_offering_id"] for r in rows if r["product_offering_id"]],
-    )
-    specifications = rows_by_id(
-        conn,
-        "product_specification",
-        [
-            o["product_specification_id"]
-            for o in offerings.values()
-            if o["product_specification_id"] is not None
-        ],
-    )
-    customers = rows_by_id(conn, "customer", [a["customer_id"] for a in accounts.values()])
     bodies = []
     for row in rows:
         account = accounts.get(row["billing_account_id"])
         offering = offerings.get(row["product_offering_id"])
-        specification = (
-            specifications.get(offering["product_specification_id"]) if offering else None
-        )
-        customer = customers[account["customer_id"]] if account else None
+        specification = offering["specification"] if offering else None
         body = {
             "id": str(row["id"]),
             "href": product_href(row["id"]),
@@ -223,22 +257,23 @@ def inventory_bodies(conn: psycopg.Connection, rows: list[Row]) -> list[dict[str
             "billingAccount": account_ref(account) if account else None,
             "productOffering": offering_ref(offering) if offering else None,
             "productSpecification": specification_ref(specification) if specification else None,
-            "relatedParty": None if customer is None else [_customer_party(customer)],
+            "relatedParty": None if account is None else [_customer_party(account)],
             "@type": "Product",
         }
         bodies.append(without_nulls(body) | meta_body(row))
     return bodies
 
 
-def _customer_party(customer: Row) -> dict[str, Any]:
+def _customer_party(account: Row) -> dict[str, Any]:
+    """The customer of an account read by `_accounts`."""
     return {
         "role": "customer",
         "@type": "RelatedPartyRefOrPartyRoleRef",
         "partyOrPartyRole": ref(
             "Customer",
-            f"/tmf-api/customer/v5/customer/{customer['id']}",
-            customer["id"],
-            customer["name"],
+            f"/tmf-api/customer/v5/customer/{account['customer_id']}",
+            account["customer_id"],
+            account["customer_name"],
             ref_type="PartyRoleRef",
         ),
     }
@@ -247,57 +282,42 @@ def _customer_party(customer: Row) -> dict[str, Any]:
 def _billable_bodies(
     conn: psycopg.Connection, rows: list[Row], today: date
 ) -> list[dict[str, Any]]:
-    """Load each relation once for the page; rendering never queries per product."""
+    """Load each relation once for the page; rendering never queries per product. What only
+    some products have (numbers, funded intervals) is read only for those (#958)."""
     if not rows:
         return []
     ids = [row["id"] for row in rows]
-    unchecked = [row["id"] for row in rows if "has_network_service" not in row]
-    network_lines = services.product_ids(conn, unchecked) if unchecked else set()
-    accounts = rows_by_id(conn, "billing_account", [r["billing_account_id"] for r in rows])
-    offering_items = rows_grouped_by(
-        conn, "product_offering_change", "product_id", ids, "change_date"
-    )
+    relations = products.relations_of(conn, ids)
+    accounts = _accounts(conn, [r["billing_account_id"] for r in rows])
     changes = {
-        uid: tuple(OfferingChange(c["change_date"], c["product_offering_id"]) for c in group)
-        for uid, group in offering_items.items()
-    }
-    cores = {r["id"]: billing.core_product(r, changes.get(r["id"], ())) for r in rows}
-    offering_ids = list({uid for core in cores.values() for uid in core.offering_ids})
-    offerings = rows_by_id(conn, "product_offering", offering_ids)
-    specifications = rows_by_id(
-        conn,
-        "product_specification",
-        [
-            o["product_specification_id"]
-            for o in offerings.values()
-            if o["product_specification_id"] is not None
-        ],
-    )
-    customers = rows_by_id(conn, "customer", [a["customer_id"] for a in accounts.values()])
-    status_items = rows_grouped_by(conn, "product_status_change", "product_id", ids, "change_date")
-    numbers = rows_grouped_by(
-        conn, "number_assignment", "product_id", ids, "resource_specification_id DESC"
-    )
-    current_devices = {
-        r["product_id"]: r
-        for r in fetch_all(
-            conn,
-            "SELECT * FROM product_device WHERE product_id = ANY(%s) AND ended_at IS NULL",
-            (ids,),
+        uid: tuple(
+            OfferingChange(day, offering_id)
+            for day, offering_id in zip(r["change_dates"], r["change_offering_ids"], strict=True)
         )
+        for uid, r in relations.items()
     }
-    roots = entitlement.root_ids(conn, [r["id"] for r in rows if r["bundle_product_id"]])
-    grants = entitlement.latest_grants(conn, [roots.get(uid, uid) for uid in ids])
+    cores = {r["id"]: billing.core_product(r, changes[r["id"]]) for r in rows}
+    offering_ids = list({uid for core in cores.values() for uid in core.offering_ids})
+    offerings = _offerings(conn, offering_ids)
+    numbers = rows_grouped_by(
+        conn,
+        "number_assignment",
+        "product_id",
+        [r["id"] for r in rows if _has_number(r)],
+        "resource_specification_id DESC",
+    )
+    prepaid = [r for r in rows if accounts[r["billing_account_id"]]["rating_type"] == "prepaid"]
+    grants = entitlement.grants_of(conn, prepaid)
     item_ids = {}
     for row in rows:
         uid = row["id"]
         item_ids[uid] = [
             row["created_by_item_id"],
-            *(c["changed_by_item_id"] for c in offering_items[uid]),
-            *(c["changed_by_item_id"] for c in status_items[uid]),
+            *relations[uid]["change_item_ids"],
+            *relations[uid]["status_item_ids"],
             row["terminated_by_item_id"],
         ]
-        if row.get("requires_msisdn") or row.get("requires_imsi"):
+        if _has_number(row):
             item_ids[uid].extend(
                 sorted(
                     {
@@ -308,42 +328,33 @@ def _billable_bodies(
                     }
                 )
             )
-    items = rows_by_id(
-        conn, "product_order_item", [i for group in item_ids.values() for i in group if i]
-    )
-    creating_orders = rows_by_id(
-        conn, "product_order", [items[r["created_by_item_id"]]["product_order_id"] for r in rows]
-    )
-    recurring = billing.load_recurring_prices(conn, offering_ids)
-    price_rows = rows_grouped_by(
-        conn, "product_offering_price", "product_offering_id", offering_ids, "id"
-    )
-    terms = products.terms_of(conn, ids)
+    items = _order_items(conn, [i for group in item_ids.values() for i in group if i])
+    price_rows = billing.recurring_price_rows(conn, offering_ids)
+    recurring = tuple(billing.price_of(r) for r in price_rows)
     members = products.bundle_members(conn, ids)
     return [
         _product_body(
             row,
             today,
             accounts[row["billing_account_id"]],
-            changes.get(row["id"], ()),
+            changes[row["id"]],
             cores[row["id"]],
             offerings,
-            specifications,
-            customers,
             item_ids[row["id"]],
             items,
-            creating_orders,
             recurring,
             price_rows,
-            current_devices.get(row["id"]),
-            numbers[row["id"]],
-            grants.get(roots.get(row["id"]) or row["id"]),
-            terms.get(row["id"]),
+            relations[row["id"]],
+            numbers.get(row["id"], []),
+            grants.get(row["id"]),
             members.get(row["id"], []),
-            has_service=row.get("has_network_service", row["id"] in network_lines),
         )
         for row in rows
     ]
+
+
+def _has_number(product: Row) -> bool:
+    return bool(product.get("requires_msisdn") or product.get("requires_imsi"))
 
 
 BUNDLE_RELATIONSHIPS = frozenset({"bundles", "bundledBy"})
@@ -430,20 +441,14 @@ def _product_body(
     changes,
     core,
     offerings,
-    specifications,
-    customers,
     item_ids,
     items,
-    creating_orders,
     recurring,
     price_rows,
-    current_device,
+    relations,
     numbers,
     grant,
-    term=None,
-    members=(),
-    *,
-    has_service=False,
+    members,
 ):
     paid = None
     if account["rating_type"] == "prepaid":
@@ -457,11 +462,8 @@ def _product_body(
     terminated = row["termination_date"]
     # creationDate: the creating order's order_date - the injected clock of the request
     # that wrote the product (products are written only by orders), not created_at
-    creating_item = items[row["created_by_item_id"]]
-    creating_order = creating_orders[creating_item["product_order_id"]]
-    spec_id = offering["product_specification_id"]
-    specification = specifications.get(spec_id)
-    customer = customers[account["customer_id"]]
+    ordered = items[row["created_by_item_id"]]["order_date"]
+    specification = offering["specification"]
     prices = []
     # a bundle's member is never billed: the bundle's prices are (app/ordering/bundles.py)
     if (
@@ -494,8 +496,8 @@ def _product_body(
         price = next(
             (
                 p
-                for p in price_rows[core.offering_on(priced_on)]
-                if p["price_type"] == "recurring"
+                for p in price_rows
+                if p["product_offering_id"] == core.offering_on(priced_on)
                 and p["currency"] == account["currency"]
                 and from_billing_date(priced_on) in p["valid_for"]
             ),
@@ -522,12 +524,13 @@ def _product_body(
                     ),
                 )
             ]
+    current_device = relations if relations["imei"] is not None else None
     details = _with_paid_through(_with_device(dict(row["details"]), current_device), paid)
-    if has_service:
+    if relations["has_network_service"]:
         details["realizingService"] = [service_ref(row["id"])]
-    if term is not None:
+    if relations["commitment"] is not None:
         # the commitment is the term the order took, never what was sent
-        details["productTerm"] = [term_body(term)]
+        details["productTerm"] = [term_body(relations)]
     _with_bundle(
         details,
         row,
@@ -552,7 +555,7 @@ def _product_body(
         details.pop("place", None)
         if (place := e911.place_body(row.get("e911_address"))) is not None:
             details["place"] = place
-    if row.get("requires_msisdn") or row.get("requires_imsi"):
+    if _has_number(row):
         claims = [
             n
             for n in numbers
@@ -574,8 +577,8 @@ def _product_body(
             "name": row["name"],
             "status": row["status"],
             **details,
-            "creationDate": utc(creating_order["order_date"]),
-            "orderDate": utc(creating_order["order_date"]),
+            "creationDate": utc(ordered),
+            "orderDate": utc(ordered),
             "startDate": from_billing_date(row["start_date"]),
             # exclusive: the first day the product is no longer billed
             "terminationDate": from_billing_date(terminated) if terminated else None,
@@ -584,7 +587,7 @@ def _product_body(
             "productSpecification": None
             if specification is None
             else specification_ref(specification),
-            "relatedParty": [_customer_party(customer)],
+            "relatedParty": [_customer_party(account)],
             "productOffering": offering_ref(offering),
             "productOrderItem": [
                 _related_order_item(items[item_id]) for item_id in item_ids if item_id

@@ -3,15 +3,6 @@
 from app.repository._sql import fetch_all
 
 
-def product_ids(conn, ids):
-    rows = fetch_all(
-        conn,
-        "SELECT DISTINCT product_id FROM network_command WHERE product_id = ANY(%s)",
-        (ids,),
-    )
-    return {row["product_id"] for row in rows}
-
-
 def page(conn, where, offset, limit):
     rows = fetch_all(
         conn,

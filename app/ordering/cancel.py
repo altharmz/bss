@@ -179,11 +179,13 @@ def _status_problem(conn: psycopg.Connection, item: Row, product: Row, today: da
     return None
 
 
-def undoable_status_change(conn: psycopg.Connection, product: Row, today: date) -> Row | None:
-    """An applied change today whose whole completed order can still be undone."""
-    for change in products.status_changes_of(conn, product["id"]):
-        if change["change_date"] != today or change["applied_at"] is None:
-            continue
+def undoable_status_changes(
+    conn: psycopg.Connection, product_ids: list[UUID], today: date
+) -> dict[UUID, Row]:
+    """The applied change today of each of these products whose whole completed order can
+    still be undone; a product without one is absent."""
+    undoable = {}
+    for change in products.changed_status_on(conn, product_ids, today):
         item = present(orders.get_order_item(conn, change["changed_by_item_id"]), "order item")
         order = present(orders.get_order(conn, item["product_order_id"]), "order")
         if order["state"] != "completed":  # pragma: no cover - applying completes the order
@@ -206,12 +208,12 @@ def undoable_status_change(conn: psycopg.Connection, product: Row, today: date) 
             if entry["action"] != "noChange"
         ) or number_orders.cancellation_problem(conn, items):
             continue
-        return {
+        undoable[change["product_id"]] = {
             "date": change["change_date"],
             "status": change["status"],
             "productOrder": {"id": str(order["id"])},
         }
-    return None
+    return undoable
 
 
 def cancel_order(

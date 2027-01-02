@@ -29,7 +29,7 @@ from app.config import settings
 from app.internal.context import no_query
 from app.network import e911, profile
 from app.network import kind as offering_kind
-from app.ordering.cancel import undoable_status_change
+from app.ordering.cancel import undoable_status_changes
 from app.ordering.prepaid import add_on_end, bundle_not_line
 from app.repository import billing, catalog, funding, parties, products
 from app.repository import lifecycle as lifecycle_repo
@@ -579,21 +579,19 @@ def open_products(
         row = _account(conn, account_id)
         account = _core_account(row)
         rows, more = split_page(products.list_open_products(conn, row["id"], today)[offset:], limit)
-        prepaid_views = (
-            {p["id"]: entitlement.view(conn, p, row, today) for p in rows}
-            if row["rating_type"] == "prepaid"
-            else {}
-        )
-        lifecycles = {}
-        if row["rating_type"] == "prepaid" and rows:
-            lifecycle_settings = lifecycle_repo.settings(conn)
-            lifecycles = {
-                p["id"]: lifecycle.view(conn, p, row, lifecycle_settings, today) for p in rows
-            }
+        if not rows:
+            return _page(request, [], more, offset, limit)
+        prepaid_views, lifecycles = {}, {}
+        if row["rating_type"] == "prepaid":
+            grants = entitlement.grants_of(conn, rows)
+            prepaid_views = entitlement.views(conn, rows, row, grants, today)
+            lifecycles = lifecycle.views(
+                conn, rows, row, grants, lifecycle_repo.settings(conn), today
+            )
         changes = billing.offering_changes(conn, [p["id"] for p in rows])
         pending = products.pending_changes(conn, [p["id"] for p in rows], today)
         identities = products.live_identities(conn, [p["id"] for p in rows], today)
-        undoable = {p["id"]: undoable_status_change(conn, p, today) for p in rows}
+        undoable = undoable_status_changes(conn, [p["id"] for p in rows], today)
         history = (
             _renewal_history(conn, [p["id"] for p in rows])
             if row["rating_type"] == "prepaid"
@@ -660,7 +658,7 @@ def open_products(
                 "nextChargeDate": prepaid_views[p["id"]]["paidThrough"]
                 if p["id"] in prepaid_views
                 else nxt,
-                "undoableStatusChange": undoable[p["id"]],
+                "undoableStatusChange": undoable.get(p["id"]),
                 "commitment": _commitment(terms.get(p["id"]), core, today),
                 # the line's identities live today (#456): its number and its SIM
                 **identities[p["id"]],

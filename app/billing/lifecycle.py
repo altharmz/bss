@@ -2,7 +2,7 @@
 
 Everything derives from the first day a line is *unfunded* and the settings, so a change of
 the settings moves every transition not yet taken. The schedule functions are pure;
-`funded_state` and `view` read the line's funding.
+`funded_state` and `views` read the line's funding.
 
     unfunded_since D ... D+grace-1   grace: service on, nothing sent
     D+grace                          suspension: network `suspend`
@@ -10,10 +10,12 @@ the settings moves every transition not yet taken. The schedule functions are pu
                                      its number is then aged `number_aging_days`
 """
 
+from collections.abc import Collection
 from dataclasses import dataclass
 from datetime import date, timedelta
 from decimal import Decimal
 from typing import Any
+from uuid import UUID
 
 import psycopg
 
@@ -85,9 +87,18 @@ def funded_state(
     today (or starts later); a pay-as-you-go line while its balance is above zero, and it is
     unfunded `paygZeroBalanceDays` after the balance first reached zero."""
     if is_payg(product):
-        since = payg_unfunded_since(account["balance_zero_since"], settings)
-        return (spendable is None or spendable > 0), since
-    grant = entitlement.latest_grant(conn, product["id"])
+        return _payg_funded(account, spendable, settings)
+    return _plan_funded(product, entitlement.latest_grant(conn, product["id"]), today)
+
+
+def _payg_funded(
+    account: Row, spendable: Decimal | None, settings: Settings
+) -> tuple[bool, date | None]:
+    since = payg_unfunded_since(account["balance_zero_since"], settings)
+    return (spendable is None or spendable > 0), since
+
+
+def _plan_funded(product: Row, grant: Row | None, today: date) -> tuple[bool, date | None]:
     if grant is None or product["grantless"]:
         return True, None  # not started yet, or an add-on: nothing to renew
     period = grant["period"]
@@ -96,20 +107,45 @@ def funded_state(
     return False, period.upper
 
 
-def view(
-    conn: psycopg.Connection, product: Row, account: Row, settings: Settings, today: date
-) -> dict[str, Any] | None:
-    """The lifecycle of a line as the internal API shows it, or None if it has none."""
-    if account["rating_type"] != "prepaid" or (product["grantless"] and not is_payg(product)):
-        return None
+def views(
+    conn: psycopg.Connection,
+    products: Collection[Row],
+    account: Row,
+    grants: dict[UUID, Row],
+    settings: Settings,
+    today: date,
+) -> dict[UUID, dict[str, Any] | None]:
+    """The lifecycle of each of the prepaid account's `products` as the internal API shows
+    it, None for one that has none. `grants` are theirs (`entitlement.grants_of`); the
+    balance is read once, and only when a pay-as-you-go line needs it."""
+    shown = [p for p in products if _has_lifecycle(p)]
+    spendable = (
+        funding.load(conn, account["id"]).spendable if any(is_payg(p) for p in shown) else None
+    )
+    found: dict[UUID, dict[str, Any] | None] = {p["id"]: None for p in products}
+    for product in shown:
+        funded, since = (
+            _payg_funded(account, spendable, settings)
+            if is_payg(product)
+            else _plan_funded(product, grants.get(product["id"]), today)
+        )
+        found[product["id"]] = _view(product, funded, since, settings, today)
+    return found
+
+
+def _has_lifecycle(product: Row) -> bool:
+    if product["grantless"] and not is_payg(product):
+        return False
     if product.get("bundle_product_id") is not None:
-        return None  # a bundle's member: its bundle's lifecycle applies to it (#544)
+        return False  # a bundle's member: its bundle's lifecycle applies to it (#544)
     if product["status"] in ENDED or product["termination_date"] is not None:
-        return None
-    if product["manually_suspended"] and not product["lifecycle_suspended"]:
-        return None
-    spendable = _spendable(conn, product, account)
-    funded, since = funded_state(conn, product, account, spendable, settings, today)
+        return False
+    return not product["manually_suspended"] or bool(product["lifecycle_suspended"])
+
+
+def _view(
+    product: Row, funded: bool, since: date | None, settings: Settings, today: date
+) -> dict[str, Any]:
     if funded:
         since = None
     suspended = bool(product["lifecycle_suspended"])
@@ -124,9 +160,3 @@ def view(
         if transition is None
         else {"action": transition[0], "date": transition[1]},
     }
-
-
-def _spendable(conn: psycopg.Connection, product: Row, account: Row) -> Decimal | None:
-    if not is_payg(product):
-        return None
-    return funding.load(conn, account["id"]).spendable
