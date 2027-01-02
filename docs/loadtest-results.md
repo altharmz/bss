@@ -1106,7 +1106,8 @@ out). Medians, with the minimum and maximum in brackets
   the limit it is. Every one of these ten runs met the product's targets in its steady window.
 - **Full sampling is for a look at a quiet system, not for a load.** In one of the three runs
   Tempo was killed at its memory limit (384 MiB); `read` p95 was then 265 ms, as its restart took
-  CPU from the same four CPUs. #948 bounds its intake.
+  CPU from the same four CPUs. #948 has since ended these restarts
+  ([decision](decisions/platform.md#tracing-935-to-938)).
 - The requests refused in these runs (at most 0.13 % of a whole run) are the in-flight bound's,
   by the api's own counter. Without tracing and at 10 % there was none after the first minute:
   they meet pods that are still cold.

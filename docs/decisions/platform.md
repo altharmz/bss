@@ -803,7 +803,7 @@ optional lab profile (#937), then the measured overhead (#938).
   p95, 0.7 points over it; the runs' own spread is larger than that margin. The default share
   stays 10 %, since tracing is off everywhere unless it is turned on, and production does not
   name it: turning it on there needs a decision that accepts this cost or a smaller share. Full
-  sampling costs 26 % and 49 % and can end Tempo (#948), so a load test traces 10 %
+  sampling costs 26 % and 49 %, so a load test traces 10 %
   ([results](../loadtest-results.md#tracing-its-overhead-and-what-limits-the-api-938)).
 - **Possible later:** linking a queued command to the request that caused it (a schema change).
 - **Rejected:** auto-instrumentation (it records what we do not choose, and patches libraries
@@ -835,6 +835,17 @@ and the component `deploy/k8s/components/tracing` on the Applications bss and bs
 - **The proof makes MCP calls until one is sampled**, at most 50, so it needs no second sampling
   rule in the product for the check.
 - **Memory:** a container with these settings held 115 MiB after 45 s of 1,200 spans a second.
+- **Under overload spans are lost, not Tempo** (#948, 2 January 2027). Tempo refuses what is
+  beyond 1 MB of spans a second, and never merges its blocks (`max_compaction_objects: 1`). The
+  merging was the cause of #938's restarts: each took about 1.5 CPUs and up to 150 MiB more. In a
+  container with the lab's limits, 2,600 spans a second reached 358 of 384 MiB and a restart
+  without the two settings, 312 MiB with the intake bound alone, and 220 MiB with both.
+  On the lab at full sampling, `steady` and then `stress` on one pod, which had killed Tempo six
+  times, ran without a restart: at most 267 MiB, nothing refused, every load step's traces
+  readable. Killed by hand in the middle of that load, Tempo was Ready again after 22 s.
+  Unmerged blocks make a search open more files, which 24 hours of a lab's traces allow.
+  Rejected: `compaction_disabled` (it also stops the deletion of blocks older than 24 hours, so
+  the volume would fill), and a larger memory limit (the profile's budget is 300 MB).
 
 ## K-14: GitOps with anonymous, read-only Argo CD
 

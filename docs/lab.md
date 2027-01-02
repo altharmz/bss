@@ -781,6 +781,10 @@ A span never holds a name, a number, an id of a customer or a parameter
 
 - **Kept:** 24 hours, on a 2 GB volume that goes with the profile.
 - **Memory budget:** 300 MB, checked by `make lab-traces-check`.
+- **Intake:** 1 MB of spans a second, with bursts of 2 MB (#948). Tempo refuses what is beyond
+  it, and bss drops those spans; no request waits or fails. The steady load at `SAMPLE=1` stays
+  under it. `make lab-traces-check` prints how many spans Tempo refused since it started: if it
+  is not `none`, a trace may lack spans, so lower `SAMPLE` and take the traces again.
 - **Network:** only the api, the connector and the workers reach Tempo's port 4318, and only
   Grafana its port 3200. `make lab-netcheck` tries those paths too while the profile is on.
 
@@ -1268,8 +1272,8 @@ and `traces`: for up to 300 traced requests of the run, or of each load step of 
 their median and p95 and how their time divides into waiting for a pooled connection, SQL and
 the rest (Python, and waiting for a CPU). A stress run also records the components' and the
 nodes' CPU per load step (`step_components`, `step_totals`).
-Trace 10 % in a load test: at `SAMPLE=1` Tempo can run out of memory, and after that it loads the
-same backlog at every start until `make lab-traces-off` deletes its volume (#948).
+Trace 10 % in a load test: `SAMPLE=1` costs the api a quarter more CPU, which changes what is
+measured. Tempo itself holds at `SAMPLE=1` (#948).
 
 The horizontal scaling benchmark (#826) runs the same scenario at 1 to 4 pods and
 summarizes them by the count held:

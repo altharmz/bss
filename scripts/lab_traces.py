@@ -14,7 +14,8 @@ Usage: lab_traces.py on | off | check
   that nothing of the profile is left, in bss neither.
 - check (make lab-traces-check): MCP calls with a throwaway read token until one of them was
   sampled, then its trace through Grafana's Tempo data source: the tool call, the API request
-  inside it and a SQL statement inside that; and the profile's memory (kubectl top) within
+  inside it and a SQL statement inside that; the spans Tempo refused since it started, since
+  a trace may then lack some (#948); and the profile's memory (kubectl top) within
   MEMORY_BUDGET.
 
 The profile exists only on a lab Argo CD manages, and bss's image must be one with
@@ -51,6 +52,7 @@ DATASOURCE = "tempo"  # the uid of Grafana's Tempo data source (grafana-values.y
 # The approved budget for the profile's steady memory, in bytes (#937).
 MEMORY_BUDGET = 300_000_000
 REMOVE_TIMEOUT = 300
+TEMPO_PORT = 8485  # lab-traces-check's port-forward to Tempo, for its own counters
 # make lab-traces-check: at 10 % sampling 50 calls leave no trace once in 200 runs; a token
 # may make 60 calls a minute. Spans leave bss every 5 s.
 CALLS, CALL_GAP = 50, 1.1
@@ -351,6 +353,24 @@ def find(call, get, clock=time):
     raise lab.LabError(f"no whole trace of {CALLS} MCP calls in Tempo")
 
 
+def refused(metrics):
+    """{reason: spans} Tempo refused since it started, from its /metrics text."""
+    found = {}
+    for line in metrics.splitlines():
+        match = re.match(r'tempo_discarded_spans_total\{.*?reason="([^"]+)".*?\} (\S+)', line)
+        if match:
+            found[match[1]] = found.get(match[1], 0) + int(float(match[2]))
+    return {reason: count for reason, count in sorted(found.items()) if count}
+
+
+def refused_spans():
+    import lab_workloads as workloads  # noqa: PLC0415 - it imports this module
+
+    with workloads.port_forward("tempo", TEMPO_PORT, NAMESPACE, target=3200) as base:
+        with urllib.request.urlopen(f"{base}/metrics", timeout=30) as response:  # noqa: S310 - a local port-forward
+            return refused(response.read().decode())
+
+
 def memory():
     import lab_monitoring  # noqa: PLC0415 - only for its parser
 
@@ -392,6 +412,16 @@ def cmd_check():
     print(f"  {tool['service']}: {tool['name']}")
     print(f"    {request['service']}: {request['name']}")
     print(f"      {sql['name']}: {sql['attributes']['db.query.text'][:100]}")
+    lost = refused_spans()
+    print(
+        "lab-traces-check: spans Tempo refused since it started: "
+        + (
+            ", ".join(f"{count} ({reason})" for reason, count in lost.items())
+            + "; traces of that time may lack some"
+            if lost
+            else "none"
+        )
+    )
     used = memory()
     print(
         f"lab-traces-check: the profile's memory {used / 1e6:.0f} MB"
