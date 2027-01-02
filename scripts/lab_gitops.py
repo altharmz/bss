@@ -235,7 +235,7 @@ def list_refs(rev):
     anonymously, as Argo CD reads it."""
     refs = (f"refs/heads/{rev}", f"refs/tags/{rev}", f"refs/tags/{rev}^{{}}")
     try:
-        result = subprocess.run(
+        result = subprocess.run(  # noqa: S603 - fixed program; rev passed REVISION
             ["git", "-c", "credential.helper=", "ls-remote", REPOSITORY, *refs],  # noqa: S607
             capture_output=True,
             text=True,
