@@ -43,6 +43,140 @@ def rows(path):
         connection.close()
 
 
+SCHEMA = """
+    CREATE TABLE environment (id INTEGER PRIMARY KEY ASC, environment_name TEXT,
+        system_packages TEXT, python_version TEXT);
+    CREATE TABLE test_execution (id INTEGER PRIMARY KEY ASC, environment_id INTEGER,
+        test_name TEXT, duration FLOAT, failed BIT, forced BIT);
+    CREATE TABLE file_fp (id INTEGER PRIMARY KEY, filename TEXT, method_checksums BLOB,
+        mtime FLOAT, fsha TEXT, UNIQUE (filename, fsha, method_checksums));
+    CREATE TABLE test_execution_file_fp (test_execution_id INTEGER, fingerprint_id INTEGER,
+        PRIMARY KEY (test_execution_id, fingerprint_id)) WITHOUT ROWID;
+"""
+
+
+def results(path, tests, packages="a 1", failed=()):
+    """A record with testmon's tables: `tests` maps a test to {file: the version it ran}."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with sqlite3.connect(path) as connection:
+        connection.executescript(SCHEMA)
+        connection.execute("INSERT INTO environment VALUES (1, 'default', ?, '3.12')", (packages,))
+        for test, files in tests.items():
+            run = connection.execute(
+                "INSERT INTO test_execution (environment_id, test_name, failed) VALUES (1, ?, ?)",
+                (test, test in failed),
+            ).lastrowid
+            for name, version in files.items():
+                key = (name, version, version.encode())
+                connection.execute(
+                    "INSERT OR IGNORE INTO file_fp (filename, fsha, method_checksums)"
+                    " VALUES (?, ?, ?)",
+                    key,
+                )
+                connection.execute(
+                    "INSERT INTO test_execution_file_fp SELECT ?, id FROM file_fp"
+                    " WHERE filename = ? AND fsha = ? AND method_checksums = ?",
+                    (run, *key),
+                )
+    connection.close()
+
+
+def ran(path):
+    """The record as `results` takes it."""
+    found = {}
+    connection = sqlite3.connect(path)
+    for test, name, version in connection.execute(
+        "SELECT t.test_name, f.filename, f.fsha FROM test_execution t"
+        " JOIN test_execution_file_fp l ON l.test_execution_id = t.id"
+        " JOIN file_fp f ON f.id = l.fingerprint_id"
+    ):
+        found.setdefault(test, {})[name] = version
+    connection.close()
+    return found
+
+
+class KeptResultsTests(unittest.TestCase):
+    """A sync keeps the task's own results that no incoming file can change (#959)."""
+
+    # the task changed app/auth.py (v2); master changed app/bill.py (v2)
+    OWN = {
+        "test_auth": {"app/auth.py": "v2", "app/db.py": "v1"},
+        "test_bill": {"app/auth.py": "v2", "app/bill.py": "v1"},
+        "test_new": {"app/auth.py": "v2"},
+    }
+    SAVED = {
+        "test_auth": {"app/auth.py": "v1", "app/db.py": "v1"},
+        "test_bill": {"app/auth.py": "v1", "app/bill.py": "v2"},
+        "test_master": {"app/bill.py": "v2"},
+    }
+
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root, self.common = Path(directory.name) / "task", Path(directory.name) / "git"
+        git("init", "-q", str(self.root))
+        (self.root / ".gitignore").write_text(".testmon/\n")
+        self.record = self.root / task_testmon.DATA
+
+    def adopted(self, incoming, **own):
+        results(task_testmon.store(self.common), self.SAVED)
+        results(self.record, self.OWN, **own)
+        said = task_testmon.adopt(self.root, self.common, incoming)
+        self.assertEqual(
+            sorted(p.name for p in self.record.parent.iterdir()), [".testmondata", "seeded"]
+        )
+        return said, ran(self.record)
+
+    def test_a_test_of_no_incoming_file_keeps_its_own_result(self):
+        said, found = self.adopted(["app/bill.py", "docs/a.md"])
+        self.assertEqual(said, "adopted, 2 own results kept")
+        self.assertEqual(
+            found,
+            {
+                "test_auth": self.OWN["test_auth"],
+                "test_new": self.OWN["test_new"],
+                # depends on both sides: neither result is of the merged code, so it runs
+                "test_bill": self.SAVED["test_bill"],
+                "test_master": self.SAVED["test_master"],
+            },
+        )
+
+    def test_nothing_is_kept_when_testmon_cannot_follow_what_comes_in(self):
+        self.assertEqual(self.adopted(None), ("adopted", self.SAVED))
+
+    def test_a_failed_result_is_not_kept(self):
+        said, found = self.adopted(["app/bill.py"], failed=["test_auth"])
+        self.assertEqual(said, "adopted, 1 own results kept")
+        self.assertEqual(found["test_auth"], self.SAVED["test_auth"])
+
+    def test_results_of_another_environment_are_not_kept(self):
+        self.assertEqual(self.adopted(["app/bill.py"], packages="a 2"), ("adopted", self.SAVED))
+
+    def test_a_test_that_reads_an_incoming_data_file_is_not_kept(self):
+        import hook_selection
+
+        ((data, readers), *_) = hook_selection.DATA.items()
+        path = data + "x.ts" if data.endswith("/") else data
+        self.assertEqual(hook_selection.followed([path]), sorted([path, *readers]))
+
+    def test_what_testmon_cannot_follow(self):
+        import hook_selection
+
+        for path in (
+            "alembic/versions/0001_initial.py",
+            "app/worker/main.py",
+            "spec/README.md",
+            "requirements.txt",
+            "app/templates/bill.html",
+            hook_selection.SELF,
+        ):
+            self.assertIsNone(hook_selection.followed(["app/main.py", path]), path)
+        self.assertEqual(
+            hook_selection.followed(["app/main.py", "docs/a.md", "scripts/tool.sh"]),
+            ["app/main.py", "docs/a.md", "scripts/tool.sh"],
+        )
+
+
 class TestSelectionTests(unittest.TestCase):
     def setUp(self):
         directory = tempfile.TemporaryDirectory()

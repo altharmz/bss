@@ -725,6 +725,23 @@ fail because of the task. The rules now:
   record it was given (`.testmon/seeded`), and `make finish-task` keeps the stored record
   when the task's is still that one: a task that ran no backend test must not put an older
   record over a newer one.
+- **It keeps the task's own results that no incoming file can change** (2027-01-02, #959). The
+  saved record does not know the task's code, so the sync repeated every test of a task that
+  changed widely used code, whatever came in. In #952 (`app/auth.py`, `app/db.py`) two merged
+  tasks brought in load-test code, and the hook ran for over 20 minutes what had passed an hour
+  before. Now the record after a sync is the saved one, and in it the task's own result of each
+  test that passed and depends on no incoming file (`task_testmon.keep`). Neither side's tests
+  are lost: a test of files of both sides has no result of the merged code in either record, and
+  runs; testmon compares every kept result with the merged files as it does any other.
+  - **Nothing is kept when testmon cannot follow what comes in** (`hook_selection.followed`):
+    migrations, pins, image and compose files, `spec/`, `app/worker/`, a file that is not Python,
+    the map itself. A kept result would hide a clash with those, so the tests the task affects
+    all run, as before. A test that reads an incoming DATA file is not kept either.
+  - **Measured** by the selection of `pytest --testmon --collect-only` on #952's commits: **3,627
+    tests** (241 files) affected by the task's own change, the ones its sync ran; **30 tests** (2
+    files) with the kept results, the ones that depend on the incoming files. The record's own
+    times put the first at 5 hours of test time over the parallel workers and the second at 1
+    second. Joining the records takes 2 seconds.
 
 **The slowest backend tests** (2026-11-15, one `make test` run with `--durations=60`,
 12 workers, 2,743 tests in 12 min 36 s, another task's suite running beside it). Four
