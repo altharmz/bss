@@ -54,6 +54,9 @@ their count.
 | [billing-scale-10k](billing-scale-10k/summary.md), [billing-keda-10k](billing-keda-10k/summary.md) | the same two on `10k`: the scheduled run of 22 December 2026, 10,000 accounts | 4 lab, one per count | the same |
 | [review-scale-100k](review-scale-100k/summary.md) | the full prepaid review of 21 December 2026 with 1, 2 and 4 workers held (`make lab-bench-scale NAME=review-scale`): the lifecycle and entitlement passes, 2,313 accounts; no k6 | 3 lab, one per count | the same |
 | [review-scale-10k](review-scale-10k/summary.md) | the same on `10k`, 22 December 2026: 768 accounts | 3 lab, one per count | the same |
+| [tracing-steady-100k](tracing-steady-100k/summary.md) | `steady` at 1x for 10 min with tracing off, at 10 % and at 100 % of the requests (`make lab-traces-on SAMPLE=`), `100k`, business date 20 December 2026, revision `8684868b`, the api at 5 pods (#938) | 13 lab: 5, 5 and 3 | [loadtest-results.md](../../loadtest-results.md#tracing-its-overhead-and-what-limits-the-api-938) |
+| [tracing-stress-100k](tracing-stress-100k/summary.md) | `stress` in steps of 4 min with 10 % traced and the api held at 1, 2 and 4 pods; where the traced requests' time went is in each `report.json` (`traces`), the connections and requests in flight per step in `connections.json` | 3 lab, one per count | the same |
+| [tracing-steady-100k-disturbed](tracing-steady-100k-disturbed/summary.md), [tracing-stress-100k-disturbed](tracing-stress-100k-disturbed/summary.md) | set aside: a run at 10 % that began with Tempo still loading what a crash had left; a stress run at full sampling in which Tempo was killed six times | 2 lab | the same |
 | [final-validation-100k](final-validation-100k/suite.md) | not a benchmark: the nine reliability and scaling experiments of the final validation (#793), 1 January 2027, `100k`, revision `fbc8d575`, one report each. `suite.md` is the suite's own summary; its `node-stop` stopped in its preparation, and [node-stop.md](final-validation-100k/node-stop.md) is the later run alone | 1 lab | [the review, section 14](../architecture-performance-100k.md#14-validation) |
 
 ## #862's campaign
@@ -95,4 +98,4 @@ row here.
 A steady run's numbers in `summary.md` are over its steady window, from 60 s after the
 first paced request to the last; its `report.md` keeps k6's whole-run numbers. Raw files
 of every run (k6's CSV, the samples, the logs) are kept on the workstation in
-`~/.local/share/bss/loadtest/reports-791/` and `reports-862/`.
+`~/.local/share/bss/loadtest/reports-791/`, `reports-862/` and `reports-938/`.

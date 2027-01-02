@@ -317,7 +317,7 @@ def summarize(runs, by=None):
             entry[by] = key[2]
         sets.append(entry)
     result = {"sets": sets}
-    if by is not None:
+    if by is not None and by != "sample":  # a share of traced requests (#938) scales nothing
         result["efficiency"] = {}
         for platform, dataset in sorted({(s["platform"], s["dataset"]) for s in sets}):
             tput = {

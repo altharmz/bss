@@ -56,6 +56,7 @@ import lab
 import lab_autoscaling
 import lab_gitops as gitops
 import lab_manifests as manifests
+import lab_traces
 import lab_workloads as workloads
 
 sys.path.insert(0, str(lab.ROOT))
@@ -167,10 +168,10 @@ def git_archive(revision):
     ).stdout
 
 
-def pinned_docs(revision, images, kustomize):
+def pinned_docs(revision, images, kustomize, tracing=None):
     """The pinned commit's manifests as the Applications render them: the `local` overlay
     with the loadtest component, the monitoring and autoscaling kustomizations, the images
-    by digest."""
+    by digest; with the tracing component when `tracing` is its share (#938)."""
     archive = git_archive(revision)
     with tempfile.TemporaryDirectory(prefix="bss-lab-bench-") as temporary:
         root = Path(temporary)
@@ -178,9 +179,10 @@ def pinned_docs(revision, images, kustomize):
         with tarfile.open(root / "deploy.tar") as tar:
             tar.extractall(root, filter="data")
         k8s = root / "deploy" / "k8s"
-        docs = manifests.render_with(
-            k8s / "overlays" / "local", [k8s / "components" / "loadtest"], kustomize
-        )
+        components = [k8s / "components" / "loadtest"]
+        if tracing:
+            components.append(k8s / "components" / "tracing")
+        docs = manifests.render_with(k8s / "overlays" / "local", components, kustomize)
         for name in ("monitoring", "autoscaling"):
             docs += manifests.render(k8s / name, kustomize)
     for local, reference in images.items():
@@ -671,12 +673,14 @@ def cmd_prepare(held=()):
         "lab-bench-prepare: automated sync paused for every Application (until lab-bench-release)"
     )
 
-    docs = pinned_docs(revision, images, lab.tool("kustomize"))
+    tracing = lab_traces.share(root)
+    docs = pinned_docs(revision, images, lab.tool("kustomize"), tracing)
     _, jobs, _ = workloads.phases(docs)
     configuration = {
         "sha256": manifests_sha256(docs),
         "overlay": "local",
-        "components": ["loadtest"],
+        "components": ["loadtest", *(["tracing"] if tracing else [])],
+        **({"tracing_sample": tracing} if tracing else {}),
         "kustomizations": ["overlays/local", "monitoring", "autoscaling"],
     }
     pod = primary()

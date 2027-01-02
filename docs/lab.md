@@ -1224,7 +1224,8 @@ make lab-bench-api SCENARIO=steady DATASET=10k DATE=2026-12-22 RUNS=3 REVISION=<
 ```
 
 `make lab-bench-api SCENARIO=steady|stress|smoke DATASET= DATE= [RUNS=3] [REVISION=]
-[DURATION=] [REPLICAS=N|hpa]` (`scripts/lab_bench_api.py`) runs, RUNS times:
+[DURATION=] [STEP=10m] [REPLICAS=N|hpa]` (`scripts/lab_bench_api.py`; STEP: the minutes of
+each load step of a stress run) runs, RUNS times:
 
 1. `make lab-bench-prepare` ([measurement mode](#measurement-mode)) at REVISION, which
    must be a commit on GitHub (Argo CD reads it there); the stack's runs give the same
@@ -1254,6 +1255,16 @@ make lab-bench-api SCENARIO=steady DATASET=10k DATE=2026-12-22 RUNS=3 REVISION=<
    `restarts` lists the containers that restarted during the load, in every namespace, with
    the reason, exit code and time of the last one, and the node containers that started
    again; they are reported, not part of the verdict.
+
+With the [traces profile](#traces-optional) on (#938), the run is traced at the share of
+`make lab-traces-on SAMPLE=`. The run manifest then names the tracing component and the share,
+and the report has `scale.sample` (0 with the profile off, for `make bench-summary BY=sample`)
+and `traces`: for up to 300 traced requests of the run, or of each load step of a stress run,
+their median and p95 and how their time divides into waiting for a pooled connection, SQL and
+the rest (Python, and waiting for a CPU). A stress run also records the components' and the
+nodes' CPU per load step (`step_components`, `step_totals`).
+Trace 10 % in a load test: at `SAMPLE=1` Tempo can run out of memory, and after that it loads the
+same backlog at every start until `make lab-traces-off` deletes its volume (#948).
 
 The horizontal scaling benchmark (#826) runs the same scenario at 1 to 4 pods and
 summarizes them by the count held:

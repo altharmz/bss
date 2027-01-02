@@ -1,0 +1,1005 @@
+{
+ "scenario": "stress",
+ "mult": "1",
+ "manifest": "bench-lab-100k-20270101T171956",
+ "started": "2027-01-01T17:29:08+00:00",
+ "ended": "2027-01-01T17:48:34+00:00",
+ "seconds": 1166,
+ "sut_cpuset": "4-7",
+ "k6_cpuset": "8-9",
+ "groups": {
+  "read": {
+   "count": 72749,
+   "rps": 62.4,
+   "p50": 64.6,
+   "p95": 317.4,
+   "p99": 431.6,
+   "max": 1435.6,
+   "error_rate": 0.40585,
+   "pass": false
+  },
+  "list": {
+   "count": 14549,
+   "rps": 12.48,
+   "p50": 86.7,
+   "p95": 368.1,
+   "p99": 499.5,
+   "max": 1087.8,
+   "error_rate": 0.40133,
+   "pass": false
+  },
+  "write": {
+   "count": 19567,
+   "rps": 16.78,
+   "p50": 101.5,
+   "p95": 585.4,
+   "p99": 818.9,
+   "max": 1740.6,
+   "error_rate": 0.35744,
+   "pass": false
+  },
+  "auth": {
+   "count": 20,
+   "rps": 0.02,
+   "p50": 74.1,
+   "p95": 91.6,
+   "p99": 96.2,
+   "max": 97.3,
+   "error_rate": 0,
+   "pass": true
+  },
+  "ui": {
+   "count": 18303,
+   "rps": 15.7,
+   "p50": 61.5,
+   "p95": 273.6,
+   "p99": 386.6,
+   "max": 1357.4,
+   "error_rate": 0.43102,
+   "pass": false
+  },
+  "mcp": {
+   "count": 5820,
+   "rps": 4.99,
+   "p50": 58.0,
+   "p95": 266.1,
+   "p99": 391.3,
+   "max": 2606.2,
+   "error_rate": 0,
+   "pass": true
+  },
+  "usage-post": {
+   "count": 14549,
+   "rps": 12.48,
+   "p50": 50.8,
+   "p95": 296.0,
+   "p99": 400.4,
+   "max": 1174.5,
+   "error_rate": 0.47158,
+   "pass": false
+  }
+ },
+ "containers": {
+  "api": {
+   "cpu_avg": 136.7,
+   "cpu_max": 179.3,
+   "mem_avg_mb": 345.2,
+   "mem_max_mb": 350.0,
+   "mem_growth": 0.052
+  },
+  "db": {
+   "cpu_avg": 68.4,
+   "cpu_max": 101.9,
+   "mem_avg_mb": 3255.0,
+   "mem_max_mb": 3595.0,
+   "mem_growth": 0.312
+  },
+  "ingress": {
+   "cpu_avg": 18.0,
+   "cpu_max": 34.6,
+   "mem_avg_mb": 161.5,
+   "mem_max_mb": 200.0,
+   "mem_growth": 0.697
+  },
+  "mcp": {
+   "cpu_avg": 5.2,
+   "cpu_max": 45.2,
+   "mem_avg_mb": 154.7,
+   "mem_max_mb": 178.0,
+   "mem_growth": -0.037
+  },
+  "platform: argocd": {
+   "cpu_avg": 3.0,
+   "cpu_max": 16.0,
+   "mem_avg_mb": 618.8,
+   "mem_max_mb": 743.0,
+   "mem_growth": -0.185
+  },
+  "platform: cert-manager": {
+   "cpu_avg": 0.4,
+   "cpu_max": 0.8,
+   "mem_avg_mb": 120.5,
+   "mem_max_mb": 121.0,
+   "mem_growth": 0.006
+  },
+  "platform: cnpg-system": {
+   "cpu_avg": 0.5,
+   "cpu_max": 0.7,
+   "mem_avg_mb": 58.1,
+   "mem_max_mb": 59.0,
+   "mem_growth": 0.005
+  },
+  "platform: keda": {
+   "cpu_avg": 0.9,
+   "cpu_max": 1.2,
+   "mem_avg_mb": 174.0,
+   "mem_max_mb": 174.0,
+   "mem_growth": 0.0
+  },
+  "platform: kube-system": {
+   "cpu_avg": 1.3,
+   "cpu_max": 1.6,
+   "mem_avg_mb": 103.7,
+   "mem_max_mb": 108.0,
+   "mem_growth": 0.028
+  },
+  "platform: monitoring": {
+   "cpu_avg": 8.9,
+   "cpu_max": 15.2,
+   "mem_avg_mb": 1225.5,
+   "mem_max_mb": 1257.0,
+   "mem_growth": 0.0
+  },
+  "platform: traces": {
+   "cpu_avg": 1.4,
+   "cpu_max": 4.4,
+   "mem_avg_mb": 180.1,
+   "mem_max_mb": 236.0,
+   "mem_growth": 0.042
+  },
+  "web": {
+   "cpu_avg": 0.2,
+   "cpu_max": 0.2,
+   "mem_avg_mb": 7.0,
+   "mem_max_mb": 7.0,
+   "mem_growth": 0.0
+  },
+  "worker": {
+   "cpu_avg": 2.4,
+   "cpu_max": 11.9,
+   "mem_avg_mb": 190.7,
+   "mem_max_mb": 193.0,
+   "mem_growth": 0.011
+  }
+ },
+ "platform_total": {
+  "cpu_avg": 295.9,
+  "cpu_max": 389.7,
+  "mem_avg_mb": 11143.9,
+  "mem_max_mb": 11660.2,
+  "mem_growth": 0.084
+ },
+ "scale": {
+  "replicas": 1,
+  "autoscaler": "held",
+  "api_pods_min": 1,
+  "api_pods_max": 1,
+  "sample": 0.1
+ },
+ "api_replicas": 1,
+ "idle": {
+  "cpu_avg": 95.8,
+  "cpu_max": 140.0,
+  "mem_avg_mb": 10409.8,
+  "mem_max_mb": 10435.0,
+  "mem_growth": 0.003
+ },
+ "restarts": {
+  "containers": [],
+  "nodes": []
+ },
+ "reconcile_failures": [],
+ "events": [
+  {
+   "t": "2027-01-01T17:24:08+00:00",
+   "event": "node containers on cpuset 4-7 (k6 on 8-9)"
+  },
+  {
+   "t": "2027-01-01T17:24:09+00:00",
+   "event": "the first wake-up's review done and the billing pool idle"
+  },
+  {
+   "t": "2027-01-01T17:24:10+00:00",
+   "event": "api held at 1 pods (autoscaler minimum and maximum 1)"
+  },
+  {
+   "t": "2027-01-01T17:26:10+00:00",
+   "event": "idle cost sampled for 120 s"
+  },
+  {
+   "t": "2027-01-01T17:28:33+00:00",
+   "event": "21 throwaway operators created"
+  },
+  {
+   "t": "2027-01-01T17:29:09+00:00",
+   "event": "k6 stress started (image ghcr.io/grafana/k6:1.3.0, cpuset 8-9)"
+  },
+  {
+   "t": "2027-01-01T17:48:34+00:00",
+   "event": "k6 stress ended"
+  },
+  {
+   "t": "2027-01-01T17:48:34+00:00",
+   "event": "k6 stopped"
+  },
+  {
+   "t": "2027-01-01T17:48:35+00:00",
+   "event": "the api's autoscaler back at 2 to 5 pods"
+  },
+  {
+   "t": "2027-01-01T17:50:16+00:00",
+   "event": "node containers back on their own cpusets"
+  },
+  {
+   "t": "2027-01-01T17:50:51+00:00",
+   "event": "make reconcile (after): passed"
+  }
+ ],
+ "step_components": {
+  "1": {
+   "api": {
+    "cpu_avg": 92.0,
+    "cpu_max": 101.7,
+    "mem_avg_mb": 342.6,
+    "mem_max_mb": 343.0,
+    "mem_growth": 0.003
+   },
+   "db": {
+    "cpu_avg": 58.3,
+    "cpu_max": 81.9,
+    "mem_avg_mb": 3073.3,
+    "mem_max_mb": 3112.0,
+    "mem_growth": 0.029
+   },
+   "ingress": {
+    "cpu_avg": 9.8,
+    "cpu_max": 10.9,
+    "mem_avg_mb": 153.3,
+    "mem_max_mb": 154.0,
+    "mem_growth": 0.007
+   },
+   "mcp": {
+    "cpu_avg": 1.6,
+    "cpu_max": 1.8,
+    "mem_avg_mb": 154.0,
+    "mem_max_mb": 154.0,
+    "mem_growth": 0.0
+   },
+   "platform: argocd": {
+    "cpu_avg": 2.2,
+    "cpu_max": 7.3,
+    "mem_avg_mb": 600.4,
+    "mem_max_mb": 673.0,
+    "mem_growth": 0.0
+   },
+   "platform: cert-manager": {
+    "cpu_avg": 0.5,
+    "cpu_max": 0.6,
+    "mem_avg_mb": 120.1,
+    "mem_max_mb": 121.0,
+    "mem_growth": 0.0
+   },
+   "platform: cnpg-system": {
+    "cpu_avg": 0.5,
+    "cpu_max": 0.6,
+    "mem_avg_mb": 58.0,
+    "mem_max_mb": 58.0,
+    "mem_growth": 0.0
+   },
+   "platform: keda": {
+    "cpu_avg": 1.0,
+    "cpu_max": 1.0,
+    "mem_avg_mb": 174.0,
+    "mem_max_mb": 174.0,
+    "mem_growth": 0.0
+   },
+   "platform: kube-system": {
+    "cpu_avg": 1.3,
+    "cpu_max": 1.4,
+    "mem_avg_mb": 103.9,
+    "mem_max_mb": 104.0,
+    "mem_growth": 0.01
+   },
+   "platform: monitoring": {
+    "cpu_avg": 8.8,
+    "cpu_max": 12.6,
+    "mem_avg_mb": 1229.4,
+    "mem_max_mb": 1243.0,
+    "mem_growth": 0.009
+   },
+   "platform: traces": {
+    "cpu_avg": 1.1,
+    "cpu_max": 1.9,
+    "mem_avg_mb": 188.6,
+    "mem_max_mb": 232.0,
+    "mem_growth": -0.205
+   },
+   "web": {
+    "cpu_avg": 0.2,
+    "cpu_max": 0.2,
+    "mem_avg_mb": 7.0,
+    "mem_max_mb": 7.0,
+    "mem_growth": 0.0
+   },
+   "worker": {
+    "cpu_avg": 3.6,
+    "cpu_max": 9.0,
+    "mem_avg_mb": 190.0,
+    "mem_max_mb": 190.0,
+    "mem_growth": 0.0
+   }
+  },
+  "2": {
+   "api": {
+    "cpu_avg": 172.4,
+    "cpu_max": 179.3,
+    "mem_avg_mb": 347.0,
+    "mem_max_mb": 348.0,
+    "mem_growth": 0.0
+   },
+   "db": {
+    "cpu_avg": 83.8,
+    "cpu_max": 100.1,
+    "mem_avg_mb": 3241.7,
+    "mem_max_mb": 3276.0,
+    "mem_growth": 0.029
+   },
+   "ingress": {
+    "cpu_avg": 17.5,
+    "cpu_max": 18.3,
+    "mem_avg_mb": 162.0,
+    "mem_max_mb": 163.0,
+    "mem_growth": 0.012
+   },
+   "mcp": {
+    "cpu_avg": 3.2,
+    "cpu_max": 3.6,
+    "mem_avg_mb": 154.0,
+    "mem_max_mb": 154.0,
+    "mem_growth": 0.0
+   },
+   "platform: argocd": {
+    "cpu_avg": 2.0,
+    "cpu_max": 5.6,
+    "mem_avg_mb": 564.1,
+    "mem_max_mb": 584.0,
+    "mem_growth": -0.039
+   },
+   "platform: cert-manager": {
+    "cpu_avg": 0.4,
+    "cpu_max": 0.5,
+    "mem_avg_mb": 120.0,
+    "mem_max_mb": 120.0,
+    "mem_growth": 0.0
+   },
+   "platform: cnpg-system": {
+    "cpu_avg": 0.5,
+    "cpu_max": 0.6,
+    "mem_avg_mb": 58.2,
+    "mem_max_mb": 59.0,
+    "mem_growth": 0.0
+   },
+   "platform: keda": {
+    "cpu_avg": 0.9,
+    "cpu_max": 1.0,
+    "mem_avg_mb": 174.0,
+    "mem_max_mb": 174.0,
+    "mem_growth": 0.0
+   },
+   "platform: kube-system": {
+    "cpu_avg": 1.2,
+    "cpu_max": 1.3,
+    "mem_avg_mb": 103.6,
+    "mem_max_mb": 105.0,
+    "mem_growth": 0.019
+   },
+   "platform: monitoring": {
+    "cpu_avg": 8.7,
+    "cpu_max": 12.3,
+    "mem_avg_mb": 1206.6,
+    "mem_max_mb": 1210.0,
+    "mem_growth": 0.008
+   },
+   "platform: traces": {
+    "cpu_avg": 1.5,
+    "cpu_max": 2.4,
+    "mem_avg_mb": 180.9,
+    "mem_max_mb": 212.0,
+    "mem_growth": -0.264
+   },
+   "web": {
+    "cpu_avg": 0.2,
+    "cpu_max": 0.2,
+    "mem_avg_mb": 7.0,
+    "mem_max_mb": 7.0,
+    "mem_growth": 0.0
+   },
+   "worker": {
+    "cpu_avg": 3.5,
+    "cpu_max": 10.7,
+    "mem_avg_mb": 190.1,
+    "mem_max_mb": 191.0,
+    "mem_growth": 0.0
+   }
+  },
+  "3": {
+   "api": {
+    "cpu_avg": 174.6,
+    "cpu_max": 178.8,
+    "mem_avg_mb": 348.2,
+    "mem_max_mb": 349.0,
+    "mem_growth": 0.0
+   },
+   "db": {
+    "cpu_avg": 78.5,
+    "cpu_max": 98.9,
+    "mem_avg_mb": 3481.9,
+    "mem_max_mb": 3543.0,
+    "mem_growth": 0.064
+   },
+   "ingress": {
+    "cpu_avg": 22.4,
+    "cpu_max": 23.3,
+    "mem_avg_mb": 170.1,
+    "mem_max_mb": 174.0,
+    "mem_growth": 0.03
+   },
+   "mcp": {
+    "cpu_avg": 4.6,
+    "cpu_max": 4.8,
+    "mem_avg_mb": 154.0,
+    "mem_max_mb": 154.0,
+    "mem_growth": 0.0
+   },
+   "platform: argocd": {
+    "cpu_avg": 1.9,
+    "cpu_max": 5.9,
+    "mem_avg_mb": 612.9,
+    "mem_max_mb": 672.0,
+    "mem_growth": -0.173
+   },
+   "platform: cert-manager": {
+    "cpu_avg": 0.4,
+    "cpu_max": 0.6,
+    "mem_avg_mb": 121.0,
+    "mem_max_mb": 121.0,
+    "mem_growth": 0.0
+   },
+   "platform: cnpg-system": {
+    "cpu_avg": 0.5,
+    "cpu_max": 0.6,
+    "mem_avg_mb": 58.2,
+    "mem_max_mb": 59.0,
+    "mem_growth": 0.017
+   },
+   "platform: keda": {
+    "cpu_avg": 0.9,
+    "cpu_max": 1.2,
+    "mem_avg_mb": 174.0,
+    "mem_max_mb": 174.0,
+    "mem_growth": 0.0
+   },
+   "platform: kube-system": {
+    "cpu_avg": 1.3,
+    "cpu_max": 1.5,
+    "mem_avg_mb": 104.6,
+    "mem_max_mb": 105.0,
+    "mem_growth": -0.01
+   },
+   "platform: monitoring": {
+    "cpu_avg": 8.9,
+    "cpu_max": 11.1,
+    "mem_avg_mb": 1236.6,
+    "mem_max_mb": 1245.0,
+    "mem_growth": 0.008
+   },
+   "platform: traces": {
+    "cpu_avg": 1.4,
+    "cpu_max": 2.4,
+    "mem_avg_mb": 173.0,
+    "mem_max_mb": 210.0,
+    "mem_growth": -0.205
+   },
+   "web": {
+    "cpu_avg": 0.2,
+    "cpu_max": 0.2,
+    "mem_avg_mb": 7.0,
+    "mem_max_mb": 7.0,
+    "mem_growth": 0.0
+   },
+   "worker": {
+    "cpu_avg": 2.6,
+    "cpu_max": 10.1,
+    "mem_avg_mb": 191.6,
+    "mem_max_mb": 193.0,
+    "mem_growth": 0.005
+   }
+  },
+  "5": {
+   "api": {
+    "cpu_avg": 163.5,
+    "cpu_max": 169.8,
+    "mem_avg_mb": 350.0,
+    "mem_max_mb": 350.0,
+    "mem_growth": 0.0
+   },
+   "db": {
+    "cpu_avg": 71.2,
+    "cpu_max": 92.5,
+    "mem_avg_mb": 3567.4,
+    "mem_max_mb": 3595.0,
+    "mem_growth": 0.011
+   },
+   "ingress": {
+    "cpu_avg": 32.7,
+    "cpu_max": 34.6,
+    "mem_avg_mb": 190.5,
+    "mem_max_mb": 200.0,
+    "mem_growth": -0.08
+   },
+   "mcp": {
+    "cpu_avg": 7.9,
+    "cpu_max": 8.2,
+    "mem_avg_mb": 154.6,
+    "mem_max_mb": 155.0,
+    "mem_growth": 0.006
+   },
+   "platform: argocd": {
+    "cpu_avg": 3.9,
+    "cpu_max": 9.1,
+    "mem_avg_mb": 597.3,
+    "mem_max_mb": 680.0,
+    "mem_growth": 0.071
+   },
+   "platform: cert-manager": {
+    "cpu_avg": 0.4,
+    "cpu_max": 0.6,
+    "mem_avg_mb": 121.0,
+    "mem_max_mb": 121.0,
+    "mem_growth": 0.0
+   },
+   "platform: cnpg-system": {
+    "cpu_avg": 0.5,
+    "cpu_max": 0.6,
+    "mem_avg_mb": 58.4,
+    "mem_max_mb": 59.0,
+    "mem_growth": 0.0
+   },
+   "platform: keda": {
+    "cpu_avg": 0.9,
+    "cpu_max": 1.0,
+    "mem_avg_mb": 174.0,
+    "mem_max_mb": 174.0,
+    "mem_growth": 0.0
+   },
+   "platform: kube-system": {
+    "cpu_avg": 1.3,
+    "cpu_max": 1.4,
+    "mem_avg_mb": 103.6,
+    "mem_max_mb": 104.0,
+    "mem_growth": 0.01
+   },
+   "platform: monitoring": {
+    "cpu_avg": 9.3,
+    "cpu_max": 13.6,
+    "mem_avg_mb": 1230.8,
+    "mem_max_mb": 1242.0,
+    "mem_growth": 0.022
+   },
+   "platform: traces": {
+    "cpu_avg": 1.7,
+    "cpu_max": 2.4,
+    "mem_avg_mb": 171.7,
+    "mem_max_mb": 212.0,
+    "mem_growth": -0.226
+   },
+   "web": {
+    "cpu_avg": 0.2,
+    "cpu_max": 0.2,
+    "mem_avg_mb": 7.0,
+    "mem_max_mb": 7.0,
+    "mem_growth": 0.0
+   },
+   "worker": {
+    "cpu_avg": 3.1,
+    "cpu_max": 11.9,
+    "mem_avg_mb": 192.0,
+    "mem_max_mb": 192.0,
+    "mem_growth": 0.0
+   }
+  }
+ },
+ "step_totals": {
+  "1": {
+   "cpu_avg": 220.8,
+   "cpu_max": 298.4,
+   "mem_avg_mb": 10910.9,
+   "mem_max_mb": 11024.3,
+   "mem_growth": 0.003
+  },
+  "2": {
+   "cpu_avg": 340.8,
+   "cpu_max": 369.5,
+   "mem_avg_mb": 11043.0,
+   "mem_max_mb": 11059.5,
+   "mem_growth": 0.001
+  },
+  "3": {
+   "cpu_avg": 343.6,
+   "cpu_max": 371.8,
+   "mem_avg_mb": 11373.9,
+   "mem_max_mb": 11433.3,
+   "mem_growth": -0.006
+  },
+  "5": {
+   "cpu_avg": 354.2,
+   "cpu_max": 384.6,
+   "mem_avg_mb": 11518.2,
+   "mem_max_mb": 11660.2,
+   "mem_growth": -0.001
+  }
+ },
+ "traces": {
+  "1": {
+   "requests": 300,
+   "p50": 36.2,
+   "p95": 120.7,
+   "statements": 10.7,
+   "statement_ms": 2.21,
+   "wait": {
+    "mean_ms": 3.9,
+    "share": 0.082
+   },
+   "sql": {
+    "mean_ms": 23.6,
+    "share": 0.497
+   },
+   "other": {
+    "mean_ms": 20.0,
+    "share": 0.421
+   }
+  },
+  "2": {
+   "requests": 299,
+   "p50": 105.6,
+   "p95": 285.4,
+   "statements": 8.3,
+   "statement_ms": 6.92,
+   "wait": {
+    "mean_ms": 9.8,
+    "share": 0.082
+   },
+   "sql": {
+    "mean_ms": 57.1,
+    "share": 0.477
+   },
+   "other": {
+    "mean_ms": 52.8,
+    "share": 0.441
+   }
+  },
+  "3": {
+   "requests": 299,
+   "p50": 130.5,
+   "p95": 320.7,
+   "statements": 6.6,
+   "statement_ms": 9.17,
+   "wait": {
+    "mean_ms": 9.5,
+    "share": 0.076
+   },
+   "sql": {
+    "mean_ms": 60.4,
+    "share": 0.481
+   },
+   "other": {
+    "mean_ms": 55.7,
+    "share": 0.443
+   }
+  },
+  "5": {
+   "requests": 300,
+   "p50": 1.2,
+   "p95": 369.7,
+   "statements": 3.8,
+   "statement_ms": 10.39,
+   "wait": {
+    "mean_ms": 7.6,
+    "share": 0.082
+   },
+   "sql": {
+    "mean_ms": 39.7,
+    "share": 0.43
+   },
+   "other": {
+    "mean_ms": 45.1,
+    "share": 0.488
+   }
+  }
+ },
+ "checks": {
+  "k6 summary collected": true,
+  "requests": 145560,
+  "error_rate": 0.39233,
+  "all endpoint groups measured": true,
+  "every group meets the targets": false,
+  "no dropped iterations": true,
+  "reconciles": true
+ },
+ "error_rate": 0.39233,
+ "steps": {
+  "1": {
+   "read": {
+    "count": 6749,
+    "rps": null,
+    "p50": 30.2,
+    "p95": 102.1,
+    "p99": 162.1,
+    "max": 366.6,
+    "error_rate": 0.00148,
+    "pass": false
+   },
+   "list": {
+    "count": 1349,
+    "rps": null,
+    "p50": 57.2,
+    "p95": 141.4,
+    "p99": 236.0,
+    "max": 589.0,
+    "error_rate": 0.00148,
+    "pass": false
+   },
+   "write": {
+    "count": 2485,
+    "rps": null,
+    "p50": 61.2,
+    "p95": 215.2,
+    "p99": 379.1,
+    "max": 515.0,
+    "error_rate": 0.0004,
+    "pass": true
+   },
+   "auth": {
+    "count": 20,
+    "rps": null,
+    "p50": 74.1,
+    "p95": 91.6,
+    "p99": 96.2,
+    "max": 97.3,
+    "error_rate": 0,
+    "pass": true
+   },
+   "ui": {
+    "count": 2646,
+    "rps": null,
+    "p50": 59.4,
+    "p95": 163.0,
+    "p99": 270.7,
+    "max": 528.4,
+    "error_rate": 0.01738,
+    "pass": false
+   },
+   "mcp": {
+    "count": 539,
+    "rps": null,
+    "p50": 33.7,
+    "p95": 103.4,
+    "p99": 300.0,
+    "max": 2606.2,
+    "error_rate": 0,
+    "pass": true
+   },
+   "usage-post": {
+    "count": 1349,
+    "rps": null,
+    "p50": 49.7,
+    "p95": 116.0,
+    "p99": 175.5,
+    "max": 311.3,
+    "error_rate": 0.00148,
+    "pass": false
+   }
+  },
+  "2": {
+   "read": {
+    "count": 13125,
+    "rps": null,
+    "p50": 109.8,
+    "p95": 266.0,
+    "p99": 365.3,
+    "max": 703.5,
+    "error_rate": 0.1037,
+    "pass": false
+   },
+   "list": {
+    "count": 2625,
+    "rps": null,
+    "p50": 131.7,
+    "p95": 323.5,
+    "p99": 436.0,
+    "max": 608.1,
+    "error_rate": 0.0941,
+    "pass": false
+   },
+   "write": {
+    "count": 4426,
+    "rps": null,
+    "p50": 156.0,
+    "p95": 616.5,
+    "p99": 791.7,
+    "max": 1150.6,
+    "error_rate": 0.08224,
+    "pass": false
+   },
+   "ui": {
+    "count": 4688,
+    "rps": null,
+    "p50": 119.2,
+    "p95": 255.1,
+    "p99": 338.1,
+    "max": 663.2,
+    "error_rate": 0.18878,
+    "pass": false
+   },
+   "mcp": {
+    "count": 1050,
+    "rps": null,
+    "p50": 91.1,
+    "p95": 227.3,
+    "p99": 290.3,
+    "max": 377.4,
+    "error_rate": 0,
+    "pass": true
+   },
+   "usage-post": {
+    "count": 2625,
+    "rps": null,
+    "p50": 119.7,
+    "p95": 250.1,
+    "p99": 341.8,
+    "max": 595.1,
+    "error_rate": 0.13371,
+    "pass": false
+   }
+  },
+  "3": {
+   "read": {
+    "count": 19875,
+    "rps": null,
+    "p50": 133.6,
+    "p95": 309.8,
+    "p99": 401.4,
+    "max": 776.3,
+    "error_rate": 0.35436,
+    "pass": false
+   },
+   "list": {
+    "count": 3975,
+    "rps": null,
+    "p50": 155.6,
+    "p95": 363.6,
+    "p99": 463.2,
+    "max": 820.5,
+    "error_rate": 0.33384,
+    "pass": false
+   },
+   "write": {
+    "count": 5373,
+    "rps": null,
+    "p50": 176.3,
+    "p95": 651.8,
+    "p99": 850.0,
+    "max": 1065.6,
+    "error_rate": 0.33892,
+    "pass": false
+   },
+   "ui": {
+    "count": 5034,
+    "rps": null,
+    "p50": 76.4,
+    "p95": 275.6,
+    "p99": 354.5,
+    "max": 600.5,
+    "error_rate": 0.50437,
+    "pass": false
+   },
+   "mcp": {
+    "count": 1590,
+    "rps": null,
+    "p50": 90.5,
+    "p95": 264.5,
+    "p99": 356.1,
+    "max": 580.1,
+    "error_rate": 0,
+    "pass": true
+   },
+   "usage-post": {
+    "count": 3975,
+    "rps": null,
+    "p50": 128.8,
+    "p95": 284.5,
+    "p99": 366.5,
+    "max": 782.8,
+    "error_rate": 0.44579,
+    "pass": false
+   }
+  },
+  "5": {
+   "read": {
+    "count": 33000,
+    "rps": null,
+    "p50": 28.7,
+    "p95": 349.8,
+    "p99": 483.1,
+    "max": 1435.6,
+    "error_rate": 0.63973,
+    "pass": false
+   },
+   "list": {
+    "count": 6600,
+    "rps": null,
+    "p50": 30.2,
+    "p95": 399.3,
+    "p99": 563.9,
+    "max": 1087.8,
+    "error_rate": 0.64591,
+    "pass": false
+   },
+   "write": {
+    "count": 7283,
+    "rps": null,
+    "p50": 28.4,
+    "p95": 574.8,
+    "p99": 853.2,
+    "max": 1740.6,
+    "error_rate": 0.66017,
+    "pass": false
+   },
+   "ui": {
+    "count": 5935,
+    "rps": null,
+    "p50": 27.6,
+    "p95": 311.0,
+    "p99": 450.7,
+    "max": 1357.4,
+    "error_rate": 0.74457,
+    "pass": false
+   },
+   "mcp": {
+    "count": 2641,
+    "rps": null,
+    "p50": 46.5,
+    "p95": 287.4,
+    "p99": 474.4,
+    "max": 1217.2,
+    "error_rate": 0,
+    "pass": true
+   },
+   "usage-post": {
+    "count": 6600,
+    "rps": null,
+    "p50": 26.4,
+    "p95": 327.8,
+    "p99": 444.8,
+    "max": 1174.5,
+    "error_rate": 0.71758,
+    "pass": false
+   }
+  }
+ },
+ "first_break": [
+  "1",
+  "read"
+ ],
+ "pass": null
+}
