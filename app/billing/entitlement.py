@@ -159,27 +159,57 @@ def paid_through(product: Row, grant: Row | None) -> date | None:
     return end
 
 
+def grants_of(conn: psycopg.Connection, products: Collection[Row]) -> dict[UUID, Row]:
+    """`grant_of` each of `products` that has one, by product, in at most two statements."""
+    roots = {p["id"]: p["id"] for p in products}
+    roots |= root_ids(conn, [p["id"] for p in products if p.get("bundle_product_id")])
+    grants = latest_grants(conn, list(roots.values()))
+    return {product_id: grants[root] for product_id, root in roots.items() if root in grants}
+
+
 def view(conn: psycopg.Connection, product: Row, account: Row, today: date) -> dict[str, Any]:
-    grant = grant_of(conn, product)
-    status, cause = effective_state(product, account, grant, today)
-    shortfall = fetch_one(
+    grants = grants_of(conn, [product])
+    return views(conn, [product], account, grants, today)[product["id"]]
+
+
+def views(
+    conn: psycopg.Connection,
+    products: Collection[Row],
+    account: Row,
+    grants: dict[UUID, Row],
+    today: date,
+) -> dict[UUID, dict[str, Any]]:
+    """`view` of each of the account's `products`, with their `grants_of`, in one statement."""
+    if not products:
+        return {}
+    rows = fetch_all(
         conn,
-        "SELECT s.* FROM prepaid_funding_shortfall s JOIN prepaid_command c ON c.id = s.command_id"
+        "SELECT p.id AS for_product, f.* FROM unnest(%s::text[], %s::text[]) p (id, grant_id)"
+        " CROSS JOIN LATERAL (SELECT s.required, s.available, s.observed_at"
+        " FROM prepaid_funding_shortfall s JOIN prepaid_command c ON c.id = s.command_id"
         " WHERE c.state = 'pending' AND c.billing_account_id = %s AND ("
-        " c.request->>'product_id' = %s OR c.request->>'previous_interval_id' = %s"
+        " c.request->>'product_id' = p.id OR c.request->>'previous_interval_id' = p.grant_id"
         " OR EXISTS (SELECT FROM jsonb_array_elements(COALESCE(c.request->'intervals', '[]')) q"
-        " WHERE q->>'product_id' = %s) OR c.request->'products' ? %s"
-        " OR c.request->'members' ? %s)"
-        " ORDER BY s.observed_at DESC LIMIT 1",
+        " WHERE q->>'product_id' = p.id) OR c.request->'products' ? p.id"
+        " OR c.request->'members' ? p.id)"
+        " ORDER BY s.observed_at DESC LIMIT 1) f",
         (
+            [str(p["id"]) for p in products],
+            [str(grants[p["id"]]["id"]) if p["id"] in grants else "" for p in products],
             account["id"],
-            str(product["id"]),
-            str(grant["id"]) if grant else "",
-            str(product["id"]),
-            str(product["id"]),
-            str(product["id"]),
         ),
     )
+    shortfalls = {row["for_product"]: row for row in rows}
+    return {
+        p["id"]: _view(p, account, grants.get(p["id"]), shortfalls.get(str(p["id"])), today)
+        for p in products
+    }
+
+
+def _view(
+    product: Row, account: Row, grant: Row | None, shortfall: Row | None, today: date
+) -> dict[str, Any]:
+    status, cause = effective_state(product, account, grant, today)
     return {
         "status": status,
         "authorizedAt": grant["authorized_at"] if grant else None,

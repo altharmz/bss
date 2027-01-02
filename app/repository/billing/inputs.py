@@ -361,14 +361,19 @@ def price_of(row: Row) -> Price:
 
 
 def load_recurring_prices(conn: psycopg.Connection, offering_ids: list[UUID]) -> tuple[Price, ...]:
+    """`recurring_price_rows` as the core's prices."""
+    return tuple(price_of(row) for row in recurring_price_rows(conn, offering_ids))
+
+
+def recurring_price_rows(conn: psycopg.Connection, offering_ids: list[UUID]) -> list[Row]:
     """Every recurring price attached to these offerings, in any currency, with the
     percentage discounts linked to it. Not filtered by time: a price change only takes
     effect at or after the moment it was made, and the core looks prices up at midnights
     <= as_of."""
-    rows = fetch_all(
+    return fetch_all(
         conn,
         """
-        SELECT id, product_offering_id, amount, currency, valid_for, details,
+        SELECT id, product_offering_id, name, amount, currency, valid_for, details,
                recurring_period, recurring_period_length,
                COALESCE((
                    SELECT json_agg(json_build_object(
@@ -387,7 +392,6 @@ def load_recurring_prices(conn: psycopg.Connection, offering_ids: list[UUID]) ->
         """,  # one plain statement, DISCOUNTS written out (the run's price read, #305)
         (sorted(set(offering_ids)),),
     )
-    return tuple(price_of(row) for row in rows)
 
 
 def prices_by_id(conn: psycopg.Connection, price_ids: list[UUID]) -> dict[UUID, Row]:

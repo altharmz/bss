@@ -8,6 +8,7 @@ from uuid import UUID
 
 import pytest
 
+from app.billing import entitlement
 from app.billing import lifecycle as rules
 from app.integrations.network import adapter as network
 from app.integrations.payment import adapter as gateway
@@ -220,16 +221,15 @@ def test_deactivation_ends_the_product_and_ages_the_number(api, db_conn, numbere
     end = numbered.due + timedelta(days=33)
     go(api, db_conn, end)
     assert row(db_conn, numbered.product)[0] == "terminated"
-    assert (
-        rules.view(
-            db_conn,
-            products.get_product(db_conn, numbered.product),
-            billing.load_account_row(db_conn, UUID(numbered.acc["id"])),
-            lifecycle_repo.settings(db_conn),
-            end,
-        )
-        is None
-    )
+    ended = products.get_product(db_conn, numbered.product)
+    assert rules.views(
+        db_conn,
+        [ended],
+        billing.load_account_row(db_conn, UUID(numbered.acc["id"])),
+        entitlement.grants_of(db_conn, [ended]),
+        lifecycle_repo.settings(db_conn),
+        end,
+    ) == {ended["id"]: None}
     db_conn.commit()
     assert db_conn.execute(
         "SELECT aging_days FROM number_assignment WHERE released_on IS NOT NULL"

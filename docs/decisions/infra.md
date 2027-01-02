@@ -413,7 +413,7 @@ checks of a pooled connection, two `BEGIN` and `COMMIT`, the session and the `UP
 |---|---|---|---|
 | `GET` customer | 11 | 6 | 3 |
 | `GET` billingAccount | 13 | 8 | 5 |
-| `GET` product | 25 | 20 | 17 |
+| `GET` product (then [#958](#the-reads-of-a-product-2027-01-02-958)) | 25 | 20 | 17 |
 | `GET` bucket (money) | 12 | 7 | 4 |
 | `GET` customerBill | 15 | 10 | 7 |
 | the account card's settlement, transactions | 10 | 5 | 2 |
@@ -440,8 +440,42 @@ checks of a pooled connection, two `BEGIN` and `COMMIT`, the session and the `UP
   connection after a database restart; skipping it for a connection used a moment ago would fail a
   request then); one connection for the check and the handler (it would be held while the body
   arrives, so slow clients could use up the pool); the repeated reads of a top-up (they are made
-  again under the account's lock, on purpose); the 17 reads of a product (each one serves a whole
-  page of the list too).
+  again under the account's lock, on purpose). The reads of a product followed in #958.
+
+### The reads of a product (2027-01-02, #958)
+
+After #952 `GET` product still made 20 round trips, 17 for the body, and the account card's
+products 17, 14 for the body. Now they make **12** (9) and **16** (13). A product without a
+number, or of a postpaid account, makes fewer.
+
+| The 17 reads of a body before | Now |
+|---|---|
+| the product | as before |
+| its network service, current device, commitment term, offering changes, status changes | one read, a row per product (`products.relations_of`) |
+| the account; its customer | one, joined: of the customer only the name is shown |
+| the offerings; their specifications | one, joined |
+| the order items; the creating order | one, joined: of the order only its date is shown |
+| the offerings' prices; the recurring ones with their discounts | one, the recurring ones: no other is shown |
+| the numbers | as before, only for a product whose specification has one |
+| the funded intervals | as before, only for a prepaid account's products |
+| the members of a bundle | as before, for every product: a bundle is known by its members |
+
+- **The joins repeat no row.** A product has at most one current device, one term and one change
+  of a kind a day; these are unique constraints.
+- **The account card reads its lines together.** The funded interval, the missing balance, the
+  lifecycle and the change that can be undone were read for each product, so the panel grew with
+  the account's lines. Each is now one read for all of them; the balance is read once, and only
+  for a pay-as-you-go line. An undoable change still reads its order, for each product changed
+  today. An account without an open product makes two reads in all.
+- **A page costs the same whatever its size**, and less than before: 9 or 10 statements with the
+  page's own.
+- **Compared on the lab's `100k`** with the old and the new code in the same pod: 500 products
+  (with changes, ended, prepaid and postpaid among them), 20 pages of 100 and 546 account cards
+  gave the same bytes. The median of a product fell from 23 and 31 ms to 14 and 16 ms, of a page
+  of 100 from 81 and 118 ms to 65 and 62 ms (two rounds of each, 6 s, in turn). That data has no
+  device, term, bundle or inventory-only product: those are held by the test suites.
+- **Left alone:** the term and its penalty price on the card (two reads of one table, one shared
+  with the billing run). What the change gives under load is measured in #960.
 
 ### Statement timeout (2026-12-11, #679)
 

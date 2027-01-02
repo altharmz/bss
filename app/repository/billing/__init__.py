@@ -43,6 +43,7 @@ from app.repository.billing.inputs import (
     price_taxes,
     prices_by_id,
     product_period,
+    recurring_price_rows,
 )
 from app.repository.billing.rates import (
     APPLIED_TAX_NAMESPACE,
@@ -181,6 +182,7 @@ __all__ = [
     "load_issue_candidates",
     "load_products",
     "load_recurring_prices",
+    "recurring_price_rows",
     "load_settlement",
     "load_usage_prices",
     "lock_account",
