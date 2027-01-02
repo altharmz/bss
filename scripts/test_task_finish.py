@@ -8,6 +8,7 @@ import sqlite3
 import subprocess
 import sys
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 import task_finish as lifecycle
@@ -264,6 +265,7 @@ class FinishTests(LifecycleFixture):
         self.docker_state = self.base / "docker.json"
         self.env["BSS_TEST_DOCKER_STATE"] = str(self.docker_state)
         self.env["BSS_SLOT"] = "worker1"
+        self.env["XDG_DATA_HOME"] = str(self.base / "data")
         # The fixture's primary is far behind master (scripts changed), which would hand
         # over to the updated script; only the dedicated tests below exercise that.
         self.env[REEXEC_MARKER] = "1"
@@ -683,6 +685,80 @@ if a[0] == 'ps' and any(x.startswith('ancestor=') for x in a):
             (self.work / name).touch()
         self.assertEqual(self.finish()["status"], "finished")
         self.assertFalse(self.work.exists())
+
+    def reports(self):
+        issue = self.task.split("-")[1]
+        return self.base / "data/bss/loadtest" / f"reports-{issue}"
+
+    def run_of(self, name, marker="manifest.json", content="{}"):
+        directory = self.work / "loadtest/out" / name
+        (directory / "steady-1").mkdir(parents=True)
+        (directory / marker).write_text(content)
+        (directory / "steady-1/k6.csv.gz").write_bytes(b"raw")
+        return directory
+
+    def test_benchmark_runs_leave_the_worktree_before_it_is_removed(self):
+        self.run_of("bench-lab-100k-1")
+        self.run_of("lab-drain-1", "report.json")
+        (self.work / "loadtest/out/bench-lab-100k-2").mkdir()  # the prepare failed: no run
+        (self.work / "loadtest/out/seed-report.json").touch()
+        outcome = self.finish()
+        self.assertFalse(self.work.exists())
+        self.assertEqual(
+            sorted(p.name for p in self.reports().iterdir()), ["bench-lab-100k-1", "lab-drain-1"]
+        )
+        self.assertEqual(
+            (self.reports() / "bench-lab-100k-1/steady-1/k6.csv.gz").read_bytes(), b"raw"
+        )
+        self.assertEqual(
+            (outcome["reports"]["path"], outcome["reports"]["runs"]), (str(self.reports()), 2)
+        )
+
+    def test_a_task_without_runs_keeps_nothing(self):
+        self.assertNotIn("reports", self.finish())
+        self.assertFalse(self.reports().exists())
+
+    def test_reports_already_there_are_added_to_and_not_overwritten(self):
+        there = self.reports() / "bench-lab-100k-1"
+        there.mkdir(parents=True)
+        (there / "manifest.json").write_text("the first")
+        self.run_of("bench-lab-100k-1", content="the second")
+        self.finish()
+        self.assertEqual((there / "manifest.json").read_text(), "the first")
+        self.assertEqual(
+            (self.reports() / "bench-lab-100k-1-2/manifest.json").read_text(), "the second"
+        )
+
+    def test_a_run_that_cannot_be_renamed_is_copied(self):
+        self.run_of("bench-lab-100k-1")
+        real = Path.rename
+
+        def rename(path, target):
+            if path.is_relative_to(self.work):
+                raise OSError("another filesystem")
+            return real(path, target)
+
+        with patch.object(Path, "rename", rename):
+            self.finish()
+        self.assertEqual([p.name for p in self.reports().iterdir()], ["bench-lab-100k-1"])
+        self.assertFalse(self.work.exists())
+
+    def test_an_incomplete_copy_keeps_the_worktree(self):
+        run = self.run_of("bench-lab-100k-1")
+
+        def copytree(source, target, **kwargs):
+            Path(target).mkdir()
+
+        with (
+            patch.object(Path, "rename", side_effect=OSError("another filesystem")),
+            patch.object(lifecycle.shutil, "copytree", copytree),
+            self.assertRaisesRegex(Exception, "copy of bench-lab-100k-1 is incomplete"),
+        ):
+            self.finish()
+        self.assertTrue((run / "steady-1/k6.csv.gz").exists())
+        self.assertTrue(self.active.exists())
+        self.finish()  # the retry completes
+        self.assertTrue((self.reports() / "bench-lab-100k-1/manifest.json").exists())
 
     def test_ownership_mismatch_does_not_stop_runtime(self):
         self.inventory["mismatch"] = True

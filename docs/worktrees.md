@@ -234,7 +234,8 @@ expected head; no admin or auto-merge.
 (and reruns once from the updated scripts when `scripts/` or the `Makefile` changed, so a
 fix merged by the task applies to its own finish), verifies the merged PR, the closed issue
 with Done board state, a clean worktree and Compose ownership, stops the task's containers
-(load-test ones too), removes the worktree without force and the task's unchanged `.env`,
+(load-test ones too), moves the benchmark and experiment runs of `loadtest/out/` to
+`~/.local/share/bss/loadtest/reports-<issue>/`, removes the worktree without force and the task's unchanged `.env`,
 and then the task's volumes, images and local branch
 ([what exactly](decisions/harness.md#task-leftovers-are-disposable)). It lists `removed` and
 `kept` with reasons, closes the telemetry windows and starts the final-tail collector. A

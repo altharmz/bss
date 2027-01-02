@@ -518,6 +518,10 @@ git): `report.md` and `report.json` (the verdict), `k6-summary.json`, `context.j
 `stats.jsonl` (`docker stats` every 10 s), `metrics.prom` (`/metrics` every 15 s),
 `pg-stats.txt` (the top 20 statements of the run), `worker.log`, `app.log`, `k6.log`
 and `data.json` (the ids k6 sampled; `loadtest/k6-data.sql`).
+`make finish-task` removes `loadtest/out/` with the worktree, but first moves the controlled
+runs (`bench-*` with their run manifest) and the lab's experiments (`lab-*` with a report) to
+`~/.local/share/bss/loadtest/reports-<issue>/` (#954). A run of this target has no
+manifest and is not kept.
 
 | Scenario | What | Time |
 |---|---|---|
