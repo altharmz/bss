@@ -33,14 +33,14 @@ from app.api.common import (
     utc,
     without_nulls,
 )
-from app.api.deps import ClockDep, JsonBody, Tx
+from app.api.deps import ClockDep, JsonBody, ReadTx, Tx
 from app.api.errors import bad_request, conflict, not_found, unprocessable
 from app.api.inventory import product_href
 from app.api.prices import unit_text
 from app.api.tmfjson import TmfJSONResponse
 from app.network import usage as rules
 from app.repository import usage as repo
-from app.repository._sql import Row, fetch_one, rows_by_id
+from app.repository._sql import Row, rows_by_id
 
 API = "TMF635"
 BASE = "/tmf-api/productUsageManagement/v5"
@@ -205,7 +205,7 @@ FILTERS = {
 
 
 @router.get("/productUsage")
-def list_usage(request: Request, tx: Tx) -> TmfJSONResponse:
+def list_usage(request: Request, tx: ReadTx) -> TmfJSONResponse:
     query = listing.parse_list_query(request, filters=FILTERS, attributes=ATTRIBUTES)
     # usage is listed per line (#286; docs/decisions/usage.md): a list across every
     # subscriber is not a use case, and counting it would read the whole table
@@ -285,11 +285,7 @@ def create_usage(body: JsonBody, request: Request, tx: Tx, clock: ClockDep) -> T
     if event_at.tzinfo is None:
         raise unprocessable("usageCharacteristic eventTime needs a time zone")
     with tx() as conn:
-        product = fetch_one(
-            conn,
-            "SELECT id, billing_account_id FROM product WHERE id = %s",
-            (data.product.id,),
-        )
+        product = repo.product_row(conn, data.product.id)
         if product is None:
             raise unprocessable(f"product {data.product.id} does not exist")
         claim_id(conn, "usage_record", uid)
@@ -300,7 +296,7 @@ def create_usage(body: JsonBody, request: Request, tx: Tx, clock: ClockDep) -> T
             if str(existing["product_id"]) != str(product["id"]) or existing["kind"] != kind:
                 raise conflict(f"externalIdentifier {record_id} names another usage")
             return created(usage_body(conn, existing))
-        row, _ = rules.ingest(
+        row, new = rules.store(
             conn,
             rules.Incoming(
                 network_record_id=record_id,
@@ -314,10 +310,12 @@ def create_usage(body: JsonBody, request: Request, tx: Tx, clock: ClockDep) -> T
                 international=traits.get("international", False),
                 product_id=product["id"],
             ),
+            product,
             now=clock.now(),
             tz=billing_tz(),
             uid=uid,
             meta=meta_columns(data),
         )
-        response = created(usage_body(conn, row))
+        # a concurrent request may have stored the id first, for another product
+        response = created(_usage_body(row, product, None) if new else usage_body(conn, row))
     return response

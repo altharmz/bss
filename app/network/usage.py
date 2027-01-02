@@ -96,11 +96,27 @@ def ingest(
     stored = repo.by_network_id(conn, incoming.network_record_id)
     if stored is not None:
         return stored, False
-    day = incoming.event_at.astimezone(tz).date()
     if incoming.product_id is not None:
         product = repo.product_row(conn, incoming.product_id)
     else:
+        day = incoming.event_at.astimezone(tz).date()
         product = repo.product_on(conn, incoming.msisdn, incoming.imsi, day)
+    return store(conn, incoming, product, now=now, tz=tz, uid=uid, meta=meta)
+
+
+def store(
+    conn: psycopg.Connection,
+    incoming: Incoming,
+    product: Row | None,
+    *,
+    now: datetime,
+    tz: ZoneInfo,
+    uid: UUID | None = None,
+    meta: dict[str, str | None] | None = None,
+) -> tuple[Row, bool]:
+    """`ingest` for a caller that has just looked the network id up, found nothing, and read
+    the product (repo.product_row)."""
+    day = incoming.event_at.astimezone(tz).date()
     row = repo.insert(
         conn,
         network_record_id=incoming.network_record_id,

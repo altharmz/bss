@@ -88,7 +88,7 @@ from app.api.common import (
 )
 from app.api.customer import customer_href
 from app.api.deletes import delete_row, refuse_if_referenced
-from app.api.deps import ClockDep, JsonBody, MergePatchBody, Tx
+from app.api.deps import ClockDep, JsonBody, MergePatchBody, ReadTx, Tx
 from app.api.errors import bad_request, conflict, not_found, problems_error, unprocessable
 from app.api.guards import audit_selfcare_write, authorize_contact
 from app.api.presentation import BillStructure, structure_from
@@ -633,7 +633,7 @@ def extension_schema() -> TmfJSONResponse:
 
 
 @router.get("/billingAccount")
-def list_accounts(request: Request, tx: Tx) -> TmfJSONResponse:
+def list_accounts(request: Request, tx: ReadTx) -> TmfJSONResponse:
     query = listing.parse_list_query(
         request,
         filters={
@@ -654,7 +654,7 @@ def list_accounts(request: Request, tx: Tx) -> TmfJSONResponse:
 
 
 @router.get("/billingAccount/{account_id}")
-def get_account(account_id: str, request: Request, tx: Tx) -> TmfJSONResponse:
+def get_account(account_id: str, request: Request, tx: ReadTx) -> TmfJSONResponse:
     fields = listing.retrieve_fields(request, ATTRIBUTES)
     with tx() as conn:
         row = parties.get_billing_account(conn, parse_id("billingAccount", account_id))

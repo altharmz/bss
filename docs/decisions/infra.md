@@ -402,6 +402,44 @@ History - the open check before the pool:
   around connect, or a smaller threadpool limit (e.g. 10) - which bounds the worst case
   without a pool's lifecycle issues (`--reload`, per-test databases). Superseded: the pool above was built.
 
+### Round trips of a request (2027-01-02, #952)
+
+On the lab the nodes' CPU is the limit, and half of a request's time goes to its statements
+(#938). Of the 11 round trips of `GET /customer/{id}` 8 were not about the customer: two
+checks of a pooled connection, two `BEGIN` and `COMMIT`, the session and the `UPDATE` of its
+`last_seen_at`.
+
+| Request | Round trips before | Now | Of them for the body |
+|---|---|---|---|
+| `GET` customer | 11 | 6 | 3 |
+| `GET` billingAccount | 13 | 8 | 5 |
+| `GET` product | 25 | 20 | 17 |
+| `GET` bucket (money) | 12 | 7 | 4 |
+| `GET` customerBill | 15 | 10 | 7 |
+| the account card's settlement, transactions | 10 | 5 | 2 |
+| the account card's charges | 13 | 8 | 5 |
+| the account card's products, buckets | 22 | 17 | 14 |
+| `POST` productUsage | 18 | 12 | 7, and `BEGIN`, `COMMIT` |
+| `POST` topupBalance | 29 | 26 | 21, and `BEGIN`, `COMMIT` |
+
+- **The busy reads run without a transaction** (`ReadTx` in `app/api/deps.py`, for the load
+  test's `GET`s). The pool's isolation level is READ COMMITTED, where each statement has a
+  snapshot of its own inside a transaction too, so the answer is the same. `ReadTx` is not for a
+  handler that writes, locks a row, sets something for its transaction or uses a named
+  cursor; those, and every other route, keep `Tx`. `tests/perf/test_request_statements.py`
+  holds the routes to `SELECT`s without locks and to these numbers.
+- **The session check is one statement**, also without a transaction, for the operators and for
+  the MCP connector's users. It reads the same rows with the same conditions on every request:
+  nothing of it is cached. `last_seen_at` is written when it is due ([users.md](users.md)).
+- **A posted usage record** reads its product and its network id once, not three times and
+  twice. The insert still decides when the feed stores the same id at the same moment.
+- **Left alone:** the pool's check of each connection it hands out (it is what replaces a
+  connection after a database restart; skipping it for a connection used a moment ago would fail a
+  request then); one connection for the check and the handler (it would be held while the body
+  arrives, so slow clients could use up the pool); the repeated reads of a top-up (they are made
+  again under the account's lock, on purpose); the 17 reads of a product (each one serves a whole
+  page of the list too).
+
 ### Statement timeout (2026-12-11, #679)
 
 **Decided:** every statement on the API's pooled connections is bounded by

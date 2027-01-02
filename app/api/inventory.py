@@ -54,7 +54,7 @@ from app.api.common import (
     with_meta,
     without_nulls,
 )
-from app.api.deps import ClockDep, JsonBody, MergePatchBody, Tx
+from app.api.deps import ClockDep, JsonBody, MergePatchBody, ReadTx, Tx
 from app.api.errors import bad_request, conflict, not_found, problems_error, unprocessable
 from app.api.prices import alterations, monthly_price, tax_on, total_rate
 from app.api.service_inventory import service_ref
@@ -595,7 +595,7 @@ def _product_body(
 
 
 @router.get("/product")
-def list_products(request: Request, tx: Tx, clock: ClockDep) -> TmfJSONResponse:
+def list_products(request: Request, tx: ReadTx, clock: ClockDep) -> TmfJSONResponse:
     query = listing.parse_list_query(
         request,
         filters={
@@ -615,7 +615,7 @@ def list_products(request: Request, tx: Tx, clock: ClockDep) -> TmfJSONResponse:
 
 
 @router.get("/product/{product_id}")
-def get_product(product_id: str, request: Request, tx: Tx, clock: ClockDep) -> TmfJSONResponse:
+def get_product(product_id: str, request: Request, tx: ReadTx, clock: ClockDep) -> TmfJSONResponse:
     fields = listing.retrieve_fields(request, ATTRIBUTES)
     with tx() as conn:
         uid = parse_id("product", product_id)

@@ -14,7 +14,7 @@ from fastapi import APIRouter, Request
 
 from app.api import balance, bill, payment
 from app.api.common import money, parse_id
-from app.api.deps import ClockDep, Tx
+from app.api.deps import ClockDep, ReadTx, Tx
 from app.api.errors import TmfError, bad_request, not_found, unprocessable
 from app.api.inventory import order_href, product_href
 from app.api.listing import page_response, parse_page, split_page
@@ -563,7 +563,9 @@ def _commitment(term: Row | None, core: Product, today: date) -> dict[str, Any] 
 
 
 @router.get("/{account_id}/products")
-def open_products(account_id: str, request: Request, tx: Tx, clock: ClockDep) -> TmfJSONResponse:
+def open_products(
+    account_id: str, request: Request, tx: ReadTx, clock: ClockDep
+) -> TmfJSONResponse:
     """The account's products that are not ended (created, pendingActive, active,
     pendingTerminate, suspended), oldest start first. `price` is the recurring price in
     the account's currency valid today, or on the start date for a product that has not
@@ -582,14 +584,12 @@ def open_products(account_id: str, request: Request, tx: Tx, clock: ClockDep) ->
             if row["rating_type"] == "prepaid"
             else {}
         )
-        lifecycles = (
-            {
-                p["id"]: lifecycle.view(conn, p, row, lifecycle_repo.settings(conn), today)
-                for p in rows
+        lifecycles = {}
+        if row["rating_type"] == "prepaid" and rows:
+            lifecycle_settings = lifecycle_repo.settings(conn)
+            lifecycles = {
+                p["id"]: lifecycle.view(conn, p, row, lifecycle_settings, today) for p in rows
             }
-            if row["rating_type"] == "prepaid"
-            else {}
-        )
         changes = billing.offering_changes(conn, [p["id"] for p in rows])
         pending = products.pending_changes(conn, [p["id"] for p in rows], today)
         identities = products.live_identities(conn, [p["id"] for p in rows], today)
@@ -709,7 +709,7 @@ def open_products(account_id: str, request: Request, tx: Tx, clock: ClockDep) ->
 
 @router.get("/{account_id}/settlement")
 def account_settlement(
-    account_id: str, request: Request, tx: Tx, clock: ClockDep
+    account_id: str, request: Request, tx: ReadTx, clock: ClockDep
 ) -> TmfJSONResponse:
     """What the account owes on its bills and the credit nothing has used yet (design 6.5).
     outstanding includes bills on hold, which are also counted apart; overdue = due before
@@ -737,7 +737,7 @@ def account_settlement(
 
 
 @router.get("/{account_id}/charges")
-def charges(account_id: str, request: Request, tx: Tx) -> TmfJSONResponse:
+def charges(account_id: str, request: Request, tx: ReadTx) -> TmfJSONResponse:
     """The account's ABRs (charges and refunds), newest run first. billableDays of
     periodDays is the proration: the days the ABR covers out of its cycle period."""
     offset, limit = parse_page(request)
@@ -797,7 +797,7 @@ def _transaction_href(t: Row) -> str:
 
 
 @router.get("/{account_id}/transactions")
-def transactions(account_id: str, request: Request, tx: Tx) -> TmfJSONResponse:
+def transactions(account_id: str, request: Request, tx: ReadTx) -> TmfJSONResponse:
     """Charges, refunds, payments and, on a prepaid account, balance actions with the balance
     after each, newest first. Positive = credit to the customer, as in accountBalance; the
     newest balanceAfter is the account's balance."""

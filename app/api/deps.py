@@ -36,6 +36,21 @@ def get_transaction() -> Transaction:
     return _transaction
 
 
+@contextmanager
+def _reading() -> Iterator[psycopg.Connection]:
+    """One connection for a handler that only reads: no BEGIN and COMMIT, two round trips
+    less. Under READ COMMITTED every statement sees its own snapshot inside a transaction
+    too, so the answer is the same. Never for a handler that writes, locks a row, sets
+    something for its transaction or uses a named cursor (docs/decisions/infra.md, "Round
+    trips of a request")."""
+    with db.connection(autocommit=True) as conn:
+        yield conn
+
+
+def get_reading() -> Transaction:
+    return _reading
+
+
 def get_clock() -> Clock:
     return SystemClock()
 
@@ -157,6 +172,7 @@ async def _current(request: Request) -> dict[str, Any]:
 
 
 Tx = Annotated[Transaction, Depends(get_transaction)]
+ReadTx = Annotated[Transaction, Depends(get_reading)]
 ClockDep = Annotated[Clock, Depends(get_clock)]
 RawBody = Annotated[bytes, Depends(raw_body)]
 JsonBody = Annotated[dict[str, Any], Depends(json_body)]

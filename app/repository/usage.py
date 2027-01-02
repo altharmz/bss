@@ -48,7 +48,7 @@ def by_network_id(conn: psycopg.Connection, network_record_id: str) -> Row | Non
 def product_row(conn: psycopg.Connection, product_id: UUID) -> Row | None:
     return fetch_one(
         conn,
-        "SELECT id AS product_id, billing_account_id FROM product WHERE id = %s",
+        "SELECT id AS product_id, id, name, billing_account_id FROM product WHERE id = %s",
         (product_id,),
     )
 

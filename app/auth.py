@@ -12,7 +12,7 @@ from starlette.datastructures import Headers
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 from app import selfcare_principal as selfcare
-from app.api.deps import ClockDep, Tx
+from app.api.deps import ClockDep, ReadTx, Tx
 from app.api.errors import TmfError, error_response
 from app.config import settings
 from app.selfcare_binding import SelfcareBody, bind
@@ -113,7 +113,9 @@ def check_metrics_token(request: Request) -> None:
         raise TmfError(401, "unauthorized")
 
 
-def authenticate(request: Request, tx: Tx, clock: ClockDep, selfcare_body: SelfcareBody) -> None:
+def authenticate(
+    request: Request, tx: Tx, read: ReadTx, clock: ClockDep, selfcare_body: SelfcareBody
+) -> None:
     if selfcare.request_principal.get() == selfcare.PRINCIPAL:
         if (request.method, request.scope["route"].path) not in selfcare.OPERATIONS:
             raise TmfError(403, SELFCARE_DENIED)
@@ -157,7 +159,7 @@ def authenticate(request: Request, tx: Tx, clock: ClockDep, selfcare_body: Selfc
         if smoke and request.method not in {"GET", "HEAD"}:
             raise TmfError(403, "smoke credential is read-only")
         if mcp:
-            check_principal(tx, principal, request.headers.get("x-bss-credential-version", ""))
+            check_principal(read, principal, request.headers.get("x-bss-credential-version", ""))
         request.state.operator = principal if mcp else "smoke"
         request.state.role = "service"
         return
@@ -165,11 +167,13 @@ def authenticate(request: Request, tx: Tx, clock: ClockDep, selfcare_body: Selfc
     if not token or len(token) > 128:
         raise TmfError(401, "sign in required")
     now = clock.now()
-    with tx() as conn:
+    stale = now - timedelta(seconds=IDLE_SLACK_SECONDS)
+    with read() as conn:
         user = (
             conn.cursor(row_factory=dict_row)
             .execute(
-                "SELECT u.*, s.token_hash FROM app_session s JOIN app_user u USING (username)"
+                "SELECT u.*, s.token_hash, s.last_seen_at"
+                " FROM app_session s JOIN app_user u USING (username)"
                 # an `mcp` user can hold no UI session (the sign-in refuses it too)
                 " WHERE s.token_hash = %s AND NOT u.disabled AND u.role <> 'mcp'"
                 # No row lock (#287): concurrent requests of one operator, and every session
@@ -191,16 +195,14 @@ def authenticate(request: Request, tx: Tx, clock: ClockDep, selfcare_body: Selfc
         if user is None:
             raise TmfError(401, "session expired or revoked")
         # At most one write per session a minute: a read stays a read. The idle expiry is
-        # therefore accurate to 60 s; the absolute expiry stays exact.
-        conn.execute(
-            "UPDATE app_session SET last_seen_at = %(now)s WHERE token_hash = %(t)s"
-            " AND last_seen_at < %(stale)s",
-            {
-                "now": now,
-                "t": user["token_hash"],
-                "stale": now - timedelta(seconds=IDLE_SLACK_SECONDS),
-            },
-        )
+        # therefore accurate to 60 s; the absolute expiry stays exact. The statement is sent
+        # only when it is due; its own condition lets one of several requests at once write.
+        if user["last_seen_at"] < stale:
+            conn.execute(
+                "UPDATE app_session SET last_seen_at = %(now)s WHERE token_hash = %(t)s"
+                " AND last_seen_at < %(stale)s",
+                {"now": now, "t": user["token_hash"], "stale": stale},
+            )
     request.state.operator = user["username"]
     request.state.role = user["role"]
     request.state.must_change_password = user["must_change_password"]

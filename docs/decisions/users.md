@@ -367,7 +367,9 @@ every request made with a UI session:
    guarantee is required. `FOR UPDATE` stays where this document needs it: user
    management, the last-administrator invariant, sign-in and sign-out.
 2. **`last_seen_at` is written at most once a minute**, and only when it is older than
-   60 s. A read stays a read: no write, no WAL and no dead row per request.
+   60 s. A read stays a read: no write, no WAL and no dead row per request. Since #952 the
+   `UPDATE` is not even sent before it is due; its own condition still decides between
+   requests that find it due at once.
 3. **The idle expiry is accurate to 60 s.** Because `last_seen_at` can lag the last
    request by up to 60 s, the idle check allows `SESSION_IDLE_SECONDS + 60`. A session
    ends between the idle limit and 60 s later, never early. The absolute expiry is

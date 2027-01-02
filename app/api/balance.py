@@ -16,7 +16,7 @@ from app.api import allowance_buckets, listing
 from app.api.account import account_href
 from app.api.common import CENT, parse_id, ref, utc, without_nulls
 from app.api.customer import customer_href
-from app.api.deps import ClockDep, Tx
+from app.api.deps import ClockDep, ReadTx, Tx
 from app.api.errors import not_found
 from app.api.inventory import product_href
 from app.api.resource_inventory import BASE as RESOURCE_BASE
@@ -193,7 +193,7 @@ FILTERS = {
 
 
 @router.get("/bucket")
-def list_buckets(request: Request, tx: Tx, clock: ClockDep) -> TmfJSONResponse:
+def list_buckets(request: Request, tx: ReadTx, clock: ClockDep) -> TmfJSONResponse:
     query = listing.parse_list_query(request, filters=FILTERS, attributes=BUCKET_ATTRIBUTES)
     today = clock.today()
     with tx() as conn:
@@ -240,7 +240,7 @@ def list_buckets(request: Request, tx: Tx, clock: ClockDep) -> TmfJSONResponse:
 
 
 @router.get("/bucket/{bucket_id}")
-def get_bucket(bucket_id: str, request: Request, tx: Tx, clock: ClockDep) -> TmfJSONResponse:
+def get_bucket(bucket_id: str, request: Request, tx: ReadTx, clock: ClockDep) -> TmfJSONResponse:
     fields = listing.retrieve_fields(request, BUCKET_ATTRIBUTES)
     with tx() as conn:
         uid = parse_id("bucket", bucket_id)
