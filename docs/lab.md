@@ -1015,6 +1015,11 @@ Application reads, and the digests of the last `make lab-build`, which reach the
 Application as its image override (K-05). After a new `make lab-build`, run
 `make lab-gitops` again: it updates the values and Argo CD rolls the workloads out.
 
+It is done only when the lab runs the commit that `REVISION` names on GitHub at that moment,
+which it prints (#949). Argo CD looks for a moved branch every few minutes only, and until then
+every Application is Synced and Healthy at the old commit; the command asks it to look at
+once. A branch that moves again meanwhile ends it with a message: run it again.
+
 | Wave | Application | What it deploys |
 |---|---|---|
 | 0 | `cloudnative-pg` | the CloudNativePG operator 1.31.0 (chart 0.30.0, `deploy/argocd/cloudnative-pg-values.yaml`) |

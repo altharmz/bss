@@ -850,7 +850,10 @@ app-of-apps with sync waves and no write-back. Workloads scaled by the HPA or KE
 **Reason.** No credential exists to leak; the lab is rebuilt from git alone; autoscalers
 and GitOps do not fight.
 
-**Consequences.** Sync waves order the operators, the database, the migration Job (K-08)
+**Consequences.** `make lab-gitops` resolves the revision on GitHub itself and waits for that
+commit in every Application that reads this repository, asking Argo CD to refresh those at
+another one (#949): "Synced" alone only says that the lab matches the commit Argo CD saw last.
+Sync waves order the operators, the database, the migration Job (K-08)
 and the workloads. A change reaches the lab only through a merged commit (or a pinned
 revision for measurements, K-17).
 

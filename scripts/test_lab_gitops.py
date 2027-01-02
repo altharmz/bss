@@ -559,6 +559,104 @@ class GivenUpSyncTests(unittest.TestCase):
         self.assertEqual(patches, [])
 
 
+class CommitTests(unittest.TestCase):
+    """#949: a moved branch leaves every Application Synced and Healthy at the old commit."""
+
+    OLD, NEW = "a" * 40, "b" * 40
+
+    def app(self, name, commit, resources=(), chart=False):
+        ours = {"repoURL": gitops.REPOSITORY, "targetRevision": "issue-1"}
+        other = {"repoURL": "https://charts.example", "targetRevision": "1.2.3"}
+        spec = {"sources": [other, ours]} if chart else {"source": ours}
+        sync = {"revisions": ["1.2.3", commit]} if chart else {"revision": commit}
+        return {
+            "metadata": {"name": name},
+            "spec": spec,
+            "status": {
+                "sync": {"status": "Synced", "comparedTo": copy.deepcopy(spec), **sync},
+                "health": {"status": "Healthy"},
+                "operationState": {"phase": "Succeeded"},
+                "resources": [{"kind": "Application", "name": r} for r in resources],
+            },
+        }
+
+    def lab(self, root, bss, keda):
+        return {
+            "lab": self.app("lab", root, resources=("bss", "keda")),
+            "bss": self.app("bss", bss),
+            "keda": self.app("keda", keda, chart=True),
+        }
+
+    def wait(self, polls, heads):
+        """wait_settled for NEW: the Applications each refresh named, and the polls left."""
+        calls, states, remote = [], iter(polls), iter(heads)
+        with (
+            patch.object(gitops, "applications", side_effect=lambda: next(states)),
+            patch.object(
+                gitops, "list_refs", side_effect=lambda r: {f"refs/heads/{r}": next(remote)}
+            ),
+            patch.object(gitops, "kubectl", side_effect=lambda *a, **_: calls.append(a)),
+            patch.object(gitops.time, "sleep"),
+            patch("builtins.print"),
+        ):
+            gitops.wait_settled(rev="issue-1", commit=self.NEW)
+        for call in calls:
+            self.assertIn("argocd.argoproj.io/refresh=normal", call)
+        return [[a for a in call if a in ("lab", "bss", "keda")] for call in calls], list(states)
+
+    def test_a_moved_branch_under_the_same_name_is_refreshed_and_waited_for(self):
+        old, new = self.OLD, self.NEW
+        refreshed, left = self.wait(
+            [self.lab(old, old, old), self.lab(new, new, old), self.lab(new, new, new)],
+            [new] * 3,
+        )
+        self.assertEqual(refreshed, [["bss", "keda", "lab"], ["keda"]])
+        self.assertEqual(left, [])
+
+    def test_a_lab_at_the_commit_needs_no_refresh(self):
+        self.assertEqual(self.wait([self.lab(*[self.NEW] * 3)], [self.NEW]), ([], []))
+
+    def test_a_branch_that_moves_during_the_wait_is_an_error(self):
+        for at in (self.OLD, self.NEW, "c" * 40):
+            with self.subTest(at), self.assertRaisesRegex(lab.LabError, "moved from b+ to c+"):
+                self.wait([self.lab(at, at, at)], ["c" * 40])
+
+    def test_an_application_without_a_commit_yet_is_behind_and_a_chart_alone_never_is(self):
+        apps = self.lab(self.NEW, "", self.NEW)
+        self.assertEqual(gitops.behind(apps, self.NEW), ["bss"])
+        apps["keda"]["status"]["sync"].pop("revisions")
+        self.assertEqual(gitops.behind(apps, self.NEW), ["bss", "keda"])
+        apps["bss"]["spec"] = {"source": {"repoURL": "https://charts.example"}}
+        apps["keda"]["spec"]["sources"].pop()
+        self.assertEqual(gitops.behind(apps, self.NEW), [])
+        self.assertEqual(gitops.behind(self.lab(*[self.NEW] * 3), self.NEW[:12]), [])
+
+    def test_the_revision_is_resolved_on_the_remote(self):
+        def remote(stdout="", returncode=0, stderr=""):
+            result = SimpleNamespace(stdout=stdout, returncode=returncode, stderr=stderr)
+            return patch.object(gitops.subprocess, "run", return_value=result)
+
+        with remote(f"{self.NEW}\trefs/heads/issue-1\n{self.OLD}\trefs/tags/issue-1\n") as run:
+            self.assertEqual(gitops.remote_commit("issue-1"), self.NEW)
+            self.assertIn(gitops.REPOSITORY, run.call_args.args[0])
+            self.assertEqual(gitops.remote_commit(self.OLD), self.OLD)  # a commit: no question
+            self.assertEqual(run.call_count, 1)
+        # an annotated tag's own object is not the commit
+        with remote(f"{self.OLD}\trefs/tags/v1\n{self.NEW}\trefs/tags/v1^{{}}\n"):
+            self.assertEqual(gitops.remote_commit("v1"), self.NEW)
+        with remote():
+            self.assertEqual(gitops.remote_commit("abc1234"), "abc1234")
+            with self.assertRaisesRegex(lab.LabError, "no branch, tag or commit"):
+                gitops.remote_commit("issue-2")
+        with remote(returncode=128, stderr="fatal: unable to access"):
+            with self.assertRaisesRegex(lab.LabError, "not readable: fatal: unable"):
+                gitops.remote_commit("master")
+        slow = gitops.subprocess.TimeoutExpired("git", 60)
+        with patch.object(gitops.subprocess, "run", side_effect=slow):
+            with self.assertRaisesRegex(lab.LabError, "did not answer"):
+                gitops.remote_commit("master")
+
+
 class IndexTests(unittest.TestCase):
     platform = gitops.PLATFORM[2]  # keda
 
