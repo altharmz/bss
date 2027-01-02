@@ -23,6 +23,7 @@ review (#404) on 24 November; the usage ingestion (#789) on 22 December; Compose
 | usage ingestion (#789, 22 December) | no broker needed at 100k | the worker alone on controlled runs: 70/s and 700/s for an hour stored as offered with the lag at most 3.1 min (one wake-up); at 2,100/s one worker stored 988/s (1,017 falling to 837 as the month's partition grew to 3.4M rows); an hour's backlog at the peak (252,000 records) drained in 110 s; every record stored once and `make reconcile` as at the start after each run |
 | Compose against Kubernetes (#791, 23 December) | both pass | `steady` at 1x on `10k`, three runs each on the same four CPUs: every target met on both (slowest p99 143 ms on Compose, 171 ms on the lab); the lab adds 2 to 8 ms at p50 and needs 0.75 CPU and 6.7 GiB more for the same load, the platform's own cost ([below](#compose-against-kubernetes-791)) |
 | Compose against Kubernetes at 100k (#862, from 26 December) | steady passes on both; stress finds each ceiling | one run each: at 1x both pass; at 2x Compose answers 109/s with 0.05 % errors and the lab 86/s with 15 %; the daily run of 100,000 accounts on the lab takes 30, 16 and 10 min with 1, 2 and 4 workers ([below](#compose-against-kubernetes-at-100k-862)) |
+| tracing (#938, 1 January) | 10 %: CPU limit just met, p95 limit missed by 0.7 points | five runs each: 10 % sampling costs 4.9 % more API CPU and 5.7 % on `read` p95 (limits 5 %), full sampling 26 % and 49 %; `stress` with traces: from two pods on the lab's four CPUs are the limit, not the connection pool ([below](#tracing-its-overhead-and-what-limits-the-api-938)) |
 | `prod-shaped` | fails, as expected | at today's production limits the app serves about 16 requests/s of the 47 offered and is killed for memory after 103 s |
 | `prod-shaped` with the request bound (#341, 20 November) | thresholds fail; the app stays up | refuses the excess with 503 at once: memory flat at 228 MiB of 384, about 26 requests/s answered, read p95 499 ms; without the bound the same dump OOM-kills it after 85 s |
 
@@ -1078,6 +1079,94 @@ worker wakes once a minute and works for 4.0 s of it. In the run of 22 December 
 since #894's harness fix. 100,000 accounts billed, none twice, 655.2 s from the request with
 the coordinator killed and Prometheus stopped on the way
 ([lab-experiments.md](lab-experiments.md#the-billing-experiments-under-measurement-mode-824)).
+
+## Tracing: its overhead, and what limits the API (#938)
+
+1 and 2 January 2027, the lab at `8684868b`, `100k` (`seed100k-settled-20261220`, business date
+20 December 2026), the nodes on CPUs `4-7`, k6 on `8-9`, every run a controlled one
+([K-17](decisions/platform.md#k-17-controlled-measurements)) from start state `b6f4efe4`. All
+reconcile. Windows' own CPU use was not recorded; the workstation was locked.
+
+### Overhead
+
+`steady` at 1x for 10 min, the api held at 5 pods, over the steady window (the first 60 s left
+out). Medians, with the minimum and maximum in brackets
+([data](review/data/tracing-steady-100k/summary.md)):
+
+| Share of requests traced | Runs | api CPU, % of one CPU | `read` p95, ms | Tempo's CPU |
+|---|---|---|---|---|
+| tracing off | 5 | 73.4 (70.5-75.6) | 52.5 (49.0-55.7) | - |
+| 10 % | 5 | 77.0 (75.6-77.9), **+4.9 %** | 55.5 (50.8-57.8), **+5.7 %** | 1.4 % |
+| 100 % | 3 | 92.6 (91.7-99.4), +26 % | 78.1 (72.6-265.3), +49 % | 4.7 % (30.5 % in the run below) |
+
+- **At 10 % the CPU limit is just met and the p95 limit is not** (both 5 %,
+  [decision](decisions/platform.md#tracing-935-to-938)). The p95 misses it by 0.7 points, 3 ms in
+  all. By the mean of the runs the CPU is at +5.4 %. Untraced runs alone differ by 7 % in CPU and
+  13 % in p95, so five runs of each place the cost at about 5 % and cannot say on which side of
+  the limit it is. Every one of these ten runs met the product's targets in its steady window.
+- **Full sampling is for a look at a quiet system, not for a load.** In one of the three runs
+  Tempo was killed at its memory limit (384 MiB); `read` p95 was then 265 ms, as its restart took
+  CPU from the same four CPUs. #948 bounds its intake.
+- The requests refused in these runs (at most 0.13 % of a whole run) are the in-flight bound's,
+  by the api's own counter. Without tracing and at 10 % there was none after the first minute:
+  they meet pods that are still cold.
+- The number of runs was three of each at first. With two at 10 % close to the limit it was
+  raised to five, before the later runs and whatever they would show.
+
+**Set aside** ([steady](review/data/tracing-steady-100k-disturbed/summary.md),
+[stress](review/data/tracing-stress-100k-disturbed/summary.md)): a run at 10 % that began with
+Tempo still loading what the crash above had left (Tempo used 21 % of a CPU on average, 158 % at
+most; api CPU 77.8 %, whole-run `read` p95 80 ms); and the first stress run, at full sampling
+with one pod, in which Tempo was killed six times, used about one CPU, and no trace could be
+read.
+
+### Why more pods do not raise the throughput
+
+`stress` in steps of 4 min, 10 % of the requests traced, the api held at 1, 2 and 4 pods, one run
+of each, so no figure has a measured spread ([data](review/data/tracing-stress-100k/summary.md)).
+The nodes have 400 % of CPU. "Waiting", "SQL" and "the rest" are the parts of a traced request's
+time (about 300 requests a step, the refused ones among them). Connections and requests in
+flight are the lab's Prometheus's
+([read after the runs](review/data/tracing-stress-100k/connections.json)):
+
+| Pods, step | Answered/s | Nodes' CPU | api | db | Waiting for a connection | SQL | The rest | ms per statement | In flight, most in a pod (bound 20) | Database connections, at most |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 1, 1x | 51.7 | 221 % | 92 % | 58 % | 3.9 ms, 8 % | 23.6 ms | 20.0 ms | 2.2 | 8 | 27 |
+| 1, 2x | 86.9 | 341 % | 172 % | 84 % | 9.8 ms, 8 % | 57.1 ms | 52.8 ms | 6.9 | 19 | 27 |
+| 1, 3x | 86.9 | 344 % | 175 % | 79 % | 9.5 ms, 8 % | 60.4 ms | 55.7 ms | 9.2 | 20 | 27 |
+| 2, 1x | 51.8 | 207 % | 85 % | 60 % | 2.6 ms, 8 % | 16.5 ms | 15.1 ms | 1.7 | 2 | 44 |
+| 2, 2x | 99.5 | 358 % | 182 % | 95 % | 11.0 ms, 11 % | 59.5 ms | 34.3 ms | 5.3 | 12 | 49 |
+| 2, 3x | 98.0 | 387 % | 196 % | 95 % | 23.8 ms, 9 % | 167.9 ms | 65.8 ms | 26.0 | 20 | 49 |
+| 4, 1x | 51.3 | 220 % | 84 % | 62 % | 2.2 ms, 6 % | 17.0 ms | 14.3 ms | 1.4 | 2 | 64 |
+| 4, 2x | 100.6 | 385 % | 182 % | 114 % | 28.2 ms, 12 % | 141.7 ms | 57.8 ms | 13.2 | 15 | 93 |
+| 4, 3x | 108.0 | 387 % | not read | not read | 47.1 ms, 11 % | 288.4 ms | 96.5 ms | 37.3 | 20 | 95 |
+
+- **From two pods on the limit is the nodes' CPU.** At 3x all four CPUs are in use (387 %) with
+  two pods and with four. The api as a whole gets no more of it from two pods (182 % at 2x) than
+  from four (182 %): a pod more shares the same CPUs. So the time of every part grows, and
+  nothing else is near its limit.
+- **One pod is limited by itself**: 172 to 175 % of a CPU in its two processes, which may use 200 %
+  together, while the nodes still have about half a CPU. Each process runs Python code on one
+  CPU at a time. That the two are the limit is a reading of these figures, not a separate test.
+- **Not the connection pool.** The wait for a connection stays at 6 to 12 % of a request's time,
+  at every count and step, and grows only as the rest does.
+- **Not waits inside the database**: at most one session waited for a lock in any step. The
+  statements take longer with more pods (5 ms at 2x with two, 13 ms with four) while the database
+  uses about one CPU. This time is the api's view and includes its own wait for a CPU, so how
+  much of it is PostgreSQL's is not known.
+- **The refusals above the ceiling are the in-flight bound doing its work**: pods stand at 20
+  requests, their bound, from 3x on.
+- **The overload starves the platform too**: in the runs with two and four pods the operators of
+  KEDA and CloudNativePG restarted, with four also cert-manager and metrics-server, whose
+  absence is the "not read" above.
+- **What follows.** On this host throughput grows with less CPU per request, not with pods,
+  connections or a larger bound. A traced request at 1x makes 10 to 12 statements, which are half
+  of its time: fewer of them on the busiest routes is the first thing to try. Pods on
+  separate machines are not measured here.
+- The ceilings with 2 and 4 pods differ from [#862's](#compose-against-kubernetes-at-100k-862)
+  (115 and 96 answered a second, here 99 and 108). Those are single runs too, of an earlier
+  revision, in which the overload still restarted the database (#899, #914); no restart of it
+  here.
 
 ## Reconciliation (#773)
 

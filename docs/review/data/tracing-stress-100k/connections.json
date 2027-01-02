@@ -1,0 +1,111 @@
+{
+ "about": "Read from the lab's Prometheus after the runs, per load step over the window of the report's step_components (#938). Scrapes are 15 to 30 s apart, so a maximum is the highest scraped value.",
+ "queries": {
+  "refused_by_the_bound": "sum(increase(bss_http_rejected_overload_total[<window>s]))",
+  "in_flight_max_in_a_pod": "max(max_over_time(bss_http_in_flight[<window>s]))",
+  "database_connections_max": "max(max_over_time(sum(cnpg_backends_total)[<window>s:15s]))",
+  "sessions_waiting_for_a_lock_max": "max(max_over_time(sum(cnpg_backends_waiting_total)[<window>s:15s]))",
+  "api_throttled_periods_percent": "100*sum(increase(container_cpu_cfs_throttled_periods_total{namespace=\"bss\",pod=~\"api.*\",container=\"api\"}[<window>s]))/sum(increase(container_cpu_cfs_periods_total{namespace=\"bss\",pod=~\"api.*\",container=\"api\"}[<window>s]))"
+ },
+ "runs": {
+  "1 pods": {
+   "run": "stress-20270101T202408",
+   "steps": {
+    "1": {
+     "refused_by_the_bound": 1.2,
+     "in_flight_max_in_a_pod": 8.0,
+     "database_connections_max": 27.0,
+     "sessions_waiting_for_a_lock_max": 0.0,
+     "api_throttled_periods_percent": 0.2
+    },
+    "2": {
+     "refused_by_the_bound": 2117.5,
+     "in_flight_max_in_a_pod": 19.0,
+     "database_connections_max": 27.0,
+     "sessions_waiting_for_a_lock_max": 0.0,
+     "api_throttled_periods_percent": 2.7
+    },
+    "3": {
+     "refused_by_the_bound": 8848.2,
+     "in_flight_max_in_a_pod": 20.0,
+     "database_connections_max": 27.0,
+     "sessions_waiting_for_a_lock_max": 0.0,
+     "api_throttled_periods_percent": 2.8
+    },
+    "5": {
+     "refused_by_the_bound": 23806.2,
+     "in_flight_max_in_a_pod": 20.0,
+     "database_connections_max": 29.0,
+     "sessions_waiting_for_a_lock_max": 0.0,
+     "api_throttled_periods_percent": 0.3
+    }
+   }
+  },
+  "2 pods": {
+   "run": "stress-20270101T210422",
+   "steps": {
+    "1": {
+     "refused_by_the_bound": 0.0,
+     "in_flight_max_in_a_pod": 2.0,
+     "database_connections_max": 44.0,
+     "sessions_waiting_for_a_lock_max": 0.0,
+     "api_throttled_periods_percent": 0.0
+    },
+    "2": {
+     "refused_by_the_bound": 148.7,
+     "in_flight_max_in_a_pod": 12.0,
+     "database_connections_max": 49.0,
+     "sessions_waiting_for_a_lock_max": 0.0,
+     "api_throttled_periods_percent": 0.0
+    },
+    "3": {
+     "refused_by_the_bound": 8111.2,
+     "in_flight_max_in_a_pod": 20.0,
+     "database_connections_max": 49.0,
+     "sessions_waiting_for_a_lock_max": 1.0,
+     "api_throttled_periods_percent": 0.0
+    },
+    "5": {
+     "refused_by_the_bound": 22405.9,
+     "in_flight_max_in_a_pod": 20.0,
+     "database_connections_max": 50.0,
+     "sessions_waiting_for_a_lock_max": 0.0,
+     "api_throttled_periods_percent": 0.0
+    }
+   }
+  },
+  "4 pods": {
+   "run": "stress-20270101T214140",
+   "steps": {
+    "1": {
+     "refused_by_the_bound": 0.0,
+     "in_flight_max_in_a_pod": 2.0,
+     "database_connections_max": 64.0,
+     "sessions_waiting_for_a_lock_max": 0.0,
+     "api_throttled_periods_percent": 0.0
+    },
+    "2": {
+     "refused_by_the_bound": 96.3,
+     "in_flight_max_in_a_pod": 15.0,
+     "database_connections_max": 93.0,
+     "sessions_waiting_for_a_lock_max": 0.0,
+     "api_throttled_periods_percent": 0.0
+    },
+    "3": {
+     "refused_by_the_bound": 6151.2,
+     "in_flight_max_in_a_pod": 20.0,
+     "database_connections_max": 95.0,
+     "sessions_waiting_for_a_lock_max": 0.0,
+     "api_throttled_periods_percent": 0.0
+    },
+    "5": {
+     "refused_by_the_bound": 21453.8,
+     "in_flight_max_in_a_pod": 20.0,
+     "database_connections_max": 95.0,
+     "sessions_waiting_for_a_lock_max": 1.0,
+     "api_throttled_periods_percent": 0.0
+    }
+   }
+  }
+ }
+}

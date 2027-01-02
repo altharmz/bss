@@ -1263,6 +1263,8 @@ and `traces`: for up to 300 traced requests of the run, or of each load step of 
 their median and p95 and how their time divides into waiting for a pooled connection, SQL and
 the rest (Python, and waiting for a CPU). A stress run also records the components' and the
 nodes' CPU per load step (`step_components`, `step_totals`).
+Trace 10 % in a load test: at `SAMPLE=1` Tempo can run out of memory, and after that it loads the
+same backlog at every start until `make lab-traces-off` deletes its volume (#948).
 
 The horizontal scaling benchmark (#826) runs the same scenario at 1 to 4 pods and
 summarizes them by the count held:

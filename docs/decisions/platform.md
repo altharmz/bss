@@ -799,6 +799,12 @@ optional lab profile (#937), then the measured overhead (#938).
   a whole by one decision); sampling only the run (all accounts or none).
 - **Limits for #938:** at 10 % at most 5 % more API CPU and 5 % higher p95. Full sampling is
   measured without a limit.
+- **Measured (#938, 2 January 2027):** at 10 % +4.9 % API CPU, within the limit, and +5.7 % `read`
+  p95, 0.7 points over it; the runs' own spread is larger than that margin. The default share
+  stays 10 %, since tracing is off everywhere unless it is turned on, and production does not
+  name it: turning it on there needs a decision that accepts this cost or a smaller share. Full
+  sampling costs 26 % and 49 % and can end Tempo (#948), so a load test traces 10 %
+  ([results](../loadtest-results.md#tracing-its-overhead-and-what-limits-the-api-938)).
 - **Possible later:** linking a queued command to the request that caused it (a schema change).
 - **Rejected:** auto-instrumentation (it records what we do not choose, and patches libraries
   globally); tail sampling in a collector (every span is then made and sent).
